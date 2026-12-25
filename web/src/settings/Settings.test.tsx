@@ -451,6 +451,9 @@ test("a key TMDB refuses says why, and removing yours asks first", async () => {
   expect(sentTo(sent, "PATCH /api/v1/connections/t")[1]?.body).toEqual({ settings: { api_key: null } });
 });
 
+/** When a disk counts as low, as a server never changed has it. */
+const lowDisk = { low_disk_gb: 5, low_disk_at_most_gb: 1000, low_disk_percent: 5, low_disk_at_most_percent: 50 };
+
 test("playback's limits stay within what they can be, and video conversion turns off", async () => {
   let view = {
     transcoder: {
@@ -465,6 +468,7 @@ test("playback's limits stay within what they can be, and video conversion turns
     streams: { value: 8, set: null as number | null, default: 8, at_most: 64 },
     convert_video: true,
     picture_subtitles: "burn",
+    ...lowDisk,
   };
   const sent = signedIn({
     "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
@@ -514,6 +518,7 @@ test("playback says when Rockchip's engines can't tell their chip, and how to sh
     streams: { value: 8, set: null, default: 8, at_most: 64 },
     convert_video: true,
     picture_subtitles: "burn",
+    ...lowDisk,
   });
   let unknown = true;
   signedIn({ "GET /api/v1/playback/settings": () => ({ status: 200, body: view(unknown) }) });
@@ -895,6 +900,7 @@ test("a playback part that fails says so under itself, isn't 'Saved', and shows 
     streams: { value: null, set: null, default: null, at_most: 64 },
     convert_video: true,
     picture_subtitles: "burn",
+    ...lowDisk,
   };
   signedIn({
     "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),

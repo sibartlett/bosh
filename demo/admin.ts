@@ -209,6 +209,10 @@ export function serverRead(
       video_conversions: { value: 4, default: 4, at_most: 32 },
       conversions_budget_gb: 50,
       conversions_budget_at_most_gb: 100000,
+      low_disk_gb: 5,
+      low_disk_at_most_gb: 1000,
+      low_disk_percent: 5,
+      low_disk_at_most_percent: 50,
       transcoder: {
         version: "demo",
         ffmpeg: "7.1",

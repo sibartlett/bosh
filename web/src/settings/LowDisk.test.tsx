@@ -1,0 +1,113 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, start } from "../testing";
+
+const PATCH = "PATCH /api/v1/playback/settings";
+const never = {
+  transcoder: null,
+  video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
+  streams: { value: 8, set: null, default: 8, at_most: 64 },
+  convert_video: true,
+  picture_subtitles: "burn",
+  conversions_budget_gb: 50,
+  conversions_budget_at_most_gb: 100_000,
+  low_disk_gb: 5,
+  low_disk_at_most_gb: 1000,
+  low_disk_percent: 5,
+  low_disk_at_most_percent: 50,
+};
+
+/** Settings → Playback's Low disk space, as `view` has it, `refuse` answering a change when it says why. */
+async function section(refuse?: (body: object) => object | null) {
+  let view = never;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
+    [PATCH]: (body) => {
+      const no = refuse?.(body as object);
+      if (no) return { status: 422, body: no };
+      const change = body as { low_disk_gb?: number | null; low_disk_percent?: number | null };
+      const or = (to: number | null | undefined, was: number) => (to === undefined ? was : (to ?? 5));
+      view = {
+        ...view,
+        low_disk_gb: or(change.low_disk_gb, view.low_disk_gb),
+        low_disk_percent: or(change.low_disk_percent, view.low_disk_percent),
+      };
+      return { status: 200, body: view };
+    },
+  });
+  start("/settings/playback");
+  const heading = await screen.findByRole("heading", { name: /^Low disk space/ });
+  return {
+    changes: () => sent.filter((s) => s.route === PATCH).map((s) => s.body),
+    of: within(heading.closest("section")!),
+  };
+}
+
+beforeEach(() => void vi.stubGlobal("scrollTo", vi.fn()));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("each is saved as it's left, and both go back to the defaults", async () => {
+  const { of, changes } = await section();
+  const user = userEvent.setup();
+  const [space, share] = [of.getByLabelText("Free space, in GB"), of.getByLabelText("Share of the disk, in %")];
+  expect(of.queryByRole("button")).toBeNull();
+  await user.clear(space);
+  await user.type(space, "20");
+  await user.tab();
+  await waitFor(() => expect(changes()).toEqual([{ low_disk_gb: 20 }]));
+  await user.clear(share);
+  await user.type(share, "10{Enter}");
+  await waitFor(() => expect(changes()).toEqual([{ low_disk_gb: 20 }, { low_disk_percent: 10 }]));
+  await user.click(await of.findByRole("button", { name: "Use the defaults, 5 GB and 5%" }));
+  await waitFor(() => expect(changes()).toHaveLength(3));
+  expect(changes()[2]).toEqual({ low_disk_gb: null, low_disk_percent: null });
+  await waitFor(() => expect((of.getByLabelText("Free space, in GB") as HTMLInputElement).value).toBe("5"));
+});
+
+test("anything out of bounds is refused where it's typed, and never sent; the defaults clear it", async () => {
+  const { of, changes } = await section();
+  const user = userEvent.setup();
+  const type = async (label: string, text: string) => {
+    const field = of.getByLabelText(label);
+    await user.clear(field);
+    if (text) await user.type(field, text);
+    await user.tab();
+  };
+  for (const text of ["0", "1001", "2.5", "", "much"]) {
+    await type("Free space, in GB", text);
+    expect(of.getByText("Enter from 1 to 1,000 GB."), text).toBeTruthy();
+  }
+  for (const text of ["0", "51"]) {
+    await type("Share of the disk, in %", text);
+    expect(of.getByText("Enter from 1 to 50%."), text).toBeTruthy();
+  }
+  expect(changes()).toEqual([]);
+  // One saved, the other still wrong: the defaults put both right.
+  await type("Free space, in GB", "8");
+  await user.click(await of.findByRole("button", { name: /^Use the defaults/ }));
+  await waitFor(() => expect((of.getByLabelText("Share of the disk, in %") as HTMLInputElement).value).toBe("5"));
+  expect(of.queryByText(/^Enter from/)).toBeNull();
+});
+
+test("what the server refuses is said under the field it's about", async () => {
+  const { of } = await section(() => ({
+    code: "invalid",
+    message: "Check the fields.",
+    details: { fields: { low_disk_percent: "The share of a disk to warn at is 1 to 50%." } },
+  }));
+  const user = userEvent.setup();
+  const share = of.getByLabelText("Share of the disk, in %");
+  await user.clear(share);
+  await user.type(share, "9{Enter}");
+  expect(await of.findByText("The share of a disk to warn at is 1 to 50%.")).toBeTruthy();
+  expect(share.getAttribute("aria-invalid")).toBe("true");
+});

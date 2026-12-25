@@ -286,6 +286,16 @@ export function createDownloads(
     // None of the sample files has subtitles in it.
     if (method === "GET" && path === "/api/v1/conversions/usual")
       return json({ subtitles: null } satisfies Schema["DownloadsUsualView"]);
+    // The same for every device: the sample ones say nothing of what video they play.
+    if (method === "GET" && path === "/api/v1/conversions/sizes") {
+      const work = url.searchParams.get("work") ?? "";
+      const detail = sees(viewer, work) ? detailOf(work) : undefined;
+      if (!detail) return refuse(404, "not_found", "Title not found.");
+      return json({
+        downloads: detail.downloads,
+        downloads_for: detail.downloads_for,
+      } satisfies Schema["DownloadSizesView"]);
+    }
     if (method === "POST" && path === "/api/v1/conversions") {
       const body = (await request.json()) as Schema["DownloadAskBody"];
       const r = rights[viewer];

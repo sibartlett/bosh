@@ -79,6 +79,7 @@ export function controlWords(
           of.map((s) => s.download.device),
           devices,
         ),
+        short: t("downloads:other.removed"),
         pct: null,
         line: "",
       },
@@ -188,7 +189,11 @@ export function seasonWords(every: SeasonShare[], count: number, number: number,
   const shares = every.filter(isLive);
   // This device's share wherever the server lists it, else the one other device's.
   const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
-  const none = { all: false, failed: false, coming: 0 };
+  const none: { all: boolean; failed: boolean; coming: number; short?: string } = {
+    all: false,
+    failed: false,
+    coming: 0,
+  };
   if (!every.length)
     return {
       ...none,
@@ -202,6 +207,7 @@ export function seasonWords(every: SeasonShare[], count: number, number: number,
         every.map((x) => x.device),
         devices,
       ),
+      short: t("downloads:other.removed"),
       icon: { icon: "device", ring: null },
     } as const;
   if (!shares.length)

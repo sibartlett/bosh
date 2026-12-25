@@ -82,7 +82,10 @@
     "failed_other": "{{count, number}} failed",
     "onThisDevice": "Episodes on this device",
     "onDevice": "Episodes on {{device}}",
-    "remove": "Remove season {{number}} from this device"
+    "remove": "Remove season {{number}} from this device",
+    "removeFrom": "Remove season {{number}} from {{device}}",
+    "cancelFor_one": "Cancel the {{count, number}} episode coming to {{device}}",
+    "cancelFor_other": "Cancel the {{count, number}} episodes coming to {{device}}"
   },
   "queued": {
     "one": "{{title}} queued for {{device}}.",
@@ -188,7 +191,10 @@
   "remove": {
     "title": "Remove {{what}} from this device?",
     "titleFrom": "Remove {{what}} from {{device}}?",
-    "goesFrom": "The file on {{device}} goes the next time Bosh opens there.",
+    "goesFrom_one": "The file on {{device}} goes the next time Bosh opens there.",
+    "goesFrom_other": "The {{count, number}} files on {{device}} go the next time Bosh opens there.",
+    "stillComing_one": "The {{count, number}} still on its way isn’t canceled.",
+    "stillComing_other": "The {{count, number}} still on their way aren’t canceled.",
     "all": "all {{count, number}} downloads",
     "season": "season {{number}}",
     "frees": "That frees {{size}}.",
@@ -207,7 +213,11 @@
     "removedCount_one": "Removed {{count, number}} download.",
     "removedCount_other": "Removed {{count, number}} downloads.",
     "removedFrom": "{{title}} goes from {{device}} the next time Bosh opens there.",
+    "removedCountFrom_one": "{{count, number}} download goes from {{device}} the next time Bosh opens there.",
+    "removedCountFrom_other": "{{count, number}} downloads go from {{device}} the next time Bosh opens there.",
     "canceled": "Canceled {{title}}.",
+    "canceledCount_one": "Canceled {{count, number}} episode for {{device}}.",
+    "canceledCount_other": "Canceled {{count, number}} episodes for {{device}}.",
     "again": "{{title}} asked for again.",
     "restQueued": "The rest of the season is queued.",
     "cleared": "Cleared {{title}}.",
@@ -352,6 +362,7 @@
   "other": {
     "asOf": "As it was when Bosh last opened there, {{when}}.",
     "asOfShown": "As it was when Bosh last opened there.",
+    "newer": "Another {{name}} opened Bosh {{when}}. If this one isn’t used any more, remove it.",
     "none": "None of your devices has downloads yet.",
     "noneEveryone": "None of the account’s devices has downloads yet.",
     "noDownloads": "No downloads.",

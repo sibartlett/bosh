@@ -3,12 +3,22 @@
 // row; its state in place, as its icon and a word or two. Choosing it opens
 // its menu: the size, who it's for, audio and subtitles, then Download; or,
 // once asked for, where it is and what can be done.
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
-import { inTurn, movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
+import { inTurn, isSwitching, onSwitching, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageCode, languageName } from "../names";
@@ -18,6 +28,7 @@ import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, cx, Icon, Menu, Problem, Skeleton, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
+import { useAct, useEach } from "./acting";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
   burnsIn,
@@ -33,6 +44,7 @@ import {
   screenHere,
   seen,
   shortName,
+  sizesForQuery,
   sizesFor,
   sizesIn,
   sizeWords,
@@ -54,6 +66,7 @@ import { deviceName, apple, type CantKeep } from "./device";
 import { orList } from "../format";
 import type { Kept, Rung, Size } from "./kept";
 import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
+import { RemoveSeasonFrom, type OnOther } from "./RemoveSeasonFrom";
 import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import {
@@ -399,12 +412,15 @@ export function useEpisodeDownloadWords(episode: string): { text: string; shown:
   return { text: w.pct !== null ? `${w.label} ${w.pct}%` : w.label, shown: said.shown };
 }
 
+/** What of a season a row's trash can asks about: what's kept on this device, or what's on another. */
+type SeasonGone = { kept: Kept[] } | OnOther;
+
 /** A season's: beside Mark as watched, saying how much of it is here. */
 export function SeasonDownload(props: { show: string; showId: string; season: number; episodes: EpisodeInfo[] }) {
   const { t } = useTranslation("downloads");
   const access = useAccess();
   const { list, loading, devices, here } = useDownloads(access.shows);
-  const menu = useControlMenu<Kept[]>();
+  const menu = useControlMenu<SeasonGone>();
   const eps = downloadable(props.episodes);
   if (!access.shows || props.season === 0 || !eps.length) return null;
   const shares = seasonShares(eps, list, here, access.here);
@@ -435,7 +451,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
         onClick={menu.toggle}
       >
         <DownloadIcon words={said.icon} />
-        <span>{said.text}</span>
+        <Label text={said.text} short={said.short} />
       </button>
       <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
@@ -472,9 +488,18 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
           ))}
       </Menu>
       {menu.renaming && <RenameDevice device={menu.renaming} devices={devices} onDone={menu.dialogDone} />}
-      {menu.removing && (
+      {menu.removing && "from" in menu.removing && (
+        <RemoveSeasonFrom
+          season={props.season}
+          work={subject.works[0]!}
+          gone={menu.removing}
+          devices={devices}
+          onDone={menu.dialogDone}
+        />
+      )}
+      {menu.removing && "kept" in menu.removing && (
         <RemoveAsk
-          kept={menu.removing}
+          kept={menu.removing.kept}
           what={t("remove.season", { number: props.season })}
           reachable
           onDone={(said) => {
@@ -484,6 +509,23 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
         />
       )}
     </div>
+  );
+}
+
+/** The control's words, or on a phone the shorter ones where there are any: its name has them in full. */
+function Label({ text, short, children }: { text: string; short?: string; children?: ReactNode }) {
+  return (
+    <span>
+      {short ? (
+        <>
+          <span className="dl-full">{text}</span>
+          <span className="dl-short">{short}</span>
+        </>
+      ) : (
+        text
+      )}
+      {children}
+    </span>
   );
 }
 
@@ -521,10 +563,9 @@ function ControlMenu(props: {
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
-          <span>
-            {w?.label ?? t("download")}
+          <Label text={w?.label ?? t("download")} short={w?.short}>
             {w?.pct != null && <span className="dl-pct"> {w.pct}%</span>}
-          </span>
+          </Label>
         )}
       </button>
       <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
@@ -721,9 +762,18 @@ function Chooser(props: {
   // menu opens.
   const form = useRef<HTMLFormElement>(null);
   const [fromList] = useState(props.listed);
+  const { device: pickedDevice, size: pickedSize, audio: pickedAudio, subtitles: pickedSubs, stay } = props.picks;
+  const pick = props.onPick;
+  const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
+  // Not every device plays HEVC: with a copy in it, the sizes are this device's own, the work's (any device's)
+  // where they can't be had.
+  const copies = detail.data?.copies ?? [];
+  const perDevice = copies.some((c) => c.available && c.video_codec === "hevc");
+  const its = useQuery({ ...sizesForQuery(subject.detail, device), enabled: perDevice && targets.length > 0 });
+  const offers = (perDevice && its.data) || detail.data;
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
   // The title has it until then, as the list's does, not Back, which a second press would act on.
-  const loaded = !detail.isPending;
+  const loaded = !detail.isPending && !its.isLoading;
   const top = useRef<HTMLHeadingElement>(null);
   const some = targets.length > 0;
   useEffect(() => {
@@ -731,14 +781,10 @@ function Chooser(props: {
     if (now !== document.body && now !== top.current) return;
     ((loaded && form.current?.querySelector<HTMLElement>("input:checked")) || top.current)?.focus();
   }, [loaded, some]);
-  const { device: pickedDevice, size: pickedSize, audio: pickedAudio, subtitles: pickedSubs, stay } = props.picks;
-  const pick = props.onPick;
-  const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
   const mainName = useMainName();
   const anyDevice = useQuery({ ...devicesQuery, enabled: false }).data?.any_device;
   // Each size the server makes it at, with the copy it takes for it: which can differ from one size to another.
-  const copies = detail.data?.copies ?? [];
   // None of them can be downloaded: the sizes of the first there, and the server says why once it's asked.
   const first = copies.find((c) => c.available) ?? null;
   type Sized = { size: Size; copy?: string; kbps: number }[];
@@ -747,20 +793,20 @@ function Chooser(props: {
   const stayed = copies.find((c) => c.id === stay) ?? null;
   /** The sizes with these languages picked, as the server says: which copy it takes is its own to decide. */
   const sizesWith = (audio: string | null, subtitles: string | null): Sized => {
-    if (!detail.data?.downloads.length)
+    if (!offers?.downloads.length)
       return sizesFor(first?.width, first?.height).map((size) => ({ size, copy: first?.id, kbps: rungKbps(size) }));
     if (stayed) {
       // As it is, then the sizes within its picture.
-      const every = [detail.data, ...detail.data.downloads_for].flatMap((x) => x.downloads);
-      const its = every.find((x) => x.size === "original" && x.copy === stayed.id);
+      const every = [offers, ...offers.downloads_for].flatMap((x) => x.downloads);
+      const original = every.find((x) => x.size === "original" && x.copy === stayed.id);
       const rungs = sizesFor(stayed.width, stayed.height).map((size) => ({
         size,
         copy: stayed.id,
         kbps: rungKbps(size),
       }));
-      return its ? [its, ...rungs] : rungs;
+      return original ? [original, ...rungs] : rungs;
     }
-    return sizesIn(detail.data, audio, subtitles);
+    return sizesIn(offers, audio, subtitles);
   };
   const sizes = sizesWith(pickedAudio, pickedSubs);
   const copyFor = (size: Size, from = sizes) =>
@@ -850,7 +896,7 @@ function Chooser(props: {
   const plain = takenWith(kept.audio, null);
   const firstSubs = plain && usualSubtitles(plain, audioIn(kept.audio, plain));
   const others = useQuery({
-    ...usualOfSeveralQuery(subject.works, chosen, audio),
+    ...usualOfSeveralQuery(subject.works, chosen, audio, device),
     enabled: subject.works.length > 1 && plain !== null && !firstSubs,
   });
   const usualSubs = firstSubs ?? others.data?.subtitles ?? null;
@@ -1163,11 +1209,7 @@ function Chooser(props: {
         </div>
         {free && <p className="dl-free">{free}</p>}
         {problem && <Problem error={problem} />}
-        <button
-          type="submit"
-          className="dl-go"
-          disabled={busy || detail.isPending || (subs === null && others.isFetching)}
-        >
+        <button type="submit" className="dl-go" disabled={busy || !loaded || (subs === null && others.isFetching)}>
           <Icon name="download" />
           {subject.kind === "season" ? t("downloadEpisodes", { count }) : t("download")}
         </button>
@@ -1464,41 +1506,6 @@ function FailedEnd(props: {
   );
 }
 
-/**
- * Acting on a row: busy meanwhile, the menu closed and what happened said
- * once done, the problem kept if not; said, where the row has gone since.
- */
-function useAct(onClose: () => void) {
-  const client = useQueryClient();
-  const shown = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
-  const [problem, setProblem] = useState<Error | null>(null);
-  const [busy, setBusy] = useState(false);
-  const act = async (what: () => Promise<unknown>, said: string) => {
-    setBusy(true);
-    setProblem(null);
-    const by = profileNow();
-    try {
-      await what();
-      // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
-      onClose();
-      if (!movedOnFrom(by)) announce(said);
-      await client.invalidateQueries({ queryKey: ["downloads"] });
-    } catch (error) {
-      setProblem(error as Error);
-      if (!shown.current && !movedOnFrom(by)) announce((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { problem, busy, act };
-}
-
 /** One download in a title's menu: its device's row, its state, and what can be done with it. */
 function Entry(props: {
   subject: Subject;
@@ -1603,8 +1610,8 @@ function SeasonStatus(props: {
   returned: boolean;
   onAnother: () => void;
   onRename: (device: AccountDevice) => void;
-  /** Asks before this device's kept ones go, the menu closing for it. */
-  onRemove: (kept: Kept[]) => void;
+  /** Asks before a device's go, the menu closing for it. */
+  onRemove: (gone: SeasonGone) => void;
 }) {
   const total = props.eps.length;
   return (
@@ -1638,7 +1645,8 @@ const clearReplaced = (cleared: Download[]) =>
 
 /**
  * One device's share of a season: how much is there, the rest offered
- * under it, and this device's removed; or, where every one failed, how
+ * under it, and what's there removed (another device's still on its way
+ * canceled too); or, where every one failed, how
  * many, with Try again and × as a title's failed one has.
  */
 function SeasonEntry(props: {
@@ -1650,12 +1658,11 @@ function SeasonEntry(props: {
   askable: boolean;
   onClose: () => void;
   onRename?: (device: AccountDevice) => void;
-  onRemove: (kept: Kept[]) => void;
+  onRemove: (gone: SeasonGone) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
   const { problem, busy: acting, act } = useAct(props.onClose);
-  const client = useQueryClient();
   const total = props.eps.length;
   // Nothing of it there nor coming: what failed is asked for again by itself, apart from the rest.
   const failed = isLive(share) ? [] : props.eps.flatMap((e) => share.failed.filter((d) => d.work === e.id));
@@ -1670,6 +1677,11 @@ function SeasonEntry(props: {
   const rest = props.eps.filter((e) => !asked.some((d) => d.work === e.id));
   const canRest = rest.length > 0 && props.askable;
   const canRemove = here.length > 0 && share.mine;
+  // Another device's: what's there, and what's on its way, as each of a title's rows ends one of them.
+  const there = share.mine ? [] : share.downloads.filter((d) => d.state === "on_device");
+  const onWay = share.mine ? [] : share.downloads.filter((d) => d.state !== "on_device");
+  // While a switch of profile made here is asked for, nothing of the season is ended: whose it'd be isn't known.
+  const switching = useSyncExternalStore(onSwitching, isSwitching);
   const restMs = rest.reduce((sum, e) => sum + msOf(e), 0);
   // At the original, the rest is as large, a millisecond, as those made so far; before any is made, it isn't said.
   const made = share.downloads.filter(
@@ -1700,31 +1712,8 @@ function SeasonEntry(props: {
     ]);
     if (share.device === deviceId()) void checkIn();
   };
-  // Each by itself, as on the Downloads page: one refused stays as it was, and why is said, the others going on.
-  const eachFailed = async (what: (d: Download) => Promise<unknown>) => {
-    const by = profileNow();
-    const refused: unknown[] = [];
-    let left = failed.length;
-    const all = async () => {
-      for (const d of failed) {
-        if (movedOnFrom(by)) return noteIfMovedOn(by);
-        left -= 1;
-        await what(d).catch((error: unknown) => refused.push(error));
-      }
-      if (refused.length) throw refused[0];
-    };
-    try {
-      await savedBeforeSwitching(all(), () => left > 0, by);
-    } catch (error) {
-      // Those that went through show.
-      if (!movedOnFrom(by)) await client.invalidateQueries({ queryKey: ["downloads"] });
-      throw error;
-    }
-  };
   // They go on with the menu shut: opened again, its buttons wait for them.
-  const mutationKey = ["season-failed", share.device, subject.works[0]];
-  const each = useMutation({ mutationKey, networkMode: "always", mutationFn: eachFailed });
-  const underWay = useIsMutating({ mutationKey }) > 0;
+  const { each, underWay } = useEach(share.device, subject.works[0]!);
   const busy = acting || underWay;
   const named = {
     title: subject.title,
@@ -1783,21 +1772,52 @@ function SeasonEntry(props: {
               named={named}
               askable={props.askable}
               busy={busy}
-              onAgain={() => void act(() => each.mutateAsync(askAgain), t("said.again", { title: subject.title }))}
+              onAgain={() => void act(() => each(failed, askAgain), t("said.again", { title: subject.title }))}
               onClear={() =>
-                void act(() => each.mutateAsync(endDownload), clearedWords(subject.title, failed, props.devices))
+                void act(() => each(failed, endDownload), clearedWords(subject.title, failed, props.devices))
               }
             />
           ) : (
-            canRemove && (
-              <EndButton
-                icon="trash"
-                title={t("row.remove")}
-                label={t("season.remove", { number: subject.season })}
-                busy={busy}
-                onClick={() => props.onRemove(here)}
-              />
-            )
+            <>
+              {onWay.length > 0 && (
+                <EndButton
+                  icon="close"
+                  title={t("row.cancel")}
+                  label={t("season.cancelFor", { count: onWay.length, device: named.device })}
+                  busy={busy}
+                  ending={switching}
+                  onClick={() =>
+                    !switching &&
+                    void act(
+                      () => each(onWay, endDownload),
+                      t("said.canceledCount", {
+                        count: onWay.length,
+                        device: shortName(share.device, props.devices),
+                      }),
+                    )
+                  }
+                />
+              )}
+              {there.length > 0 && (
+                <EndButton
+                  icon="trash"
+                  title={t("row.remove")}
+                  label={t("season.removeFrom", { number: subject.season, device: named.device })}
+                  busy={busy}
+                  ending={switching}
+                  onClick={() => !switching && props.onRemove({ from: share.device, there, coming: onWay.length })}
+                />
+              )}
+              {canRemove && (
+                <EndButton
+                  icon="trash"
+                  title={t("row.remove")}
+                  label={t("season.remove", { number: subject.season })}
+                  busy={busy}
+                  onClick={() => props.onRemove({ kept: here })}
+                />
+              )}
+            </>
           )
         }
         under={
@@ -1860,7 +1880,7 @@ function RemoveFromAsk(props: {
       }
     >
       <p>
-        {t("remove.goesFrom", { device: plainName(d.device, devices) })} {t("remove.again", { count: 1 })}
+        {t("remove.goesFrom", { count: 1, device: plainName(d.device, devices) })} {t("remove.again", { count: 1 })}
       </p>
     </AskFirst>
   );

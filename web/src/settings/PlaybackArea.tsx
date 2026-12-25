@@ -2,8 +2,8 @@
 // itself (and, on Rockchip in a container that hides the device tree, that
 // its engines convert H.264 alone, and the fix), its limits (the
 // hardware's defaults, or numbers set here), video conversion on or off,
-// what's done with picture subtitles a player can't draw, and the space
-// converted downloads may take. Each saves when it changes; none needs a restart.
+// what's done with picture subtitles a player can't draw, the space
+// converted downloads may take, and when a disk counts as low. Each saves when it changes; none needs a restart.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -77,6 +77,7 @@ function PlaybackForm({ view }: { view: View }) {
   const conversion = usePart();
   const subtitles = usePart();
   const downloads = usePart();
+  const lowDisk = usePart();
   const transcoder = view.transcoder;
   const setLimits = view.video_conversions.set != null || view.streams.set != null;
 
@@ -203,6 +204,11 @@ function PlaybackForm({ view }: { view: View }) {
         <DownloadsSpace view={view} part={downloads} />
         <Failed error={downloads.error} />
       </Section>
+
+      <Section id="low-disk" title={t("playback.lowDisk")} saved={lowDisk.saved}>
+        <LowDisk view={view} part={lowDisk} />
+        <Failed error={lowDisk.error} />
+      </Section>
     </>
   );
 }
@@ -319,6 +325,91 @@ function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof us
         )}
       </div>
     </>
+  );
+}
+
+/** A disk counts as low under 5 GB, or 5% of it where that's less, until changed. */
+const LOW_DISK_GB = 5;
+const LOW_DISK_PERCENT = 5;
+
+/**
+ * When a disk counts as low: a size and a share of it, the smaller of the
+ * two, each saved as it's left. Where downloads under way stop is fixed,
+ * and said, as neither goes below it.
+ */
+function LowDisk({ view, part }: { view: View; part: ReturnType<typeof usePart> }) {
+  const { t } = useTranslation("settings");
+  const changed = view.low_disk_gb !== LOW_DISK_GB || view.low_disk_percent !== LOW_DISK_PERCENT;
+  // Back to the defaults, what was typed and refused goes too.
+  const [round, setRound] = useState(0);
+  return (
+    <>
+      <p className="text-base text-ink-soft">{t("playback.lowDiskLine")}</p>
+      <div key={round} className="flex flex-wrap gap-x-6 gap-y-4">
+        <WholeNumber
+          label={t("playback.lowDiskSpace")}
+          value={view.low_disk_gb}
+          most={view.low_disk_at_most_gb}
+          wrong={t("playback.lowDiskSpaceRange", { most: view.low_disk_at_most_gb })}
+          error={fieldError(part.error, "low_disk_gb")}
+          onChange={(n) => part.change({ low_disk_gb: n })}
+        />
+        <WholeNumber
+          label={t("playback.lowDiskShare")}
+          value={view.low_disk_percent}
+          most={view.low_disk_at_most_percent}
+          wrong={t("playback.lowDiskShareRange", { most: view.low_disk_at_most_percent })}
+          error={fieldError(part.error, "low_disk_percent")}
+          onChange={(n) => part.change({ low_disk_percent: n })}
+        />
+      </div>
+      <p className="text-sm text-muted">{t("playback.lowDiskHint")}</p>
+      {changed && (
+        <Button
+          kind="quiet"
+          className="self-start"
+          onClick={() => {
+            setRound((now) => now + 1);
+            part.change({ low_disk_gb: null, low_disk_percent: null }, t("playback.lowDiskDefaultsSaid"));
+          }}
+        >
+          {t("playback.lowDiskDefaults")}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** A whole number from 1 to `most`, saved as it's left; `wrong` is said of any other. */
+function WholeNumber(props: {
+  label: string;
+  value: number;
+  most: number;
+  wrong: string;
+  error?: string;
+  onChange: (n: number) => void;
+}) {
+  const [text, setText] = useEdited(writtenNumber(props.value));
+  const [wrong, setWrong] = useState(false);
+  const commit = () => {
+    const next = typedNumber(text);
+    const fits = Number.isInteger(next) && next >= 1 && next <= props.most;
+    setWrong(!fits);
+    if (fits && next !== props.value) props.onChange(next);
+  };
+  return (
+    <Field
+      label={props.label}
+      className="w-full max-w-[16rem]"
+      inputMode="numeric"
+      value={text}
+      error={wrong ? props.wrong : props.error}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
   );
 }
 

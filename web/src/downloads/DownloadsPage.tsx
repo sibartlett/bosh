@@ -48,8 +48,10 @@ import {
   hasTwin,
   keepers,
   longName,
+  replacedBy,
   seen,
   shortName,
+  shortOf,
   sizeWords,
   toThisDevice,
   whose,
@@ -1293,6 +1295,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       ) : (
         groups.map(({ device, list }) => {
           const live = list.filter((s) => !gone.has(s.download.id)).length;
+          const newer = server.mayManage ? replacedBy(device, server.devices) : null;
           return (
             <section key={device.id} className="dl-section dl-dev" aria-labelledby={`dl-dev-${device.id}-h`}>
               <div className="dl-dev-head">
@@ -1307,6 +1310,19 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                   ? t("other.asOfShown")
                   : t("other.asOf", { when: ago(device.seen) })}
               </p>
+              {newer && (
+                <p className="dl-older">
+                  <span>{t("other.newer", { name: shortOf(newer), when: ago(newer.seen) })}</span>
+                  <button
+                    type="button"
+                    className="dl-small-button"
+                    aria-label={t("device.removeIt", { name: longName(device.id, server.devices) })}
+                    onClick={() => setRemoving(device)}
+                  >
+                    {t("device.remove")}
+                  </button>
+                </p>
+              )}
               {list.length ? (
                 <ul className="dl-list">
                   {list.map((s) => (
