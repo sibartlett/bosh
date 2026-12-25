@@ -2210,7 +2210,7 @@
         <div class="lv-dlg-actions">
           ${now ? watchButton(c) : ""}
           ${!past && lim.record && !isRecorded(p) ? `<button type="button" class="lv-btn ${now ? "secondary" : "primary"}" data-lv-record="${p.id}">${icon("rec")}${wk?.kind === "film" ? "Record this movie" : "Record"}</button>${series ? `<button type="button" class="lv-btn secondary" data-lv-record-series="${p.id}">${icon("series")}Record series</button>` : ""}` : ""}
-          ${!past && lim.record && (S.recording[p.id] || (r && seesRule(r))) ? `<a class="lv-btn secondary" href="#live/rule/${r && seesRule(r) ? r.id : "new-" + p.id}" data-lv-go>${icon("pencil")}${r && seesRule(r) && r.kind === "series" ? "Change the rule" : "Recording options"}</a>${S.recording[p.id] ? `<button type="button" class="lv-btn quiet" data-lv-unrecord="${p.id}">Don’t record</button>` : ""}` : ""}
+          ${!past && lim.record && (S.recording[p.id] || (r && seesRule(r))) ? `<a class="lv-btn secondary" href="#live/rule/${r && seesRule(r) ? r.id : "new-" + p.id}" data-lv-go>${icon("pencil")}${r && seesRule(r) && r.kind === "series" ? "Change the rule" : "Recording options"}</a>${S.recording[p.id] ? `<button type="button" class="lv-btn quiet" data-lv-unrecord="${p.id}">${recNow(p) ? "Stop" : "Don’t record"}</button>` : ""}` : ""}
           ${wk ? `<a class="lv-btn quiet lv-dlg-work" href="${wk.href}" data-lv-go>${icon(wk.kind === "film" ? "film" : "tv")}${wk.kind === "episode" ? `${esc(wk.title)} in your library` : "In your library"}${icon("right")}</a>` : ""}
         </div>
         ${others.length ? `<div class="lv-dlg-also"><h3>Also airs</h3><ul>${others.map((o) => `<li><button type="button" class="lv-also" data-lv-program="${o.id}">${logo(chById(o.ch))}<span><strong>${dayLabel(o.day)}, ${clock(o.at)}</strong><small>${esc(chLabel(chById(o.ch)))}${o.line === "Repeat" ? " · Repeat" : ""}</small></span></button></li>`).join("")}</ul></div>` : ""}
@@ -3358,6 +3358,15 @@
     devicePicker.querySelector('#device-list [aria-pressed="true"]')?.focus();
   });
 
+  // Stopping what records now asks first: what it recorded goes.
+  function askStop(p, onConfirm) {
+    window.boshAdmin.askFirst({
+      title: `Stop recording ${esc(p.title)}?`,
+      body: "<p>What it’s recorded so far is deleted, and it isn’t recorded again.</p>",
+      confirm: "Stop recording",
+      onConfirm,
+    });
+  }
   function recordPanel(c, p) {
     if (!p || !limits().record) return "";
     const series = (!!workOf(p) && workOf(p).kind === "episode") || /S\d+ E\d+/.test(p.line || "");
@@ -3539,11 +3548,19 @@
             : `Recording ${p.title}, now and every episode the guide shows.`,
         );
       }
-      case "unrecord":
-        delete S.recording[p.id];
+      case "unrecord": {
+        const back = () => {
+          drawPlayer();
+          lp.querySelector('[data-lv-p="record"]')?.focus();
+        };
         LP.panel = "";
-        drawPlayer();
-        return say("Not recording.");
+        back();
+        return askStop(p, () => {
+          delete S.recording[p.id];
+          back();
+          say(`Stopped recording ${p.title}. What it wrote is gone.`);
+        });
+      }
       case "take":
         tookOver.add(c.id);
         LP.state = "";
@@ -3596,6 +3613,7 @@
       lp.hidden ||
       LP.mini ||
       dlg.open ||
+      e.target.closest?.("dialog") ||
       e.target.closest?.("input,select,textarea") ||
       e.metaKey ||
       e.ctrlKey ||
@@ -3916,10 +3934,14 @@
     const un = t.closest("[data-lv-unrecord]");
     if (un) {
       const p = progById(un.dataset.lvUnrecord);
-      delete S.recording[p.id];
-      programDialog(p);
-      openDialog();
-      refreshUnder();
+      const off = () => {
+        delete S.recording[p.id];
+        programDialog(p);
+        openDialog();
+        refreshUnder();
+      };
+      if (recNow(p)) askStop(p, off);
+      else off();
       return;
     }
     const save = t.closest("[data-lv-save-rule]");
