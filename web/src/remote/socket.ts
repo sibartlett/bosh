@@ -292,9 +292,10 @@ export class Refused extends Error {
   }
 }
 
-/** Whether a Play failed only as this profile stopped it before it played. */
+/** Whether a Play or a cast failed only as this profile stopped it before it played. */
 export function stoppedFirst(failed: unknown): boolean {
-  return failed instanceof Refused && failed.code === "cast_failed" && failed.reason === "stopped";
+  const { code, reason } = Object(failed) as Partial<Refused>;
+  return code === "cast_failed" && reason === "stopped";
 }
 
 function settle(id: number, error?: Error) {

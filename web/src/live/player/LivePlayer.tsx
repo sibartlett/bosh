@@ -802,7 +802,6 @@ export default function LivePlayer(props: {
             {(devices.length > 0 || panel === "cast") && !showing && (
               <CastButton
                 ref={castButton}
-                device={null}
                 open={panel === "cast"}
                 onClick={() => (panel === "cast" ? closeGuide() : setPanel("cast"))}
               />

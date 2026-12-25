@@ -277,9 +277,9 @@ pub(crate) async fn cast(
         })
         .into_response(),
         // Why, for whoever chose the device: a remote's Play says it too.
-        Err(CastError::Failed(why)) => {
-            tracing::info!("a cast didn't play: {}", i18n::Text::new(why));
-            let said = i18n::Text::new("casting.said.didntPlay").with_words("why", i18n::Text::new(why));
+        Err(err @ (CastError::Failed(_) | CastError::Superseded)) => {
+            let said = cast::said(&err);
+            tracing::info!("a cast failed: {said}");
             ApiError::new(ErrorCode::CastFailed, said).into_response()
         }
         Err(err) => cast_error(err),

@@ -16,12 +16,12 @@ import {
   type Location,
 } from "react-router";
 import { pages } from "../ahead";
-import { movedOnFrom, profileTakenUp } from "../askedAs";
-import { withWords, worded, type Sentence } from "../i18n";
+import { movedOnFrom } from "../askedAs";
+import { withWords, worded } from "../i18n";
 import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
-import { LoadBoundary, Spinner } from "../ui";
+import { announce, LoadBoundary, Spinner } from "../ui";
 import { OverPlayer } from "./over";
 import {
   closeLive,
@@ -452,9 +452,6 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   );
 }
 
-/** How long that a title moved to a device is there to be read out. */
-const MOVED_SAID_FOR_MS = 10_000;
-
 /** A film's or an episode's player. */
 function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const { t } = useTranslation(["common", "player"]);
@@ -465,32 +462,17 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const at = matchPath(FILM, location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
   useSmall(!!playing && !full);
-  // A title that moved to a device, read out on the page it left behind, to the profile that moved it.
-  const [moved, setMoved] = useState<{ words: Sentence; by: string | null } | null>(null);
-  useEffect(() => {
-    if (!moved) return;
-    const read = setTimeout(() => setMoved(null), MOVED_SAID_FOR_MS);
-    return () => clearTimeout(read);
-  }, [moved]);
-  const said = (
-    <p className="sr-only" role="status">
-      {moved && !playing && !movedOnFrom(moved.by) && worded(moved.words)}
-    </p>
-  );
-  // The same place in the page as beside a player: read out only where it was there before its words.
-  if (!playing)
-    return (
-      <>
-        {said}
-        {null}
-      </>
-    );
+  if (!playing) return null;
   // Back where the player was opened from; else the work's page.
   const back = () => {
     if (cameFrom.current) navigate(-1);
     else navigate(`/works/${playing.work}`);
   };
-  const player = (
+  const close = () => {
+    closePlayer(playing.key);
+    if (full) back();
+  };
+  return (
     <LoadBoundary what={t("player:layer.what")}>
       <Suspense
         fallback={
@@ -512,24 +494,14 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           list={playing.list}
           mini={!full}
           onLeave={back}
-          onClose={() => {
-            closePlayer(playing.key);
-            if (full) back();
-          }}
-          onMoved={(words) => {
-            setMoved({ words, by: profileTakenUp() });
-            closePlayer(playing.key);
-            if (full) back();
+          onClose={close}
+          onMoved={(said) => {
+            announce(worded(said));
+            close();
           }}
           onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
         />
       </Suspense>
     </LoadBoundary>
-  );
-  return (
-    <>
-      {said}
-      {player}
-    </>
   );
 }

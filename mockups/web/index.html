@@ -6745,35 +6745,37 @@
     devicePicker.addEventListener("toggle", positionDevicePicker);
     window.addEventListener("resize", positionDevicePicker);
     document.addEventListener("scroll", positionDevicePicker, true);
+    // The menu's order, the player's cast button's too (player.js): what plays and the browsers used lately, then the
+    // household's devices. Browsers not used for a day fold under More.
+    const castMenuFolds = (i) => devices[i][3] && !casts.has(i) && selectedDevice !== i;
+    function castMenuOrder() {
+      const shown = devices.map((_, i) => i).filter((i) => !castMenuFolds(i));
+      const lately = (i) => casts.has(i) || devices[i][2] === "Computer" || selectedDevice === i;
+      const first = shown.filter(lately).sort((a, b) => Number(casts.has(b)) - Number(casts.has(a)));
+      return [...first, ...shown.filter((i) => !lately(i))];
+    }
+    const castMenuPlaying = (i) =>
+      !casts.has(i)
+        ? ""
+        : casts.get(i).stopped
+          ? " · Stopped"
+          : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
     function updateDevices() {
       const symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
-      const playing = (i) =>
-        !casts.has(i)
-          ? ""
-          : casts.get(i).stopped
-            ? " · Stopped"
-            : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
       // Where Play sends things: This browser first, as in Play's ▾. A toggle: the chosen one again goes back to here.
       // Then what plays and the browsers used lately, the household's devices, and More for idle browsers.
       const row = (i) => {
         const [name, kind, type] = devices[i];
-        return `<button data-device="${i}" aria-pressed="${selectedDevice === i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}${playing(i)}</small></span></button>`;
+        return `<button data-device="${i}" aria-pressed="${selectedDevice === i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}${castMenuPlaying(i)}</small></span></button>`;
       };
-      const all = devices.map((_, i) => i);
-      const idle = (i) => devices[i][3] && !casts.has(i) && selectedDevice !== i;
-      const lately = all.filter(
-        (i) => !idle(i) && (casts.has(i) || devices[i][2] === "Computer" || selectedDevice === i),
-      );
-      lately.sort((a, b) => Number(casts.has(b)) - Number(casts.has(a)));
-      const rest = all.filter((i) => !idle(i) && !lately.includes(i));
-      const folded = all.filter(idle);
+      const folded = devices.map((_, i) => i).filter(castMenuFolds);
       const elsewhere = otherTab
         ? `<div class="dp-elsewhere"><p><span>Playing in another tab</span><small>${otherTab.paused ? "Paused" : "Playing"} ${escapeText(otherTab.title)}</small></p><button data-other-tab="pause" aria-label="${otherTab.paused ? "Resume" : "Pause"} ${escapeText(otherTab.title)} on Playing in another tab" title="${otherTab.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${otherTab.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-other-tab="stop" aria-label="Stop ${escapeText(otherTab.title)} on Playing in another tab" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button></div>`
         : "";
       list.innerHTML =
         `<button data-device="here" aria-pressed="${selectedDevice === null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here</small></span></button>` +
         elsewhere +
-        [...lately, ...rest].map(row).join("") +
+        castMenuOrder().map(row).join("") +
         (folded.length
           ? `<button data-more aria-expanded="${showIdle}" class="dp-more"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${showIdle ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg><span>More<small>${folded.length} browser${folded.length === 1 ? "" : "s"} not used today</small></span></button>` +
             (showIdle ? folded.map(row).join("") : "")
@@ -8840,12 +8842,6 @@
       where.parentElement.toggleAttribute("data-alternatives", !!on || !!keptHere(where.dataset.spec));
       const verb = where.dataset.verb,
         symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
-      const playing = (i) =>
-        !casts.has(i)
-          ? ""
-          : casts.get(i).stopped
-            ? " · Stopped"
-            : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
       const startSpec = /\/resume$/.test(where.dataset.spec) ? where.dataset.spec.replace(/\/resume$/, "/start") : "";
       const kept = keptHere(where.dataset.spec),
         downloaded = playsDownload(where.dataset.spec);
@@ -8861,7 +8857,7 @@
       // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
       menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : downloaded ? "Here, downloaded" : "Here"}</small></span></button>` : ""}${other}
  ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>`}
- ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join("")}
+ ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${castMenuPlaying(i)}</small></span></button>`).join("")}
  <div class="where-default"><p>Play goes to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play goes">Change</button></div>`;
     }
     // Under a work's Play: where this title is playing now, on other devices,

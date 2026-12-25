@@ -29,10 +29,8 @@ export function ChannelCastPanel(props: {
     <CastPanel
       title={props.name ? t("cast.panelTitle", { name: props.name }) : t("cast.panelTitleUnnamed")}
       hint={hint}
-      name={props.name}
       devices={props.devices}
-      on={props.on}
-      hereLine={t("cast.withPause")}
+      on={props.on === null ? undefined : { device: props.on, name: props.name, hereLine: t("cast.withPause") }}
       onChoose={props.onChoose}
       onClose={props.onClose}
     />

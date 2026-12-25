@@ -10,7 +10,7 @@ import { PIcon } from "./icons";
 import { closePlayer } from "./store";
 import { reasonWords, type Problem } from "./problems";
 
-export function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
+function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (props.focus === false) return;
@@ -82,6 +82,43 @@ export function ResumeCard(props: {
   );
 }
 
+/** A card that says what starts, over a spinner. */
+function Starting(props: { heading: ReactNode; line: string; focus?: boolean; children: ReactNode }) {
+  return (
+    <Card className="p-starting" role="status" focus={props.focus}>
+      <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="20" />
+      </svg>
+      <h2 id="p-overlay-title">{props.heading}</h2>
+      <p>{props.line}</p>
+      <div className="p-card-actions">{props.children}</div>
+    </Card>
+  );
+}
+
+/** A title starting on a device, paused here meanwhile. */
+export function MovingCard(props: { title: string | null; device: string; at: number; onKeep: () => void }) {
+  const { t } = useTranslation("player");
+  const { title, device: name } = props;
+  return (
+    <Starting
+      heading={
+        title ? (
+          <Trans t={t} i18nKey="cast.startingTitle" components={{ title: <bdi>{title}</bdi> }} values={{ name }} />
+        ) : (
+          t("cast.startingTitleUnnamed", { name })
+        )
+      }
+      line={t("cast.startingBody", { at: clock(props.at) })}
+    >
+      <button type="button" className="p-action" onClick={props.onKeep}>
+        <PIcon name="play" />
+        {t("cast.keepHere")}
+      </button>
+    </Starting>
+  );
+}
+
 export function StartingCard(props: {
   title: string | null;
   /** What it waits for: the server's answer, a conversion's first picture, or a stream's. */
@@ -102,34 +139,31 @@ export function StartingCard(props: {
       pause.current?.focus({ preventScroll: true });
   }, [pausable]);
   return (
-    <Card className="p-starting" role="status" focus={!pausable}>
-      <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
-        <circle cx="24" cy="24" r="20" />
-      </svg>
-      <h2 id="p-overlay-title">
-        {props.title ? (
+    <Starting
+      focus={!pausable}
+      heading={
+        props.title ? (
           <Trans t={t} i18nKey="cards.startingTitle" components={{ title: <bdi>{props.title}</bdi> }} />
         ) : (
           t("cards.starting")
-        )}
-      </h2>
-      <p>
-        {props.waiting === "conversion"
+        )
+      }
+      line={
+        props.waiting === "conversion"
           ? t("cards.converting")
           : props.waiting === "stream"
             ? t("cards.loading")
-            : t("cards.asking")}
-      </p>
-      <div className="p-card-actions">
-        {props.onPause && (
-          <button ref={pause} type="button" className="p-action" onClick={props.onPause}>
-            <PIcon name="pause" />
-            {t("ui.pause")}
-          </button>
-        )}
-        <Back title={props.title} onBack={props.onBack} cancel />
-      </div>
-    </Card>
+            : t("cards.asking")
+      }
+    >
+      {props.onPause && (
+        <button ref={pause} type="button" className="p-action" onClick={props.onPause}>
+          <PIcon name="pause" />
+          {t("ui.pause")}
+        </button>
+      )}
+      <Back title={props.title} onBack={props.onBack} cancel />
+    </Starting>
   );
 }
 

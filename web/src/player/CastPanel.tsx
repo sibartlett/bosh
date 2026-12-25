@@ -14,7 +14,8 @@ import { PIcon } from "./icons";
 
 /** The cast button: Watch on another device; on a device's remote, the device it plays on. */
 export function CastButton(props: {
-  device: string | null;
+  /** The device this player is the remote of. */
+  device?: string;
   open: boolean;
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
@@ -25,15 +26,15 @@ export function CastButton(props: {
     <button
       ref={props.ref}
       type="button"
-      className={device === null ? "p-button p-castbtn" : "p-button p-castbtn is-on"}
-      aria-label={device === null ? t("cast.button") : t("cast.buttonOn", { device })}
-      title={device === null ? t("cast.button") : t("cast.buttonOnTitle", { device })}
+      className={!device ? "p-button p-castbtn" : "p-button p-castbtn is-on"}
+      aria-label={!device ? t("cast.button") : t("cast.buttonOn", { device })}
+      title={!device ? t("cast.button") : t("cast.buttonOnTitle", { device })}
       aria-expanded={props.open}
       aria-controls="p-cast"
       onClick={props.onClick}
     >
       <PIcon name="cast" />
-      {device !== null && <span>{device}</span>}
+      {device && <span>{device}</span>}
     </button>
   );
 }
@@ -42,17 +43,13 @@ export function CastPanel(props: {
   title: string;
   /** What moving there changes, said once. */
   hint: string;
-  /** What plays, for the line under the device it plays on. */
-  name: string;
   devices: Target[];
-  /** The device it plays on, by its id; null for this browser. */
-  on: string | null;
-  /** The line under This browser while it plays on a device; none, no line. */
-  hereLine?: string;
+  /** The device it plays on, by its id, and what plays, for its line, and This browser's meanwhile; none, it plays here. */
+  on?: { device: string; name: string; hereLine: string };
   onChoose: (target: Target | null) => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation("player");
+  const { t } = useTranslation(["player", "shell"]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     markOpened(ref.current);
@@ -62,7 +59,7 @@ export function CastPanel(props: {
       preventScroll: true,
     });
   }, []);
-  const here = props.on === null;
+  const { on } = props;
   return (
     <div ref={ref} className="p-panel p-castpanel" id="p-cast" role="dialog" aria-labelledby="p-cast-h">
       <div className="p-view-head p-sheet-head">
@@ -73,17 +70,17 @@ export function CastPanel(props: {
       </div>
       <p className="p-hint">{props.hint}</p>
       <div className="p-rows">
-        <button type="button" className="p-row" aria-pressed={here} onClick={() => props.onChoose(null)}>
+        <button type="button" className="p-row" aria-pressed={!on} onClick={() => props.onChoose(null)}>
           <PIcon name="computer" />
           <span>
-            {t("cast.thisBrowser")}
-            <small>{here ? t("cast.playingHere") : props.hereLine}</small>
+            {t("shell:devices.thisBrowser")}
+            <small>{on ? on.hereLine : t("cast.playingHere")}</small>
           </span>
-          {here && <PIcon name="check" className="p-castcheck" />}
+          {!on && <PIcon name="check" className="p-castcheck" />}
         </button>
         {props.devices.map((target) => {
-          const chosen = props.on === target.id;
-          const line = chosen ? null : playingLine(target);
+          const chosen = on?.device === target.id;
+          const line = chosen ? t("shell:devices.playingTitle", { title: on.name }) : playingLine(target);
           const kind = kindOf(target);
           return (
             <button
@@ -96,13 +93,7 @@ export function CastPanel(props: {
               <PIcon name={iconOf(target)} />
               <span>
                 {target.name}
-                <small>
-                  {chosen
-                    ? t("cast.playingThis", { kind, name: props.name })
-                    : line
-                      ? t("cast.kindAndLine", { kind, line })
-                      : kind}
-                </small>
+                <small>{line ? t("shell:devices.kindAndLine", { kind, line }) : kind}</small>
               </span>
               {chosen && <PIcon name="check" className="p-castcheck" />}
             </button>

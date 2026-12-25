@@ -675,6 +675,12 @@ export function PlayerPage(props: {
     if (focus) giveBack([panelButton(panel.name)], { preventScroll: true });
     setPanel(null);
   };
+  const closeAll = () => {
+    setPanel(null);
+    setDetails(false);
+    setHelp(false);
+    setQueueOpen(false);
+  };
   const togglePanel = (name: PanelName) => {
     if (panel?.name === name) return closePanel();
     setDetails(false);
@@ -683,9 +689,7 @@ export function PlayerPage(props: {
   };
   // One panel at a time: the queue, the menus and How it plays close each other.
   const openQueue = (from?: HTMLElement | null) => {
-    setPanel(null);
-    setDetails(false);
-    setHelp(false);
+    closeAll();
     queueFrom.current = from ?? queueButton.current;
     setQueueOpen(true);
   };
@@ -882,7 +886,7 @@ export function PlayerPage(props: {
     work,
     title,
     mini,
-    shown: !mini && !idle,
+    shown: live && !mini && !idle,
     handle,
     // A stream being made ready has the queue already, and the tracks just picked.
     what: () =>
@@ -895,22 +899,13 @@ export function PlayerPage(props: {
             subtitles: busy && ask?.subtitles !== undefined ? ask.subtitles : (decision.subtitles?.track ?? null),
           }
         : null,
-    onStart: () => {
-      setPanel(null);
-      setDetails(false);
-      setHelp(false);
-      setQueueOpen(false);
-    },
+    onStart: closeAll,
     onMoved: props.onMoved,
     onAgain: (at, session) => again(at, session),
     onProblem: setNotice,
     say,
     onExpand: () => props.onExpand(title ?? undefined),
   });
-  const close = () => {
-    cast.giveUp();
-    props.onClose();
-  };
 
   // ---- What's shown over the picture ----
   const firstStream = handoff === null && !replaced;
@@ -1299,10 +1294,7 @@ export function PlayerPage(props: {
   const keepable = !prompt && !error && !ended;
   useEffect(() => {
     if (!mini) return;
-    setPanel(null);
-    setDetails(false);
-    setHelp(false);
-    setQueueOpen(false);
+    closeAll();
     setIdle(false);
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
@@ -1408,7 +1400,7 @@ export function PlayerPage(props: {
         return true;
       }
       case "stop":
-        close();
+        props.onClose();
         return true;
       // The web player doesn't say it takes these.
       case "next":
@@ -1563,12 +1555,7 @@ export function PlayerPage(props: {
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
             {live && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
-              <CastButton
-                ref={castButton}
-                device={null}
-                open={panel?.name === "cast"}
-                onClick={() => togglePanel("cast")}
-              />
+              <CastButton ref={castButton} open={panel?.name === "cast"} onClick={() => togglePanel("cast")} />
             )}
             <button
               type="button"
@@ -1584,7 +1571,7 @@ export function PlayerPage(props: {
               className="p-button"
               aria-label={t("player:ui.stopClose")}
               title={t("player:ui.stopCloseShort")}
-              onClick={close}
+              onClick={props.onClose}
             >
               <PIcon name="close" />
             </button>
@@ -1878,9 +1865,7 @@ export function PlayerPage(props: {
             <CastPanel
               title={title ? t("player:cast.panelTitle", { title }) : t("player:cast.panelTitleUnnamed")}
               hint={t("player:cast.hint")}
-              name={title ?? ""}
               devices={cast.devices}
-              on={null}
               onChoose={(target) => {
                 if (!target) closePanel();
                 cast.choose(target);
@@ -2025,7 +2010,7 @@ export function PlayerPage(props: {
             className="p-button"
             aria-label={t("player:ui.stopClose")}
             title={t("player:ui.stopCloseShort")}
-            onClick={close}
+            onClick={props.onClose}
           >
             <PIcon name="close" />
           </button>

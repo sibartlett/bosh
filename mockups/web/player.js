@@ -36,7 +36,6 @@
     right: "M9.5 6l6 6-6 6",
     left: "M14.5 6l-6 6 6 6",
     check: "M5 12.5l4.5 4.5L19 7.5",
-    cast: "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1",
     tv: "M3 7h18v13H3z M8 2l4 5 4-5",
     computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
     skip: "M4.5 6.5v11l7-5.5zM12.5 6.5v11l7-5.5z",
@@ -841,20 +840,17 @@
   // The cast button's panel: This browser, then each device, in the cast menu's
   // order, without the browsers it folds under More.
   function drawCast() {
-    const kind = (i) => {
-      const c = casts.get(i);
-      return `${devices[i][1]}${c && !c.stopped ? ` · ${c.paused ? "Paused" : "Playing"} ${escapeText(c.title[1])}` : ""}`;
-    };
-    const rows = devices
-      .map((d, i) => ({ d, i }))
-      .filter(({ d, i }) => !d[3] || casts.has(i))
-      .sort((a, b) => Number(b.d[2] === "Computer") - Number(a.d[2] === "Computer"));
     $("#p-cast").innerHTML = `<div class="p-view" data-view="main">
       <div class="p-view-head p-sheet-head"><h2 id="p-cast-h">Watch ${escapeText(P.item.title)} on</h2><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <p class="p-hint">It goes on from the same place there, with the same audio and subtitles.</p>
       <div class="p-rows">
         <button class="p-row" data-cast-to="here" aria-pressed="true">${pIcon("computer")}<span>This browser<small>Playing here</small></span>${pIcon("check", "p-castcheck")}</button>
-        ${rows.map(({ d, i }) => `<button class="p-row" data-cast-to="${i}" aria-pressed="false">${pIcon(d[2] === "TV" ? "tv" : "computer")}<span>${escapeText(d[0])}<small>${kind(i)}</small></span></button>`).join("")}
+        ${castMenuOrder()
+          .map((i) => {
+            const [name, kind, type] = devices[i];
+            return `<button class="p-row" data-cast-to="${i}" aria-pressed="false">${pIcon(type === "TV" ? "tv" : "computer")}<span>${escapeText(name)}<small>${kind}${castMenuPlaying(i)}</small></span></button>`;
+          })
+          .join("")}
       </div></div>`;
   }
   // What plays goes on there from where it is, paused here until the device

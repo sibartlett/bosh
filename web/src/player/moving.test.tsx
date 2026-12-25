@@ -246,9 +246,8 @@ test("a device chosen takes what plays from where it is, and the page it was ope
   await answer.answer({ status: 200, body: started });
   await waitFor(() => expect(at.current).toBe("/works/w1"));
   expect(document.querySelector("section.player")).toBeNull();
-  const said = await screen.findAllByText("Playing Heat on Kitchen TV.");
-  expect(said.filter((el) => el.getAttribute("role") === "status")).toHaveLength(1);
-  expect(said).toHaveLength(2);
+  await waitFor(() => expect(document.getElementById("announce")!.textContent).toBe("Playing Heat on Kitchen TV."));
+  expect(within(document.querySelector("main")!).getByText("Playing Heat on Kitchen TV.")).toBeTruthy();
   expect(currentRemote().chosen?.id).toBe("t-kitchen");
 });
 

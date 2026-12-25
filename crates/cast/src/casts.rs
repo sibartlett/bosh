@@ -1082,7 +1082,7 @@ impl Attempt<'_> {
             Err(PlayError::LimitReached { .. }) if self.ours.is_cancelled() => return Err(Tried::Superseded),
             Err(PlayError::LimitReached { limit, sessions })
                 if self.casting.make_room(&self.device.key(), limit, &sessions).await
-                    || self.gives_way(limit, &sessions).await =>
+                    || self.ends_what_moves(limit, &sessions).await =>
             {
                 playback.play(who, request).await
             }
@@ -1098,7 +1098,7 @@ impl Attempt<'_> {
     /// Ends what moves here, where that makes room for it past `limit`: the
     /// caster's own session the cast names, which plays on otherwise until
     /// this plays. Its place is the one the cast starts from. Whether it did.
-    async fn gives_way(&self, limit: Limit, holding: &[Uuid]) -> bool {
+    async fn ends_what_moves(&self, limit: Limit, holding: &[Uuid]) -> bool {
         let playback = &self.casting.inner.playback;
         let (Some(moving), Some(at)) = (self.cast.queue_from, self.cast.start_ms) else { return false };
         // A limit names the caster's own sessions alone.

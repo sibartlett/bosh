@@ -17,7 +17,7 @@
 3329 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs
 2504 crates/transcoder-api/src/lib.rs
-2626 web/src/Player.tsx
+2549 web/src/Player.tsx
 2375 web/src/live/guide/guide.css
 3751 web/src/player/player.test.tsx
 2420 web/src/work.tsx
