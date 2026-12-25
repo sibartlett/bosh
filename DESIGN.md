@@ -4168,7 +4168,7 @@ page in the order the work is done.
 - **Removing it** asks first: "Remove Authentik?", how many are
   unlinked, that setting it up again links nobody back, and, in bold,
   who can't sign in without it, by the same rule as while it's off;
-  **Remove Authentik** in `danger`.
+  **Remove Authentik** in filled danger.
 - **An account's page** in Settings → Users: Signing in's facts add
   Authentik ("Linked as priya") and Tailscale ("Linked to
   priya@example.com") when each is on; with no password, the Password
@@ -6242,7 +6242,7 @@ website's away-from-home guide. Three sections:
     with a domain"); **Copy the address** (to the clipboard) and
     a quiet **Change how it's reached…**, which opens the choices and the
     field in place; then, past a rule, the On this network row. Nothing
-    lists what the local address lacks. Choosing Home only from there asks first, `danger`:
+    lists what the local address lacks. Choosing Home only from there asks first, filled danger:
     "Stop watching away from home?", the address stopping for everyone,
     at home too, and what was made at it staying behind. Saving another
     name asks the same way ("Move Bosh from bosh.example.com to

@@ -414,7 +414,7 @@ function HandOver({ profile }: { profile: Profile }) {
             ) : (
               hand.error && !wrong && !wrongCode && <Problem error={asError(hand.error)} />
             )}
-            <DialogFoot cancel={t("cancel")} waits={hand.isPending}>
+            <DialogFoot cancel={t("cancel")} waits={hand.isPending || step.busy}>
               <Button type="submit" kind="danger-fill" busy={hand.isPending && t("hand.handing")}>
                 {t("hand.confirm")}
               </Button>

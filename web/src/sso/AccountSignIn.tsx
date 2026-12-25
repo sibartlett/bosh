@@ -337,7 +337,7 @@ function AskAgain(props: {
           ) : (
             <Problem error={asError(go.error)} />
           ))}
-        <DialogFoot cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")} waits={go.isPending}>
           <Button
             type="submit"
             kind="primary"

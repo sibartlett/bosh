@@ -12,7 +12,16 @@
 // confirms with one of them, under the `or` rule, where passkeys work; a
 // passkey takes no password.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type Ref,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
@@ -74,6 +83,7 @@ export function ConfirmAdmin() {
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
   const ended = useRef(new AbortController());
@@ -122,6 +132,10 @@ export function ConfirmAdmin() {
 
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
+  // The only way, the provider has the focus the password would: Cancel is before it.
+  useEffect(() => {
+    if (open && onlyProvider) again.current?.focus();
+  }, [open, onlyProvider]);
   // Closed (confirmed or not), what the provider answered last and how it confirmed go with it.
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -330,7 +344,7 @@ export function ConfirmAdmin() {
                 {answered.more}
               </Notice>
             )}
-            <ThroughProvider way={viaProvider} only />
+            <ThroughProvider way={viaProvider} only={again} />
           </>
         ) : (
           <>
@@ -414,8 +428,8 @@ export function ConfirmAdmin() {
   );
 }
 
-/** Sign in again with the provider: primary when it's the only way, else under the password. */
-function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
+/** Sign in again with the provider: primary when it's the `only` way (its button's ref), else under the password. */
+function ThroughProvider({ way, only }: { way: Way; only?: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation("confirm");
   // Back to the page that asked, where the person does it again.
   const { pathname, search } = useLocation();
@@ -435,8 +449,7 @@ function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
     <Button
       kind={only ? "primary" : "secondary"}
       icon="enter"
-      // The only way, it takes the focus the password had.
-      autoFocus={only}
+      ref={only}
       busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
       onClick={() => go.mutate()}
     >

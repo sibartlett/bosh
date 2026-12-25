@@ -38,7 +38,8 @@ export function DialogFoot(props: {
   const remove = props.remove && (
     <Button
       kind="quiet-danger"
-      className={removeUnder ? "!basis-full justify-start px-0" : "mr-auto"}
+      className={removeUnder ? "!basis-full justify-start !px-0" : "mr-auto"}
+      disabled={dialog?.saving}
       onClick={props.remove.onClick}
     >
       {props.remove.label}
