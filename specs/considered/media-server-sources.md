@@ -74,7 +74,8 @@ Settled with the owner:
 - **Plex only for the household's own server, during a move** (decided
   2026-12-20), signed in as its owner on the local network; setup refuses
   one away from it (decided 2026-12-24). Friends' Plex shares are decided
-  after two hand checks, PLX-2 and PLX-3 ([Open questions](#open-questions)).
+  after two hand checks, PLX-2 and PLX-3 ([Open questions](#open-questions));
+  the household's own Plex doesn't wait for them (decided 2026-12-25).
 - **Movies and shows first** (decided 2026-12-20). Music and audiobooks
   come once those work, since they bring their own matching (MusicBrainz).
   Plex exempts music from its remote pass only in its own Plexamp, so that
@@ -781,12 +782,12 @@ After phase 2, in this order, each its own pull request:
 4. **Emby**, as the dialect, once checked against a real Emby (EMB-1 in
    [Testing](#testing)). Little code once Jellyfin works; built when
    someone asks for it.
-5. **Plex**, for the household's own server during a move, once PLX-2
-   passes and PLX-3 has said what remote playback needs: a backend of its
+5. **Plex**, for the household's own server during a move: a backend of its
    own (the `plex` integration), reusing moving in's Plex client and sign-in
    ([moving-in.md](../moving-in.md#the-steps)). Friends' shares are most of
    what people ask of Plex, and the most at risk from Plex's own rules
-   ([Plex](#plex)), so they're [decided apart](#open-questions).
+   ([Plex](#plex)), so they're [decided apart](#open-questions), after PLX-2
+   and PLX-3.
 6. **Later options**: reading their watch state once, and writing plays
    back ([Watch state](#watch-state)); music and audiobook libraries;
    Pley's own API if it lets a server sign in.
@@ -816,9 +817,9 @@ Pley needs no step of its own: step 1 covers it.
   conversion and falling back; the household's own Plex on the local
   network, and Plex shared from another account if friends' shares are
   supported.
-- **PLX-2 and PLX-3** decide whether Plex is worth building, and the
-  owner decides on friends' shares from their results, so they're run
-  before the backend is built: in
+- **PLX-2 and PLX-3** come before friends' Plex shares only: the owner
+  decides on those from their results. Reading the household's own Plex
+  doesn't wait for them. They're in
   [hand-checks.md](../hand-checks.md#outside-services).
 - **EMB-1** (before Emby is built): a real Emby, free and with Premiere,
   signed in as an ordinary user; the original read by ranges with and
