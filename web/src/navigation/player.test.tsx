@@ -18,7 +18,7 @@ test("focus from nowhere goes to Play, or the cast button on a device's remote",
   showPlayerControls(true);
   expect(focused()).toBe("Play");
   cleanup();
-  player(<button className="lv-castbtn">Playing on Den</button>, true);
+  player(<button className="p-castbtn">Playing on Den</button>, true);
   showPlayerControls(true);
   expect(focused()).toBe("Playing on Den");
   cleanup();
@@ -37,7 +37,7 @@ test("focus from nowhere goes to what a card over the player asks first", () => 
   player(
     <>
       {play(true)}
-      <button className="lv-castbtn">Playing on Den</button>
+      <button className="p-castbtn">Playing on Den</button>
       <div className="p-card">
         <div className="p-card-actions">
           <button className="p-action">Try again</button>

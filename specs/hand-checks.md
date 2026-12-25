@@ -997,6 +997,25 @@ Against the Synology unless the results say otherwise.
 - Covers: [web.md: Back with a dialog
   open](web.md#back-with-a-dialog-open).
 
+**CLI-30 · A movie moved from the player to a TV**
+- Set up: a Chromecast or Google TV and an Apple TV on the server's network;
+  a movie with two soundtracks and subtitles, and one the browser needs
+  converted.
+- Do: play the movie in a browser on a computer, choose the second soundtrack
+  and subtitles, add a title to the queue and seek to the middle. Use the
+  player's cast button to move it to the Chromecast. Play it here again and
+  move it to the Apple TV, once with full screen on and once with picture in
+  picture. With one video conversion allowed (Settings → Playback), move the
+  converted movie. Turn the TV off at the wall and move a movie to it.
+- Pass: it pauses here and goes on from the same place on the device, with the
+  soundtrack, subtitles and queue chosen; then the player closes to the page
+  it was opened from. The converted movie moves too, with one conversion in
+  Activity at a time. For the TV that's off, the movie plays on here and the
+  player says why within 3 minutes.
+- Covers: [web.md: Casting and remote
+  control](web.md#casting-and-remote-control),
+  [casting.md: Casting a title](casting.md#casting-a-title).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**

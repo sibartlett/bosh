@@ -36,6 +36,8 @@ export interface LiveCasting {
   queued(queue: Schema["QueueInfo"]): void;
   /** Casts the channel to `device`; the channels on the devices it moves from stop. */
   start(device: string, channelId: string, movesFrom?: string[]): Schema["ChannelCastStarted"] | undefined;
+  /** Casts a title to its `device`, as the remote's Play does; a title that isn't there is refused as it is. */
+  cast(body: Schema["CastBody"]): Promise<Schema["CastStarted"] | undefined>;
   step(device: string, direction: Schema["StepDirection"]): Schema["ChannelCastStarted"] | undefined;
   clear(): void;
 }
@@ -165,6 +167,15 @@ export function startDevices(assets: Assets): LiveCasting {
         queue: null,
       });
       return started;
+    },
+    async cast({ device, ...title }) {
+      const target = findTarget(device);
+      if (!target) return;
+      await commandHandler(target.id, { type: "play", ...title });
+      const { queue } = findTarget(target.id)!;
+      return queue
+        ? { session: queue.session, device: target.device ?? target.id, method: "direct", subtitles_left_out: false }
+        : undefined;
     },
     step(device, direction) {
       const target = findTarget(device);

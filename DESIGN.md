@@ -2364,8 +2364,27 @@ and a Plex library's folder when moving in (`web/src/ui/FolderPicker.tsx`).
 
 All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`) around the picture, as on any screen that shows a film:
 
-- **Top**: back to the small player, the title (and "S5 E4 · Title"),
-  keyboard help, close.
+- **Top**: back to the small player, the title (and "S5 E4 · Title"), the
+  cast button, keyboard help, close.
+- **The cast button** ("Watch on another device") is between the title and
+  Keyboard shortcuts, at every size, as in the live player: the bottom bar has no room for
+  it on a phone. It shows while the title plays here and there's a device to
+  move it to, so a download played offline has none. It opens the player's
+  panel under it (a sheet on phones), "Watch Tenet on"
+  (`#play/film-1538251548/resume/state-cast`): a hint ("It goes on from the
+  same place there, with the same audio and subtitles."), This browser,
+  checked, then each device with its kind and what plays there, in the cast
+  menu's order without the browsers under its More. Focus opens on the
+  checked row, and goes back to the button when the panel is closed.
+- **Moving to a device** (`state-cast-starting`): the picture pauses under a
+  starting card, "Starting Tenet on Kitchen TV", with the place it goes
+  on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to
+  the page behind it, which says where it plays. If it doesn't
+  (`state-cast-failed`), it plays on here and the player's notice says why
+  ("Can't play on Kitchen TV: …"). The small player has no cast button; a title moved
+  from it by the top bar's Casting says "Starting on Kitchen TV" under its
+  name, then why if the device didn't play it, read in full over as many
+  lines as it takes.
 - **Bottom**: the seek bar, a `role="slider"` with the time as its value
   text, chapter ticks, and a preview picture over the pointer or the
   thumb, with the intro marked on it as a range of fine
@@ -5510,8 +5529,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
   **Change**, which closes the dialog and opens Casting on the chosen
   device. A channel already playing on a device for this profile opens
   its remote instead: the dialog's button is "Open Kitchen TV's remote".
-- **The live player's cast button**, in the top bar between the title and
-  Keyboard shortcuts: "Watch on another device". It opens the player's
+- **The live player's cast button** is [the films' player's](#the-players-controls),
+  "Watch on another device". It opens the player's
   panel (a sheet on phones), "Watch Seven on": This browser first, then
   each device as a toggle with its kind and what plays there, the chosen
   one checked. Its hint says what the device can't do, once, before the
