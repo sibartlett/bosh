@@ -45,7 +45,8 @@ pub(crate) struct DownloadAskBody {
     /// A work, or a season's or a playlist's episodes: 1 to 100.
     works: Vec<Uuid>,
     /// The copy, for one work; left out, the one the server takes for the
-    /// size, among those with the `audio` asked for where any has it.
+    /// size, among those with the `audio` asked for where any has it, then
+    /// with the `subtitles`: as the work says (`downloads_for`).
     copy: Option<Uuid>,
     /// The size, from the ladder, never bigger than the copy; or
     /// `original`, the copy's video as it is, where it can be copied (else

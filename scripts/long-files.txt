@@ -14,7 +14,7 @@
 2066 crates/moving-in/src/care.rs
 4535 crates/moving-in/tests/it/plex.rs
 2533 crates/playback/src/decide.rs
-2764 crates/playback/src/downloads.rs
+2611 crates/playback/src/downloads.rs
 2548 crates/playback/src/queue.rs
 5022 crates/playback/src/sessions.rs
 3342 crates/playback/tests/it/play.rs
