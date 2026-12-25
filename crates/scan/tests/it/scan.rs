@@ -485,7 +485,7 @@ async fn so_many_files_missing_at_once_removes_none() {
     assert_eq!(works.len(), 31);
     assert!(works.contains(&"Kept (2002): 1/1".to_owned()), "what's there plays: {works:?}");
     assert!(works.contains(&"Film 0 (2001): 1/0".to_owned()), "held, it shows as missing");
-    let holding = s.catalog.location_facts(s.library).await.unwrap()[0].holding;
+    let holding = s.catalog.location_facts(s.library).await.unwrap()[0].holding();
     assert!(holding, "Settings shows the hold");
 
     // Most come back: the hold ends, and those still missing are hidden.
@@ -495,7 +495,7 @@ async fn so_many_files_missing_at_once_removes_none() {
     let scanned = s.scan().await;
     assert!(!scanned.holding, "{scanned:?}");
     let facts = &s.catalog.location_facts(s.library).await.unwrap()[0];
-    assert_eq!((facts.holding, facts.missing), (false, 0), "missing two days: removed");
+    assert_eq!((facts.holding(), facts.missing), (false, 0), "missing two days: removed");
     let works = s.works().await;
     assert_eq!(works.len(), 28, "{works:?}");
     assert!(!works.iter().any(|w| w.starts_with("Film 0 ")));

@@ -40999,6 +40999,8 @@
           "files",
           "missing",
           "holding",
+          "drive_away",
+          "holding_many",
           "watched",
           "walk_every_hours",
           "scanning"
@@ -41009,6 +41011,11 @@
             "format": "uuid",
             "description": "The connection whose files these are: this computer, for a folder."
           },
+          "drive_away": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of its missing files are held because the drive they're on,\nmounted inside it, is away."
+          },
           "files": {
             "type": "integer",
             "format": "int64",
@@ -41017,6 +41024,10 @@
           "holding": {
             "type": "boolean",
             "description": "Whether missing files are held: all of them when its last scan found\nso many gone, or those of a drive mounted inside it that's away. They\nshow as missing until they're back or forgotten (`/forget-missing`)."
+          },
+          "holding_many": {
+            "type": "boolean",
+            "description": "Whether others of them are held because so many went at once."
           },
           "id": {
             "type": "string",

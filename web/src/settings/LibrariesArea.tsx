@@ -442,13 +442,21 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
             </Button>
           }
         >
-          <p>{t("libraries.held.body")}</p>
+          <p>{whyHeld(folder)}</p>
         </Notice>
       )}
       {held.dialog}
       {offline.dialog}
     </li>
   );
+}
+
+/** Why a folder's missing files are kept: their drive is away, so many went at once, or some of each. */
+function whyHeld({ missing, drive_away: away, holding_many: many }: Folder): string {
+  if (!away) return translate("settings:libraries.held.body");
+  if (away >= missing) return translate("settings:libraries.held.drive", { count: away });
+  const some = translate("settings:libraries.held.someDrive", { count: away, shown: count(away) });
+  return many ? `${some} ${translate("settings:libraries.held.others")}` : some;
 }
 
 /**

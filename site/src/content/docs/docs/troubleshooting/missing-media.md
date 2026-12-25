@@ -59,8 +59,10 @@ copies and leaves the files on disk untouched.
 
 When many files went missing from one folder, or a drive inside it is
 disconnected, **Settings → Libraries** shows how many files are missing on
-that folder's row. Choose **Forget files…** there
-to forget only the missing files. The folder's other files stay.
+that folder's row and why Bosh is keeping them. If Bosh
+can't find their drive, reconnect it. If you emptied or replaced the
+drive, or the files are gone for good, choose **Forget files…** there to
+forget only the missing files. The folder's other files stay.
 
 If a request is stuck at **Adding to**, [check where Radarr or Sonarr
 put the file](/docs/managing-your-server/connect-radarr-and-sonarr/#make-sure-arrivals-are-found).

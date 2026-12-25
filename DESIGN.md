@@ -6839,7 +6839,11 @@ What the mockup uses, and the rules for the client:
   library…"). A folder whose missing files
   Bosh is keeping, as so many went at once, says "120 files missing." on
   its row in Settings → Libraries, with Forget files…, asking "Forget the
-  120 missing files in Movies?".
+  120 missing files in Movies?". When their drive is away it says that
+  instead ("They're on a drive Bosh can't find. Bosh is keeping them until
+  the drive is back."), and how many where only some are on it ("40 of
+  them are on a drive Bosh can't find…"). It never says the drive is
+  disconnected: one that was emptied or replaced counts as away too.
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
 - **The limits editor in three tabs** (Sees, Can do, Profile), each line
