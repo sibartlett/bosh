@@ -2634,6 +2634,7 @@ Downloads**, its states by `?dl=…`).
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
   | Failed | warning, `danger` | Download failed |
+  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices) |
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
@@ -2642,7 +2643,8 @@ Downloads**, its states by `?dl=…`).
   device's ("On Mac", "Queued for iPad"), or how many: **On 2 devices**
   (phone with a check, `primary-strong`) once each is there, **For 2
   devices** (phone) while any is still coming. A failed one is said only
-  where there's nothing else.
+  where there's nothing else, and one removed only where none failed
+  either.
 - **A device's name in the words** is its short name alone ("On Mac"),
   never the long name nor what tells two of one name apart ("2nd, opened
   33 minutes ago"): the menu says which. Where the quiet actions share one
@@ -2651,7 +2653,9 @@ Downloads**, its states by `?dl=…`).
   others would be, and never runs over My List or Rate.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
-  (`?dl=menu#title/film-1538251548`):
+  (`?dl=menu#title/film-1538251548`). Opened before it's known which
+  devices the title is on, it holds that heading, focused, over three
+  skeleton rows (`?dl=loading`), then the list or the chooser:
   - **Size**: the ladder's four (1080p, 720p, 540p, 360p; never bigger
     than the copy) as radio rows, each with its size estimated from its
     bitrate and the length, tabular, at the end. The one suggested for
@@ -2713,7 +2717,9 @@ Downloads**, its states by `?dl=…`).
     is redrawn with what's left, the first chosen (or Nowhere from
     here's words, and "Nothing was queued." alone, when nothing is).
   - **Audio** and **Subtitles**, side by side, the profile's usual
-    choices chosen. Subtitles shows those the download will have, which
+    choices chosen. Audio lists every language of the copies that asking
+    for would get, once each; the sizes and Subtitles follow the copy the
+    audio picked takes. Subtitles shows those the download will have, which
     can change with the audio picked, and Off turns them off. Those with
     no language named read "Unknown", and forced ones say so, as in the
     player ("English · Forced").
@@ -2741,7 +2747,8 @@ Downloads**, its states by `?dl=…`).
     42% · about 12 min · 1080p", "Ready · it comes when Bosh opens there ·
     720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
     `danger`, behind the alert icon. A thin bar under the row where it
-    moves.
+    moves. One removed says "Removed · it goes when Bosh opens there" until
+    it does, with no actions (`?dl=removed`).
   - **How long converting has left**, wherever its percentage has a line
     of its own (here, both Downloads tabs, Activity's queue): "about 12
     min", "under a minute" below one, "about 2 hr" from 90 minutes, and
@@ -2779,7 +2786,8 @@ Downloads**, its states by `?dl=…`).
   in the menu's place, its For limited to the devices the profile may
   download to that don't have the work or have it on the way (a failed
   one's device is left out too: it has Try again). Where no such device
-  is left, the button isn't there. Permissions are as for Download: this
+  is left, the button isn't there; where the work is only to be removed
+  from devices, it says **Download**. Permissions are as for Download: this
   device only where it keeps the profile's downloads, others only with
   sending on. Opened from here the chooser has **Back**, a round icon
   button before its title (36px, 44px to a finger): it, Escape and a TV's
@@ -2798,7 +2806,7 @@ Downloads**, its states by `?dl=…`).
   and check once all are; on several, "On 2 devices" (the phone and
   check) only once each has all of it, else "For 2 devices" (the phone).
   Where every one asked for failed, "Download failed" with the alert icon,
-  as a title's.
+  and where all are only to be removed, "Removed from iPad", as a title's.
   Its menu is a row for each device's share, this device's first, as a
   title's, titled the same way ("Season 5 · on 2 devices" only once each
   has all of it, else "… for 2 devices"): "3 of 6 episodes downloaded ·
@@ -3042,6 +3050,7 @@ or iPad), so each device's line says so.
   12 min" and "Downloading 35%" with the thin bar,
   "Ready · it comes when Bosh opens there", "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
+  "Removed · it goes when Bosh opens there" (with nothing at its end),
   a failure's reason in `danger` behind the alert icon. Episodes name
   their show. × at the end cancels one under
   way or clears one failed ("Clear Heat"); the trash can removes one that's there (the

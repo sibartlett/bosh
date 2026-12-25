@@ -332,6 +332,7 @@ export function catalog(
         backdrop: backdrops.get(first) ?? frameOf(first),
         copies: [],
         downloads: [],
+        downloads_for: [],
         formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes(id) === inShow(id).length,
       };
@@ -354,6 +355,8 @@ export function catalog(
         duration_ms: film.duration,
         copies: common.available ? [film.copy] : [],
         downloads: common.available ? downloadSizes(film.copy) : [],
+        // Each has one copy, so any language takes it.
+        downloads_for: [],
         formats: film.formats,
         show: film.episode,
       }

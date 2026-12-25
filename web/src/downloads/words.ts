@@ -133,6 +133,14 @@ export function wordsOf(
             pct: null,
             line: t("downloads:line.on", { device: long, quality: sizeWords(d.size) }),
           };
+    case "removing":
+      return {
+        icon: "device",
+        ring: null,
+        label: t("downloads:state.removedFrom", { device: short }),
+        pct: null,
+        line: t("downloads:other.removedThere"),
+      };
     case "failed":
       return {
         icon: "alert",
@@ -162,6 +170,8 @@ export function elsewhereWords(s: Seen): string {
       return t("downloads:there.cleared");
     case "on_device":
       return t("downloads:there.here", { quality: sizeWords(d.size), size: size(d.bytes ?? 0) });
+    case "removing":
+      return t("downloads:other.removedThere");
     case "failed":
       return whyFailed(d);
   }

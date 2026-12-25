@@ -6,7 +6,7 @@
 import { api, call, Failure } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
-import { languageCode } from "../names";
+import { languageCode, languageName } from "../names";
 import { deviceId } from "../profile";
 import { qualityName } from "../quality";
 import { cantKeep, deviceName } from "./device";
@@ -128,12 +128,26 @@ export function sizeWords(size: Size, picture?: string | null): string {
   return picture ? `${qualityName("original")} · ${picture}` : qualityName("original");
 }
 
-/** `language` as one of a copy's `tracks` names it: that very one, else another of its language ("eng" for "en"); null with none in it. */
+/** `language` as one of a copy's `tracks` names it: that very one, else one of its name ("eng" for "en"), else another of its language; null with none in it. */
 export function spokenAs(language: string, tracks: { language?: string | null }[]): string | null {
   const track =
     tracks.find((track) => track.language === language) ??
+    tracks.find((track) => track.language && languageName(track.language) === languageName(language)) ??
     tracks.find((track) => track.language && languageCode(track.language) === languageCode(language));
   return track?.language ?? null;
+}
+
+type Offers = Pick<components["schemas"]["WorkDetail"], "downloads" | "downloads_for">;
+
+/**
+ * The sizes a work's download can be made at in the languages asked for
+ * (null or "" for none), each with the copy it takes, as the server says:
+ * what it lists for the two, else for the audio alone, else for none.
+ */
+export function sizesIn(work: Offers, audio: string | null, subtitles: string | null): Offers["downloads"] {
+  const heard = work.downloads_for.filter((x) => (x.audio ?? null) === audio);
+  const both = subtitles ? heard.find((x) => x.subtitles.includes(subtitles)) : undefined;
+  return (both ?? heard.find((x) => !x.subtitles.length))?.downloads ?? work.downloads;
 }
 
 /** A copy as a download takes it: the subtitles it can have, and whether they're burned in, as the server says. */
@@ -228,7 +242,8 @@ export function screenHere(): number {
 export const forHere = (d: Download, device = deviceId()) => d.device === device;
 
 /** How a download shows, as this device knows it. */
-export type Shown = "queued" | "converting" | "ready" | "waiting" | "collecting" | "room" | "on_device" | "failed";
+export type Shown =
+  "queued" | "converting" | "ready" | "waiting" | "collecting" | "room" | "on_device" | "removing" | "failed";
 
 /** Whose a download is, when it's another profile's (shown to one that manages). */
 export interface Owner {
@@ -256,7 +271,8 @@ export interface Seen {
  * A download's state as this device sees it. `ready` is a file ready on
  * the server: for this device, waiting its turn to come in; for another,
  * waiting for that device to open Bosh. `waiting` is one whose file was
- * cleared before its device came for it.
+ * cleared before its device came for it. `removing` is one another device
+ * is to remove, as it next opens Bosh; this one does so as it hears.
  */
 export function seen(d: Download, here: Here, owner: Owner | null = null, device = deviceId()): Seen {
   const mine = forHere(d, device);
@@ -272,7 +288,7 @@ export function seen(d: Download, here: Here, owner: Owner | null = null, device
       shown: "collecting",
       pct: kept ? Math.floor((kept.have / Math.max(1, kept.chunks.length)) * 100) : 0,
     };
-  if (d.state === "on_device") return { ...base, shown: "on_device" };
+  if (d.state === "on_device") return { ...base, shown: d.removing && !mine ? "removing" : "on_device" };
   if (d.state === "collecting" && !mine)
     return {
       ...base,

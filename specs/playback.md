@@ -1636,11 +1636,19 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   commentary in the language isn't having it, and any region's counts.
   With no copy that has it, it's the usual copy and the usual audio. So
   each episode of a season comes in the audio picked where one of its
-  copies has it. The profile's own languages, with no audio asked for,
-  change no copy, nor do subtitles. A work says all of this before it's
-  asked for: `downloads` lists the sizes it can be made at, each with the
-  copy it takes and its bitrate, picture and sound (stereo AAC's 192
-  kbit/s) together; and each copy lists the languages a download of it
+  copies has it. Among those, one with the subtitles asked for comes
+  first (decided by the owner, #492), in the same order and also where
+  it's too small for the size, one of their very region or script before
+  another. They never change the audio: with none asked for, only copies
+  that sound as the usual one does are taken for them. With no copy that
+  has them, the download comes without any. Pictures count as text does. The profile's
+  own languages, with nothing asked for, change no copy. A work says all
+  of this before it's asked for: `downloads` lists the sizes it can be
+  made at, each with the copy it takes and its bitrate, picture and sound
+  (stereo AAC's 192 kbit/s) together, with no languages asked for;
+  `downloads_for` lists them for each audio language and subtitles that
+  take other copies or sizes (what isn't listed is as for that audio
+  alone, else as `downloads`); and each copy lists the languages a download of it
   can have subtitles in, with whether they'd be burned in
   (`download_subtitles`), and the subtitles it has when none are asked
   for (`download_usual`): their language, null where the file names
