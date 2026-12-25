@@ -744,15 +744,16 @@ impl MovingIn {
             if self.wizard.is_some() {
                 let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
                 // Taken by a move with no sign-in it can go on with. One it
-                // has gives way only to the owner's, or, nobody knowing whose
-                // the server is, to a newer one, and only if no other tab gave
-                // it that one since this window opened. Plex may have gone
-                // away meanwhile: this one is needed once it's back.
+                // has gives way to the owner's, and, nobody knowing whose
+                // either is, to a newer one; a sign-in as good that another
+                // tab gave it since this window opened stays. Plex may have
+                // gone away meanwhile: this one is needed once it's back.
                 let owns = self.session().owns(&run.server_id);
                 let needed = {
                     let job = self.job_session();
-                    let better = owns == Some(true) || (owns.is_none() && job.owns(&run.server_id).is_none());
-                    !job.serves(&run) || (better && job.signed_in_at == waiting.signed_in_at)
+                    let known = job.owns(&run.server_id);
+                    let newer = job.signed_in_at == waiting.signed_in_at;
+                    !job.serves(&run) || (owns == Some(true) && known.is_none()) || (owns == known && newer)
                 };
                 if !needed || !matches!(run.progress.waiting.as_deref(), Some(SIGN_IN | "plex")) {
                     return Ok(());

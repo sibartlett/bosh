@@ -162,8 +162,9 @@ function Overview() {
     );
   }
   const state = move.data!;
-  // Signed in, and the move carries on: said while that's so. An account that doesn't own its server doesn't resume it.
-  const carriesOn = underWay(state.state) && state.signed_in && !state.wrong_account;
+  // Signed in, and the move carries on: said while that's so. An account that doesn't own its server
+  // doesn't resume it, nor does a sign-in Plex refused.
+  const carriesOn = underWay(state.state) && state.state !== "needs_sign_in" && state.signed_in && !state.wrong_account;
   const flashed =
     flash &&
     carriesOn &&

@@ -398,19 +398,24 @@ async fn a_refused_sign_in_gives_way_though_the_server_went_away() {
 }
 
 /// plex.tv not saying whose either is, a newer sign-in is taken: the one
-/// before may not be the owner's.
+/// before may not be the owner's. One known to be the owner's is taken
+/// though its window opened before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn nobody_knowing_whose_the_server_is_the_newer_sign_in_is_taken() {
+async fn a_sign_in_nobody_knows_the_owner_of_gives_way() {
     let fake = FakePlex::start().await;
     let s = waiting_for_a_sign_in(&fake).await;
     s.jobs.pause(moving_in::MOVE, None).await.unwrap();
     fake.set_lists_down(true);
-    let [others, owners] = [1, 2].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    let [others, owners, early] = [1, 2, 3].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    early.start_sign_in().await.unwrap();
     others.sign_in_with_token(s.account, "tv-2", None).await.unwrap();
     s.clock.advance(Duration::from_secs(1));
     owners.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
     assert!(!others.sign_in_state().await.unwrap().signed_in, "the move has the newer one");
     fake.set_lists_down(false);
+    fake.allow();
+    assert!(early.sign_in_state().await.unwrap().signed_in);
+    assert!(!owners.sign_in_state().await.unwrap().signed_in, "the move has the one known to be the owner's");
     fake.set_down(false);
     s.jobs.resume(moving_in::MOVE).await.unwrap();
     assert!(!s.until(MoveStateName::Finished).await.wrong_account);
