@@ -1273,7 +1273,7 @@
       art.uploaded[kind] = kind === "poster" ? "tide.jpg" : "north.jpg";
       art.now[kind] = art.uploaded[kind];
       redrawArt(`input[name='cl-art-${kind}'][value='${art.now[kind]}']`);
-      A.say("Added. It’s chosen; Save to use it.");
+      A.say(`Added. It’s chosen; ${art.inEditor ? "press Use these" : "Save"} to use it.`);
     }
   });
   document.addEventListener("click", (e) => {
@@ -1344,7 +1344,7 @@
     art.linked[kind] = linkPicture[kind];
     art.now[kind] = linkPicture[kind];
     redrawArt(`[data-cl-art-link='${kind}']`);
-    A.say("Fetched. It’s chosen; Save to use it.");
+    A.say(`Fetched. It’s chosen; ${art.inEditor ? "press Use these" : "Save"} to use it.`);
   });
 
   /* ---------- The top of a collection's, a playlist's and a box set's page ---------- */
