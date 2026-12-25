@@ -1171,8 +1171,20 @@ test.each([
     "Waiting for a copy · Every season, with specials · Requested by you",
   ],
   // The tab names the season already.
-  ["that season's alone", 2, { episodes: "seasons", seasons: [2] }, me, "Waiting for a copy · Requested by you"],
-  ["the specials' alone", 0, { episodes: "seasons", seasons: [0] }, me, "Waiting for a copy · Requested by you"],
+  [
+    "that season's alone",
+    2,
+    { episodes: "seasons", seasons: [2], seasons_waiting: true },
+    me,
+    "Waiting for a copy · Requested by you",
+  ],
+  [
+    "the specials' alone, only those to come missing",
+    0,
+    { episodes: "seasons", seasons: [0], seasons_waiting: false },
+    me,
+    "As each one airs · Requested by you",
+  ],
 ])("a season's tab says what its request covers beyond it: %s", async (_, number, asked, who, line) => {
   signedIn(
     {

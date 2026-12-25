@@ -2150,10 +2150,11 @@ version 1.
     episodes, which never finishes; it shows its state as the others do
     (Requested, "As each one airs", or "Waiting for a copy" while a season
     asked for besides has something out that isn't here, On its way for an
-    episode). Failed,
-    it's in couldn't get with the rest. Every group is newest first
-    (ready to watch by when each arrived, the rest by when asked, a
-    request asked again counting as new) and shows every request.
+    episode). A request for seasons alone says the same: "Waiting for a
+    copy", then "As each one airs" once only episodes still to air are
+    missing. Failed, it's in couldn't get with the rest. Every group is
+    newest first (ready to watch by when each arrived, the rest by when
+    asked, a request asked again counting as new) and shows every request.
   - A **watched** request leaves Yours (the row and All requests): a
     film once the profile it's Yours for has watched it, seasons once
     it has watched every episode it asked for. The request itself stays
