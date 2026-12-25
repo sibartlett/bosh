@@ -385,6 +385,8 @@ function Prove(props: {
   };
   const usePasskey = async () => {
     if (prove.isPending || step.busy || missing(false)) return;
+    // What went wrong before isn't this try's.
+    if (wait === null) prove.reset();
     const passkey = await step.ask();
     if (passkey) prove.mutate({ password, passkey });
   };
@@ -539,6 +541,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       return toError();
     }
     setProblem(undefined);
+    turnOn.reset();
     setSaid(null);
     setWaiting(true);
     try {

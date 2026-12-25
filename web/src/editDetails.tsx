@@ -108,7 +108,7 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
       setErrors({ title: from ? t("edit.needsTitleFrom", { provider: from }) : t("edit.needsTitle") });
       return toError();
     }
-    save.reset();
+    setErrors({});
     save.mutate(changes);
   };
   const type = (field: string, text: string) => {

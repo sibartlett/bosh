@@ -543,6 +543,29 @@ describe("the password before a passkey takes focus when it's missing or refused
   });
 });
 
+test("a passkey asked for again doesn't say what was refused the time before", async () => {
+  authenticator();
+  const challenges = held();
+  accountServer({}, [macBook], {
+    "POST /api/v1/account/passkeys/challenge": challenges.route,
+    "POST /api/v1/account/two-step/passkeys": () => wrongPassword,
+  });
+  const { client } = start("/account/sign-in");
+  await press("Turn on…");
+  await userEvent.click(await screen.findByRole("radio", { name: /^Your passkeys/ }));
+  await press("Continue");
+  const dialog = await screen.findByRole("dialog", { name: "Use your passkeys?" });
+  await type("Your password", "not this one");
+  await press("Continue", dialog);
+  await challenges.answer({ status: 200, body: challenge });
+  await settled(client);
+  expect(await within(dialog).findByText("That isn't your password.")).toBeTruthy();
+  await press("Continue", dialog);
+  await challenges.sent();
+  expect(within(dialog).queryByText("That isn't your password.")).toBeNull();
+  await challenges.answer({ status: 200, body: challenge });
+});
+
 test("a passkey used after a wrong code says why it failed, and the code isn't blamed again", async () => {
   authenticator();
   const it = held();

@@ -16,7 +16,7 @@ import { api, call, Failure, type Me } from "../api";
 import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
-import { Button, buttonClass, Icon, Notice, useErrorFocus, useUntil } from "../ui";
+import { Button, buttonClass, Icon, Notice, useErrorFocus, useStayed, useUntil } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, type Asked } from "./data";
 import { usePasskeysWhere } from "../passkeys/data";
@@ -62,6 +62,7 @@ export function SecondStep(props: {
   );
   const failure = take.error instanceof Failure ? take.error : null;
   const [form, toError] = useErrorFocus(take);
+  const stayed = useStayed(take.isPending);
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 401) return props.onGone(failure.message);
@@ -83,7 +84,7 @@ export function SecondStep(props: {
     const wrong = codeProblem(failure, recovery) ?? (failure.status === 422 ? failure.message : undefined);
     setProblem(wrong);
     // Anything else is said once, above the form, and the code is typed again.
-    if (!wrong) field.current?.focus();
+    if (!wrong && stayed()) field.current?.focus();
     // Once for each answer.
   }, [failure]);
   useUntil(lock?.until ?? null, () => {

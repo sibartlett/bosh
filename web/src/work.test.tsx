@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { describedAs, focused, held, press, refused } from "./forms/testing";
+import { broken, describedAs, focused, held, press, refused } from "./forms/testing";
 import { forgetReads } from "./player/ahead";
 import { setTvMode, startTv, stopTv } from "./shell/tv";
 import {
@@ -987,6 +987,13 @@ test("Edit details takes focus to a refused field with its reason, whenever a fr
   await settled(client);
   expect(title.getAttribute("aria-invalid")).toBe("true");
   expect(focused()).toBe(genres);
+  // Failed for something else, the title isn't blamed again.
+  await press("Save", dialog);
+  await it.answer(broken);
+  await settled(client);
+  expect(within(dialog).getByText("Something went wrong.")).toBeTruthy();
+  expect(title.getAttribute("aria-invalid")).toBeNull();
+  expect(focused()).toBe(within(dialog).getByRole("button", { name: "Save" }));
 });
 
 test("backing out of a changed Edit details asks first, on every way out; unchanged, it closes at once", async () => {

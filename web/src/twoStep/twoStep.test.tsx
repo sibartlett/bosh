@@ -614,5 +614,8 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     expect(screen.getByText("Something went wrong.")).toBeTruthy();
     expect(focused()).toBe(code);
     expect(code.getAttribute("aria-invalid")).toBeNull();
+    await type("Code from your app", "111111");
+    await send(it, client, ["Continue", broken], other);
+    expect(focused()).toBe(other);
   });
 });
