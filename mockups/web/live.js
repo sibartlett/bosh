@@ -3127,7 +3127,7 @@
     if (s === "cast-taken-back")
       return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>The channel’s provider needed the connection</h2><p>${d} stopped. ${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-change-failed")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>Nine didn’t start on ${d}</h2><p>${esc(c.name)} stopped on ${d}: its connection went to Nine, which didn’t start, so the device was stopped.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon("cast")}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>Nine didn’t start on ${d}</h2><p>${esc(c.name)} stopped on ${d} to make way for Nine, which didn’t start.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon("cast")}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-offline")
       return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} went off air</h2><p>${d} stopped, as none of ${esc(possessive(c.name, "’"))} feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     return `<div class="p-card" role="alert">${icon("cast", "lv-card-icon")}<h2>${d} stopped playing</h2><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon("cast")}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
@@ -3411,7 +3411,7 @@
     if (s === "switching")
       return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h2>Switching to another feed…</h2><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
     if (s === "offline")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} isn’t on air right now</h2><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} isn’t on air right now</h2><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p>${LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}<div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel${LP.cast !== null ? ` on ${esc(devName(LP.cast))}` : ""}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-over")
       return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>Simon took over this connection</h2><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven${staySuffix()}">${icon("play")}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-back")
@@ -4264,6 +4264,7 @@
     <a href="#live/watch/seven/on-1">The player as Kitchen TV’s remote</a>
     <a href="#live/watch/seven/on-0">The remote for an Apple TV (no volume)</a>
     <a href="#live/watch/public/on-1/state-cast-changing">Channel up: starting 13.1 Public 13</a>
+    <a href="#live/watch/racing/on-1">Channel up to one that’s off air</a>
     <a href="#live/watch/seven/on-1/state-cast-stop-failed">Stop or Watch here that didn’t stop Kitchen TV</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-menu>The cast menu with a channel in Now playing</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0">The small player as the remote</a>

@@ -59,6 +59,8 @@ import "./livePlayer.css";
 const LIST_WITHIN_MS = 5000;
 /** How long a device gone quiet waits for a stop's reason before the remote closes. */
 const REASON_WITHIN_MS = 2000;
+/** How long a refused change of channel waits to be said: the device may have dropped its channel, whose stop says it. */
+const DROPPED_WITHIN_MS = 1000;
 /** The volume sent at most this often while the slider moves. */
 const VOLUME_EVERY_MS = 200;
 
@@ -68,15 +70,24 @@ const ignore = () => {};
 /** Why Stop didn't stop the device, for the remote of the channel it changed to all the same. */
 let untold: string | null = null;
 
+/** A channel up or down: from the one the device plays, or from one off air (`from`), whatever plays there. */
+interface Step {
+  direction: "next" | "previous";
+  from: string | null;
+}
+
 /** What the remote shows. */
 type Phase =
   | { kind: "listing" }
+  /** `name` null: another channel, not known by name. */
   | { kind: "starting"; name: string | null }
   | { kind: "playing" }
-  | { kind: "busy"; connections: Busy[]; channel: CastChannel | null; step: "next" | "previous" | null }
+  | { kind: "busy"; connections: Busy[]; channel: CastChannel | null; step: Step | null }
+  /** `channel` null: the remote's own. */
   | { kind: "offline"; channel: CastChannel | null }
   | { kind: "pairing" }
-  | { kind: "failed"; message: string }
+  /** `step`, what failed, with its channel's name where it's known; null: the remote's own channel. */
+  | { kind: "failed"; message: string; step: (Step & { name: string | null }) | null }
   | { kind: "stopped"; stopped: CastStopped };
 
 export default function CastRemote(props: {
@@ -149,8 +160,13 @@ export default function CastRemote(props: {
     retry: false,
   });
   const view = info.data?.channel;
+  // Those either side of the channel off air, on its card: Next channel goes on from it.
+  const offAir = phase.kind === "offline" ? phase.channel : null;
   const neighbors = useQuery({
-    ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? null),
+    ...neighborsQuery(
+      offAir?.id ?? channel,
+      offAir ? (offAir.number ?? null) : (view?.number ?? props.opened?.number ?? null),
+    ),
     retry: false,
   });
   const name = view?.name ?? props.opened?.name ?? told?.name ?? "";
@@ -242,7 +258,7 @@ export default function CastRemote(props: {
     let cancelled = false;
     // Watch here has just said why it stays, which is heard first.
     const whySaid = stayed && phaseRef.current.kind === "listing";
-    setPhase({ kind: "starting", name: label || null });
+    setPhase({ kind: "starting", name: label });
     const replaces = attempt.n === 0 ? (props.opened?.replaces ?? null) : null;
     const moving = attempt.n === 0 && !!(replaces || leaving.current.length);
     if (!whySaid)
@@ -265,7 +281,7 @@ export default function CastRemote(props: {
           setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: null });
           return;
         case "offline":
-          setPhase({ kind: "offline", channel: null });
+          setPhase({ kind: "offline", channel: answer.channel });
           return;
         case "pairing":
           if (!known.current.name) known.current = { ...known.current, name: answer.device };
@@ -275,7 +291,7 @@ export default function CastRemote(props: {
           latest.current.onClose();
           return;
         case "failed":
-          setPhase({ kind: "failed", message: answer.message });
+          setPhase({ kind: "failed", message: answer.message, step: null });
           return;
       }
     };
@@ -291,17 +307,28 @@ export default function CastRemote(props: {
     };
   }, [ready, attempt, stayed]);
 
+  /** A change of channel is under way, not answered yet. */
+  const stepping = useRef(false);
+  /** The device dropped its channel for that one, which didn't start: kept for the answer. */
+  const dropped = useRef<CastStopped | null>(null);
   // ---- Stopped from elsewhere, or moved on: the cast's event says why; the device's state says where ----
   useEffect(() => {
     const stopped = (event: Event) => {
       const detail = (event as CustomEvent<CastStopped>).detail;
       if (detail?.device !== on) return;
       if (phaseRef.current.kind !== "playing" && phaseRef.current.kind !== "starting") return;
+      // The channel this one takes the place of: its own answer says how it went.
+      if (detail.channel.id !== channel) return;
+      // So does the answer of a change of channel under way.
+      if (stepping.current && detail.reason === "change_failed") {
+        dropped.current = detail;
+        return;
+      }
       setPhase({ kind: "stopped", stopped: detail });
     };
     globalThis.addEventListener(CAST_STOPPED_EVENT, stopped);
     return () => globalThis.removeEventListener(CAST_STOPPED_EVENT, stopped);
-  }, [on]);
+  }, [on, channel]);
   // Over the window the shell's event stream is gone: the remote hears its stop itself.
   useCastStopsWhileAlone(!mini);
   const plays = target?.state.channel ?? null;
@@ -354,11 +381,31 @@ export default function CastRemote(props: {
     setPanel((open) => (open === "cast" ? null : open));
     setRecording(false);
   }, [carded]);
-  const step = (direction: "next" | "previous", takeOver: string | null = null) => {
-    if (phase.kind !== "playing" && phase.kind !== "busy") return;
+  /** A refused change of channel, said once the device is known to play its channel on. */
+  const refusal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(refusal.current), []);
+  /** The channel off air a card is about: channel up and down go on from it, not back onto it. */
+  const offAirNow =
+    phase.kind === "offline"
+      ? (phase.channel?.id ?? channel)
+      : phase.kind === "stopped" && phase.stopped.reason === "off_air"
+        ? phase.stopped.channel.id
+        : null;
+  const takeStep = (taking: Step, takeOver: string | null = null) => {
+    const { direction, from } = taking;
     setPanel(null);
-    const to = direction === "next" ? neighbors.data?.up : neighbors.data?.down;
+    clearTimeout(refusal.current);
+    // Those either side are of the remote's channel, or of the one off air on its card.
+    const beside = !from || from === (offAir?.id ?? channel) ? neighbors.data : null;
+    const to = (direction === "next" ? beside?.up : beside?.down) ?? null;
     setPhase({ kind: "starting", name: to ? channelLabel(to) : null });
+    // Its card, which had the focus, has gone.
+    if (from)
+      say(
+        to ? t("cast.said.starting", { name: channelLabel(to), device }) : t("cast.said.startingUnnamed", { device }),
+      );
+    stepping.current = true;
+    dropped.current = null;
     const show = (answer: Cast) => {
       // The remote closed meanwhile: the device's channel is the cast menu's to say.
       if (!mounted.current) return;
@@ -379,21 +426,40 @@ export default function CastRemote(props: {
             });
           return;
         case "busy":
-          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: direction });
+          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: taking });
           return;
         case "offline":
-          setPhase({ kind: "offline", channel: to ?? null });
+          setPhase({ kind: "offline", channel: answer.channel ?? to });
           return;
         case "stopped":
           latest.current.onClose();
           return;
-        default:
-          // The device stays on its channel.
-          setPhase({ kind: "playing" });
-          say(answer.kind === "failed" ? answer.message : t("cast.failedUnnamed", { device }));
+        default: {
+          const why = answer.kind === "failed" ? answer.message : t("cast.failedUnnamed", { device });
+          const there = currentRemote().targets.find((d) => d.id === on)?.state;
+          // One reason: that its channel stopped for this one says it all.
+          if (dropped.current) setPhase({ kind: "stopped", stopped: dropped.current });
+          // From a channel off air, nothing of the remote's may play there.
+          else if (from && (there?.channel?.id !== channel || there.playing === "idle"))
+            setPhase({ kind: "failed", message: why, step: { ...taking, name: to?.name ?? null } });
+          else {
+            // The device stays on its channel, or has just dropped it, which its stop is about to say.
+            setPhase({ kind: "playing" });
+            refusal.current = setTimeout(() => {
+              if (phaseRef.current.kind === "playing") tellWhy(why);
+            }, DROPPED_WITHIN_MS);
+          }
+        }
       }
     };
-    void stepChannel(on, direction, takeOver).then((answer) => heardCast(answer, () => show(answer)));
+    void stepChannel(on, direction, { from, takeOver }).then((answer) => {
+      stepping.current = false;
+      heardCast(answer, () => show(answer));
+    });
+  };
+  const step = (direction: "next" | "previous") => {
+    if (phase.kind !== "playing" && phase.kind !== "busy" && !offAirNow) return;
+    takeStep({ direction, from: offAirNow ?? (phase.kind === "busy" ? (phase.step?.from ?? null) : null) });
   };
   const playChannel = (
     to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined,
@@ -597,7 +663,7 @@ export default function CastRemote(props: {
   const progress = now.now ? progressAt(now.now, Date.now()) : null;
   const left = now.now ? minutesLeft(now.now, Date.now()) : 0;
   const starting = phase.kind === "starting" || phase.kind === "listing";
-  const startingName = phase.kind === "starting" ? (phase.name ?? label) : label;
+  const startingName = phase.kind === "starting" ? phase.name : label;
   const stopLabel = name ? t("cast.stopOn", { name, device }) : t("cast.stopOnUnnamed", { device });
   const forPill = t("cast.for", { device });
   const wasPill = t("cast.wasOn", { device });
@@ -613,10 +679,10 @@ export default function CastRemote(props: {
         device={device}
         pill={forPill}
         onTakeOver={(connection) =>
-          phase.step ? step(phase.step, connection) : setAttempt((a) => ({ n: a.n + 1, takeOver: connection }))
+          phase.step ? takeStep(phase.step, connection) : setAttempt((a) => ({ n: a.n + 1, takeOver: connection }))
         }
         onChoose={() => setPanel("guide")}
-        onRetry={() => (phase.step ? step(phase.step) : setAttempt((a) => ({ n: a.n + 1, takeOver: null })))}
+        onRetry={() => (phase.step ? takeStep(phase.step) : setAttempt((a) => ({ n: a.n + 1, takeOver: null })))}
       />
     );
   } else if (phase.kind === "offline")
@@ -625,22 +691,24 @@ export default function CastRemote(props: {
         name={phase.channel?.name ?? name}
         pill={forPill}
         nextLabel={t("cast.stopped.nextOn", { device })}
+        note={plays && !idle ? t("cast.busyKeeps", { device }) : null}
         onNext={() => step("next")}
         onGuide={props.onGuide}
       />
     );
-  else if (phase.kind === "failed")
+  else if (phase.kind === "failed") {
+    const failed = phase.step ? phase.step.name : name;
     overlay = (
       <FailedCard
-        name={name}
-        title={name ? t("cast.failed", { device, name }) : t("cast.failedUnnamed", { device })}
+        name={failed ?? ""}
+        title={failed ? t("cast.failed", { device, name: failed }) : t("cast.failedUnnamed", { device })}
         message={phase.message}
         pill={forPill}
-        onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+        onRetry={() => (phase.step ? takeStep(phase.step) : setAttempt((a) => ({ n: a.n + 1, takeOver: null })))}
         onGuide={props.onGuide}
       />
     );
-  else if (phase.kind === "stopped")
+  } else if (phase.kind === "stopped")
     overlay = (
       <StoppedCard
         stopped={phase.stopped}
@@ -648,12 +716,7 @@ export default function CastRemote(props: {
         pill={wasPill}
         onChoose={() => setPanel("guide")}
         onGuide={props.onGuide}
-        onNext={() => {
-          // The device stopped: the next channel is cast afresh.
-          const up = neighbors.data?.up;
-          if (up) playChannel(up);
-          else props.onGuide();
-        }}
+        onNext={() => step("next")}
         onAgain={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
         onHere={props.onHere}
       />
@@ -750,7 +813,11 @@ export default function CastRemote(props: {
                 <PIcon name="cast" className="lv-onair-icon" />
               )}
               <p className="lv-onair-kicker">
-                {starting ? t("cast.startingOn", { name: startingName }) : t("cast.playingOn")}
+                {!starting
+                  ? t("cast.playingOn")
+                  : startingName === null
+                    ? t("cast.startingOnUnnamed")
+                    : t("cast.startingOn", { name: startingName })}
               </p>
               <p className="lv-onair-device">{device}</p>
               <p className="lv-onair-kind">{known.current.kind}</p>
@@ -1056,18 +1123,20 @@ function StoppedCard(props: {
         </Card>
       );
     case "change_failed": {
-      const to = stopped.changed_to ?? t("cast.stopped.anotherChannel");
+      const to = stopped.changed_to;
       return (
         <Card
           icon="offline"
           title={
-            stopped.changed_to
+            to
               ? t("cast.stopped.changeFailed", { to, device })
-              : t("cast.stopped.changeFailedUnnamed", { device })
+              : t("cast.stopped.changeFailedUnnamed", { name, device })
           }
           pill={props.pill}
         >
-          <p>{t("cast.stopped.changeFailedLine", { name, device, to })}</p>
+          <p>
+            {to ? t("cast.stopped.changeFailedLine", { name, device, to }) : t("cast.stopped.changeFailedLineUnnamed")}
+          </p>
           <div className="p-card-actions">
             <button type="button" className="p-action p-first" onClick={props.onAgain}>
               <PIcon name="cast" />

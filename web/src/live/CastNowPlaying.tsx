@@ -44,7 +44,7 @@ export function stoppedWhy(
     case "change_failed":
       return stopped.changed_to
         ? t("devices.channel.why.change_failed", { to: stopped.changed_to })
-        : t("devices.channel.why.other");
+        : t("devices.channel.why.change_failed_unnamed");
     case "stopped":
       return stopped.stopped_by
         ? t("devices.channel.why.stopped", { by: stopped.stopped_by })

@@ -75,7 +75,8 @@ export interface CastChannel {
 export type Cast =
   | { kind: "playing"; session: string; channel: CastChannel }
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
-  | { kind: "offline" }
+  /** No feed of `channel`'s plays. */
+  | { kind: "offline"; channel: CastChannel | null }
   | { kind: "pairing"; device: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
@@ -99,7 +100,8 @@ function answered(
   if (failure?.code === "no_connection_free")
     return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
   if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
-  if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
+  if (response.status === 503 && failure?.details?.reason === "offline")
+    return { kind: "offline", channel: failure.details.channel ?? null };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
 }
@@ -136,15 +138,20 @@ export async function castChannel(
   }
 }
 
-/** Channel up (`next`) or down (`previous`) on `device`: the server's, round at the ends. */
+/**
+ * Channel up (`next`) or down (`previous`) on `device`: the server's, round
+ * at the ends. From the channel it plays, or from the channel `from` in its
+ * place: one off air, which the device needn't have played.
+ */
 export async function stepChannel(
   device: string,
   direction: "next" | "previous",
-  takeOver?: string | null,
+  options: { from?: string | null; takeOver?: string | null } = {},
 ): Promise<Cast> {
+  const { from, takeOver } = options;
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel/step", {
-      body: { device, direction, ...(takeOver ? { take_over: takeOver } : {}) },
+      body: { device, direction, ...(from ? { from } : {}), ...(takeOver ? { take_over: takeOver } : {}) },
     });
     return answered(data, error, response);
   } catch (failed) {
@@ -189,7 +196,7 @@ export interface CastStopped {
   by?: string | null;
   by_you?: boolean;
   taken_channel?: string | null;
-  /** The channel it changed to, which didn't start (`change_failed`). */
+  /** What was to play in its place and didn't start (`change_failed`), a channel or a title: null where it isn't told. */
   changed_to?: string | null;
   /** The device it was taken on, when it was by this profile. */
   taken_on?: string | null;
