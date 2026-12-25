@@ -155,22 +155,23 @@ pub(crate) struct NewPlaylistRequest {
     works: Vec<Uuid>,
 }
 
-/// Reads and checks `rule` as `viewer` saves it for a playlist, unless it's
-/// the one it has (`kept`): that one stays, whatever it names that's gone.
+/// Reads and checks `rule` as `viewer` saves it for a playlist. Nothing for
+/// the one it has (`kept`), which stays, whatever it names that's gone.
 async fn checked_rule(
     state: &AppState,
     viewer: &Viewer,
     access: &Access,
     rule: &serde_json::Value,
     kept: Option<&SmartRule>,
-) -> Result<SmartRule, Box<Response>> {
+) -> Result<Option<SmartRule>, Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
-    if kept != Some(&rule) {
-        let labels = crate::profile_limits::sees_labels(state, viewer).await?;
-        let checked = state.catalog.check_rule(access, &rule, catalog::RuleScope::Everywhere, labels).await;
-        checked.map_err(|err| Box::new(failed(&err)))?;
+    if kept == Some(&rule) {
+        return Ok(None);
     }
-    Ok(rule)
+    let labels = crate::profile_limits::sees_labels(state, viewer).await?;
+    let checked = state.catalog.check_rule(access, &rule, catalog::RuleScope::Everywhere, labels).await;
+    checked.map_err(|err| Box::new(failed(&err)))?;
+    Ok(Some(rule))
 }
 
 /// Makes a playlist for the signed-in profile: works in the order given,
@@ -200,7 +201,7 @@ pub(crate) async fn add(
     };
     let rule = match &request.rule {
         Some(rule) => match checked_rule(&state, &viewer, &access, rule, None).await {
-            Ok(rule) => Some(rule),
+            Ok(rule) => rule,
             Err(response) => return *response,
         },
         None => None,
@@ -307,7 +308,7 @@ pub(crate) async fn change(
     };
     let rule = match &request.rule {
         Some(Some(rule)) => match checked_rule(&state, &viewer, &access, rule, before.rule.as_ref()).await {
-            Ok(rule) => Some(Some(rule)),
+            Ok(rule) => rule.map(Some),
             Err(response) => return *response,
         },
         Some(None) => Some(None),

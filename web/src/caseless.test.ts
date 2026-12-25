@@ -47,6 +47,8 @@ test("a search finds a name as the server's finds a title", () => {
     ["İSTANBUL", "istanbul"],
     ["北京", "北"],
     ["Heat", "ＨＥＡＴ"],
+    ["Οδος Αθηνων", "αθηνων οδοσ"],
+    ["Paradiſe Loſt", "lost paradise"],
   ] as const)
     expect(foundBy(other, query), query).toBe(true);
   // Other scripts' letters are kept as they are.

@@ -603,7 +603,7 @@ pub(crate) async fn add(
     }
     let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library, None)) {
         Some(checked) => match checked.await {
-            Ok(rule) => Some(rule),
+            Ok(rule) => rule,
             Err(response) => return *response,
         },
         None => None,
@@ -632,21 +632,22 @@ pub(crate) async fn add(
 }
 
 /// Reads and checks `rule` as an administrator saves it for a collection in
-/// `library`, unless it's the one it has (`kept`): that one stays, whatever
-/// it names that's gone.
+/// `library`. Nothing for the one it has (`kept`), which stays, whatever it
+/// names that's gone.
 async fn checked_rule(
     state: &AppState,
     rule: &serde_json::Value,
     library: Uuid,
     kept: Option<&SmartRule>,
-) -> Result<SmartRule, Box<Response>> {
+) -> Result<Option<SmartRule>, Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
-    if kept != Some(&rule) {
-        let scope = catalog::RuleScope::Library(library);
-        let checked = state.catalog.check_rule(&Access::everything(), &rule, scope, true).await;
-        checked.map_err(|err| Box::new(failed(&err)))?;
+    if kept == Some(&rule) {
+        return Ok(None);
     }
-    Ok(rule)
+    let scope = catalog::RuleScope::Library(library);
+    let checked = state.catalog.check_rule(&Access::everything(), &rule, scope, true).await;
+    checked.map_err(|err| Box::new(failed(&err)))?;
+    Ok(Some(rule))
 }
 
 /// A catalog refusal as its answer: a field or a rule that can't be
@@ -745,7 +746,7 @@ pub(crate) async fn change(
     };
     let rule = match request.rule {
         Some(Some(rule)) => match checked_rule(&state, &rule, before.library, before.rule.as_ref()).await {
-            Ok(rule) => Some(Some(rule)),
+            Ok(rule) => rule.map(Some),
             Err(response) => return *response,
         },
         Some(None) => Some(None),

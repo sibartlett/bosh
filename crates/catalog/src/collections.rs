@@ -865,14 +865,12 @@ impl Catalog {
                 found_again += 1;
             }
         };
-        // The rule it has stays as it is, whatever it names that's gone.
-        let rule = change.rule.filter(|rule| rule.is_none() || *rule != before.rule);
         let now = self.context.now_ms();
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
-            || match &rule {
-                Some(Some(_)) => true,
+            || match &change.rule {
+                Some(Some(rule)) => before.rule.as_ref() != Some(rule),
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
@@ -906,7 +904,7 @@ impl Catalog {
         if let Some(sort) = &change.sort {
             sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut *tx).await?;
         }
-        match &rule {
+        match &change.rule {
             Some(Some(rule)) => {
                 if before.kind == CollectionKind::Manual
                     && let Some(refused) = in_use(naming(&mut tx, id).await?, by)

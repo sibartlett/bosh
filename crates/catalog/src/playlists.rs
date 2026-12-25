@@ -260,8 +260,6 @@ impl Catalog {
         if made_a_list && before.rule.is_none() && title.as_ref().is_none_or(|t| *t == before.title) {
             return Ok(Some(before));
         }
-        // The rule it has stays as it is, whatever it names that's gone.
-        let rule = rule.filter(|rule| rule.is_none() || *rule != before.rule.as_ref());
         let now = self.context.now_ms();
         if let Some(title) = &title {
             retitle(&mut tx, profile, id, title).await?;

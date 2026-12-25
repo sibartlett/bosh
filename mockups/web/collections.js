@@ -1444,6 +1444,8 @@
       ...playlists.filter(uses).map((x) => `your playlist “${esc(x.name)}”`),
     ];
     if (!users.length) return "";
+    // Three named at most, the rest counted.
+    if (users.length > 3) users.push(`${users.splice(2).length} more`);
     const said = users.length === 1 ? users[0] : `${users.slice(0, -1).join(", ")} and ${users.at(-1)}`;
     return `<p>The ${users.length === 1 ? `rule of ${said} uses` : `rules of ${said} use`} it, and may find other titles, or none, once it’s gone.</p>`;
   }

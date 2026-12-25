@@ -105,6 +105,8 @@ export function collectionUsesQuery(id: string) {
     queryKey: ["collection-uses", id],
     queryFn: () => call(api.GET("/api/v1/collections/{id}/uses", { params: { path: { id } } })),
     staleTime: 0,
+    // Not while the question is read.
+    refetchOnWindowFocus: false,
   };
 }
 

@@ -35272,7 +35272,7 @@
       },
       "CollectionUses": {
         "type": "object",
-        "description": "What uses a collection in its rule: it finds nothing by one that's\ndeleted.",
+        "description": "What uses a collection in its rule: once it's deleted, a condition that\nsays it finds nothing, and one that says it isn't leaves nothing out.",
         "required": [
           "collections",
           "playlists",
@@ -35284,7 +35284,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The smart collections, by title."
+            "description": "The smart collections in libraries the profile sees, by title."
           },
           "others": {
             "type": "integer",
