@@ -3119,7 +3119,9 @@ confirmed web-client session:
   opened, or scrolls to the end of what it opened, before passing it.
 - **Fields on a TV**: the arrows leave a date or a time until OK starts
   editing it. Then all four are for its parts, until OK again or until
-  focus leaves. A text box of several lines keeps Up and Down between its
+  focus leaves. A controller's A and directions do the same; the client steps
+  the parts itself, as browsers ignore made-up keys, and marks the one it's on
+  (`web/src/navigation/dateParts.ts`). Firefox draws no mark. A text box of several lines keeps Up and Down between its
   lines and gives them up on its first and last. An arrow that selects
   text, with Shift, never leaves the field.
 - **The dialog or menu opened last** has the arrows and Back, wherever it

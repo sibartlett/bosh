@@ -6825,7 +6825,10 @@ What the mockup uses, and the rules for the client:
   stick are the remote's arrows, repeating when held, as a remote's do;
   A is OK (presses what has focus); B is Back. Left and Right move a
   text field's caret and pass over a dropdown without changing it, as a
-  remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
+  remote's do (A opens its choices); a radio is chosen with A. A on a date or
+  a time starts editing it, as OK does: Left and Right go along its parts,
+  the one they're on filled with `primary`, Up and Down step it, and an empty
+  field starts at today or the time now. A again, or leaving, ends it. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
   while one plays (as S), and Start shows the controls with focus on Play (on a

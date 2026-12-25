@@ -659,8 +659,10 @@ function onKey(e: KeyboardEvent) {
     if (!e.repeat) here.click();
     return;
   }
-  if (e.key === "Enter" && !pad && editParts(here, e.repeat)) {
+  if (e.key === "Enter" && editParts(here, e.repeat, pad)) {
     e.preventDefault();
+    // Nor is it the Enter that a form of its own saves with (Edit details).
+    e.stopPropagation();
     return;
   }
   if (!arrows.has(e.key) || (!pad && selecting(here, e))) return;
@@ -683,9 +685,9 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
       from: here,
       key: e.key,
       pad,
+      keyboard: !pad && !onTv(),
       nearest: (within: HTMLElement[]) => closest(here, e.key, within),
       rail: currentRail,
-      keyboard: !pad && !onTv(),
     };
     const result = navigate(input, overlay);
     if (result === "native") return native();
@@ -702,9 +704,9 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
     if (control !== "exit") {
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (control !== "handled") moveOn(here, control, e.key, pad);
       return;
     }
-      if (control !== "handled") moveOn(here, control, e.key, pad);
   }
   if (!here || nowhere(here)) {
     e.preventDefault();

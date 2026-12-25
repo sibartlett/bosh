@@ -1,0 +1,39 @@
+/* The part of a date or a time a controller is stepping (dateParts.ts),
+   marked as the browser marks the one a keyboard is on. The browser still
+   marks the field's first, where its own focus is: that's cleared. */
+input[data-part]::-webkit-datetime-edit-year-field,
+input[data-part]::-webkit-datetime-edit-month-field,
+input[data-part]::-webkit-datetime-edit-day-field,
+input[data-part]::-webkit-datetime-edit-hour-field,
+input[data-part]::-webkit-datetime-edit-minute-field,
+input[data-part]::-webkit-datetime-edit-ampm-field,
+input[data-part]::-webkit-datetime-edit-meridiem-field {
+  background: transparent;
+  color: inherit;
+}
+input[data-part="year"]::-webkit-datetime-edit-year-field,
+input[data-part="month"]::-webkit-datetime-edit-month-field,
+input[data-part="day"]::-webkit-datetime-edit-day-field,
+input[data-part="hour"]::-webkit-datetime-edit-hour-field,
+input[data-part="minute"]::-webkit-datetime-edit-minute-field,
+input[data-part="dayPeriod"]::-webkit-datetime-edit-ampm-field,
+input[data-part="dayPeriod"]::-webkit-datetime-edit-meridiem-field {
+  background: var(--color-primary);
+  color: var(--color-on-night);
+}
+/* Where each part is: moved, it stretches how far the field scrolls (drawnParts), for the moment it's measured. */
+input[data-measure] {
+  direction: ltr;
+}
+input[data-measure]::-webkit-datetime-edit {
+  overflow: visible;
+}
+input[data-measure="year"]::-webkit-datetime-edit-year-field,
+input[data-measure="month"]::-webkit-datetime-edit-month-field,
+input[data-measure="day"]::-webkit-datetime-edit-day-field,
+input[data-measure="hour"]::-webkit-datetime-edit-hour-field,
+input[data-measure="minute"]::-webkit-datetime-edit-minute-field,
+input[data-measure="dayPeriod"]::-webkit-datetime-edit-ampm-field,
+input[data-measure="dayPeriod"]::-webkit-datetime-edit-meridiem-field {
+  transform: translateX(2000px);
+}
