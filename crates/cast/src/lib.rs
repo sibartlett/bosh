@@ -383,6 +383,9 @@ pub(crate) struct State {
     registered: HashMap<String, (Found, targets::Registration)>,
     /// The cast starting on each device, by key, with its cast's number.
     starting: HashMap<String, (u64, casts::Starting)>,
+    /// The last cast on each device whose stream reached it and didn't play,
+    /// by key: why the device dropped what it played.
+    undone: HashMap<String, casts::Undone>,
     /// Why the last cast a remote sent each device didn't play, by key.
     problems: HashMap<String, i18n::Text>,
 }

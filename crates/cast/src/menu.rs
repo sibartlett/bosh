@@ -300,7 +300,7 @@ impl Casting {
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
-        match self.step_channel(who, key, forward, None).await {
+        match self.step_channel(who, key, forward, None, None).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
             Err(crate::ChannelError::NoConnectionFree { channel, .. }) => Err(TargetError::Said(
@@ -310,7 +310,7 @@ impl Casting {
             Err(crate::ChannelError::NotAllowed) => {
                 Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.said.noLiveTv")))
             }
-            Err(crate::ChannelError::Tune(_)) => {
+            Err(crate::ChannelError::OffAir(_) | crate::ChannelError::Tune(_)) => {
                 Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
             }
         }

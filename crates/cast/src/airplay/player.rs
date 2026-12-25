@@ -34,6 +34,8 @@ use crate::player::{Ended, Event, Failure, Media, State};
 const LOAD_WITHIN: Duration = Duration::from_secs(60);
 const ASK_WHILE_STARTING: Duration = Duration::from_secs(2);
 const FEEDBACK_EVERY: Duration = Duration::from_secs(2);
+/// How long a device has to end a session that never played.
+const END_WITHIN: Duration = Duration::from_secs(2);
 /// A stream paused this close to its end has played to it.
 const AT_THE_END_MS: i64 = 2_000;
 
@@ -412,6 +414,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         expect_ok(self.control.request("POST", "/command", false, &headers, &body).await?)
     }
 
+    /// Ends the session, which closes the device's player.
+    async fn teardown(&mut self) {
+        let _ = self.control.request("TEARDOWN", &self.rtsp_url.clone(), true, &[], &[]).await;
+    }
+
+    /// Ends a session that never played, however the device fares.
+    async fn end(&mut self) {
+        let _ = tokio::time::timeout(END_WITHIN, self.teardown()).await;
+    }
+
     /// Follows the stream until it ends: the device's notices read, the
     /// remotes' commands sent, the device told the sender is there.
     async fn drive(
@@ -432,8 +444,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                 biased;
                 command = commands.recv() => {
                     let done = match command {
-                        // The cast left the device to another.
-                        None => return,
+                        // Given up as it loaded; or the cast left the device
+                        // to another.
+                        None => {
+                            if started.is_some() {
+                                self.end().await;
+                            }
+                            return;
+                        }
                         Some(Command::Status) => {
                             asked += 1;
                             self.command(info_request(asked)).await
@@ -457,7 +475,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             moved
                         }
                         Some(Command::Stop(done)) => {
-                            let _ = self.control.request("TEARDOWN", &self.rtsp_url.clone(), true, &[], &[]).await;
+                            self.teardown().await;
                             let _ = done.send(());
                             return;
                         }
@@ -513,6 +531,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     Ended::Lost => Failure::Lost,
                     _ => Failure::NotStarted("the device stopped before it played".into()),
                 };
+                // Its player would stay open, empty.
+                if failure != Failure::Lost {
+                    self.end().await;
+                }
                 let _ = started.send(Err(failure));
             }
             // Told once there is room, unless the follower stops the cast
@@ -822,6 +844,61 @@ mod tests {
         tell.send(Some(info(1.0, 100.0, 1.0))).await.unwrap();
         let (player, events) = starting.await.unwrap().unwrap();
         (player, events, tell, answering)
+    }
+
+    #[tokio::test]
+    async fn a_session_that_never_played_is_ended_on_the_device() {
+        // The device refuses the stream; and the cast is given up while it loads.
+        for refused in [true, false] {
+            let (ours, theirs) = tokio::io::duplex(64 * 1024);
+            let (tell, notices) = mpsc::channel(8);
+            let session = Session {
+                control: Channel::over(ours),
+                notices,
+                session_id: "S".into(),
+                stream_id: "7".into(),
+                rtsp_url: "rtsp://bosh/1".into(),
+                context: test_context(),
+                _tasks: Vec::new(),
+            };
+            let mut device = Channel::over(theirs);
+            let (loading, loads) = oneshot::channel();
+            let answering = tokio::spawn(async move {
+                let (mut seen, mut loading) = (Vec::new(), Some(loading));
+                while let Ok(request) = device.read().await {
+                    device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
+                    let kind = notice(&request.body).and_then(|n| n.get("type")?.as_string().map(str::to_owned));
+                    // Asked where it is, it's loading.
+                    if kind.as_deref() == Some("playbackInfo")
+                        && let Some(loading) = loading.take()
+                    {
+                        let _ = loading.send(());
+                    }
+                    seen.push(request.first);
+                }
+                seen
+            });
+            let media = Media {
+                url: "http://192.168.1.2:2674/api/v1/live/streams/k/index.m3u8".into(),
+                content_type: "application/x-mpegurl".into(),
+                start_ms: 0,
+                title: "Seven".into(),
+                subtitle: None,
+                fmp4: false,
+                live: true,
+            };
+            let starting = tokio::spawn(async move { session.start(&media).await.map(|_| ()) });
+            loads.await.unwrap();
+            if refused {
+                let failed = dict([("type", "playbackState".into()), ("name", "itemFailedToPlay".into())]);
+                tell.send(failed.into_dictionary()).await.unwrap();
+                assert!(matches!(starting.await.unwrap(), Err(Failure::Refused(_))));
+            } else {
+                starting.abort();
+            }
+            let seen = tokio::time::timeout(Duration::from_secs(10), answering).await.expect("it ends").unwrap();
+            assert!(seen.iter().any(|first| first.starts_with("TEARDOWN")), "refused: {refused}, {seen:?}");
+        }
     }
 
     /// Far more statuses than the cast's follower reads, which is busy

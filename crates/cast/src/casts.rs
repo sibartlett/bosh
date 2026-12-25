@@ -43,6 +43,9 @@ const STARTING_EVERY: Duration = Duration::from_secs(20);
 /// How often a cast that ended looks whether a newer one starting on its
 /// device has played or failed.
 pub(crate) const SETTLE_EVERY: Duration = Duration::from_millis(250);
+/// A device that drops what it plays this soon after refusing another cast
+/// dropped it for that one.
+const DROPPED_WITHIN: Duration = Duration::from_secs(10);
 /// Commands waiting for a cast's follower at most.
 const COMMANDS_AT_MOST: usize = 16;
 /// The kinds of work a device plays: one video each. Shows and seasons
@@ -71,6 +74,15 @@ pub(crate) struct Starting {
     pub device: Found,
     /// A Live TV channel, in place of a work.
     pub channel: Option<crate::channels::OnChannel>,
+}
+
+/// The last cast whose stream reached a device and didn't play.
+pub(crate) struct Undone {
+    cast_id: u64,
+    title: String,
+    /// The profiles that may know what it was.
+    shown_to: Arc<HashSet<Uuid>>,
+    at: Duration,
 }
 
 /// A cast asked for, a title's or a channel's, until it plays.
@@ -381,13 +393,14 @@ impl Casting {
     /// `cast_id`, which ended, left it open on `device`, unless a cast plays
     /// there: a newer one starting is waited for, which may never reach the
     /// player. One that was `given_up` closes it though an older cast played
-    /// there, whose place its stream may have taken. One that had only asked
-    /// for the player closes it if it opens to stay empty.
+    /// there, whose place its stream may have taken; one that failed, only if
+    /// the device says that one plays no more. One that had only asked for the
+    /// player closes it if it opens to stay empty.
     pub(crate) fn close_left_open(&self, device: &Found, launched: Launched, cast_id: u64, given_up: bool) {
-        if launched == Launched::No {
+        if matches!(launched, Launched::No | Launched::Own) {
             return;
         }
-        let loaded = matches!(launched, Launched::Loaded(_));
+        let loaded = launched.sent();
         let (casting, key, address) = (self.clone(), device.key(), device.address);
         tokio::spawn(async move {
             let mut settle = tokio::time::interval(SETTLE_EVERY);
@@ -395,15 +408,43 @@ impl Casting {
             while casting.state().pending.contains_key(&key) {
                 settle.tick().await;
             }
-            let free = || {
+            // Whether it's this one's to close, and then whether an older cast
+            // may play in it.
+            let ours = || {
                 let state = casting.state();
-                let plays = state.playing.get(&key).is_some_and(|(id, _)| !(given_up && loaded) || *id > cast_id);
-                !plays && !state.pending.contains_key(&key)
+                match state.playing.get(&key) {
+                    _ if state.pending.contains_key(&key) => None,
+                    None => Some(false),
+                    Some((id, _)) if *id > cast_id || !loaded => None,
+                    Some(_) => Some(!given_up),
+                }
             };
-            if free() {
-                crate::googlecast::player::close(address, &launched, free).await;
+            if let Some(beside) = ours() {
+                crate::googlecast::player::close(address, &launched, beside, || ours().is_some()).await;
             }
         });
+    }
+
+    /// Notes that the cast `cast_id`, whose stream reached the device, didn't
+    /// play: what the device dropped for it is told so ([`Self::undone_since`]).
+    pub(crate) fn note_undone(
+        &self,
+        state: &mut State,
+        key: &str,
+        cast_id: u64,
+        title: String,
+        shown_to: Arc<HashSet<Uuid>>,
+    ) {
+        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: self.now() });
+    }
+
+    /// The cast newer than `cast_id` that has just failed on the device: its
+    /// title, where `profile` may see it.
+    pub(crate) fn undone_since(&self, key: &str, cast_id: u64, profile: Uuid) -> Option<Option<String>> {
+        let (now, state) = (self.now(), self.state());
+        let undone =
+            state.undone.get(key).filter(|u| u.cast_id > cast_id && now.saturating_sub(u.at) < DROPPED_WITHIN)?;
+        Some(undone.shown_to.contains(&profile).then(|| undone.title.clone()))
     }
 
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
@@ -504,6 +545,7 @@ impl Casting {
                     // the menu and its commands, as its follower leaves.
                     state.sessions.retain(|_, live| live.device.key() != key);
                     state.problems.remove(&key);
+                    state.undone.remove(&key);
                     let played = &loaded.played;
                     state.sessions.insert(
                         played.session,
@@ -527,6 +569,9 @@ impl Casting {
                     Ok(loaded)
                 }
                 Err(tried) => {
+                    if !given_up && launched.lock().unwrap_or_else(PoisonError::into_inner).sent() {
+                        self.note_undone(&mut state, &key, cast_id, work.title.clone(), shown_to.clone());
+                    }
                     menu::changed(&state, &key);
                     Err(tried)
                 }

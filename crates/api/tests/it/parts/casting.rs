@@ -1,6 +1,6 @@
-use api::testing::casting::cast_error;
+use api::testing::casting::{cast_error, off_air};
 use axum::http::StatusCode;
-use cast::CastError;
+use cast::{CastError, OnChannel};
 
 use crate::sso::json;
 
@@ -18,4 +18,14 @@ async fn a_cast_its_caster_stopped_says_so() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = json(response).await;
     assert_eq!((&body["code"], &body["details"]["reason"]), (&"cast_failed".into(), &"stopped".into()));
+}
+
+#[tokio::test]
+async fn a_channel_off_air_is_named_so_a_step_can_go_on_from_it() {
+    let channel = OnChannel { id: uuid::Uuid::from_u128(7), name: "Nine".into(), number: Some("102".into()) };
+    let response = off_air(&channel);
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = json(response).await;
+    assert_eq!((&body["code"], &body["details"]["reason"]), (&"unavailable".into(), &"offline".into()));
+    assert_eq!(body["details"]["channel"]["id"], channel.id.to_string());
 }

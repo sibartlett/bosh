@@ -551,7 +551,7 @@ export function createTransport(
     if (method === "POST" && path === "/api/v1/cast/channel/step") {
       const body = (await request.json()) as Schema["ChannelStepBody"];
       if (body.direction !== "next" && body.direction !== "previous") return badRequest("Say next or previous.");
-      const started = channelCasting?.step(body.device, body.direction);
+      const started = channelCasting?.step(body.device, body.direction, body.from);
       if (!started) return missing();
       live.watched(started.channel.id);
       return json(started);

@@ -192,6 +192,8 @@ impl Connected {
                 Ok((Player::Cast(player), events))
             }
             Connected::AirPlay(session) => {
+                *launched.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    crate::googlecast::player::Launched::Own;
                 let (player, events) = session.start(media).await?;
                 Ok((Player::AirPlay(player), events))
             }

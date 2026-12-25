@@ -184,8 +184,9 @@ pub enum EventType {
     /// `taken_back`, `off_air`, `lost` (turned off,
     /// another app took it, or nothing fetched), `stopped` (with
     /// `stopped_by` and `message`), `recording` (with `taken_channel`),
-    /// `not_allowed`, or `change_failed` (with `changed_to`: the channel it
-    /// changed to didn't start, and the device is stopped). `taken_channel` is
+    /// `not_allowed`, or `change_failed` (with `changed_to`: the channel or
+    /// title that was to play in its place didn't start, and the device is
+    /// stopped; null where the profile isn't told which). `taken_channel` is
     /// null where the profile doesn't see it. The web client's remote says why.
     CastStopped,
     /// A recording started, ended or was deleted (to its profile and the

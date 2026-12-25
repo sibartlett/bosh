@@ -144,6 +144,9 @@ pub enum ChannelError {
     /// the device's "No connection free".
     #[error("no connection is free for {}", .channel.name)]
     NoConnectionFree { channel: OnChannel, busy: Vec<Busy> },
+    /// None of the channel's feeds plays.
+    #[error("{} is off air", .0.name)]
+    OffAir(OnChannel),
     #[error(transparent)]
     Tune(TuneError),
 }
@@ -172,10 +175,11 @@ pub enum StopReason {
     Recording { channel: Option<String> },
     /// The profile may no longer watch the channel.
     NotAllowed,
-    /// It changed channel on the device, and the channel it changed to
-    /// didn't start: the device is stopped rather than left on a stream
-    /// that no longer plays.
-    ChangeFailed { to: String },
+    /// What was to play in its place, a channel or a title, didn't start: the
+    /// device had dropped it for that, or its connection had gone to that and
+    /// the device is stopped rather than left on a stream that no longer
+    /// plays. `to`, what it was, where the caster may know.
+    ChangeFailed { to: Option<String> },
 }
 
 impl StopReason {
@@ -311,15 +315,21 @@ impl Casting {
     /// the next channel in their order, round at the ends, cast in place of
     /// the one playing. With no connection free for it, the device stays
     /// on what it plays. Only the caster's profile changes its channel.
+    /// `from` counts from that channel instead, whatever plays there: one that
+    /// was off air is stepped past, never onto again.
     pub async fn step_channel(
         &self,
         who: ChannelCaster,
         key: &str,
         forward: bool,
+        from: Option<Uuid>,
         take_over: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
-        let (_, on) = self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?;
+        let on = match from {
+            Some(from) => from,
+            None => self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?.1.id,
+        };
         let asked = Noted::channel(self, key, who.caster.profile, Vec::new());
         let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
         if !limit.watch {
@@ -328,7 +338,7 @@ impl Casting {
         let seeing = Seeing { profile: who.caster.profile, groups: limit.groups };
         let next = tuning
             .live()
-            .step_from(&seeing, on.id, forward)
+            .step_from(&seeing, on, forward)
             .await
             .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
             .ok_or(CastError::NotFound)?;
@@ -476,6 +486,7 @@ impl Casting {
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
+            Err(TuneError::Offline) => return Err(ChannelError::OffAir(channel)),
             // Something else started since the count above.
             Err(TuneError::StreamsLimit(_)) => return Err(CastError::Failed("casting.failed.streamsInUse").into()),
             Err(err) => return Err(ChannelError::Tune(err)),
@@ -566,6 +577,9 @@ impl Casting {
                 asked.given_up.is_cancelled().then_some(CastError::Stopped)
             };
             given_up = ended.is_some();
+            if loaded.is_err() && !given_up && launched.lock().unwrap_or_else(PoisonError::into_inner).sent() {
+                self.note_undone(&mut state, &key, cast_id, channel.name.clone(), shown_to.clone());
+            }
             let loaded = match (loaded, ended) {
                 (Ok((player, _)), Some(why)) => {
                     stopping = Some(player);
@@ -599,6 +613,7 @@ impl Casting {
                     }
                     state.sessions.retain(|_, live| live.device.key() != key);
                     state.problems.remove(&key);
+                    state.undone.remove(&key);
                     state.sessions.insert(
                         session,
                         Live {
@@ -930,7 +945,7 @@ impl ChannelFollowing {
                             Settled::Over(over) => over,
                             Settled::Ended(gone) => ended_why(gone),
                             Settled::Newer => Over::Superseded,
-                            Settled::Failed { to: Some(to), .. } => Over::Why(StopReason::ChangeFailed { to }, true),
+                            Settled::Failed { to: Some(to), .. } => Over::Why(StopReason::ChangeFailed { to: Some(to) }, true),
                             Settled::Failed { to: None, .. } => Over::Why(StopReason::Lost, true),
                         };
                     }
@@ -982,9 +997,16 @@ impl ChannelFollowing {
                             Settled::Ended(gone) => ended_why(gone).media_ended(),
                             Settled::Newer => Over::Superseded,
                             // Its connection went to a change that didn't start.
-                            Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to }, true),
-                            // It kept its connection: the device dropped it.
-                            Settled::Failed { ended, .. } => Over::Left(StopReason::Lost, ended),
+                            Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to: Some(to) }, true),
+                            // It kept its connection: the device dropped it,
+                            // for the cast that failed if one just did.
+                            Settled::Failed { ended, .. } => {
+                                let why = match casting.undone_since(&following.key, cast_id, caster.profile) {
+                                    Some(to) => StopReason::ChangeFailed { to },
+                                    None => StopReason::Lost,
+                                };
+                                Over::Left(why, ended)
+                            }
                         };
                     }
                 },
