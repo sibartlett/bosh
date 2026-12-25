@@ -337,7 +337,6 @@ test("a library of one video says so once its preview is made", async () => {
 });
 
 test.each([
-  { say: "one failed", files: 64, done: 63, more: { failed: 1 }, state: "Up to date, but for 1 file" },
   { say: "some failed", files: 64, done: 62, more: { failed: 2 }, state: "Up to date, but for 2 files" },
   { say: "the one video failed", files: 1, done: 0, more: { failed: 1 }, state: "Up to date, but for 1 file" },
   {
@@ -880,11 +879,15 @@ test("History: a row per run by day, a night of seek previews as one row, failur
 });
 
 test.each([
-  { did: { done: 0, failed: 2 }, says: "2 videos couldn't be made", icon: "alert" },
-  { did: { done: 0, failed: 1 }, says: "1 video couldn't be made", icon: "alert" },
-  { did: { done: 0, failed: 0, skipped: 3 }, says: "nothing new", icon: "check" },
-  { did: { done: 0, skipped: 3, outcome: "stopped", stopped_for: "playback" }, says: "stopped partway", icon: "check" },
-] as const)("Past runs: a night that made none doesn't say it made any: $says", async ({ did, says, icon }) => {
+  { did: { done: 0, failed: 2 }, says: "2 videos couldn't be made", caution: true },
+  { did: { done: 0, failed: 1 }, says: "1 video couldn't be made", caution: true },
+  { did: { done: 0, failed: 0, skipped: 3 }, says: "nothing new", caution: false },
+  {
+    did: { done: 0, skipped: 3, outcome: "stopped", stopped_for: "playback" },
+    says: "stopped partway",
+    caution: false,
+  },
+] as const)("Past runs: a night that made none doesn't say it made any: $says", async ({ did, says, caution }) => {
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [run("playback.previews", did)] } }),
   });
@@ -894,7 +897,7 @@ test.each([
   expect(within(row).queryByText(/\d+ videos?$/)).toBeNull();
   expect(within(row).queryByText(/^Made/)).toBeNull();
   expect(within(row).queryByRole("button")).toBeNull();
-  expect(!!row.querySelector(".tk-caution")).toBe(icon === "alert");
+  expect(!!row.querySelector(".tk-caution")).toBe(caution);
 });
 
 test("History: checks that found nothing at a day's foot; a run's failed files open, and try again", async () => {

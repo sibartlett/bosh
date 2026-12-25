@@ -487,16 +487,16 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
         : gave.length === 1
           ? t("tasks.history.nightGaveOnce", { time: timeOfDay(new Date(gave[0]!.ended), zone) })
           : t("tasks.history.nightGave", { count: gave.length });
-    // A night that made none says only what failed, or how its last run ended.
-    const latest = row.runs.reduce((a, b) => (b.ended > a.ended ? b : a));
     const failing = { count: fails, shown: count(fails) };
-    const outcome = done
-      ? fails
+    // A night that made none says only what failed, or how its last run ended (they're newest first).
+    const outcome =
+      done && fails
         ? t("tasks.history.nightFails", { made, ...failing })
-        : made
-      : fails
-        ? t("tasks.fails.previews", failing)
-        : runWords(latest);
+        : done
+          ? made
+          : fails
+            ? t("tasks.fails.previews", failing)
+            : runWords(row.runs[0]!);
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row" data-row={row.key} tabIndex={-1}>
