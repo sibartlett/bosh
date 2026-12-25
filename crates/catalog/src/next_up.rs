@@ -525,15 +525,15 @@ impl Catalog {
         {
             held.entry(r.work).or_default().push((r.first.zip(r.file), r.library));
         }
-        // The others in each of those files, in order.
-        let mut others: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        // The episodes in each of those files, in order after its first.
+        let mut in_file: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         let mut by_place: Vec<_> = rows.iter().map(|r| (r.season, r.number, r.id)).collect();
         by_place.sort_unstable();
         for (_, _, episode) in by_place {
-            for (_, file) in held.get(&episode).into_iter().flatten().filter_map(|(of, _)| *of) {
-                let others = others.entry(file).or_default();
-                if others.last() != Some(&episode) {
-                    others.push(episode);
+            for (first, file) in held.get(&episode).into_iter().flatten().filter_map(|(of, _)| *of) {
+                let episodes = in_file.entry(file).or_insert_with(|| vec![first]);
+                if episodes.last() != Some(&episode) {
+                    episodes.push(episode);
                 }
             }
         }
@@ -546,9 +546,8 @@ impl Catalog {
             };
             let mut row = None;
             for (of, _) in held.get(&episode)?.iter().filter(|(_, library)| seen(*library)) {
-                let (first, file) = (*of)?;
-                let first = std::iter::once(&first).chain(others.get(&file).into_iter().flatten());
-                let first = first.copied().find(|id| allowed.contains(id))?;
+                let (_, file) = (*of)?;
+                let first = in_file.get(&file)?.iter().copied().find(|id| allowed.contains(id))?;
                 if first == episode {
                     return None;
                 }

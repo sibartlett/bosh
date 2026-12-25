@@ -312,9 +312,7 @@ impl Search {
         let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
         rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
         let found = rows.into_iter().map(|(_, row)| row.found()).collect();
-        let mut found = self.inner.catalog.by_row(found, profile, access).await?;
-        found.truncate(limit);
-        Ok(found)
+        self.inner.catalog.by_row(found, profile, access, limit).await
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -333,10 +331,9 @@ impl Search {
         }
         let catalog = &self.inner.catalog;
         let names = catalog.names_as_typed(words, year, profile, access, fullwidth).await?;
-        let mut found = catalog.by_row(rank_as_typed(words, names), profile, access).await?;
+        let mut found = catalog.by_row(rank_as_typed(words, names), profile, access, limit).await?;
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
-            found.truncate(limit);
             return Ok(found);
         };
         // Slips, when a word is one nothing it sees has or the words as
@@ -357,7 +354,7 @@ impl Search {
         if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
             let names = catalog.names_matching(&slips, year, profile, access).await?;
-            let slipped = catalog.by_row(rank_slipped(words, names), profile, access).await?;
+            let slipped = catalog.by_row(rank_slipped(words, names), profile, access, limit).await?;
             found.extend(slipped.into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
@@ -650,75 +647,38 @@ impl Catalog {
 
     /// `found` as lists have them: a double file's episode as the one whose
     /// row it's in, once, where the first of them was found.
-    async fn by_row(&self, found: Vec<Found>, profile: Uuid, access: &Access) -> Result<Vec<Found>, CatalogError> {
-        let episodes: Vec<Uuid> = found.iter().filter(|f| f.kind == "episode").map(|f| f.id).collect();
-        if episodes.is_empty() {
-            return Ok(found);
-        }
-        let episodes = crate::ids_json(&episodes);
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let rows: HashMap<Uuid, Uuid> = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid",
-                      (SELECT CASE WHEN ?3 IS NULL THEN m.work_id ELSE (
-                            SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
-                            WHERE (y.id = f.part_of OR y.part_of = f.part_of)
-                              AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                            ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
-                            LIMIT 1) END
-                        FROM copies f JOIN copies m ON m.id = f.part_of
-                        WHERE f.work_id = w.id AND f.part_of IS NOT NULL
-                          AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
-                               AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
-                               WHERE p.copy_id = f.id)
-                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id
-                               AND (o.part_of IS NULL OR (?3 IS NOT NULL AND o.work_id = (
-                                     SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
-                                     WHERE (y.id = o.part_of OR y.part_of = o.part_of)
-                                       AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                                     ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
-                                     LIMIT 1)))
-                               AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
-                                    AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                                    FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
-                                    WHERE p.copy_id = o.id))
-                        ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid"
-               FROM (SELECT unhex(value) AS id FROM json_each(?1)) x CROSS JOIN works w ON w.id = x.id"#,
-            episodes,
-            libraries,
-            rules
-        )
-        .fetch_all(self.db.read())
-        .await?
-        .into_iter()
-        .filter_map(|r| Some((r.id, r.follows?)))
-        .collect();
-        if rows.is_empty() {
-            return Ok(found);
-        }
-        let firsts: Vec<Uuid> = rows.values().copied().collect();
-        let firsts = self.names_of(&firsts, None, profile, access).await?;
-        let firsts: HashMap<Uuid, Found> = firsts.into_iter().map(|row| (row.work, row.found())).collect();
+    async fn by_row(
+        &self,
+        found: Vec<Found>,
+        profile: Uuid,
+        access: &Access,
+        limit: usize,
+    ) -> Result<Vec<Found>, CatalogError> {
         let mut listed = HashSet::new();
-        Ok(found
-            .into_iter()
-            .map(|f| rows.get(&f.id).and_then(|first| firsts.get(first)).cloned().unwrap_or(f))
-            .filter(|f| listed.insert(f.id))
-            .collect())
+        let mut rows = Vec::new();
+        // As many at a time as are asked for: a word or two may find a
+        // thousand.
+        for some in found.chunks(limit.max(1)) {
+            let episodes: Vec<Uuid> = some.iter().filter(|f| f.kind == "episode").map(|f| f.id).collect();
+            let episodes = match episodes.as_slice() {
+                [] => Vec::new(),
+                ids => self.episodes(access, crate::EpisodesOf::Ids(ids), false, None, None).await?,
+            };
+            let first_of: HashMap<Uuid, Uuid> = episodes.into_iter().filter_map(|e| Some((e.id, e.follows?))).collect();
+            let mut firsts: HashMap<Uuid, Found> = HashMap::new();
+            if !first_of.is_empty() {
+                let ids: Vec<Uuid> = first_of.values().copied().collect();
+                let names = self.names_of(&ids, None, profile, access).await?;
+                firsts.extend(names.into_iter().map(|row| (row.work, row.found())));
+            }
+            let row_of = |f: &Found| first_of.get(&f.id).and_then(|first| firsts.get(first)).unwrap_or(f).clone();
+            rows.extend(some.iter().map(row_of).filter(|f| listed.insert(f.id)));
+            if rows.len() >= limit {
+                rows.truncate(limit);
+                break;
+            }
+        }
+        Ok(rows)
     }
 
     /// The names now of works of `ids` the profile may see.

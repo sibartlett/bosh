@@ -145,7 +145,7 @@ async fn mark(
     let effective = take!(crate::profile_limits::effective(state, &viewer).await);
     let access = &effective.access;
     let covers = match covered(state, access, viewer.profile, show, season).await {
-        Ok(covered) => covered.is_some(),
+        Ok(covers) => covers,
         Err(err) => return internal(&err),
     };
     // An Undo may be of a show whose files have all gone since.
@@ -203,24 +203,23 @@ async fn mark(
     Json(EpisodesMarked { episodes, undo }).into_response()
 }
 
-/// The show, when `access` sees it and has the season asked for: `None` as
-/// if there were none otherwise.
+/// Whether `access` sees the show, and it has the season asked for.
 async fn covered(
     state: &AppState,
     access: &Access,
     profile: Uuid,
     show: Uuid,
     season: Option<i64>,
-) -> Result<Option<Uuid>, catalog::CatalogError> {
+) -> Result<bool, catalog::CatalogError> {
     let seen = state.catalog.work_summaries(access, &[show]).await?.get(&show).is_some_and(|w| w.kind == "show");
     if !seen {
-        return Ok(None);
+        return Ok(false);
     }
     match season {
-        None => Ok(Some(show)),
+        None => Ok(true),
         Some(number) => {
             let seasons = state.catalog.show_seasons(access, profile, show).await?;
-            Ok(seasons.iter().any(|s| s.number == number).then_some(show))
+            Ok(seasons.iter().any(|s| s.number == number))
         }
     }
 }

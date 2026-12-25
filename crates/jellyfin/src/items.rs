@@ -15,7 +15,7 @@
 //! ([`mod@build`]), their media sources ([`sources`]) and pictures
 //! ([`images`]), and the libraries as views ([`mod@libraries`]).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -603,7 +603,10 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         let rows = catalog.episodes(access, of, true, marked, Some(LATEST_EPISODES_READ)).await?;
         let episodes = shows::fold(rows);
         let ids: Vec<Uuid> = episodes.iter().map(|e| e.row.id).collect();
-        let data = catalog.people_data(caller.token.profile, &ids).await?;
+        let data = match played {
+            Some(_) => catalog.people_data(caller.token.profile, &ids).await?,
+            None => HashMap::new(),
+        };
         for episode in episodes {
             // A double file goes by its first.
             if played.is_some_and(|p| data.get(&episode.row.id).is_some_and(|d| d.watched) != p) {

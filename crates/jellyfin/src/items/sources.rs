@@ -346,8 +346,7 @@ pub(crate) fn range_type(s: &MediaStream) -> &'static str {
     }
 }
 
-/// A picture's size as Bosh names it everywhere, by the lines its qualities
-/// go by ([`playback::quality::lines`]), its width counted too: a 1920×800
+/// A picture's size as its qualities are named, by their lines ([`playback::quality::lines`]), its width counted too: a 1920×800
 /// film is "1080p". Smaller than 720p, by the lines it has, a wide one's as
 /// a 16:9 picture's; with one side unknown, by none.
 fn size_name(width: Option<i64>, height: Option<i64>) -> Option<String> {

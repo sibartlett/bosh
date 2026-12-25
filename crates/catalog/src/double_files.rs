@@ -195,7 +195,31 @@ mod tests {
         }
         // The watch states' text and its six queries, two lists of works,
         // the filters, a season's watch state, a rule's library and a row's
-        // others; and an episode's three lists and a search.
-        assert_eq!(found, [13, 4]);
+        // others; and an episode's three lists.
+        assert_eq!(found, [13, 3]);
+    }
+
+    /// Wherever a query finds the first episode of a file (`{file}`) that a
+    /// profile's rules allow, in those two or apart, it's found alike.
+    #[test]
+    fn every_query_finds_a_files_first_alike() {
+        let first = squashed(OWN_FILE_SQL);
+        let start = "SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id WHERE (y.id = ";
+        let first = &first[first.find(start).unwrap()..];
+        let first = &first[..first.find("LIMIT 1").unwrap()];
+        let mut found = 0;
+        for (name, source) in sources() {
+            // Not this text itself.
+            let source = squashed(source.split("#[cfg(test)]").next().unwrap());
+            for (at, _) in source.match_indices("FROM copies y ") {
+                let query = &source[at - "SELECT w.id ".len()..];
+                let file = query.strip_prefix(start).and_then(|rest| Some(rest.split_once(" OR ")?.0));
+                let asked = first.replace("o.part_of", file.unwrap_or_default());
+                let same = query.starts_with(&asked) || alike(&asked, query).is_some();
+                assert!(same, "a query in {name} finds a file's first episode its own way");
+                found += 1;
+            }
+        }
+        assert!(found > 20, "{found}");
     }
 }
