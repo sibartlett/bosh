@@ -1042,10 +1042,10 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
 });
 
 test.each([
-  ["tmdb.key_refused", /TMDB refused that key/],
-  ["dns_down", /TMDB can't be found: this server's DNS isn't answering/],
-  ["name_not_found", /couldn't find the address for TMDB/],
-] as const)("setup explains %s beside the key until a new one is typed", async (reason, words) => {
+  ["tmdb.key_refused", "beside the key", /TMDB refused that key/],
+  ["dns_down", "at the foot", /TMDB can't be found: this server's DNS isn't answering/],
+  ["name_not_found", "at the foot", /couldn't find the address for TMDB/],
+] as const)("setup explains %s %s until a new one is typed", async (reason, where, words) => {
   midway(
     {},
     {
@@ -1061,7 +1061,11 @@ test.each([
   await user.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(words)).toBeTruthy();
-  await user.type(screen.getByLabelText("TMDB API key (optional)"), "d");
+  const key = screen.getByLabelText("TMDB API key (optional)");
+  // Only a key that's refused is the field's, which takes focus.
+  expect(key.getAttribute("aria-invalid")).toBe(where === "beside the key" ? "true" : null);
+  expect(document.activeElement === key).toBe(where === "beside the key");
+  await user.type(key, "d");
   expect(screen.queryByText("The connection didn't open.")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });

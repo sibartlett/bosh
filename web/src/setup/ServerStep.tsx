@@ -11,14 +11,7 @@ import { inTurn } from "../askedAs";
 import { Choose, fieldError, aboutFields, asError } from "../settings/common";
 import { countryChoices, browserPlace, browserTimeZone, languageChoices, timeZoneChoices } from "../settings/places";
 import { serverSettingsQuery } from "../settings/ServerArea";
-import {
-  connectionsQuery,
-  integrationsQuery,
-  refusedBecause,
-  TmdbCredit,
-  tmdbOf,
-  useSaveTmdbKey,
-} from "../settings/tmdb";
+import { connectionsQuery, integrationsQuery, notKept, TmdbCredit, tmdbOf, useSaveTmdbKey } from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { Field, focusFirst, Icon, Problem, Skeleton } from "../ui";
@@ -139,7 +132,7 @@ function ServerForm(
     try {
       await inTurn([settings, ...(typedKey ? [() => saveKey.mutateAsync(typedKey)] : [])]);
     } catch {
-      // The key's failure is the mutation's, said beside the key.
+      // The key's failure is the mutation's, said at the key or under it.
       setSaving(false);
       return requestAnimationFrame(() => focusFirst(form));
     }
@@ -147,7 +140,7 @@ function ServerForm(
     props.next();
   };
   const settingsFailed = failure;
-  const keyError = saveKey.isError ? (refusedBecause(saveKey.error) ?? undefined) : undefined;
+  const { ofKey: keyError, other: keyFailure } = notKept(saveKey.error);
   return (
     <form onSubmit={(event) => void submit(event)} noValidate aria-busy={saving || undefined} className="mt-8">
       <Field
@@ -240,7 +233,7 @@ function ServerForm(
               saveKey.reset();
             }}
           />
-          {saveKey.isError && !keyError && <Problem className="mt-4" error={asError(saveKey.error)} />}
+          {keyFailure && <Problem className="mt-4" error={keyFailure} />}
         </section>
       )}
       <StepActions main={t("server.continue")} busy={saving && t("server.saving")} skip={props.skip} />

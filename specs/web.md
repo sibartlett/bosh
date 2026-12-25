@@ -2272,11 +2272,12 @@ This server, and Notifications Upkeep, with their phases.
 The forms that add a library or a Live TV source, make an invitation, set
 up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
 to Schedules Direct or Plex take focus to the first field in error once
-the error is drawn. So do TMDB's key, a cast device's address, the backup,
+the error is drawn. So do TMDB's key when TMDB refuses it, a cast device's address, the backup,
 places and recordings files and folders, a passkey's name, and the PINs
 typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
-moves nothing.
+moves nothing: TMDB that can't be reached or found is said below its form,
+since the key may be fine.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, and a
 passkey's name, what is typed while Bosh asks stays as it is: the answer

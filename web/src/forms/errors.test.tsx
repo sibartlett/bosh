@@ -1077,3 +1077,27 @@ describe("why an automation service didn't answer marks the field it's about", (
     expect(invalid()).toEqual([]);
   });
 });
+
+describe("TMDB's key, saved while TMDB can't be reached", () => {
+  test.each([
+    ["dns_down", /DNS isn't answering/],
+    ["name_not_found", /couldn't find the address for TMDB/],
+    ["cant_connect", /TMDB/],
+  ])("%s is said below the form, and the key isn't marked", async (reason, words) => {
+    const it = held();
+    signedIn({ "POST /api/v1/connections": it.route });
+    const { client } = start("/settings/connections");
+    await type("TMDB API key", "0123456789abcdef");
+    const key = screen.getByLabelText<HTMLInputElement>("TMDB API key");
+    await press("Save", key.closest("form")!);
+    const pressed = focused();
+    await it.answer(because(reason));
+    await settled(client);
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toMatch(words);
+    expect(key.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(key.getAttribute("aria-invalid")).toBeNull();
+    expect(focused()).toBe(pressed);
+    expect(key.value).toBe("0123456789abcdef");
+  });
+});
