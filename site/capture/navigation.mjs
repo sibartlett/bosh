@@ -526,7 +526,8 @@ const inSight = async (browser) => {
     assert.ok(await poster.evaluate(covered), path + ": a poster starts behind the bar");
     const left = await page.evaluate(() => scrollY);
     await poster.evaluate((el) => el.click());
-    await page.locator("main h1").waitFor();
+    // The library has a heading too: focus goes to main once the title page has replaced it.
+    await page.locator("main:focus h1").waitFor();
     // Focus shows, as after a key.
     await page.keyboard.press("Shift");
     await page.goBack();
