@@ -107,6 +107,7 @@ import { loadAhead } from "./ahead";
 import { drawnLogo, TitleBox } from "./titleLogo";
 import { useMe } from "./requests/data";
 import { awaitedKey } from "./queries";
+import { fieldLabel, fieldSaid, valueOf, valueText } from "./workFields";
 export { useMe };
 import { useFilmRequest } from "./requests/WorkRequest";
 import "./work.css";
@@ -1855,34 +1856,6 @@ function FixBody({
   );
 }
 
-/** A field's name: "Sort title", a show's date "First aired"; one the client doesn't know, as the server names it. */
-function fieldLabel(field: string, kind: string): string {
-  if (field === "date" && kind === "show") return t("shows:side.firstAired");
-  const key = `work:fields.${field}`;
-  return i18n.exists(key)
-    ? t(
-        key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`,
-      )
-    : field;
-}
-
-/** A field's value as its control shows it: genres joined by commas, which `valueOf` splits on, in every language. */
-function valueText(value: unknown): string {
-  if (Array.isArray(value)) return value.map(String).join(", ");
-  return value == null ? "" : String(value);
-}
-
-/** What a control's text sets the field to: genres a list, nothing as null. */
-function valueOf(field: string, text: string): string[] | string | null {
-  if (field === "genres") {
-    return text
-      .split(",")
-      .map((genre) => genre.trim())
-      .filter(Boolean);
-  }
-  return text.trim() === "" ? null : text.trim();
-}
-
 /** "Nov 24, 2026", from milliseconds since 1970. */
 function shortDay(ms: number): string {
   return date(ms, { dateStyle: "medium" });
@@ -1949,7 +1922,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       // Its page, and every card that shows it, with its new title.
       void refreshWatchState(client, work.id);
       const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
-      const named = andList(sent.map(([info]) => fieldLabel(info.field, work.kind).toLocaleLowerCase(locale())));
+      const named = andList(sent.map(([info]) => fieldSaid(info.field, work.kind)));
       onClose();
       announce(t("edit.savedFields", { title, fields: named }));
     },

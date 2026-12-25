@@ -1874,7 +1874,7 @@
           card.querySelector(".card-more")?.setAttribute("aria-label", `More for ${now}`);
         }
       }
-      const words = changed.map((f) => f[1].toLowerCase());
+      const words = changed.map((f) => (f[1] === "First aired" ? "first air date" : f[1].toLowerCase()));
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
       const title = S.meta[draft.film[0]].title?.value || name;
       draft = null;

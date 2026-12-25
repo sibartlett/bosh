@@ -248,6 +248,7 @@
     "needsTitle": "Give it a title.",
     "needsTitleFrom": "Give it a title. To use {{provider, possessive}}, choose Use {{provider, possessive}}.",
     "savedFields": "Saved: {{title, possessive}} {{fields}}.",
+    "firstAirDate": "first air date",
     "discard": "Your changes to {{title, possessive}} details aren't saved."
   },
   "art": {
