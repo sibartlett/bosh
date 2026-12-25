@@ -40,6 +40,7 @@ import { useMedia, type Handle } from "./player/media";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
+import { useHiding } from "./player/hiding";
 import { usePip } from "./player/pip";
 import { loadStyle, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -90,8 +91,6 @@ type Change = components["schemas"]["QualityChange"];
 
 /** A stream that fails is asked for again this many times, then the failure shown. */
 const RETRIES = 2;
-/** The controls hide after this long playing with nothing touched. */
-const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
@@ -748,36 +747,8 @@ export function PlayerPage(props: {
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----
-  const hovering = useRef(false);
-  const dragging = useRef(false);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const canHide = useRef(false);
-  canHide.current =
-    !mini &&
-    !media.paused &&
-    !panel &&
-    !details &&
-    !help &&
-    !queueOpen &&
-    !blocked &&
-    !hovering.current &&
-    !dragging.current;
-  const poke = () => {
-    setIdle(false);
-    clearTimeout(hideTimer.current);
-    const wait = () => {
-      hideTimer.current = setTimeout(() => {
-        if (canHide.current) setIdle(true);
-        else if (handle && !handle.video.paused) wait();
-      }, HIDE_AFTER_MS);
-    };
-    wait();
-  };
-  useEffect(() => {
-    if (!media.paused) poke();
-    else setIdle(false);
-  }, [media.paused]);
-  useEffect(() => () => clearTimeout(hideTimer.current), []);
+  const mayHide = !mini && !panel && !details && !help && !queueOpen && !blocked;
+  const { hovering, dragging, poke } = useHiding(mayHide, handle, media.paused, setIdle);
 
   // ---- Doing what's asked ----
   const toggle = () => {
