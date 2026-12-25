@@ -726,6 +726,20 @@ describe("adding a tuner while Bosh looks for them", () => {
     await waitFor(() => expect(details.open).toBe(true));
   });
 
+  test("with none picked, the first stays the one chosen though a later search lists another before it", async () => {
+    const { answer, client, posted } = await looking();
+    await answer(found("10AA", "10BB"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    await later(client);
+    await answer(found("10BB", "10AA"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    await press("Add the tuner");
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.body).toMatchObject({ settings: { device_id: "10AA" } });
+  });
+
   test("none found, then one by a later search, it's the one chosen, and nothing moves", async () => {
     const it = await looking();
     const { address, answer, client, details, posted } = it;
