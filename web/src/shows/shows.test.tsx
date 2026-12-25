@@ -155,7 +155,6 @@ const specials = {
   episodes: [episode("x1", 1, "Inside Slough House")],
 };
 
-/** A signed-in server with Slow Horses, as `who`, and `routes`. */
 /** What the profile may request: shows, for this library. */
 const requestOptions = (requests: boolean) => ({
   may: true,
@@ -181,6 +180,7 @@ const showRequest = (asked: { episodes: string; seasons: number[] } & Record<str
   ...asked,
 });
 
+/** A signed-in server with Slow Horses, as `who`, and `routes`. */
 function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -1146,6 +1146,13 @@ test.each([
   ],
   ["a member's own", 1, whole, member, "Waiting for a copy · Every season, with specials · Requested by you"],
   ["someone else's", 2, alexs, me, "Seasons 1 and 2, with specials · Requested by Alex"],
+  [
+    "coming episodes' beside it",
+    2,
+    { episodes: "coming", seasons: [2] },
+    me,
+    "As each one airs · Coming episodes and season 2 · Requested by you",
+  ],
   // The tab names the season already.
   ["that season's alone", 2, { episodes: "seasons", seasons: [2] }, me, "Waiting for a copy · Requested by you"],
   ["the specials' alone", 0, { episodes: "seasons", seasons: [0] }, me, "Waiting for a copy · Requested by you"],

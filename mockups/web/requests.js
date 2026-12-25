@@ -598,8 +598,11 @@
   const canRemove = (r) => mine(r) || mock.admin;
   // A show's request that covers season n; a whole show's leaves its specials (0) out.
   const seasonWhat = (n) => (n === 0 ? "Specials" : `Season ${n}`);
-  const seasonRequest = (id, n) =>
-    R.list.find((r) => r.ref === id && (r.what === seasonWhat(n) || (n > 0 && r.what === "Every missing season")));
+  const seasonsWhat = (seasons) =>
+    seasons.length > 1 ? `Seasons ${seasons.slice(0, -1).join(", ")} and ${seasons.at(-1)}` : seasonWhat(seasons[0]);
+  const asksFor = (what, n) =>
+    what === seasonWhat(n) || (/^Seasons /.test(what) && what.match(/\d+/g).includes(String(n)));
+  const seasonRequest = (id, n) => R.list.find((r) => r.ref === id && asksFor(r.what, n));
   const titleOf = (ref) => {
     if (T[ref]) return { kind: T[ref][0], title: T[ref][1], year: T[ref][2], art: T[ref][3] };
     const f = films.find((x) => x[0] === ref);
@@ -741,7 +744,7 @@
                 )
                 .join("") +
               (missing.length > 1
-                ? `<label class="rq-opt"><input type="radio" name="rq-what" value="Every missing season"><span>Everything that isn’t here<small>${missing.map((n) => `Season ${n}`).join(" and ")}</small></span></label>`
+                ? `<label class="rq-opt"><input type="radio" name="rq-what" value="${seasonsWhat(missing)}"><span>Everything that isn’t here<small>${missing.map((n) => `Season ${n}`).join(" and ")}</small></span></label>`
                 : "")
             : `<label class="rq-opt"><input type="radio" name="rq-what" value="Whole show" checked><span>All of it<small>Every season, and new ones as they come</small></span></label>`
         }
@@ -1913,7 +1916,7 @@
           form.querySelector("[name=rq-season]")?.focus();
           return;
         }
-        what = picked.length > 1 ? `Seasons ${picked.join(", ")}` : `Season ${picked[0]}`;
+        what = seasonsWhat(picked);
       }
       const library = form.querySelector("[name=rq-lib]:checked")?.value;
       const menu = form.closest("[popover]");
