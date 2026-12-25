@@ -92,6 +92,107 @@ try {
     if (hash) assert(ids.get(pathname)?.has(decodeURIComponent(hash.slice(1))), link);
   }
 
+  // The checklist marks the topic being read, in the sidebar and in the menu on phones.
+  const checklist = "/features/checklist/";
+  const topic = async (id, menu = "wide") => {
+    await page.locator(`.checklist-index-${menu} a[href="#${id}"][aria-current="location"]`).waitFor();
+    assert.equal(await page.locator(`.checklist-index-${menu} [aria-current]`).count(), 1, id);
+  };
+  const scrollTo = (top) => page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+  const topics = () =>
+    page.locator(".checklist-index-wide li:not([hidden]) a").evaluateAll((links) => links.map((a) => a.hash.slice(1)));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(origin + checklist);
+  const all = await topics();
+  await topic(all[0]);
+  await page.locator("#playback").evaluate((el) => el.scrollIntoView());
+  await topic("playback");
+  await scrollTo(1e6);
+  await topic(all.at(-1));
+  await page.selectOption("#status-filter", "planned");
+  await topic((await topics())[0]);
+  await page.selectOption("#status-filter", "all");
+  await page.click('.checklist-index-wide a[href="#live-tv"]');
+  await topic("live-tv");
+  await page.click('.checklist-index-wide a[href="#plex"]');
+  await topic("plex");
+  await page.goBack();
+  await topic("live-tv");
+  // The last topics can't reach the top of a tall window. Each is still current when its link is
+  // followed, and the last one at the end of the page, even with another topic in the address.
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await page.goto(origin + checklist + "?tall");
+  await topic(all[0]);
+  await scrollTo(1e6);
+  await topic(all.at(-1));
+  for (const id of all.slice(-2)) {
+    await page.click(`.checklist-index-wide a[href="#${id}"]`);
+    await topic(id);
+  }
+  await page.goto(origin + checklist + "?end#" + all.at(-2));
+  await topic(all.at(-2));
+  await scrollTo(0);
+  await topic(all[0]);
+  await scrollTo(1e6);
+  await topic(all.at(-1));
+  // Here not even the first planned group can.
+  await page.setViewportSize({ width: 1440, height: 2700 });
+  await page.selectOption("#status-filter", "planned");
+  await scrollTo(0);
+  await topic((await topics())[0]);
+  await scrollTo(1e6);
+  await topic((await topics()).at(-1));
+  // A short window scrolls the index to the current topic, and leaves the page where it was.
+  await page.setViewportSize({ width: 1000, height: 380 });
+  await page.goto(origin + checklist + "?short#" + all.at(-1));
+  await topic(all.at(-1));
+  await page.waitForFunction(() => {
+    const link = document.querySelector(".checklist-index-wide [aria-current]");
+    const box = link.closest(".checklist-index").getBoundingClientRect();
+    const { top, bottom } = link.getBoundingClientRect();
+    const landed = document.querySelector(link.hash).getBoundingClientRect().top;
+    const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+    return top >= box.top && bottom <= box.bottom && Math.abs(landed - landing) <= 2;
+  });
+  // The link just clicked stays put while the page scrolls smoothly to its topic.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(origin + checklist + "?smooth");
+  await topic(all[0]);
+  const moved = await page.locator(`.checklist-index-wide a[href="#${all.at(-1)}"]`).evaluate(async (link) => {
+    const box = link.closest(".checklist-index");
+    box.scrollTop = box.scrollHeight;
+    const from = box.scrollTop;
+    let least = from;
+    link.click();
+    const deadline = performance.now() + 8000;
+    while (!link.hasAttribute("aria-current")) {
+      if (performance.now() > deadline) throw Error("The clicked topic never became current");
+      await new Promise(requestAnimationFrame);
+      least = Math.min(least, box.scrollTop);
+    }
+    return from - least;
+  });
+  assert.equal(moved, 0, "Keep the clicked topic under the pointer");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + checklist + "?phone#offline");
+  // Playwright's click scrolls the page to the sticky menu first.
+  await page.locator(".checklist-index-narrow summary").evaluate((summary) => summary.click());
+  await topic("offline", "narrow");
+  // A menu too long for the window opens at the current topic.
+  await page.setViewportSize({ width: 740, height: 220 });
+  await page.goto(origin + checklist + "?menu#" + all.at(-1));
+  await page.locator(".checklist-index-narrow summary").evaluate((summary) => summary.click());
+  await topic(all.at(-1), "narrow");
+  await page.waitForFunction(() => {
+    const menu = document.querySelector(".checklist-index-narrow nav");
+    const { top, bottom } = menu.querySelector("[aria-current]").getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    return menu.scrollTop > 0 && top >= box.top && bottom <= box.bottom;
+  });
+  await page.emulateMedia({ reducedMotion: null });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   // Opening a late guide must reveal the current link without losing the section in the article.
   await page.goto(origin + "/docs/reference/keyboard-shortcuts/#live-tv");
   await page.evaluate(() => document.fonts.ready);
@@ -251,7 +352,7 @@ try {
   await page.locator(".paths summary").first().click();
   await page.locator('.paths a[href$="/watch-offline/"]').click();
   await page.waitForURL("**/docs/using-bosh/watch-offline/");
-  console.log("Checked documentation routes, links, images, search and mobile navigation.");
+  console.log("Checked documentation routes, links, images, search, mobile navigation and the checklist's topics.");
 } finally {
   await browser.close();
 }
