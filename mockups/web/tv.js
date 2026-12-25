@@ -233,13 +233,13 @@
     return key === "ArrowUp" ? [of(here), of("bar")] : [of(here)];
   }
 
-  /* ---------- Rows: Settings' and Account's forms, and every dialog's ---------- */
+  /* ---------- Rows: Settings' and Account's forms, Activity's Tasks, and every dialog's ---------- */
   // Up and Down go to the row above or below, Left and Right along the row
   // and no further, so every control is reached whatever the distances.
   const rowsArea = (el) =>
     el.closest("dialog, [popover]")
       ? el.closest("dialog:not(.tv-select):not(:has(.lv-dlg-actions))")
-      : el.closest(".settings-page:not(.at-index) > .settings-body");
+      : el.closest(".settings-page:not(.at-index) > .settings-body, .act[data-nav-rows]");
   const cameFrom = new WeakMap();
   // Into tabs or a set of choices: the one that's current, not the nearest.
   function currentOf(start) {
