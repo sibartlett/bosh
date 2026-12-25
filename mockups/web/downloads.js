@@ -39,6 +39,9 @@
 //   ?dl=loading     Download's menu before it's known where Tenet is
 //   ?dl=removed     Tenet removed from another device, which hasn't opened
 //                   Bosh since
+//   ?dl=failed-there
+//                   Tenet failed on another device that's still to remove
+//                   what it has of it: cleared, it goes as ?dl=removed's does
 //   ?dl=rows        Tenet here, on two devices of one name, coming to one
 //                   more and failed on another: the menu's rows
 //   ?dl=season-failed
@@ -394,6 +397,13 @@
     if (dlParam === "away")
       add(TENET, "1080p", { state: "on_device" }, { device: here() === "mac" ? "iphone" : "mac" });
     if (dlParam === "removed") add(TENET, "1080p", { state: "removing" }, { device: "ipad" });
+    if (dlParam === "failed-there")
+      add(
+        TENET,
+        "1080p",
+        { state: "failed", reason: "Downloads aren’t allowed for this profile any more.", there: true },
+        { device: "ipad" },
+      );
     add("show-slow-horses/5/1", "720p", { state: "on_device" });
     add("show-slow-horses/5/2", "720p", { state: "on_device" });
     add("show-slow-horses/5/3", "720p", { state: "on_device" });
@@ -453,6 +463,12 @@
         ),
       );
   }
+  // One gone from the page. A failed one its device is still to remove what it has of (`there`) stays until it has.
+  const drop = (d) => {
+    if (d.state === "failed" && d.there) Object.assign(d, { state: "removing", there: false, reason: null });
+    else downloads.splice(downloads.indexOf(d), 1);
+  };
+  const goesFrom = (d) => `goes from ${shortName(target(d))} the next time Bosh opens there.`;
   // "here" in the sample is this device.
   const target = (d) => (d.device === "here" ? here() : d.device);
   const forHere = (d) => canKeep() && target(d) === here();
@@ -1118,9 +1134,9 @@
         document.querySelector(`[data-dl-undo="${d.id}"]`)?.focus();
         return;
       }
-      downloads.splice(downloads.indexOf(d), 1);
+      drop(d);
       menu().hidePopover();
-      redraw(`${word} ${whoseName(d)}.`, key);
+      redraw(d.state === "removing" ? `${whoseName(d)} ${goesFrom(d)}` : `${word} ${whoseName(d)}.`, key);
       return;
     }
     const undo = e.target.closest("[data-dl-undo]");
@@ -1161,9 +1177,10 @@
       if (!share?.failed || (retry && !askableTo(share.device))) return;
       for (const d of share.ds)
         if (retry) Object.assign(d, { state: "queued", pct: null, reason: null });
-        else downloads.splice(downloads.indexOf(d), 1);
+        else drop(d);
       menu().hidePopover();
-      redraw(`${subject(key).title} ${retry ? "is queued again" : "cleared"}.`, key);
+      const going = share.ds.find((d) => d.state === "removing");
+      redraw(`${subject(key).title} ${going ? goesFrom(going) : retry ? "is queued again." : "cleared."}`, key);
       return;
     }
     if (e.target.closest("[data-dl-back]")) {
@@ -1327,7 +1344,7 @@
     const d = byId(from.dataset.dlConfirmFrom);
     d.state = "removing";
     from.closest("dialog").close();
-    setTimeout(() => redraw(`${fullName(d)} goes from ${shortName(target(d))} the next time Bosh opens there.`, d.key));
+    setTimeout(() => redraw(`${fullName(d)} ${goesFrom(d)}`, d.key));
   });
   document.addEventListener("click", (e) => {
     const yes = e.target.closest("[data-dl-confirm]");
@@ -1592,7 +1609,7 @@
                   withShow: true,
                   state: under
                     ? "Canceled"
-                    : d.state === "on_device"
+                    : d.state === "on_device" || d.there
                       ? "Removed · it goes when Bosh opens there"
                       : "Removed",
                   end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo ${under ? "canceling" : "removing"} ${esc(whoseName(d))}">Undo</button>`,
@@ -1708,7 +1725,7 @@
   });
   // What each profile's downloads take on this device: the meter's parts,
   // this profile's first. One who manages sees each profile's; anyone else
-  // their own and one figure for the rest.
+  // their own and one figure for the rest. Offline the page is one profile's: no one else's.
   function splitHere() {
     const by = new Map([[me(), 0]]);
     downloads
@@ -1720,7 +1737,7 @@
     // Each part's tone: this profile's 0, the others' the chart steps after
     // it; other profiles together, the lightest.
     const parts = [{ who: "Yours", label: "yours", n: by.get(me()), tone: 0 }];
-    const rest = [...by].filter(([id]) => id !== me());
+    const rest = offline ? [] : [...by].filter(([id]) => id !== me());
     if (manager())
       rest.forEach(([id, n], i) =>
         parts.push({ who: profileName(id), label: profileName(id), n, tone: Math.min(2, i + 1) }),
@@ -1765,12 +1782,13 @@
       .filter((d) => stage.includes(d.state))
       .sort((a, b) => stage.indexOf(a.state) - stage.indexOf(b.state));
     const ended = mine.filter((d) => d.state === "failed");
-    // Every profile's downloads here take room, whoever's looking.
+    // Every profile's downloads here take room, whoever's looking (but offline, when it's one profile's page).
     const parts = splitHere();
     const used = parts.reduce((n, x) => n + x.n, 0);
     const free = freeHere();
     const split = parts.length > 1;
-    const meter = `<div class="dl-meter${split ? " is-split" : ""}" role="img" aria-label="${gb(used)} used by Bosh${split ? ` (${parts.map((x) => `${x.label} ${gb(x.n)}`).join(", ")})` : ""}, ${gb(free)} free">${parts
+    const usedBy = offline ? "used by your downloads" : "used by Bosh";
+    const meter = `<div class="dl-meter${split ? " is-split" : ""}" role="img" aria-label="${gb(used)} ${usedBy}${split ? ` (${parts.map((x) => `${x.label} ${gb(x.n)}`).join(", ")})` : ""}, ${gb(free)} free">${parts
       .filter((x) => x.n)
       .map(
         (x) =>
@@ -1826,7 +1844,7 @@
     const storage = `<details class="dl-storage"${expanded ? " open" : ""}>
           <summary><strong>${esc(longOf(here()))}</strong>
           <span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></summary>
-          <div class="dl-device"><p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh</p>${offline ? "" : renameHere()}</div>
+          <div class="dl-device"><p class="dl-storage-line"><strong>${gb(used)}</strong> ${usedBy}</p>${offline ? "" : renameHere()}</div>
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()
@@ -1877,7 +1895,7 @@
               .join("")}</ul>`
           : "",
       )}
-      ${onDevice.length > 1 ? `<p class="dl-foot"><button type="button" class="btn quiet danger" data-dl-remove-all>${!everyone() && downloads.some((d) => forHere(d) && !own(d) && d.state === "on_device") ? "Remove all of yours from this device" : "Remove all from this device"}</button></p>` : ""}
+      ${onDevice.length > 1 ? `<p class="dl-foot"><button type="button" class="btn quiet danger" data-dl-remove-all>${!offline && !everyone() && downloads.some((d) => forHere(d) && !own(d) && d.state === "on_device") ? "Remove all of yours from this device" : "Remove all from this device"}</button></p>` : ""}
     </div>`;
   }
   document.addEventListener("click", (e) => {
@@ -1938,7 +1956,11 @@
   // Leaving Downloads carries out what was removed there.
   addEventListener("hashchange", () => {
     if (location.hash.startsWith("#downloads")) return;
-    for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i].gone) downloads.splice(i, 1);
+    for (let i = downloads.length - 1; i >= 0; i--)
+      if (downloads[i].gone) {
+        delete downloads[i].gone;
+        drop(downloads[i]);
+      }
   });
 
   /* ---------- The navigation, and the app opened offline ---------- */
@@ -2013,6 +2035,7 @@
       link(`?dl=several${t}`, "Film: here and on the iPad"),
       link(`?dl=away${t}`, "Film: on another device only"),
       link(`?dl=removed${t}`, "Film: removed from another device"),
+      link(`?dl=failed-there${t}`, "Film: failed, and still on another device"),
       link(`?dl=rows${t}`, "Film: here, on two of one name, coming, failed"),
       link(`?dl=away&twins=3${t}`, "Film: on one of two Macs of one name"),
       link(`?dl=safari#title/${TENET}`, "iPhone in Safari (phone width)"),

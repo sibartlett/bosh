@@ -256,10 +256,51 @@ test("cleared, one failed on this device goes, and focus goes to the control nea
   await waitFor(() => expect(document.activeElement).toBe(remove));
 });
 
+test("pressed twice, or cleared in another tab, one is cleared all the same", async () => {
+  let answer = () => {};
+  const asked = vi.fn();
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: [
+          { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p", state: "failed" },
+        ],
+        others: [],
+      },
+    }),
+    "DELETE /api/v1/conversions/x4": async () => {
+      asked();
+      await new Promise<void>((done) => (answer = done));
+      return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    },
+  });
+  const clear = await screen.findByRole("button", { name: "Clear Ronin" });
+  await userEvent.dblClick(clear);
+  await waitFor(() => expect(asked).toHaveBeenCalled());
+  answer();
+  await waitFor(() => expect(said()).toBe("Cleared Ronin."));
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
 test("one removed from this device gives focus to the row beside it", async () => {
   storeKept(keptDownload({ id: "d2", work: "w2", title: "Ronin" }));
   await rowPlays(true, { "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
   await userEvent.click(screen.getByRole("button", { name: "Remove Heat from this device" }));
   await waitFor(() => expect(screen.queryByText("Heat")).toBeNull());
   await waitFor(() => expect(document.activeElement?.closest("li")?.textContent).toContain("Ronin"));
+});
+
+test("online, the page says other profiles' downloads take room here, and that Remove all is this one's", async () => {
+  const estimate = async () => ({ quota: 60e9, usage: 20e9 });
+  vi.stubGlobal("navigator", { ...navigator, onLine: true, storage: { estimate } });
+  storeKept(
+    keptDownload({ id: "d2", work: "w2", title: "Ronin", bytes: 3e9, chunkBytes: 3e9 }),
+    keptDownload({ id: "k1", profile: "kid", work: "w3", title: "Up", bytes: 15e9, chunkBytes: 15e9 }),
+  );
+  await rowPlays(true);
+  expect(screen.getByRole("img", { name: /free$/, hidden: true }).getAttribute("aria-label")).toBe(
+    "18.0\u00a0GB used by Bosh (yours 3.0\u00a0GB, other profiles 15.0\u00a0GB), 40.0\u00a0GB free",
+  );
+  expect(screen.getByRole("button", { name: "Remove all of yours from this device" })).toBeTruthy();
 });

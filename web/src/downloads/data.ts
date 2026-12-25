@@ -60,6 +60,12 @@ export const usualOfSeveralQuery = (works: string[], size: Size, audio: string |
 export const cancelDownload = (d: Pick<Download, "id">) =>
   call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
 
+/** Ends a download, one gone already (cleared or removed in another tab) as well. */
+export const endDownload = (d: Pick<Download, "id">) =>
+  cancelDownload(d).catch((error: unknown) => {
+    if (!(error instanceof Failure && error.status === 404)) throw error;
+  });
+
 /** Whether a failed download, cleared, is still listed until its other device has removed what it has of it; this one does so at once. */
 export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && !forHere(d);
 

@@ -41,10 +41,9 @@ import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
-  cancelDownload,
+  endDownload,
   downloadsQuery,
   forHere,
-  goesLater,
   hasTwin,
   keepers,
   longName,
@@ -509,7 +508,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
   const cancel = (d: Download, said: string) =>
-    cancelDownload(d).then(
+    endDownload(d).then(
       () => {
         void client.invalidateQueries({ queryKey: ["downloads"] });
         announce(said);
@@ -522,8 +521,8 @@ export function Downloads(props: { online: boolean; profile?: string }) {
   // Where an offline limit holds the profile's: until when they play, or that they wait for Bosh.
   const limit = limitOf(here.kept);
   const anyLocked = here.kept.some((k) => locked(k, now));
-  // Remove all: what's shown; "of yours" where others' are here too and not shown.
-  const othersOnDevice = here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
+  // Remove all: what's shown; "of yours" where others' are here too and not shown (offline, nothing says they are).
+  const othersOnDevice = props.online && here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
   return (
     <div className="dl-page">
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
@@ -699,6 +698,7 @@ function useEnd(end: () => Promise<void> | undefined): () => void {
   const [ending, setEnding] = useState(false);
   useFocusNearby(ending);
   return () => {
+    if (ending) return;
     const done = end();
     // Asked first, the dialog sees to focus.
     if (!done) return;
@@ -912,6 +912,7 @@ function Section(props: { id: string; title: string; count?: number; className?:
  * Bosh's downloads take against what the browser says is free, split by
  * whose they are (each profile's for one who manages; their own and the
  * rest's for anyone else), removing once watched, and the nudges' switch.
+ * Offline the page is one profile's, so it says only what theirs take.
  */
 function Storage(props: {
   here: Here;
@@ -930,16 +931,16 @@ function Storage(props: {
   const blocked = pushBlocked();
   const [renaming, setRenaming] = useState(false);
   const self = server.devices?.find((d) => d.id === deviceId());
-  const used = here.used;
   const free = here.free;
   const low = (free !== null && free < 2e9) || here.room.size > 0;
   const storage = useOpened(low);
   const device = self ? longName(self.id, server.devices) : deviceName();
   // Each part's tone: this profile's 0, the others' the steps after it; the others together, the lightest.
   const mine = here.byProfile.get(props.me.id) ?? 0;
-  const rest = [...here.byProfile].filter(([id, n]) => id !== props.me.id && n > 0);
+  const rest = online ? [...here.byProfile].filter(([id, n]) => id !== props.me.id && n > 0) : [];
+  const used = online ? here.used : mine;
   const parts = [{ who: t("split.you"), label: t("split.yoursLabel"), n: mine, tone: 0 }];
-  if (online && server.mayManage)
+  if (server.mayManage)
     rest.forEach(([id, n], i) => {
       const name = props.names.get(id) ?? "";
       parts.push({ who: name, label: name, n, tone: Math.min(2, i + 1) });
@@ -954,7 +955,7 @@ function Storage(props: {
   const split = parts.length > 1;
   const whole = used + (free ?? 0);
   const words = [
-    t("storage.used", { used: bytesWords(used) }),
+    t(online ? "storage.used" : "storage.usedYours", { used: bytesWords(used) }),
     split ? ` (${parts.map((x) => `${x.label} ${bytesWords(x.n)}`).join(", ")})` : "",
     free !== null ? `, ${t("storage.free", { free: bytesWords(free) })}` : "",
   ].join("");
@@ -992,7 +993,7 @@ function Storage(props: {
         )}
       </div>
       <p className="dl-storage-line">
-        <strong>{bytesWords(used)}</strong> {t("storage.usedBy")}
+        <strong>{bytesWords(used)}</strong> {t(online ? "storage.usedBy" : "storage.usedByYours")}
       </p>
       <div className={cx("dl-meter", split && "is-split")} role="img" aria-label={words}>
         {parts
@@ -1427,7 +1428,7 @@ function ElsewhereRow(props: {
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
   // How it ends: canceled; or going from its device once that hears, a failed one still there too; or cleared.
-  const ends = under ? "canceled" : s.shown === "on_device" || goesLater(s.download) ? "goes" : "cleared";
+  const ends = under ? "canceled" : s.shown === "on_device" || s.download.removing ? "goes" : "cleared";
   // Undo takes the place of what was pressed, and that of Undo: focus stays there.
   const row = useRef<HTMLLIElement>(null);
   const pressed = useRef(false);

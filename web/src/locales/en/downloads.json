@@ -150,8 +150,10 @@
   "storage": {
     "title": "Storage on this device",
     "usedBy": "used by Bosh",
+    "usedByYours": "used by your downloads",
     "free": "{{free}} free",
     "used": "{{used}} used by Bosh",
+    "usedYours": "{{used}} used by your downloads",
     "unkept": "This browser may remove downloads when the device is short of space.",
     "notifyOff": "Download notifications off.",
     "notify": "Notify me when downloads are ready",

@@ -45,6 +45,7 @@ import {
   type Download,
   type AccountDevice,
   cancelDownload,
+  endDownload,
   usualOfSeveralQuery,
   usualSubtitles,
   type Seen,
@@ -1618,12 +1619,6 @@ function SeasonStatus(props: {
     </StatusFrame>
   );
 }
-
-/** Ends a download, one gone already (cleared or removed in another tab) as well. */
-const endDownload = (d: Download) =>
-  cancelDownload(d).catch((error: unknown) => {
-    if (!(error instanceof Failure && error.status === 404)) throw error;
-  });
 
 /** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they're cleared. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
