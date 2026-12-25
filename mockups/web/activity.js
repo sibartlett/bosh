@@ -116,7 +116,7 @@
       ],
       by: "Converted by the transcoder with Intel Quick Sync (hardware).",
       chosen: "Automatic",
-      playing: "11.8 Mbps 1080p",
+      playing: "12 Mbps 1080p, sound included",
       step: "Started at 1080p, what this network carried last time.",
     },
     {
@@ -168,14 +168,14 @@
         "Smaller than the file: Automatic stepped down to 4 Mbps 720p at 7:58 PM, as the network slowed.",
       ],
       io: [
-        ["Video", "AV1 · 1920×1080 · 6.1 Mbps", "H.264 · 720p · 4 Mbps"],
+        ["Video", "AV1 · 1920×1080 · 6.1 Mbps", "H.264 · 720p · 3.8 Mbps"],
         ["Audio", "English · Opus · 5.1", ""],
         ["Subtitles", "Off", ""],
         ["Container", "Matroska (MKV)", "HLS, TS segments"],
       ],
       by: "Converted on the processor (software): Quick Sync on this computer doesn’t read AV1.",
       chosen: "Automatic",
-      playing: "4 Mbps 720p",
+      playing: "4 Mbps 720p, sound included",
       step: "Down to 4 Mbps 720p at 7:58 PM: the network slowed.",
     },
     {

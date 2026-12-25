@@ -62,7 +62,7 @@ test("cues are read from WebVTT, with or without hours, and what isn't a cue is 
   const vtt =
     "WEBVTT\r\n\r\nNOTE made by FFmpeg\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.500 line:90%\r\nOne\r\ntwo\r\n\r\n01:00.000 --> 01:01.000\r\nThree\r\n\r\n00:05.000 --> 00:04.000\r\nBackwards\r\n";
   expect(parseCues(vtt)).toEqual([
-    { start: 1, end: 2.5, text: "One\ntwo" },
+    { start: 1, end: 2.5, text: "One\ntwo", place: expect.objectContaining({ line: 90, percent: true }) },
     { start: 60, end: 61, text: "Three" },
   ]);
 });
@@ -91,6 +91,14 @@ test("what an ASS script draws a sign with isn't shown beside its text: shapes, 
   expect(texts("m 0 0 means the start", "n 1", "m")).toEqual(["m 0 0 means the start", "n 1", "m"]);
 });
 
+test("the same words in two places are two signs, and in one place a copy", () => {
+  const cue = (settings: string) => `00:01.000 --> 00:02.000 ${settings}\nEXIT\n`;
+  const read = parseCues(
+    `WEBVTT\n\n${["line:0 align:left", "line:0 align:right", "align:left line:0"].map(cue).join("\n")}`,
+  );
+  expect(read.map((it) => it.place?.align)).toEqual(["left", "right"]);
+});
+
 test("cues read again are added once, and one whose text changed replaces the one before", () => {
   const { cues, add } = textTrack();
   add("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm go\n");
@@ -98,6 +106,16 @@ test("cues read again are added once, and one whose text changed replaces the on
     "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm going\n\n00:05.000 --> 00:06.000\nhome\n",
   );
   expect(cues).toEqual(["Hello", "I'm going", "home"]);
+});
+
+test("a cue read again at another place is put in again, and one at the same place left", () => {
+  const { cues, track, add } = textTrack();
+  add("WEBVTT\n\n00:01.000 --> 00:02.000 line:0\nHARBOR\n");
+  add("WEBVTT\n\n00:01.000 --> 00:02.000 line:0\nHARBOR\n");
+  expect(track.addCue).toHaveBeenCalledTimes(1);
+  add("WEBVTT\n\n00:01.000 --> 00:02.000 line:50%\nHARBOR\n");
+  expect(track.addCue).toHaveBeenCalledTimes(2);
+  expect(cues).toEqual(["HARBOR"]);
 });
 
 test("cues that show at exactly the same time are all added, in the file's order", () => {

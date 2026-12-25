@@ -23,7 +23,7 @@ import {
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
-import { mbps, modeWords, playsAs } from "../player/playbackWords";
+import { mbps, modeWords, playingWords, playsAs } from "../player/playbackWords";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
   browser: "computer",
@@ -211,8 +211,8 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
       <h3>{t("details.why")}</h3>
       <ul>
         <li>{t(`player:details.methods.${methodKey}`)}</li>
-        {session.reasons.map((reason) => (
-          <li key={reason}>{reasonWords(reason)}</li>
+        {reasonWords(session.reasons).map((said) => (
+          <li key={said}>{said}</li>
         ))}
       </ul>
       <h3>{t("player:details.inAndOut")}</h3>
@@ -241,7 +241,7 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
         <dt>{t("player:details.chosen")}</dt>
         <dd>{qualityName(session.quality.chosen)}</dd>
         <dt>{t("player:details.playing")}</dt>
-        <dd>{qualityName(session.quality.playing)}</dd>
+        <dd>{playingWords(session.quality.playing, qualityName(session.quality.playing), session)}</dd>
         <dt>{t("details.network")}</dt>
         <dd>
           {atHome(session) == null

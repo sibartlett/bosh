@@ -105,8 +105,8 @@
     "subtitles": "Subtitles",
     "off": "Off",
     "subtitlesSaid": "Subtitles: {{track}}",
-    "remembersShow": "Bosh remembers these for this show.",
-    "remembersMovie": "Bosh remembers these for this movie."
+    "remembersShow": "Bosh remembers the subtitles you choose for this show.",
+    "remembersMovie": "Bosh remembers the subtitles you choose for this movie."
   },
   "crew": {
     "director": "Director",

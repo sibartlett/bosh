@@ -376,7 +376,8 @@ pub(crate) struct Decision {
     /// Why it plays this way, as keys: `container`, `video_codec`,
     /// `video_profile`, `video_size`, `frame_rate`, `bit_depth`,
     /// `video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,
-    /// `audio_track`, `not_probed`, `several_parts` (the copy is several
+    /// `audio_channels` (the device decodes the audio's codec, but not
+    /// that many channels), `audio_track`, `not_probed`, `several_parts` (the copy is several
     /// files, joined into one stream), `no_streams`,
     /// `asked_direct`, `asked_stream`, `quality` (a quality below the copy
     /// was chosen), `lowered_network` and `lowered_device` (Automatic
@@ -388,7 +389,8 @@ pub(crate) struct Decision {
     /// video), `subtitle_format` (the device shows neither the subtitles'
     /// format nor WebVTT: drawn in), `subtitles_left_out` (they can't
     /// show here), `copy_unreachable` (the copy asked for is offline or
-    /// out of reach: another plays).
+    /// out of reach: another plays). A client says something general for
+    /// one it doesn't know.
     reasons: Vec<String>,
     /// The subtitles that show; null for none.
     subtitles: Option<SubtitlesAnswer>,

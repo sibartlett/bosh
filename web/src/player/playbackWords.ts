@@ -7,6 +7,7 @@ import { i18n, t } from "../i18n";
 import type { components } from "../schema";
 
 type PlayMethod = components["schemas"]["PlayMethod"];
+type QualityName = components["schemas"]["QualityName"];
 type Output = components["schemas"]["OutputAnswer"];
 
 /** How a stream plays, as the server decided it (a decision, or a session's). */
@@ -51,6 +52,17 @@ export function playsAs(plays: Plays): PlayMethod {
   if (output.video && !output.video.copied) return "transcode";
   if (output.audio && !output.audio.copied) return "audio";
   return method === "transcode" ? method : "remux";
+}
+
+/**
+ * The quality playing, called `name`. A step's bitrate is the video's and
+ * the sound's together, while Out says the video's own: "4 Mbps 720p, sound
+ * included" beside "3.8 Mbps".
+ */
+export function playingWords(playing: QualityName, name: string, plays: Plays): string {
+  const { video, audio } = plays.output ?? {};
+  const shared = playing !== "original" && video && !video.copied && audio;
+  return shared ? t("player:details.soundIncluded", { quality: name }) : name;
 }
 
 /** What a stream's video, audio and container come out as, for the Out column. */

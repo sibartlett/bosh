@@ -14,7 +14,7 @@ import type { DownloadedChoice } from "../play";
 import { clock } from "../format";
 import { languageName } from "../names";
 import { PIcon } from "../player/icons";
-import { CUES_CHANGED, keepCuesClear } from "../player/cueLift";
+import { cueFor, CUES_CHANGED, keepCuesClear } from "../player/cueLift";
 import { commandFor } from "../player/keys";
 import { useMedia, type Handle } from "../player/media";
 import { OfflineSettingsPanel, TracksPanel } from "../player/panels";
@@ -243,7 +243,7 @@ export function OfflinePlayer(props: {
       .then((file) => file?.text())
       .then((text) => {
         if (gone || !text) return;
-        addCues(track, new Map(), parseCues(text), (cue) => new VTTCue(cue.start, cue.end, cue.text));
+        addCues(track, new Map(), parseCues(text), (cue) => cueFor(track, cue));
         v.dispatchEvent(new Event(CUES_CHANGED));
       });
     return () => {

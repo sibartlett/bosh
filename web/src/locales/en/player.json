@@ -10,6 +10,7 @@
     "video_bitrate": "The video's bitrate is higher than this browser plays.",
     "dynamic_range": "This screen doesn't show the video's HDR, so it's converted to SDR.",
     "audio_codec": "This browser doesn't play the audio's codec.",
+    "audio_channels": "The audio has more channels than this browser plays.",
     "audio_track": "The audio chosen isn't the file's first, and this browser doesn't switch tracks.",
     "not_probed": "The file hasn't been read yet.",
     "several_parts": "It's in several files, joined into one stream.",
@@ -22,7 +23,13 @@
     "started_network": "Started lower, as this network was slow last time.",
     "subtitle_pictures": "The subtitles are pictures and are drawn into the video.",
     "subtitle_format": "This browser doesn't show the subtitles' format, so they're drawn into the video.",
-    "subtitles_left_out": "The subtitles chosen can't be shown here."
+    "subtitles_left_out": "The subtitles chosen can't be shown here.",
+    "copy_unreachable": "The copy asked for is out of reach, so another plays.",
+    "other": "The server gave a reason this page doesn't know yet. Reloading it may help."
+  },
+  "noStreams": {
+    "mse": "This browser's Media Source Extensions, which play Bosh's streams, are turned off or missing. Turn them on in its settings, or use another browser.",
+    "formats": "This browser takes none of the formats Bosh streams in. Update it, or use another browser."
   },
   "cards": {
     "cancelBackTo": "Cancel and go back to <title/>",
@@ -221,6 +228,7 @@
     "thisServer": "This server",
     "chosen": "Chosen",
     "playing": "Playing",
+    "soundIncluded": "{{quality}}, sound included",
     "lastStep": "Last step",
     "noStep": "None yet. Automatic plays the original while it plays well.",
     "startedAt": "Started at {{label}}, what this network carried last time.",

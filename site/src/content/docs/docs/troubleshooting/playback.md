@@ -19,7 +19,9 @@ another device, if you have one.
 - **Nothing plays.** If you can’t open your library either,
   [check the connection](/docs/troubleshooting/connections/). If you see
   **Too many streams**, stop playback on a device you’re no longer using
-  and try again.
+  and try again. If you see **This can’t play in this browser**, the player
+  says why. When it names Media Source Extensions, turn them on in the
+  browser’s settings, or use another browser.
 
 ## The picture keeps buffering
 
