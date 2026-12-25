@@ -1,29 +1,36 @@
 // Bars lie over the page: the top bar and the server's under it, a phone's bottom bar, the small player, and what a
 // page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
 // (DESIGN.md#focus-and-keyboard). The bars are found as they're drawn, so a new one needs nothing here.
+import { matches, PHONE } from "../ui";
 import { remote, topOfPage } from "../ui/focusable";
 import { directional, onTv, ringOf } from "./tv";
 
 /** Frames a page's own scrolling holds still for before it counts as over. */
 const STILL = 6;
 
+/** Keys that scroll the page, where they move no focus. */
+const SCROLLS = /^(Arrow|Page|Home$|End$| $)/;
+
 /** Keeps what focus goes to, by a key or as a dialog gives it back, clear of the bars. Returns how to stop. */
 export function keepClearOfBars(): () => void {
   let frame = 0;
   /** What the person did last. */
   let last: "press" | "tab" | "arrow" | null = null;
+  let pressed: EventTarget | null = null;
   let left: Element | null = null;
   const stop = () => cancelAnimationFrame(frame);
-  const onPress = () => {
+  const onPress = (event: PointerEvent) => {
     stop();
     last = "press";
+    pressed = event.target;
   };
   const onKey = (event: KeyboardEvent) => {
-    last = event.key === "Tab" ? "tab" : event.key.startsWith("Arrow") ? "arrow" : null;
-  };
-  // A controller's A is a click alone.
-  const onClick = () => {
-    if (last === "arrow") last = null;
+    // A browser filling in a field sends one without a key.
+    const key = event.key ?? "";
+    if (SCROLLS.test(key)) stop();
+    last = key === "Tab" ? "tab" : key.startsWith("Arrow") ? "arrow" : null;
+    // What gets focus later, such as from a dialog that had to save first, wasn't moved by the arrow.
+    if (last === "arrow") setTimeout(() => last === "arrow" && (last = null));
   };
   const onLeave = () => (left = document.activeElement);
   const onFocus = (event: FocusEvent) => {
@@ -35,9 +42,11 @@ export function keepClearOfBars(): () => void {
     left = null;
     // A TV keeps focus in sight its own way, and arrows bring what they reach into sight themselves (tv.ts).
     if (back || onTv() || (last === "arrow" && directional())) return;
-    // Nothing moves under a mouse or a finger. A controller used since has no press of its own.
-    if (last === "press" && !remote()) return;
     const el = drawnOf(event.target as HTMLElement);
+    // What was pressed stays under the pointer, and in a wider window a click moves nothing. On a phone, a field that
+    // a tap elsewhere opened comes clear. A controller used since has no press of its own.
+    const under = (at: Element) => pressed instanceof Node && at.contains(pressed);
+    if (last === "press" && !remote() && (!matches(PHONE) || [el, ...labelsOf(event.target)].some(under))) return;
     // Nothing in a bar or a dialog scrolls with the page.
     if (!el.closest("main") || el.closest(OVER_PAGE)) return;
     let top = NaN;
@@ -62,7 +71,6 @@ export function keepClearOfBars(): () => void {
   document.addEventListener("pointerdown", onPress, how);
   // Heard before tv.ts, which moves focus as it hears an arrow.
   window.addEventListener("keydown", onKey, how);
-  document.addEventListener("click", onClick, how);
   document.addEventListener("wheel", stop, how);
   document.addEventListener("focusin", onFocus, how);
   window.addEventListener("blur", onLeave, how);
@@ -71,6 +79,8 @@ export function keepClearOfBars(): () => void {
     off.abort();
   };
 }
+
+const labelsOf = (el: EventTarget | null) => [...((el as HTMLInputElement | null)?.labels ?? [])];
 
 /** What shows that it has focus: a choice's label, where the radio button or checkbox itself may not be drawn. */
 const drawnOf = (el: HTMLElement) =>
@@ -115,10 +125,16 @@ const OVER_PAGE = "dialog, [role=dialog]";
 /** Closer than any bar is tall. */
 const STEP = 24;
 
-/** The bars drawn over the middle of `el`, from `top` to `bottom`. */
+/**
+ * The bars drawn over the middle of `el`, from `top` to `bottom`: of what's within the page, as a card part-way out of
+ * its shelf is under the sidebar too.
+ */
 function barsOver(el: HTMLElement, top: number, bottom: number): DOMRect[] {
   const { left, right } = el.getBoundingClientRect();
-  const x = (Math.max(left, 0) + Math.min(right, innerWidth)) / 2;
+  const page = el.closest("main")!.getBoundingClientRect();
+  const [start, end] = [Math.max(left, page.left), Math.min(right, page.right)];
+  if (start >= end) return [];
+  const x = (start + end) / 2;
   const [from, to] = [Math.max(top, 0), Math.min(bottom, innerHeight - 1)];
   const bars = new Set<Element>();
   for (let y = from; y < to + STEP; y += STEP)
