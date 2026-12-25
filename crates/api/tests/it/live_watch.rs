@@ -187,6 +187,20 @@ impl Server {
         self.json(who, Method::POST, &format!("/api/v1/live/channels/{channel}/watch"), Some(body)).await
     }
 
+    /// Limits `profiles` to the group `name`.
+    async fn see_only(&self, name: &str, profiles: &[Uuid]) {
+        let (_, groups) = self.json("owner", Method::GET, "/api/v1/live/groups", None).await;
+        let group = groups["items"].as_array().unwrap().iter().find(|g| g["name"] == name).unwrap()["id"].clone();
+        let limits = limits::ProfileLimits::new(Context::system(), self.db.clone());
+        for profile in profiles {
+            let only = limits::Limits {
+                live_groups: Some(vec![group.as_str().unwrap().parse().unwrap()]),
+                ..limits::Limits::default()
+            };
+            limits.set(*profile, only).await.unwrap();
+        }
+    }
+
     /// A read of `stream`, its first bytes come.
     async fn read(&self, stream: &str) -> Body {
         let response = self.response("nobody", Method::GET, stream, None).await;
@@ -369,14 +383,8 @@ async fn a_channel_with_no_feed_playing_is_said_to_be_offline() {
 async fn a_profile_watches_only_the_channels_it_sees() {
     let s = server().await;
     let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
-    let (_, groups) = s.json("owner", Method::GET, "/api/v1/live/groups", None).await;
-    let kids = groups["items"].as_array().unwrap().iter().find(|g| g["name"] == "Kids").unwrap()["id"].clone();
+    s.see_only("Kids", &[KID.profile]).await;
     let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
-    let kid_limits = limits::Limits {
-        live_groups: Some(vec![kids.as_str().unwrap().parse().unwrap()]),
-        ..limits::Limits::default()
-    };
-    limits.set(KID.profile, kid_limits).await.unwrap();
     let no_tv = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
     limits.set(GRAN.profile, no_tv).await.unwrap();
 
@@ -430,6 +438,32 @@ async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_ove
     assert_eq!(held["can_take_over"], false);
     let (status, refused) = s.watch("sam", &news, 1, Some(&held["connection"])).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}
+
+/// A channel outside the caller's groups isn't named, nor told apart: the
+/// connection is there, without it.
+#[tokio::test]
+async fn no_connection_free_names_no_channel_the_caller_cant_see() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    s.see_only("Kids", &[SAM.profile, KID.profile]).await;
+    let (status, owners) = s.watch("owner", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{owners}");
+
+    let (status, full) = s.watch("sam", &cbeebies, 2, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{full}");
+    let held = &full["details"]["connections"][0];
+    assert_eq!(held["channel"], Value::Null);
+    assert_eq!((&held["provider"], &held["people"]), (&json!("IPTV"), &json!(1)));
+    let said = full.to_string();
+    assert!(!said.contains("News 24") && !said.contains(&news), "the channel is told: {said}");
+
+    // An administrator sees every channel, whatever their own groups are.
+    s.see_only("Kids", &[OWNER.profile]).await;
+    assert_eq!(s.report("owner", &owners["session"]).await.0, StatusCode::OK);
+    let (status, full) = s.watch("owner", &cbeebies, 3, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{full}");
+    assert_eq!(full["details"]["connections"][0]["channel"]["name"], "News 24");
 }
 
 /// What holds a connection is named as it is now, not as it was when the

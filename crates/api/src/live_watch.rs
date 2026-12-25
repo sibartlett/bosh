@@ -166,7 +166,9 @@ pub(crate) struct BusyConnection {
     /// What `take_over` names.
     connection: Uuid,
     provider: String,
-    channel: LiveChannelBrief,
+    /// Null where the caller's profile doesn't see the channel, and isn't
+    /// an administrator's.
+    channel: Option<LiveChannelBrief>,
     /// A recording holds it: it's never taken over.
     recording: bool,
     /// Its viewers: names to administrators and to whoever it is; for
@@ -187,14 +189,55 @@ pub(crate) struct BusyViewerView {
 }
 
 /// What holds each connection, as `caller` may see it: a device by the name
-/// it has now, as Activity calls it.
+/// it has now, as Activity calls it, and a channel only where they see it.
 pub(crate) async fn busy_views(state: &AppState, busy: Vec<Busy>, caller: &Caller) -> Vec<BusyConnection> {
     let accounts = busy.iter().flat_map(|b| b.viewers.iter().map(|v| v.account)).collect();
     let names = Names::read(state, caller.account, accounts).await;
-    busy.into_iter().map(|b| busy_view(b, caller, &names)).collect()
+    let sight = Sight::of(state, caller).await;
+    let mut views = Vec::with_capacity(busy.len());
+    for held in busy {
+        let sees = sight.sees(held.channel.id).await;
+        views.push(busy_view(held, sees, caller, &names));
+    }
+    views
 }
 
-fn busy_view(busy: Busy, caller: &Caller, names: &Names) -> BusyConnection {
+/// The channels a caller may have named to them.
+enum Sight {
+    /// An administrator's: every one.
+    All,
+    Of(live::Live, live::Seeing),
+    /// What the profile sees couldn't be read.
+    Unread,
+}
+
+impl Sight {
+    async fn of(state: &AppState, caller: &Caller) -> Self {
+        if caller.admin {
+            return Self::All;
+        }
+        match (crate::profile_limits::effective(state, caller).await, state.live.get()) {
+            (Ok(effective), Some(live)) => {
+                Self::Of(live.clone(), live::Seeing { profile: caller.profile, groups: effective.live.groups })
+            }
+            _ => Self::Unread,
+        }
+    }
+
+    /// Whether `channel` may be named: not when it can't be told.
+    async fn sees(&self, channel: Uuid) -> bool {
+        match self {
+            Self::All => true,
+            Self::Of(live, seeing) => live.sees_channel(seeing, channel).await.unwrap_or_else(|err| {
+                tracing::error!("whether a profile sees a channel can't be read: {err}");
+                false
+            }),
+            Self::Unread => false,
+        }
+    }
+}
+
+fn busy_view(busy: Busy, sees: bool, caller: &Caller, names: &Names) -> BusyConnection {
     let yours = busy.viewers.iter().any(|v| v.account == caller.account);
     let people = busy.viewers.iter().map(|v| v.profile).collect::<std::collections::HashSet<_>>().len();
     let viewers = busy
@@ -209,7 +252,7 @@ fn busy_view(busy: Busy, caller: &Caller, names: &Names) -> BusyConnection {
     BusyConnection {
         connection: busy.connection,
         provider: busy.provider,
-        channel: LiveChannelBrief::of(&busy.channel),
+        channel: sees.then(|| LiveChannelBrief::of(&busy.channel)),
         recording: busy.recording,
         viewers,
         people: u32::try_from(people).unwrap_or(u32::MAX),
