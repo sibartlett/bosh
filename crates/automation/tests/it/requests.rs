@@ -508,15 +508,9 @@ async fn a_request_released_waiting_to_be_tried_again_still_asks_of_its_title() 
 
 /// Labels `works`, and who asks as Sam without seeing that label.
 async fn hidden(setup: &crate::Setup, works: &[Uuid]) -> automation::Asker {
-    let mut tx = setup.db.write().await.unwrap();
     for work in works {
-        sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')")
-            .bind(work)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        setup.catalog.set_work_labels(*work, &["Scary".into()]).await.unwrap();
     }
-    tx.commit().await.unwrap();
     let rule = Rule { hidden: vec!["Scary".into()], ..Rule::default() };
     automation::Asker { profile: SAM, access: Access::new(None, vec![rule]) }
 }
@@ -584,8 +578,8 @@ async fn a_seasons_request_keeps_what_arrived_until_all_of_it_is_done() {
     // A day after they were made.
     let before = setup.now + DAY;
     let forget = async || {
-        setup.catalog.forget_wants(before).await.unwrap();
         setup.catalog.forget_requests(before).await.unwrap();
+        setup.catalog.forget_wants(before).await.unwrap();
     };
     // Long ago, but for one still wanted.
     set_wants(&setup, &[episode(1, 2), episode(2, 1)], "met", Some(1)).await;

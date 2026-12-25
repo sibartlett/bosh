@@ -2126,10 +2126,10 @@ request sees its Request.
   when ("Requested by Simon and you, 2 hours ago"), the state with its
   bar (under Ready to watch, only since when, "Since 4 days ago", as the
   heading says the rest), and the actions (Play once ready, Request again
-  when it failed, Remove; on one ready to watch, Remove only for a profile
-  that may not request or whose limits keep some titles from it, and on
-  one followed), in a column wide enough for Request again and
-  Remove so the states line up from group to group. The whole row opens
+  when it failed, Remove), in a column wide enough for Request again and
+  Remove so the states line up from group to group. One ready to watch has
+  Remove only when it's followed, or the profile may not request or its
+  limits keep some titles from it. The whole row opens
   the title; on touch screens its buttons are 44px. Remove is immediate,
   announced, with no confirmation: asking again undoes it. Under 860px
   the row stacks: poster and words, then the state, then the actions.

@@ -198,31 +198,12 @@ impl Catalog {
     }
 
     /// Those of `works` that `access`'s rules allow, whatever libraries
-    /// they're in, in one query: for what's wanted, which has no copy yet,
-    /// and whose library the caller checks.
+    /// they're in: for what's still to come, which has no place in one.
     pub async fn allowed(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
-        let Some(rules) = access.rules_json() else { return Ok(works.iter().copied().collect()) };
-        if works.is_empty() {
-            return Ok(HashSet::new());
+        if access.rules().is_empty() {
+            return Ok(works.iter().copied().collect());
         }
-        let ids = crate::ids_json(works);
-        let allowed = sqlx::query_scalar!(
-            r#"SELECT w.id AS "id!: Uuid" FROM works w
-               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
-                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
-            ids,
-            rules
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(allowed.into_iter().collect())
+        self.sees_all(&Access::new(None, access.rules().to_vec()), works).await
     }
 
     /// [`Catalog::sees_all`], counting a work whose copies in the libraries

@@ -311,12 +311,6 @@ pub struct Seen {
     pub works: HashSet<Uuid>,
 }
 
-impl Seen {
-    fn nothing() -> Self {
-        Self { access: catalog::Access::nothing(), works: HashSet::new() }
-    }
-}
-
 impl Audience {
     /// Whether `viewer` sees the event; `seen` is what its limits let it
     /// see, read for an event about a library (`None`: no limits apply).
@@ -998,7 +992,7 @@ impl Reader {
             Ok(effective) => effective.access,
             Err(err) => {
                 tracing::warn!("the events stream can't read a profile's limits: {err}");
-                return Some(Seen::nothing());
+                catalog::Access::nothing()
             }
         };
         let works = catalog.allowed(&access, &works).await.unwrap_or_else(|err| {

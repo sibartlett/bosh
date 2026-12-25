@@ -236,11 +236,12 @@ impl Automation {
             }
             Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
         }
-        if let Err(err) = self.inner.catalog.forget_wants(before).await {
-            tracing::warn!("old wants can't be forgotten: {err}");
-        }
+        // Requests first: some keep their wants while they stay.
         if let Err(err) = self.inner.catalog.forget_requests(before).await {
             tracing::warn!("old requests can't be forgotten: {err}");
+        }
+        if let Err(err) = self.inner.catalog.forget_wants(before).await {
+            tracing::warn!("old wants can't be forgotten: {err}");
         }
     }
 

@@ -248,8 +248,8 @@ approval (decided by the owner, #642 and its follow-up):
   title not yet out or not yet found; searching; downloading; importing;
   available; failed, with why), kept current by the event stream.
   Administrators see everyone's there, and may remove any. The `requests`
-  notification tells the profile when its request is ready to watch, by
-  the same episodes as its state ([notifications.md](notifications.md#phases)).
+  notification tells the profile when its request is ready to watch
+  ([notifications.md](notifications.md#phases)).
 - **One want, several who asked**: a second profile requesting what's
   already requested into the same library joins that want (its `by` is
   everyone who asked), and follows it as its own request. Into another
@@ -354,9 +354,9 @@ What building phase 7's requests settled, beyond the above:
   every want failed is removed 30 days after, and undone there as if its
   profile removed it; a whole show's, or its coming episodes', stays for
   what's to come, with its failed wants. Some seasons' request keeps its
-  met wants until every one is met or failed for 30 days, so it reads the
-  same until then; it goes with them, as a movie's does, and not before 30
-  days after it was made. A request
+  met wants while it stays, so it reads the same. It goes, as a movie's
+  does, once 30 days have passed since it was made and since its last want
+  was met. A request
   that goes with its profile or library (an account deleted takes its
   profiles) takes its wants that no one else asked for, and is undone in
   Radarr or Sonarr as removing it would be, by the same rules: a title it
@@ -409,8 +409,7 @@ What building phase 7's requests settled, beyond the above:
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is
-  `removed`, and the others who asked of the want as it is now; each of
-  them, of the episodes it sees when it's told.
+  `removed`, and the others who asked of the want as it is now.
 - **At scale**: the requests list is paged and reads its works in one
   query. Each read fetches the service's whole title list in one call
   (cheaper than one call per title for the thousands a library holds),

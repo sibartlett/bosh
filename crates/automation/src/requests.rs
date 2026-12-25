@@ -123,21 +123,19 @@ impl Automation {
         // all of the request that failed: what neither brings now (seasons
         // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
-        // Whether one its profile sees failed: only then is it asked again.
-        let mut failed_seen = !failed.is_empty();
-        let wants = match target.kind {
+        // And whether one its profile sees failed: only then is it asked again.
+        let (wants, failed_seen) = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
                     return Err(RequestError::AlreadyHere);
                 }
-                vec![target.work.id]
+                (vec![target.work.id], !failed.is_empty())
             }
             Kind::Shows => {
                 let episodes = self.inner.catalog.episodes_to_request(target.work.id).await?;
                 // What there is to ask for goes by the episodes its profile sees.
                 let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
                 let seen = self.inner.catalog.allowed(&asker.access, &ids).await?;
-                failed_seen = failed.iter().any(|id| seen.contains(id));
                 if target.asked.seasons.iter().any(|n| !episodes.iter().any(|e| e.season == *n && seen.contains(&e.id)))
                 {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
@@ -157,7 +155,7 @@ impl Automation {
                 if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && running) {
                     return Err(RequestError::AlreadyHere);
                 }
-                missing
+                (missing, failed.iter().any(|id| seen.contains(id)))
             }
         };
         if let Some(own) = &own
