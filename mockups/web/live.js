@@ -213,7 +213,7 @@
     cin1: svg(
       130,
       62,
-      `<rect width="130" height="62" rx="6" fill="#991b1b"/><text x="65" y="30" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="2">CINEMA</text><text x="65" y="54" font-size="20" font-weight="700" fill="#fecaca" text-anchor="middle" letter-spacing="8">ONE</text>`,
+      `<rect width="130" height="62" fill="#991b1b"/><text x="65" y="30" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="2">CINEMA</text><text x="65" y="54" font-size="20" font-weight="700" fill="#fecaca" text-anchor="middle" letter-spacing="8">ONE</text>`,
     ),
     // A slanted square badge.
     field1: svg(
@@ -1810,7 +1810,7 @@
       ]
         .filter(Boolean)
         .join(", ");
-      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${w <= 72 ? " is-tight" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
         ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong> <small>${under}</small> ${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };

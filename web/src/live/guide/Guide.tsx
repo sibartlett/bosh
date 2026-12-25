@@ -1134,8 +1134,6 @@ const Row = memo(function Row(props: {
                   short && mark && mark.state !== "conflict" && "is-rec",
                   // A narrow one on a phone gives its title the time line's room.
                   !short && props.phone && w < 120 && "is-narrow",
-                  // Too narrow for its words to move as it goes by: they keep the cell's inset, unfaded (guide.css).
-                  !short && w <= 72 && "is-tight",
                 ]
                   .filter(Boolean)
                   .join(" ")}
