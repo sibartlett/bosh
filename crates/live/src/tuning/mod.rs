@@ -8,6 +8,16 @@
 //! that goes quiet for [`Timings::linger`] ends. A tuner with no viewers
 //! lingers as long, then stops; one whose last viewer left on purpose
 //! stops at once.
+//!
+//! Here is what the parts share: the running tuners and sessions, under
+//! one lock, and how long things wait. `types` is what callers ask with
+//! and are told. `sessions` starts and ends a viewer's session, `sign_ins`
+//! those of a sign-in that ended, and `taken` those whose connection goes
+//! to another channel. `starting` finds or starts a channel's tuner, moves
+//! it to another feed and stops it, by the rules in `connections` and the
+//! counts in `limits`; `feeds` reads the channels and their feeds. `tuner`
+//! pulls a feed into its `buffer`, which `stream` and `hls` send. `upkeep`
+//! is what runs on its own.
 
 mod buffer;
 pub mod connections;
