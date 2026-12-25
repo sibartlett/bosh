@@ -117,7 +117,7 @@
       "away_unreachable": "Bosh’s address has failed its DNS checks for a day",
       "backup_failed": "Check your backups",
       "disk_low": "Disk space is low",
-      "connection_unhealthy": "A connection is offline",
+      "connection_unhealthy": "A connection isn't working",
       "location_offline": "A library location is offline",
       "transcoder_down": "Video conversion needs attention",
       "account_attacked": "Too many sign-in attempts",
@@ -1104,6 +1104,7 @@
     "noLibrary": "No library takes requests for this yet. An administrator sets where requests go in a library's settings.",
     "alreadyHere": "That's here already, or asked for.",
     "connectionDown": "{{name}} can't be reached. Try again later.",
+    "connectionFailing": "{{name}} answered, but it's having trouble. Try again in a moment.",
     "invalid": {
       "seasonsAndEpisodes": "Ask for seasons or episodes, not both.",
       "movieParts": "A movie has no seasons or episodes to pick.",

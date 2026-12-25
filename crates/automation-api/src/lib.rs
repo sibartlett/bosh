@@ -35,6 +35,10 @@ pub const HISTORY_AT_MOST: usize = 5_000;
 /// The most characters a title's name or a folder's path keeps.
 pub const TEXT_AT_MOST: usize = 1_000;
 
+/// A connection's reason while its service answers that it's busy or failing
+/// ([`FulfillerError::Failing`]).
+pub const FAILING: &str = "fulfiller.failing";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FulfillerError {
     /// The service refused the connection's key.

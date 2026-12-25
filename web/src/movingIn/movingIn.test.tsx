@@ -647,6 +647,132 @@ test("after a restart, a move waits for Plex's sign-in, and says so", async () =
   expect(screen.getByText(/Your Plex sign-in ended\. Sign in again/)).toBeTruthy();
 });
 
+describe("signed in to a Plex account that doesn't own the move's server", () => {
+  const MOVE = "GET /api/v1/moving-in/plex";
+  const SIGN_IN = "GET /api/v1/moving-in/plex/sign-in";
+  const RESUMED = "Signed in with Plex. The move carries on.";
+  const NOT_THEIRS = "This Plex account doesn't own DS920";
+  const ANOTHER = { name: "Sign in with another Plex account" };
+  const ended = (state: string, more: object = {}) =>
+    move({ state, signed_in: true, run: run({ ended: minutes(40) }), ...more });
+
+  /** Signs in by the token's form for a move, which `now` says of. */
+  const signInFor = async (after: string, before: object, now: object, more: Record<string, Route> = {}) => {
+    const it = held();
+    let shown = before;
+    const sent = signedIn({
+      [MOVE]: () => ({ status: 200, body: shown }),
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: shown !== before } }),
+      "POST /api/v1/moving-in/plex/sign-in": it.route,
+      ...more,
+    });
+    const { client } = start("/settings/moving-in");
+    // What the move was before the sign-in is known.
+    await screen.findByRole("heading", { level: 1, name: /Moving in/ });
+    act(() => at.navigate("/settings/moving-in/connect/token", { state: { after } }));
+    await type("Plex server address", "192.168.1.20:32400");
+    await type("Plex token", "token");
+    await press("Connect");
+    shown = now;
+    await it.answer({ status: 200, body: { signed_in: true } });
+    await settled(client);
+    return { sent, client, tell: (state: object) => (shown = state) };
+  };
+
+  test("a waiting move doesn't say it carries on, and asks for another account", async () => {
+    const { client, tell } = await signInFor(
+      "resume",
+      move({ state: "needs_sign_in", run: run() }),
+      move({ state: "needs_sign_in", signed_in: true, wrong_account: true, run: run() }),
+    );
+    expect(at.current).toBe("/settings/moving-in");
+    expect(screen.getByText(NOT_THEIRS)).toBeTruthy();
+    expect(screen.getByRole("button", ANOTHER)).toBeTruthy();
+    expect(screen.queryByText(RESUMED)).toBeNull();
+    expect(screen.queryByText("Sign in with Plex to carry on")).toBeNull();
+    // Its owner signed in elsewhere.
+    tell(move({ state: "running", signed_in: true, run: run() }));
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+    await waitFor(() => expect(screen.queryByText(NOT_THEIRS)).toBeNull());
+  });
+
+  test("stopped after that, it still doesn't", async () => {
+    const { client, tell } = await signInFor(
+      "resume",
+      move({ state: "needs_sign_in", run: run() }),
+      move({ state: "needs_sign_in", signed_in: true, wrong_account: true, run: run() }),
+    );
+    // The sign-in goes with the move it was given to.
+    tell(ended("stopped", { signed_in: false }));
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Moving in stopped" })).toBeTruthy();
+    expect(screen.queryByText(RESUMED)).toBeNull();
+  });
+
+  test("one that finds out later stops saying it carries on", async () => {
+    const { client, tell } = await signInFor(
+      "resume",
+      move({ state: "needs_sign_in", run: run() }),
+      move({ state: "running", signed_in: true, run: run() }),
+    );
+    expect(screen.getByText(RESUMED)).toBeTruthy();
+    tell(move({ state: "needs_sign_in", signed_in: true, wrong_account: true, run: run() }));
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+    expect(await screen.findByText(NOT_THEIRS)).toBeTruthy();
+    expect(screen.queryByText(RESUMED)).toBeNull();
+  });
+
+  test.each([
+    ["stopped", "Pick up where it stopped"],
+    ["finished", "Move in again"],
+  ])("a %s move isn't offered to go on with, whatever was known before", async (state, title) => {
+    const { sent } = await signInFor("again", ended(state), ended(state, { wrong_account: true }));
+    expect(at.current).toBe("/settings/moving-in/again");
+    expect(screen.getByRole("heading", { level: 1, name: title })).toBeTruthy();
+    expect(screen.getByText(NOT_THEIRS)).toBeTruthy();
+    expect(screen.getByRole("button", ANOTHER)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: title === "Move in again" ? title : "Pick up" })).toBeNull();
+    // Nor is its server chosen as another's.
+    expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")).toEqual([]);
+  });
+
+  test("picking one up, found out only as it's asked for, says so and stays", async () => {
+    const sent = signedIn({
+      [MOVE]: () => ({ status: 200, body: ended("stopped") }),
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: true } }),
+      "POST /api/v1/moving-in/plex/start": () => ({
+        status: 422,
+        body: { code: "plex_not_owned", message: "That Plex server isn't this account's own." },
+      }),
+    });
+    start("/settings/moving-in/again");
+    await press("Pick up");
+    expect(await screen.findByText(NOT_THEIRS)).toBeTruthy();
+    expect(at.current).toBe("/settings/moving-in/again");
+    expect(screen.queryByText("That Plex server isn't this account's own.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pick up" })).toBeNull();
+    expect(focused()).toBe(screen.getByRole("button", ANOTHER));
+    expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")).toHaveLength(1);
+  });
+
+  test("catching up, found out only as its server is chosen, says so", async () => {
+    signedIn({
+      [MOVE]: () => ({ status: 200, body: ended("finished") }),
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: true } }),
+      "POST /api/v1/moving-in/plex/server": () => ({
+        status: 422,
+        body: { code: "plex_not_owned", message: "That Plex server isn't this account's own." },
+      }),
+    });
+    start("/settings/moving-in/again");
+    expect(await screen.findByText(NOT_THEIRS)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Move in again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move in again" })).toBeNull();
+    // Nobody pressed anything, so the focus stays where it was.
+    expect(focused()).toBe(document.body);
+  });
+});
+
 test("done with problems: each person, what didn't come with where to look, and Undo through Backups", async () => {
   const done = progress({
     titles: { read: 900, found: 890, not_found: 10 },

@@ -2,6 +2,15 @@
 import { api, BACKGROUND, call } from "../api";
 import { pagedQuery } from "../queries";
 
+/** The services requests go to, by their integrations' ids: their connections are in Automation. */
+export type Service = "radarr" | "sonarr";
+export function isService(id: string | undefined): id is Service {
+  return id === "radarr" || id === "sonarr";
+}
+
+/** Why a connection is offline while Radarr or Sonarr answers that it's busy or failing. */
+export const FAILING = "fulfiller.failing";
+
 export const connectionsQuery = {
   queryKey: ["settings", "connections"],
   queryFn: () => call(api.GET("/api/v1/connections")),

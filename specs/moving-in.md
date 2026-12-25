@@ -582,7 +582,13 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   ([Security](#security)), it waits for the administrator to sign in with
   Plex again (Home, the bell and Moving in say so), while what needs
   no Plex (reading new libraries' files) goes on; then it goes on from
-  where it was. If Plex can't be reached it waits, saying so and asking
+  where it was. Only the account that owns the server the move is from can
+  go on with it: signed in to another, one it's shared with included, the
+  move still waits, and Home, the bell and Moving in ask for the account that
+  owns the server, on every tab and after a reload. They say so at once
+  where plex.tv says which servers the account owns, else once the move has
+  asked; signing in with that server's address and a token, the form refuses
+  the account instead. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
   in again** picks up a stopped move. Its stopped job may still be
   waiting for Plex then: once the move is picked up, that job brings,
@@ -667,6 +673,10 @@ away since, unless another tab gave it one. The tab that resumed it reads
 as signed in while the move has its sign-in; the one that started it
 doesn't.
 
+`wrong_account` in the move's state, and in Home's line about it, says that whoever is signed in to Plex
+doesn't own the server the move is from: the move's own sign-in while it's
+under way, and the tab's once it has ended.
+
 Administrators only, in the web client's own session
 (`admin_session`; [api.md](api.md#scopes)), never apps:
 
@@ -716,7 +726,7 @@ In the API's shape ([api.md](api.md#errors)):
 |---|---|
 | `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten (`409`) |
 | `plex_refused` | Plex refused the token (`422`) |
-| `plex_not_owned` | The server chosen isn't the account's own (`422`) |
+| `plex_not_owned` | The server chosen, or the one a move picked up or caught up with is from, isn't the account's own (`422`) |
 | `plex_unreachable` | Plex can't be reached at any address (`503`) |
 | `move_running` | A move is already running (`409`) |
 

@@ -19,10 +19,16 @@
     "episodes": "{{count, number}} episodes",
     "folder": "Library folder offline",
     "connection": "Connection offline",
+    "failing": "{{name}} is having trouble",
+    "failingWait": {
+      "radarr": "Requests for films wait until it’s working.",
+      "sonarr": "Requests for shows wait until it’s working."
+    },
     "match": "Needs a match",
     "problems": "Files with problems",
     "move": "Moving in",
     "signIn": "Sign in again to continue.",
+    "signInOwner": "Sign in with the account that owns the server.",
     "wait": "Waiting for Plex.",
     "title": "Notifications",
     "settings": "Notification settings",

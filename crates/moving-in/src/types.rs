@@ -769,7 +769,8 @@ pub enum MoveStateName {
     Running,
     /// Waiting for Plex to answer, asked every minute.
     WaitingForPlex,
-    /// The server restarted, and the move waits for a fresh Plex sign-in.
+    /// The server restarted, and the move waits for a fresh Plex sign-in;
+    /// or the account signed in isn't one that can go on with it.
     NeedsSignIn,
     Stopped,
     Finished,
@@ -816,6 +817,10 @@ pub struct UndoInfo {
 pub struct MoveState {
     pub state: MoveStateName,
     pub signed_in: bool,
+    /// Signed in, but the account doesn't own the Plex server the run is
+    /// from: only the one that does can go on with it, or move in again.
+    #[serde(default)]
+    pub wrong_account: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<RunInfo>,
     /// Whether the last run's report can still be read (a week).
@@ -834,6 +839,9 @@ pub struct HomeLine {
     /// For administrators: what it waits for (`sign_in`, `plex`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
+    /// For administrators: as [`MoveState::wrong_account`].
+    #[serde(default)]
+    pub wrong_account: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps_done: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

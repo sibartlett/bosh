@@ -70,6 +70,10 @@ see its report. You can also go to **Settings → Moving in → See the report**
 The report stays available for a week. If the move stopped, open
 **Settings → Moving in** to see why and what came over.
 
+If Bosh restarts during the import, sign in with Plex again to carry on.
+Use the account that owns the Plex server. An account the server is only
+shared with can’t carry on the move or start it again.
+
 Check each person’s totals and look for missing titles. Under **Edits and artwork**,
 you can see how many titles kept the earlier date you added them to Plex.
 

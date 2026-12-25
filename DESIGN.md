@@ -1892,7 +1892,8 @@ mock's **Requests (RQ1, RQ9, RQ12)** group links every state below, sets Dune:
 Part Two's request to each state, and has See it as Alex (may request,
 sees only their own requests), Kids (limited) and Simon. `?rq=off` is a
 server with no Radarr or Sonarr, `?rq=radarr` one with only Radarr,
-`?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one with no
+`?rq=trouble` one whose Radarr can't be reached, `?rq=failing` one whose
+Radarr is busy or failing, `?rq=empty` one with no
 requests; `?lists=none` TMDB's lists not fetched yet, `?lists=thin` only
 one row with a line's worth, `?lists=done` every title on them here or
 requested, `?lists=slow` a See all still loading, `?tmdb=off` no TMDB
@@ -1928,6 +1929,10 @@ request sees its Request.
     to put it in, the control isn't drawn at all; the title keeps its
     "Not here". An administrator sees **Add Sonarr** in its place, to
     Automation's form.
+  - *Radarr or Sonarr can't take it*: nothing is requested, and what's said
+    names it for whoever asked, without its address: "Radarr can't be
+    reached. Try again later.", or, busy or failing, "Radarr answered, but
+    it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
   one airs" for coming episodes, otherwise "Waiting for a copy"), Looking
@@ -4886,13 +4891,17 @@ every state below.
   a row per person, ticked, reading with a bar, or next), the rest with a
   clock in `muted`. **Waiting for Plex** and **the Plex sign-in
   ended** are `trouble` notices at the top (offline icon; key icon with
-  **Sign in with Plex**), the current mark outlined; **Stopped** says what
+  **Sign in with Plex**), the current mark outlined. Signed in to an account
+  that doesn't own the server, the notice is "This Plex account doesn't own
+  DS920", with **Sign in with another Plex account**, and nothing says the
+  move carries on; **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see
   [Progress and status bars](#progress-and-status-bars)) leads with the
   move for administrators ("Moving in from Plex", the step, the first scan
-  it waits on as its progress, **See how it's going**; waiting or signed
-  out, the reason and the action), and a profile whose history is coming
+  it waits on as its progress, **See how it's going**; waiting, signed out
+  or signed in to an account that doesn't own the server, the reason and the
+  action), and a profile whose history is coming
   sees one quiet line ("What you watched on Plex is on its way."); Needs attention lists
   the move only while it waits for Plex or a new sign-in; Activity → Tasks gives it a card of its
   own while it runs, first, with **Open** in place of Pause,
@@ -4934,7 +4943,9 @@ every state below.
   Picking up a stopped
   move (the same page, "Pick up the move") lists what's still to come
   from the step it stopped on, naming the people chosen on People, and
-  makes no backup of its own.
+  makes no backup of its own. Signed in to an account that doesn't own the
+  server, either page is that same notice in place of all this, since
+  nothing on it could be started.
 - **Backups** lists each run's backup in its own group, **Before moving
   in** ("Before moving in from Plex", "Before catching up with Plex"),
   each kept a month.
@@ -6495,7 +6506,8 @@ until the underlying work is resolved. Omit it entirely for other profiles
 and when there is nothing to do. Each row links to the relevant screen.
 Group unmatched copies and file problems by kind. Keep separate rows for
 offline locations, connection failures, blocked moves and other people's
-failed requests. Use the existing `danger` and `caution` icons with a short
+failed requests. A Radarr or Sonarr that answers but is busy or failing "is
+having trouble", as in [Automation](#requests), never offline. Use the existing `danger` and `caution` icons with a short
 explanation. “Couldn't get Past Lives” names who asked and when and opens
 Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-proxies).
 

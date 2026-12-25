@@ -198,9 +198,10 @@
   /* ---------- The mock's state ---------- */
 
   // state: never · planning (signed in, choosing) · running · done
-  // signin: how Plex answers the next sign-in (works, refused, unreachable, none)
+  // signin: how Plex answers the next sign-in (works, refused, unreachable, none, other: an
+  //   account that doesn't own the move's server)
   // scene (running): going · waiting (Plex not answering) · signin (the Plex sign-in ended)
-  //   · stopped; at: the step it's on. done: clean · problems; again: a later move.
+  //   · other (signed in to an account that doesn't own the server) · stopped; at: the step it's on. done: clean · problems; again: a later move.
   const params = new URLSearchParams(location.search);
   const M = {
     state: "never",
@@ -311,6 +312,10 @@
     M.forgot
       ? `<div class="notice trouble mv-forgot" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended.</strong> Sign in with Plex again to carry on. Your choices are as you left them.</p><button type="button" class="btn secondary" data-mv-signin>Sign in with Plex</button></div></div>`
       : "";
+
+  // Signed in to a Plex account that doesn't own the server the move is from: another is asked for.
+  const otherNotice = (line, resume = "") =>
+    `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>This Plex account doesn't own ${esc(PLEX.name)}.</strong> Only the account that owns a server can move it in. ${line}</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-outcome="works"${resume}>Sign in with another Plex account</button></div></div></div>`;
 
   /* ---------- Before anything: what moving in is ---------- */
 
@@ -587,6 +592,9 @@
     // Moving in again: after a finished move it catches up; after a stopped one it picks up.
     const again = M.catching,
       pickUp = again && M.state === "running";
+    if (again && M.signin === "other")
+      return `${A.areaHead("moving-in", { title: pickUp ? "Pick up the move" : "Catch up with Plex", back: [at, "Moving in"] })}
+        ${otherNotice("Sign in with that one first.")}`;
     const missingFolder = !again && LIBS.some((l) => fateOf(l) === "ask" && !M.off[l.id]);
     const still = RUN.slice(M.at);
     const comes = pickUp
@@ -752,16 +760,19 @@
       cur = RUN[M.at],
       stopped = sc === "stopped";
     const waiting = sc === "waiting",
-      signin = sc === "signin";
+      other = sc === "other",
+      signin = sc === "signin" || other;
     const done = M.at,
       total = RUN.length;
     const head = stopped
       ? `<div class="notice trouble" role="status">${svg("pause")}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map((s) => s.came), ...(M.at === 4 && historyDone().length ? [`${and(historyDone().map((p) => esc(possessive(p.name))))} watch history`] : [])]) : "nothing yet"}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg("mvMove")}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
       : waiting
         ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
-        : signin
-          ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
-          : "";
+        : other
+          ? otherNotice("Sign in with that one and the move picks up where it was.", " data-mv-resume")
+          : signin
+            ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
+            : "";
     const state = (n) =>
       n < done ? "done" : n === done ? (stopped ? "stopped" : waiting || signin ? "held" : "now") : "";
     return `${A.areaHead("moving-in", { title: stopped ? "Moving in stopped" : "Moving in from Plex", extra: stopped ? "" : `<button type="button" class="btn secondary" data-mv-stop>${svg("pause")}Stop</button>` })}${flash()}
@@ -998,6 +1009,12 @@
   function signedIn({ looked = true } = {}) {
     const resume = M.resume;
     M.resume = false;
+    if (resume && M.signin === "other") {
+      M.scene = "other";
+      save();
+      go(at);
+      return;
+    }
     if (resume) {
       M.scene = "going";
       M.flash = "Signed in with Plex again. The move goes on from where it was.";
@@ -1389,13 +1406,16 @@
     caughtUp: () => M.state === "done" && M.again,
     attention() {
       if (M.state !== "running") return [];
-      if (M.scene === "signin")
+      if (M.scene === "signin" || M.scene === "other")
         return [
           {
             kind: "trouble",
             icon: "mvKey",
             text: "Moving in needs the Plex sign-in",
-            sub: "It ended, and the move waits for it",
+            sub:
+              M.scene === "other"
+                ? "Sign in with the account that owns the server"
+                : "It ended, and the move waits for it",
             href: at,
           },
         ];
@@ -1434,7 +1454,7 @@
     let html = "";
     if (mock.admin) {
       const waiting = M.scene === "waiting",
-        signin = M.scene === "signin";
+        signin = M.scene === "signin" || M.scene === "other";
       const step = RUN[M.at].name;
       html = window.boshHomeStrip({
         icon: waiting ? icons.offline : signin ? A.P.mvKey : A.P.mvMove,
@@ -1443,7 +1463,9 @@
         parts: waiting
           ? ['<span class="home-strip-meta">Waiting for Plex to answer. Bosh asks again every minute.</span>']
           : signin
-            ? ['<span class="home-strip-meta">Your Plex sign-in ended. Sign in again to carry on.</span>']
+            ? [
+                `<span class="home-strip-meta">${M.scene === "other" ? "This Plex account doesn't own the server. Sign in with the one that does to carry on." : "Your Plex sign-in ended. Sign in again to carry on."}</span>`,
+              ]
             : [
                 `<span class="home-strip-step"><span class="home-strip-step-name">${step.charAt(0).toLowerCase() + step.slice(1)} </span><span class="home-strip-paren">(</span>step ${M.at + 1} of ${RUN.length}<span class="home-strip-paren">)</span></span>`,
                 scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
@@ -1478,7 +1500,7 @@
     <a href="${at}/connect/token">Signing in with an address and token</a>
     <a href="${at}/connect/refused">… the token refused</a>
     <a href="${at}/connect/unreachable">… Plex out of reach</a>
-    <label>Plex's answer <select id="mv-mock-signin"><option value="works">Signs in</option><option value="refused">Refuses the token</option><option value="unreachable">Out of reach</option><option value="none">Owns no server</option></select></label>
+    <label>Plex's answer <select id="mv-mock-signin"><option value="works">Signs in</option><option value="refused">Refuses the token</option><option value="unreachable">Out of reach</option><option value="none">Owns no server</option><option value="other">Doesn't own the move's server</option></select></label>
     <a href="${at}/server" data-mv-mock="planning">Choose the server</a>
     <a href="${at}/plan/libraries" data-mv-mock="looking">Looking through Plex</a>
     <a href="${at}/plan/libraries" data-mv-mock="planning">What's on it: libraries</a>
@@ -1486,7 +1508,7 @@
     <a href="${at}/plan/bring" data-mv-mock="planning">What to bring</a>
     <a href="${at}/plan/check" data-mv-mock="planning">Check, then move in</a>
     <a href="${at}/plan/check" data-mv-mock="forgot">… the Plex sign-in ended while choosing</a>
-    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Needs the sign-in</option><option value="stopped">Stopped</option></select></label>
+    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Needs the sign-in</option><option value="other">Signed in to another account</option><option value="stopped">Stopped</option></select></label>
     <label>On step <select id="mv-mock-at">${RUN.map((s, i) => `<option value="${i}"${i === 4 ? " selected" : ""}>${i + 1}. ${s.name}</option>`).join("")}</select></label>
     <a href="${at}" data-mv-mock="running">The move under way</a>
     <a href="#home" data-mv-mock="running">Home while it runs</a>

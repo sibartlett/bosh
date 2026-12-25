@@ -140,6 +140,17 @@ test("a move needing the sign-in says why, with the one thing to do", async () =
   expect(strips()).toHaveLength(1);
 });
 
+test("a move given an account that doesn't own its server asks for the one that does", async () => {
+  signedIn({}, { ...finding, waiting: "sign_in", wrong_account: true });
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  expect(
+    within(strip).getByText("This Plex account doesn't own the server. Sign in with the one that does to carry on."),
+  ).toBeTruthy();
+  expect(within(strip).queryByText(/sign-in ended/)).toBeNull();
+  expect(within(strip).getByRole("link", { name: "Sign in with Plex" })).toBeTruthy();
+});
+
 test("a move waiting for Plex says so", async () => {
   signedIn({}, { ...finding, waiting: "plex" });
   start("/");

@@ -377,7 +377,7 @@ pub(crate) async fn check_pin(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or not the web client's own session", body = ApiError),
         (status = 409, description = "A move is running (move_running), no server chosen, or not signed in with Plex", body = ApiError),
-        (status = 422, description = "A choice can't be used; `details.about` names the Plex person or library", body = ApiError),
+        (status = 422, description = "A choice can't be used; `details.about` names the Plex person or library. With `again`, the Plex account signed in doesn't own the last move's server (plex_not_owned)", body = ApiError),
         (status = 503, description = "Plex can't be reached (plex_unreachable)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),

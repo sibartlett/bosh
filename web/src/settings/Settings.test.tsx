@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
 import { at, events, lineBefore, me, serve, settled, start, type Route as Answers } from "../testing";
@@ -999,6 +1000,61 @@ test("an order the server refuses goes back, and the list is read again", async 
   await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
   expect(await screen.findByText("Send every library once.")).toBeTruthy();
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/order").length).toBeGreaterThan(reads));
+});
+
+describe("a TMDB key typed while the one before is being saved", () => {
+  const field = () => screen.getByLabelText<HTMLInputElement>("Replace your key");
+  const marked = () => field().getAttribute("aria-invalid") === "true";
+  const asking = async () => {
+    const it = held();
+    signedIn({
+      "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+      "GET /api/v1/connections": () => ({ status: 200, body: { items: [tmdb(true)] } }),
+      "PATCH /api/v1/connections/t": it.route,
+    });
+    const { client } = start("/settings/connections");
+    await userEvent.type(await screen.findByLabelText("Replace your key"), "abcdef");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await it.sent();
+    return { ...it, client };
+  };
+  const refusal = {
+    status: 422,
+    body: { code: "invalid", message: "The connection didn't open.", details: { reason: "tmdb.key_refused" } },
+  };
+
+  test("stays as it's typed once that one is kept", async () => {
+    const { answer, client } = await asking();
+    await userEvent.type(field(), "0");
+    await answer({ status: 200, body: { connection: tmdb(true), facts: [] } });
+    await settled(client);
+    expect(field().value).toBe("abcdef0");
+  });
+
+  test("isn't marked as the one refused, and why is said", async () => {
+    const { answer, client } = await asking();
+    await userEvent.type(field(), "0");
+    await answer(refusal);
+    await settled(client);
+    expect(marked()).toBe(false);
+    expect(screen.getAllByText(/TMDB refused that key/)).toHaveLength(1);
+    // Sent as it is now, it is, until it's changed.
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await answer(refusal);
+    await settled(client);
+    expect(marked()).toBe(true);
+    expect(screen.getAllByText(/TMDB refused that key/)).toHaveLength(1);
+    await userEvent.type(field(), "1");
+    expect(marked()).toBe(false);
+    expect(screen.queryByText(/TMDB refused that key/)).toBeNull();
+  });
+
+  test("the one sent, unchanged, is cleared once it's kept", async () => {
+    const { answer, client } = await asking();
+    await answer({ status: 200, body: { connection: tmdb(true), facts: [] } });
+    await settled(client);
+    expect(field().value).toBe("");
+  });
 });
 
 test("a TMDB key saved a second time changes the connection the first made", async () => {

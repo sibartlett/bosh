@@ -2,6 +2,7 @@
 // state, what was found, the sign-in, the report, and the choices made on
 // the way, kept for the visit (never a PIN), so a reload or a restart
 // keeps them.
+import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, call, Failure } from "../api";
 import type { components } from "../schema";
@@ -85,6 +86,11 @@ export const moveQuery = {
   queryKey: ["moving-in"],
   queryFn: () => call(api.GET("/api/v1/moving-in/plex")),
 };
+
+/** Forgets what's known of the move: who's signed in to Plex now can change what it waits for. */
+export function askTheMoveAgain(client: QueryClient) {
+  void client.resetQueries({ queryKey: moveQuery.queryKey, exact: true });
+}
 
 export const planQuery = {
   queryKey: ["moving-in", "plan"],
