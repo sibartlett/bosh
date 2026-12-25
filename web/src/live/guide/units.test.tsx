@@ -1,7 +1,7 @@
 // Programs too short for words (DESIGN.md#live-tv, "Too short for words"),
 // and a logo's plate.
-import { render } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { fireEvent, render } from "@testing-library/react";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { ChannelLogo } from "../logo";
 import type { ProgramView } from "../watch";
 import { clockCenter, unitsOf } from "./Guide";
@@ -70,4 +70,51 @@ test("a logo sits on the plate the server read, and keeps it where it's drawn wi
   // A view from before the server read it doesn't undo it.
   rerender(<ChannelLogo id="c1" name="World 24" logo plate={null} />);
   expect(container.querySelector(".live-logo")?.className).toContain("plate-dark");
+});
+
+test("a logo that's a box has its corners rounded, in every place it's drawn; no other changes", () => {
+  // The logos with a gap somewhere along their edge: a round badge, or letters cropped tight.
+  const gaps = new Set(["badge", "letters"]);
+  let drawn = "";
+  const read = vi.fn((_x: number, _y: number, w: number, h: number) => {
+    const data = new Uint8ClampedArray(w * h * 4).fill(255);
+    if (gaps.has(drawn)) data[5 * 4 + 3] = 0;
+    return { data };
+  });
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    clearRect: () => {},
+    drawImage: (img: HTMLImageElement) => (drawn = /channels\/(\w+)\/logo/.exec(img.src)![1]!),
+    getImageData: read,
+  } as unknown as CanvasRenderingContext2D & ImageBitmapRenderingContext & GPUCanvasContext);
+  onTestFinished(() => canvas.mockRestore());
+  const loaded = (img: HTMLImageElement, w: number, h: number) => {
+    Object.defineProperties(img, {
+      naturalWidth: { value: w, configurable: true },
+      naturalHeight: { value: h, configurable: true },
+    });
+    fireEvent.load(img);
+  };
+  const { container } = render(
+    <>
+      <ChannelLogo id="box" name="Box" logo plate="panel" />
+      <ChannelLogo id="box" name="Box" logo plate="panel" />
+      <ChannelLogo id="badge" name="Badge" logo plate="panel" />
+      <ChannelLogo id="letters" name="Letters" logo plate="dark" />
+      <ChannelLogo id="cutout" name="Its name cut out of a white box" logo plate="dark" />
+    </>,
+  );
+  const images = [...container.querySelectorAll("img")];
+  loaded(images[0]!, 160, 100);
+  const once = read.mock.calls.length;
+  for (const img of images.slice(1)) loaded(img, 160, 100);
+  expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", "", "is-box"]);
+  expect(images[0]!.style.getPropertyValue("--ratio")).toBe("1.6");
+  // Once for each channel.
+  expect(read).toHaveBeenCalledTimes(4 * once);
+  // Drawn again, it's rounded before it loads.
+  expect(render(<ChannelLogo id="box" name="Box" logo />).container.querySelector("img")?.className).toBe("is-box");
+  // A new logo of another shape for the channel is read as its own.
+  gaps.add("box");
+  loaded(images[0]!, 500, 100);
+  expect(images[0]!.className).toBe("");
 });

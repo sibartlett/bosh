@@ -18,6 +18,20 @@
   height: calc(100% - 2 * var(--logo-pad));
   object-fit: contain;
 }
+/* A logo that's a box (logo.tsx) has its corners rounded as the plate's
+   are. Its box is the picture's own, so the corners are too: as wide as the
+   room, or as the room's height lets it be. */
+.live-logo > img.is-box {
+  inset: 0;
+  margin: auto;
+  --room-w: (var(--logo-w, 48px) - 2 * var(--logo-pad));
+  --room-h: (var(--logo-w, 48px) * 5 / 8 - 2 * var(--logo-pad));
+  width: min(var(--room-w), var(--room-h) * var(--ratio));
+  height: auto;
+  aspect-ratio: var(--ratio);
+  /* Less on a thin strip, wide or tall, which would be a pill. */
+  border-radius: min(var(--radius-xs), var(--room-w) / var(--ratio) / 4, var(--room-h) * var(--ratio) / 4);
+}
 /* The plate follows the logo, as the server read its edge: the theme's
    night surface for a logo drawn white or light, its light plate for dark
    ink, its panel for colors or a box of its own; the mid gray (#272),

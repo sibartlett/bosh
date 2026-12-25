@@ -878,28 +878,20 @@ html:not(.tv) .lv-item {
    coming to it stick (data-edge, Guide.tsx), as each sticky title is a
    layer. */
 .lv-cell-clip {
-  --fade: 24px;
+  --fade-most: 24px;
   flex: 1 1 0;
   align-self: stretch;
   min-width: 0;
   margin-right: calc(-1 * var(--pr));
   display: flex;
   align-items: center;
+  /* No wider than the words can go, the cell less those 72px: a narrow cell gives them the rest of its room. */
+  --fade: clamp(var(--pr), 100% + var(--pl) - 72px, var(--fade-most));
   -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
   mask-image: linear-gradient(to left, transparent, #000 var(--fade));
 }
 html.tv .lv-cell-clip {
-  --fade: 32px;
-}
-/* A cell 72px wide or less never moves its words (their margin box fills
-   it), so they keep its own inset and nothing fades. */
-.lv-cell.is-tight .lv-cell-clip {
-  margin-right: 0;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-.lv-cell.is-tight .lv-cell-words {
-  padding-right: 0;
+  --fade-most: 32px;
 }
 /* The title over the time line, the tags beside both (a column of their
    own only where there are some). */
@@ -2223,6 +2215,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     width: 100%;
     flex: none;
     overflow: hidden;
+    text-overflow: ellipsis;
     text-align: center;
     font-size: var(--text-2xs);
     line-height: 1.15;
@@ -2290,7 +2283,6 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     white-space: normal;
     line-height: 1.2;
     font-size: var(--text-sm);
-    overflow-wrap: anywhere;
   }
   .lv-cell small {
     font-size: var(--text-2xs);

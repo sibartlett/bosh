@@ -5120,8 +5120,12 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   (2px at least), so a wide wordmark, a tall crest and an emblem over its
   name all show whole. The picture is placed in the plate's box with
   both sides set, not sized by max-width and max-height, which a grid or
-  flex box can leave unresolved, cropping it. Without a picture, the
-  channel's initials on a `tint` or profile tone, in the same box.
+  flex box can leave unresolved, cropping it. A logo that's a box, filled
+  to its own edge all the way round (every JPEG, many squares), has its
+  corners rounded to the plate's `radius-xs` (a quarter of its shorter side
+  at most, for a thin strip), so it reads as a badge on the plate, not as a
+  picture cut off; every other logo is drawn as it came. Without a picture,
+  the channel's initials on a `tint` or profile tone, in the same box.
   Grayscale at 60% when the channel is offline; where nothing else says
   so (the player's guide band, Watched most, recording a program), the
   channel's name is followed by "Offline" for a screen reader. Sizes, by the plate's
@@ -5174,7 +5178,9 @@ ways inside itself, up to the window's height less the head.
   keeps its words (title, time line and tags) beside the channels, at the
   width they had, until 72px of the cell is left, when they leave with it;
   words carried past the cell's end fade out over its last 24px (32px on
-  a TV) rather than stop hard; words at rest keep clear of the fade. Its
+  a TV) rather than stop hard; words at rest keep clear of the fade.
+  The fade is no wider than the words can go (the cell less those 72px),
+  so a quarter of an hour gives its name nearly all its room. Its
   picture scrolls away under the channels. A conflict: a 1px `caution`
   inner edge. An offline channel's programs keep the panel's fill (`raised`)
   with a `line` edge, so the now line behind them doesn't cross their
@@ -5241,7 +5247,7 @@ and on a phone on its side four rows show (it was one).
 - **A row** is 62px; the channel cell 88px, centered: the logo's plate
   (48px), then the number (`muted`, 600, tabular) and the name
   (`ink-soft`) as one block in `2xs`, on two lines at most, never cut to
-  half a word on one. A twin shows its region's tag (`2xs`) in place of
+  half a word on one; a word wider than the cell ends in "…". A twin shows its region's tag (`2xs`) in place of
   the name, which its twin shares ("101 US", "104 UK"); its
   name says the region ("World 24, United Kingdom"). No star (the program
   detail and the channel grid have it).
@@ -5251,7 +5257,10 @@ and on a phone on its side four rows show (it was one).
 - **A program** shows its title on up to two lines (`sm`, medium), then
   the time on one (`2xs`): a half hour (150px) keeps "Football: City v
   United" whole. A cell under 120px wide drops the time line and gives
-  the title three lines; one begun before the left edge keeps its lines as
+  the title three lines. Lines break between words, never inside one: a
+  word wider than its cell ends in "…" and the next starts its own line
+  ("Late / Headli…"), and the whole name is in the cell's name and the
+  program's detail. A cell begun before the left edge keeps its lines as
   they were, held beside the channels as on the desk. No New or Live tags
   and no picture: they're in the program's name and its detail.
 - **A phone on its side, or any window 500px tall or less** (from 681px
