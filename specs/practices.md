@@ -111,6 +111,9 @@ mirrors Pley's layout, and the mockups are exempt.
   paired servers) reaches an `unwrap`, `expect` or an index that can fail.
   Errors are types in libraries (`thiserror`) and carry context at the
   edges.
+- **API handlers** are registered with the `api` crate's own `routes!`,
+  never `utoipa_axum`'s, which makes the crate take far longer to compile
+  ([why](../crates/api/src/erased.rs)).
 - **Queries** checked against the schema at build time (`sqlx`, with its
   offline data committed, so builds need no database).
 - **Logging** with `tracing`, never a secret, token, address with a key in
@@ -321,6 +324,12 @@ Checked by hand, in two tiers:
   separately for each architecture. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
+- The macOS tests take the longest to build, mostly the API crate, which
+  nearly any change compiles twice: as a library and for its own tests.
+  Its handlers are [registered erased](#rust) to shorten that. On macOS the
+  integration tests are built first, so the two compiles don't run side by
+  side in the runner's 7 GB of memory. In December 2026 this took a build
+  after a wide change from about 17 minutes to 12 on the same runner.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
