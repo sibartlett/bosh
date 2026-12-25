@@ -715,6 +715,9 @@ pub struct PlaylistBrought {
     pub not_found: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<NotKept>,
+    /// As a collection's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made_smart: bool,
     /// As a collection's: `catalog.playlists.tooManyEntries` when it had no
     /// room for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]

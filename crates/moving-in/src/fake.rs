@@ -422,6 +422,11 @@ impl FakePlex {
         self.inner.store.lock().unwrap().playlists.push(playlist);
     }
 
+    /// Changes a playlist, as its person does on Plex.
+    pub fn change_playlist(&self, key: &str, change: impl FnOnce(&mut FakePlaylist)) {
+        change(self.inner.store.lock().unwrap().playlists.iter_mut().find(|p| p.rating_key == key).unwrap());
+    }
+
     /// A DVR rule, as Plex's `MediaSubscription`.
     pub fn add_subscription(&self, rule: Value) {
         self.inner.store.lock().unwrap().subscriptions.push(rule);

@@ -2458,6 +2458,7 @@ test("Search includes matching collections and only the profile's matching playl
         items: [
           { id: "p1", title: "Film Night", count: 1, covers: [] },
           { id: "p2", title: "Morning", count: 1, covers: [] },
+          { id: "p3", title: "Níght Owls, late", count: 1, covers: [] },
         ],
       },
     }),
@@ -2465,8 +2466,10 @@ test("Search includes matching collections and only the profile's matching playl
   start("/search?q=night");
   expect((await screen.findByRole("link", { name: /Late Night/ })).getAttribute("href")).toBe("/collections/c1");
   expect((await screen.findByRole("link", { name: /Film Night/ })).getAttribute("href")).toBe("/playlists/p1");
+  // Its accents aside, as titles and collections are found.
+  expect(screen.getByRole("link", { name: /Níght Owls/ }).getAttribute("href")).toBe("/playlists/p3");
   expect(screen.queryByText("Morning")).toBeNull();
-  await userEvent.click(screen.getByRole("link", { name: /Playlists 1/ }));
+  await userEvent.click(screen.getByRole("link", { name: /Playlists 2/ }));
   await userEvent.click(screen.getByRole("link", { name: /Film Night/ }));
   expect(at.state).toMatchObject({ searchFrom: "/search?q=night&kind=playlists" });
 });

@@ -47,7 +47,8 @@ pub enum WorksSort {
     AudienceRating,
     /// The critics' rating.
     CriticRating,
-    /// Its longest copy's length, else its expected runtime.
+    /// Its longest copy's length, of those in the libraries asked for, else
+    /// its expected runtime.
     Runtime,
     /// How many times the profile watched it (a show or a season, its
     /// episodes).
@@ -349,6 +350,8 @@ impl Catalog {
         let kinds = serde_json::Value::from(query.kinds.clone()).to_string();
         let scope = query.libraries.as_deref().map(ids_json);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // Where the copies a title's run time is of are: both of those.
+        let copies_in = access.and(&Access::new(query.libraries.clone(), Vec::new())).libraries_json();
         let people = (!query.people.is_empty()).then(|| {
             serde_json::Value::Array(
                 query
@@ -557,7 +560,7 @@ season_watch AS MATERIALIZED (
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'latest_episode' THEN (
-                           SELECT MAX(e.date) FROM works e
+                           SELECT MAX(e.date) FROM works e INDEXED BY works_by_root_date
                            WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?24
                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -578,9 +581,9 @@ season_watch AS MATERIALIZED (
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
                        WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
-                                                              AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
-                                                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?3))))),
+                                                              AND (?40 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                                  JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                                                  AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?40))))),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
                        -- others, their own.
@@ -907,7 +910,8 @@ season_watch AS MATERIALIZED (
                 whole,
                 begun,
                 onwards,
-                as_many
+                as_many,
+                copies_in
             )
             .fetch_all(self.db.read())
         };

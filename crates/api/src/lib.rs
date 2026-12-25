@@ -1240,6 +1240,7 @@ fn collections_and_playlists() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(collections::list, collections::add))
         .routes(routes!(collections::get, collections::change, collections::remove))
+        .routes(routes!(collections::uses))
         .routes(routes!(collections::artwork))
         .routes(routes!(collections::artwork_choices, collections::choose_artwork))
         .routes(routes!(pictures::add_from_link))

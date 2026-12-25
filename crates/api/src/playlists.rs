@@ -155,21 +155,23 @@ pub(crate) struct NewPlaylistRequest {
     works: Vec<Uuid>,
 }
 
-/// Checks `rule` as `viewer` saves it for a playlist.
+/// Reads and checks `rule` as `viewer` saves it for a playlist. Nothing for
+/// the one it has (`kept`), which stays, whatever it names that's gone.
 async fn checked_rule(
     state: &AppState,
     viewer: &Viewer,
     access: &Access,
     rule: &serde_json::Value,
-) -> Result<SmartRule, Box<Response>> {
+    kept: Option<&SmartRule>,
+) -> Result<Option<SmartRule>, Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
+    if kept == Some(&rule) {
+        return Ok(None);
+    }
     let labels = crate::profile_limits::sees_labels(state, viewer).await?;
-    state
-        .catalog
-        .check_rule(access, &rule, catalog::RuleScope::Everywhere, labels)
-        .await
-        .map_err(|err| Box::new(failed(&err)))?;
-    Ok(rule)
+    let checked = state.catalog.check_rule(access, &rule, catalog::RuleScope::Everywhere, labels).await;
+    checked.map_err(|err| Box::new(failed(&err)))?;
+    Ok(Some(rule))
 }
 
 /// Makes a playlist for the signed-in profile: works in the order given,
@@ -198,8 +200,8 @@ pub(crate) async fn add(
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
     let rule = match &request.rule {
-        Some(rule) => match checked_rule(&state, &viewer, &access, rule).await {
-            Ok(rule) => Some(rule),
+        Some(rule) => match checked_rule(&state, &viewer, &access, rule, None).await {
+            Ok(rule) => rule,
             Err(response) => return *response,
         },
         None => None,
@@ -299,18 +301,22 @@ pub(crate) async fn change(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
+    let before = match state.catalog.playlist(viewer.profile, id).await {
+        Ok(Some(before)) => before,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
     let rule = match &request.rule {
-        Some(Some(rule)) => match checked_rule(&state, &viewer, &access, rule).await {
-            Ok(rule) => Some(Some(rule)),
+        Some(Some(rule)) => match checked_rule(&state, &viewer, &access, rule, before.rule.as_ref()).await {
+            Ok(rule) => rule.map(Some),
             Err(response) => return *response,
         },
         Some(None) => Some(None),
         None => None,
     };
-    let changed = state
-        .catalog
-        .change_playlist(&access, viewer.profile, id, request.title.as_deref(), rule.as_ref().map(Option::as_ref))
-        .await;
+    let title = request.title.as_deref();
+    let changed =
+        state.catalog.change_playlist(&access, viewer.profile, id, title, rule.as_ref().map(Option::as_ref)).await;
     match changed {
         Ok(Some(playlist)) => match info(&state, &access, playlist).await {
             Ok(info) => Json(info).into_response(),

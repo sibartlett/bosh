@@ -186,9 +186,16 @@ async fn a_rule_reads_only_the_copies_a_profile_sees() {
         assert!(f.found(&limited(), "movie", condition.clone()).await.is_empty(), "{condition}");
     }
     // A show by its episodes' copies.
-    let finest = json!({ "field": "resolution", "op": "is", "values": ["4k"] });
-    assert_eq!(f.found(&Access::everything(), "show", finest.clone()).await, [SHOW]);
-    assert!(f.found(&limited(), "show", finest).await.is_empty());
+    for finest in [
+        json!({ "field": "resolution", "op": "is", "values": ["4k"] }),
+        json!({ "field": "edition", "op": "contains", "values": ["director"] }),
+    ] {
+        assert_eq!(f.found(&Access::everything(), "show", finest.clone()).await, [SHOW], "{finest}");
+        assert!(f.found(&limited(), "show", finest.clone()).await.is_empty(), "{finest}");
+    }
+    let without = json!({ "field": "edition", "op": "not_contains", "values": ["director"] });
+    assert!(f.found(&Access::everything(), "show", without.clone()).await.is_empty());
+    assert_eq!(f.found(&limited(), "show", without).await, [SHOW]);
     // What its own copies say is found still, and negated.
     let plain = json!({ "field": "resolution", "op": "is", "values": ["1080p"] });
     assert_eq!(f.found(&limited(), "movie", plain).await, [HEAT, RONIN]);
@@ -219,8 +226,8 @@ async fn a_librarys_rule_reads_only_its_own_copies() {
         assert_eq!(found(&here, RuleScope::Library(UNSEEN)).await, NONE, "{here}");
         assert_eq!(found(&there, RuleScope::Everywhere).await, [HEAT], "{there}");
         assert_eq!(found(&here, RuleScope::Everywhere).await, [RONIN], "{here}");
-        // A show by its episodes' copies: it has no edition or length.
-        if !["edition", "duration"].contains(&there["field"].as_str().unwrap()) {
+        // A show by its episodes' copies: it has no length.
+        if there["field"] != "duration" {
             for (condition, library) in [(&there, UNSEEN), (&here, SEEN)] {
                 for looked in [SEEN, UNSEEN] {
                     let found = f.found_in(&all, "show", condition.clone(), RuleScope::Library(looked)).await;
@@ -392,6 +399,70 @@ async fn a_rule_on_a_subtitle_language_finds_the_files_beside_a_video() {
     assert!(found("movie", subtitles, "is", "fra").await.is_empty());
     let everything = json!({ "field": subtitles, "op": "is", "values": ["fra"] });
     assert_eq!(f.found(&Access::everything(), "movie", everything).await, [HEAT]);
+}
+
+/// Sorting by duration reads a library's own copies, as the condition on it
+/// does: its smart collections, and its listing. A playlist's reads them
+/// all, or those in the libraries its rule names.
+#[tokio::test]
+async fn a_librarys_sort_by_duration_reads_only_its_own_copies() {
+    let f = fixture().await;
+    f.copy(305, RONIN, UNSEEN, 90, false).await;
+    let all = Access::everything();
+    let sorted = async |conditions: Value, scope| -> Vec<Uuid> {
+        let rule = SmartRule::parse(&json!({
+            "version": 1, "kind": "movie", "match": { "all": conditions }, "sort": { "by": "duration" },
+        }))
+        .unwrap();
+        let found = f.catalog.evaluate_rule(&all, PROFILE, &rule, scope, 0, 100).await.unwrap();
+        found.items.into_iter().map(|w| w.id).collect()
+    };
+    // Heat is 100 minutes in one and 170 in the other, Ronin 120 and 90.
+    assert_eq!(sorted(json!([]), RuleScope::Library(SEEN)).await, [HEAT, RONIN]);
+    assert_eq!(sorted(json!([]), RuleScope::Library(UNSEEN)).await, [RONIN, HEAT]);
+    assert_eq!(sorted(json!([]), RuleScope::Everywhere).await, [RONIN, HEAT]);
+    let named = json!([{ "field": "library", "op": "is", "values": [SEEN.to_string()] }]);
+    assert_eq!(sorted(named, RuleScope::Everywhere).await, [HEAT, RONIN]);
+    let cpu = jobs::CpuPool::new(1);
+    let order = LibraryOrder::named("duration", false, PROFILE).unwrap();
+    for (library, expected) in [(SEEN, [HEAT, RONIN]), (UNSEEN, [RONIN, HEAT])] {
+        let (filter, page) = (WorksFilter::default(), (LibraryPlace::Start, 10));
+        let window = f.catalog.library_window(&cpu, &all, library, &filter, order, page).await.unwrap();
+        let films: Vec<_> = window.rows.iter().map(|w| w.id).filter(|id| *id != SHOW).collect();
+        assert_eq!(films, expected);
+    }
+}
+
+/// A rule naming a collection goes by the libraries the profile has, as one
+/// naming a library does.
+#[tokio::test]
+async fn a_rule_naming_a_collection_goes_by_the_profiles_libraries() {
+    let f = fixture().await;
+    let add = async |library, title: &str, works: Vec<Uuid>| {
+        let new = catalog::NewCollection {
+            library,
+            title: title.into(),
+            summary: None,
+            rule: None,
+            works,
+            builtin: None,
+            kept_by: None,
+        };
+        f.catalog.add_collection(new).await.unwrap().id.to_string()
+    };
+    let here = add(SEEN, "Here", vec![RONIN]).await;
+    let there = add(UNSEEN, "There", vec![HEAT]).await;
+    let condition = |op: &str, values: &[&String]| json!({ "field": "collection", "op": op, "values": values });
+    for (condition, everywhere, limited_to) in [
+        (condition("is", &[&here]), &[RONIN][..], &[RONIN][..]),
+        (condition("is", &[&there]), &[HEAT], &[]),
+        (condition("is", &[&here, &there]), &[HEAT, RONIN], &[RONIN]),
+        (condition("is_not", &[&there]), &[RONIN], &[HEAT, RONIN]),
+        (condition("is_not", &[&here, &there]), &[], &[HEAT]),
+    ] {
+        assert_eq!(f.found(&Access::everything(), "movie", condition.clone()).await, everywhere, "{condition}");
+        assert_eq!(f.found(&limited(), "movie", condition.clone()).await, limited_to, "{condition}");
+    }
 }
 
 #[tokio::test]
@@ -602,6 +673,7 @@ async fn a_shows_episodes_a_label_hides_dont_answer_its_rules() {
         json!({ "field": "resolution", "op": "is", "values": ["4k"] }),
         json!({ "field": "hdr", "op": "is", "values": [true] }),
         json!({ "field": "audio_language", "op": "is", "values": ["fra"] }),
+        json!({ "field": "edition", "op": "contains", "values": ["director"] }),
     ] {
         assert_eq!(f.found(&limited(), "show", condition.clone()).await, [SHOW], "{condition}");
         assert!(f.found(&hides, "show", condition.clone()).await.is_empty(), "{condition}");

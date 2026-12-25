@@ -9,7 +9,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
 import { useActiveTab } from "./ui/useActiveTab";
-import { caseless } from "./caseless";
+import { caseless, foundBy } from "./caseless";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, Picture, PosterCard } from "./browse";
@@ -128,7 +128,7 @@ export function SearchPage({ me }: { me: Me }) {
   const { people } = found.data;
   const boxSets = found.data.box_sets ?? [];
   const collections = pages.flatMap((page) => page.data?.items ?? []);
-  const playlists = (lists.data?.items ?? []).filter((item) => caseless(item.title).includes(caseless(query)));
+  const playlists = (lists.data?.items ?? []).filter((item) => foundBy(item.title, query));
   const total =
     titles.length + episodes.length + people.length + boxSets.length + collections.length + playlists.length;
   const extras = [lists, libraries, ...pages];

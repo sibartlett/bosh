@@ -1006,6 +1006,29 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
   expect(sent.some((s) => s.route === "PUT /api/v1/playlists/p1/entries/e4/position")).toBe(false);
 });
 
+test("a playlist's row for a file with two episodes names both", async () => {
+  const episode = { show: "s1", show_title: "Harbor Lights", season: 1, number: 1 };
+  signedIn({
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Tonight", count: 2, covers: [], smart: false, created: 1, updated: 1 },
+    }),
+    "GET /api/v1/playlists/p1/entries": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "e1", work: { ...card("w1", "Pilot"), kind: "episode", episode: { ...episode, last_number: 2 } } },
+          { id: "e2", work: { ...card("w2", "The Tide"), kind: "episode", episode: { ...episode, number: 3 } } },
+        ],
+      },
+    }),
+  });
+  start("/playlists/p1");
+  expect(await screen.findByText("Harbor Lights · S1 E1–2")).toBeTruthy();
+  expect(screen.getByText("Harbor Lights · S1 E3")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove Pilot, Harbor Lights · S1 E1–2" })).toBeTruthy();
+});
+
 test("deleting a playlist asks first: Cancel goes back to More, a refusal is said, and Delete goes", async () => {
   let refuse = true;
   const sent = signedIn({

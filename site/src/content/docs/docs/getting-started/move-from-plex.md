@@ -141,7 +141,9 @@ report tells you which list is full.
 
 A smart playlist keeps its Plex filter where Bosh can match it, and looks
 only in the library it used on Plex. The report says which ones came as
-an ordinary list instead, and why.
+an ordinary list instead, and why. If a later version of Bosh can match the
+filter, moving in again makes that list smart, unless you’ve changed it in
+Bosh.
 
 If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.

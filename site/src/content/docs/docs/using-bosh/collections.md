@@ -83,6 +83,12 @@ While a smart collection or playlist uses yours, you can’t switch it to
 **Whatever a rule finds**, as the other list would end up empty. Make a new
 smart collection instead.
 
+You can still delete yours. The question before deleting names up to three of
+the smart collections and your own smart playlists that use it, and counts the
+rest. It also says how many of other people’s playlists do. Without it, those lists may find other titles or none. To
+fix one, open it, choose **More → Edit the rule** and change or remove the
+condition.
+
 <span id="check-why-a-movie-is-missing"></span>
 
 ## Check Date added when a movie is missing
@@ -108,7 +114,11 @@ another profile, switch back to your own name to compare.
 **Resolution**, **HDR**, **Edition**, **Run time**, **Audio language** and
 **Subtitle language** look only at the files in this collection’s library.
 If you have a movie in 1080p in **Movies** and in 4K in **Movies 4K**,
-a collection in **Movies** treats it as 1080p.
+a collection in **Movies** treats it as 1080p. Sorting by run time uses the
+same files.
+
+A show takes these from its episodes, except **Run time**. If one episode is
+an extended edition, **Edition → contains → extended** finds the show.
 
 A movie with no file yet, such as one you’ve requested, has no resolution
 to compare. **Resolution → is not → 4K** leaves it out, and so do the
