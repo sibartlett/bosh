@@ -1,6 +1,6 @@
 // The arrows a remote has, over whole pages: each part's own way through it
 // (the modules beside this one), as shell/tv.ts asks them.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import { padPress, setTvMode, startTv, stopTv } from "../shell/tv";
 import { serve } from "../testing";
 import { FolderPicker } from "../ui/FolderPicker";
 import { showModal } from "../ui/modal";
+import { outOfSight } from "./scroll";
 
 // What a test lays out: data-at="x y width height". jsdom lays nothing out.
 beforeEach(() => {
@@ -674,4 +675,235 @@ test("the player's help and details are read to their end with Up and Down", () 
     press("ArrowUp");
     expect(area.scrollTop).toBeLessThan(300);
   }
+});
+
+/** A set of choices side by side, 100 apart from `x`, as `Segmented` draws them. */
+const choices = (x: number, step = 100, props: object = {}) => (
+  <fieldset {...props}>
+    {["Day", "Week", "Month"].map((name, i) => (
+      <input
+        key={name}
+        type="radio"
+        name="period"
+        aria-label={name}
+        defaultChecked={name === "Week"}
+        data-at={`${x + i * step} 100 80 40`}
+      />
+    ))}
+  </fieldset>
+);
+/** The choice, once the page has heard the arrow. */
+const chosen = async () => {
+  await act(() => new Promise<void>((done) => setTimeout(done)));
+  return document.querySelector<HTMLInputElement>("input:checked")?.ariaLabel;
+};
+
+test.each([
+  ["on a page", {}],
+  ["that leads to the sidebar", { "data-nav-segments": "" }],
+])("a remote chooses along a row of choices %s, and doesn't go round from its ends", async (_, props) => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main>
+        {choices(100, 100, props)}
+        <button data-at="500 100 80 40">Refresh</button>
+        <a href="/history" data-at="600 20 80 40">
+          History
+        </a>
+      </main>
+    </>,
+  );
+  screen.getByLabelText("Week").focus();
+  expect(press("ArrowRight")).toEqual(["Month"]);
+  expect(await chosen()).toBe("Month");
+  // Past the last, what's level with it, as along any row. The choice stays.
+  expect(press("ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Refresh", "Month", "Week", "Day"]);
+  expect(await chosen()).toBe("Day");
+  expect(press("ArrowLeft")).toEqual(["Home"]);
+  expect(await chosen()).toBe("Day");
+});
+
+test("with nothing past them, the last of a row of choices keeps focus and stays chosen", async () => {
+  render(
+    <main>
+      {choices(100)}
+      {/* Nearer than nothing, but on another row. */}
+      <a href="/history" data-at="420 20 80 40">
+        History
+      </a>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  fireEvent.click(document.activeElement!);
+  // Not the browser's, which would go round to the first.
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(false);
+  expect([focused(), await chosen()]).toEqual(["Month", "Month"]);
+});
+
+test("a desktop's own arrow keys along a row of choices stay the browser's, round from its end", () => {
+  setTvMode(false);
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main data-browse="">{choices(100, 100, { "data-nav-segments": "" })}</main>
+    </>,
+  );
+  named("Home").focus();
+  expect(press("ArrowRight")).toEqual(["Week"]);
+  screen.getByLabelText("Month").focus();
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
+});
+
+test("right to left, a remote goes along a row of choices as it's drawn", async () => {
+  document.documentElement.dir = "rtl";
+  render(<main>{choices(500, -100)}</main>);
+  screen.getByLabelText("Week").focus();
+  expect(press("ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight")).toEqual([
+    "Month",
+    "Month",
+    "Week",
+    "Day",
+    "Day",
+  ]);
+  expect(await chosen()).toBe("Day");
+});
+
+test("a controller goes along a row of choices without choosing", async () => {
+  render(<main>{choices(100)}</main>);
+  screen.getByLabelText("Week").focus();
+  act(() => void padPress("ArrowRight"));
+  expect([focused(), await chosen()]).toEqual(["Month", "Week"]);
+  act(() => void padPress("ArrowRight"));
+  expect([focused(), await chosen()]).toEqual(["Month", "Week"]);
+});
+
+test("choices one above another are left with Left and Right where a page keeps its own columns", async () => {
+  // A profile's Sees: its libraries, beside what it can see.
+  render(
+    <main data-nav-rows="">
+      <div data-nav-rows="off">
+        <fieldset>
+          <input type="radio" name="all" aria-label="Every library" defaultChecked data-at="100 100 20 20" />
+          <input type="radio" name="all" aria-label="Chosen ones" data-at="100 140 20 20" />
+        </fieldset>
+        <a href="/kids" data-at="500 100 80 20">
+          What Kids sees
+        </a>
+      </div>
+    </main>,
+  );
+  screen.getByLabelText("Every library").focus();
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["What Kids sees", "Every library"]);
+  expect(await chosen()).toBe("Every library");
+  // OK still chooses.
+  expect(press("ArrowDown", "Enter")).toEqual(["Chosen ones", "Chosen ones"]);
+  expect(await chosen()).toBe("Chosen ones");
+});
+
+test("in the player, a remote leaves a list of choices sideways", () => {
+  render(
+    <section className="player">
+      <div className="p-panel" role="dialog">
+        <input type="radio" name="audio" aria-label="English" defaultChecked data-at="100 100 20 20" />
+        <input type="radio" name="audio" aria-label="French" data-at="100 140 20 20" />
+        <input type="radio" name="subtitles" aria-label="Off" defaultChecked data-at="400 100 20 20" />
+      </div>
+    </section>,
+  );
+  screen.getByLabelText("English").focus();
+  expect(press("ArrowRight", "ArrowRight", "ArrowLeft")).toEqual(["Off", "Off", "English"]);
+  expect(screen.getByLabelText<HTMLInputElement>("English").checked).toBe(true);
+});
+
+test("an arrow's choice is made once the page has heard the arrow", async () => {
+  // As Appearance knows it by, to save only the theme settled on.
+  const heard: string[] = [];
+  render(
+    <main onKeyDown={() => heard.push("arrow")} onChange={() => heard.push("choice")}>
+      {choices(100)}
+    </main>,
+  );
+  screen.getByLabelText("Week").focus();
+  press("ArrowRight");
+  expect(await chosen()).toBe("Month");
+  expect(heard).toEqual(["arrow", "choice"]);
+});
+
+test.each([
+  ["", {}],
+  [" in a form", { "data-nav-rows": "" }],
+])("past a row of choices%s, another set is met at its current one", async (_, props) => {
+  render(
+    <main {...props}>
+      {choices(100)}
+      <fieldset>
+        <input type="radio" name="kind" aria-label="Films" data-at="500 100 80 40" />
+        <input type="radio" name="kind" aria-label="Shows" defaultChecked data-at="600 100 80 40" />
+      </fieldset>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  expect(press("ArrowRight")).toEqual(["Shows"]);
+  expect(await chosen()).toBe("Week");
+});
+
+test("past a row of choices, a page with its own columns is left by distance", () => {
+  render(
+    <main data-nav-rows="">
+      <div data-nav-rows="off">
+        {choices(100)}
+        <a href="/kids" data-at="600 300 80 40">
+          What Kids sees
+        </a>
+      </div>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  expect(press("ArrowRight")).toEqual(["What Kids sees"]);
+});
+
+test("a long dialog's title and foot are its first row and its last, wherever it has scrolled", () => {
+  // Scrolled: the first poster is above what stays at the top, the last below what stays at the foot.
+  render(
+    <dialog data-nav-rows="" aria-label="Choose artwork">
+      <div className="dialog-head">
+        <button data-at="700 20 40 40">Close</button>
+      </div>
+      <button data-at="100 -10 80 40">First</button>
+      <button data-at="100 300 80 40">Second</button>
+      <button data-at="100 620 80 40">Third</button>
+      <div className="dialog-save">
+        <button data-at="600 580 80 40">Save</button>
+      </div>
+    </dialog>,
+  );
+  showModal(document.querySelector("dialog")!);
+  named("Second").focus();
+  expect(press("ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp")).toEqual([
+    "Third",
+    "Save",
+    "Third",
+    "Second",
+    "First",
+    "Close",
+  ]);
+});
+
+test("what's under a dialog's title or its foot is out of sight", () => {
+  render(
+    <dialog open>
+      <div className="dialog-head" data-at="0 0 400 100" />
+      <input aria-label="Under the title" data-at="0 80 80 40" />
+      <input aria-label="Between" data-at="0 200 80 40" />
+      <input aria-label="Under the foot" data-at="0 480 80 40" />
+      <div className="dialog-save" data-at="0 500 400 100" />
+    </dialog>,
+  );
+  const out = (name: string) => [false, true].map((down) => outOfSight(screen.getByLabelText(name), down));
+  expect([out("Under the title"), out("Between"), out("Under the foot")]).toEqual([
+    [true, false],
+    [false, false],
+    [false, true],
+  ]);
 });

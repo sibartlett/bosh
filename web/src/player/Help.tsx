@@ -3,6 +3,7 @@
 // back to where it was when it closes.
 import { Fragment, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { DialogHead } from "../ui";
 import { useOpenedOver } from "../ui/modal";
 import { PIcon } from "./icons";
 import { KEYS } from "./keys";
@@ -16,7 +17,7 @@ export function Help({ onClose }: { onClose: () => void }) {
   return (
     <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
       <div className="p-help-card">
-        <div className="p-view-head">
+        <DialogHead className="p-view-head">
           <h2 id="p-help-title">{t("help.title")}</h2>
           <button
             ref={close}
@@ -31,7 +32,7 @@ export function Help({ onClose }: { onClose: () => void }) {
           >
             <PIcon name="close" />
           </button>
-        </div>
+        </DialogHead>
         <dl className="p-keys">
           {KEYS.map(([keys, between, what]) => (
             <div key={what}>

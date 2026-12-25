@@ -364,9 +364,10 @@ export function forgetAnnounced() {
 
 /**
  * Says `words` politely, from a region outside every dialog: what a
- * dialog's Save did, heard once the dialog has closed.
+ * dialog's Save did, heard once the dialog has closed. What's said while
+ * one is open goes `within` it: the page behind isn't heard.
  */
-export function announce(words: string) {
+export function announce(words: string, within: Element = document.body) {
   let region = document.getElementById("announce");
   if (!region) {
     region = document.createElement("p");
@@ -374,8 +375,8 @@ export function announce(words: string) {
     region.className = "sr-only";
     region.setAttribute("role", "status");
     region.setAttribute("aria-live", "polite");
-    document.body.append(region);
   }
+  if (region.parentElement !== within) within.append(region);
   const to = region;
   // Emptied first, so the same words twice are said twice; set a moment
   // later, so a region just made is heard.

@@ -837,11 +837,13 @@ Against the Synology unless the results say otherwise.
 - Set up: a desktop browser with a game controller.
 - Do: connect it, leave it idle, then move about Home and a long library with the stick and
   the d-pad, open a title with A and go back with B, then use the
-  shoulder buttons and triggers in the player.
+  shoulder buttons and triggers in the player. As an administrator, step
+  a title's release date in Edit details.
 - Pass: connecting leaves layout and focus unchanged. The first input
   enables TV mode unless explicitly disabled. Focus moves as the arrow
-  keys move it. A presses and B goes back. Note the browser and the
-  controller.
+  keys move it. A presses and B goes back. On the date, A starts and
+  ends editing, and the part marked is the one that changes. Note the
+  browser and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
 
 **CLI-22 · Offline files on an iPhone**

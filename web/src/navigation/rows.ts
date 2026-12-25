@@ -2,12 +2,11 @@
 // rows they're drawn in. Up and Down go to the row above or below, Left
 // and Right along the row, so every control can be reached and none is
 // passed over, whatever the distances between them.
-import { focusable, shown } from "../ui/focusable";
-import { controlDirection } from "./controls";
+import { focusable, level, shown } from "../ui/focusable";
+import { controlDirection, isRadio } from "./controls";
 import { across, outward, type Handler } from "./direction";
 import { enter } from "./enter";
 import { scrollStep } from "./scroll";
-import { segmentInput } from "./segments";
 
 /** One that can take focus and be used now. */
 export const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
@@ -29,6 +28,10 @@ export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTML
       : "a[aria-current]";
   return [...group.querySelectorAll<HTMLElement>(own)].find(usable) || start;
 }
+
+/** Sideways or down into a set of choices `from` isn't one of: its current one. */
+export const landOn = (from: Element, to: HTMLElement) =>
+  to.closest("nav, [role=radiogroup], fieldset")?.contains(from) ? to : currentOf(to);
 
 const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
 
@@ -53,7 +56,10 @@ export function scrolledAway(from: Element, el: Element, boxes = new Map<Element
   return false;
 }
 
-type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null };
+type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null; stays: number };
+
+/** A dialog's title and its foot stay in view, over what scrolls: its first row and its last, wherever it has scrolled. */
+const stays = (el: Element) => (el.closest(".dialog-head") ? -1 : el.closest(".dialog-save") ? 1 : 0);
 
 function rowsOf(area: Element, from: Element): Box[][] {
   const clipping = new Map<Element, DOMRect | null>();
@@ -64,29 +70,27 @@ function rowsOf(area: Element, from: Element): Box[][] {
     )
     // A scrolling box that can take focus isn't a stop of its own: what's in it is.
     .filter((el, _, all) => el === from || !all.some((other) => other !== el && el.contains(other)))
-    .map((el) => ({ el, r: el.getBoundingClientRect(), drawn: el.closest("[data-nav-row]") }))
-    .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
+    .map((el) => ({ el, r: el.getBoundingClientRect(), drawn: el.closest("[data-nav-row]"), stays: stays(el) }))
+    .sort((a, b) => a.stays - b.stays || a.r.top - b.r.top || a.r.left - b.r.left);
   const rows: Box[][] = [];
   for (const box of boxes) {
     // In the row it's marked as part of (a card whose controls sit at
     // different heights), else the one whose first control it mostly sits level with.
     const row = rows.find(([first]) => {
+      if (box.stays !== first!.stays) return false;
       if (box.drawn || first!.drawn) return box.drawn === first!.drawn;
-      const overlap = Math.min(first!.r.bottom, box.r.bottom) - Math.max(first!.r.top, box.r.top);
-      return overlap > Math.min(first!.r.height, box.r.height) / 2;
+      return level(first!.r, box.r);
     });
     if (row) row.push(box);
     else rows.push([box]);
   }
   for (const row of rows) row.sort((a, b) => a.r.left - b.r.left || a.r.right - b.r.right);
-  return rows.sort((a, b) => a[0]!.r.top - b[0]!.r.top);
+  return rows.sort((a, b) => a[0]!.stays - b[0]!.stays || a[0]!.r.top - b[0]!.r.top);
 }
 
 // Up after Down returns to where Down began, and the other way round.
 const cameFrom = new WeakMap<Element, { key: string; el: HTMLElement }>();
 const opposite: Record<string, string> = { ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
-
-const radio = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === "radio";
 
 /** The part of the page `el` moves by rows in. "off" leaves one with columns of its own (a profile's limits) to distances. */
 export function rowsArea(el: Element) {
@@ -97,8 +101,6 @@ export function rowsArea(el: Element) {
 export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const area = rowsArea(from);
   if (!area || !(from instanceof HTMLElement)) return;
-  // A segmented control's own handler takes Left and Right.
-  if (across(key) && from.matches(segmentInput)) return;
   const overlay = area.closest("dialog, [role=dialog]");
   // A question over a dialog (Discard changes?) isn't one of its rows: it moves by distance, among its own.
   const open = from.closest("dialog, [role=dialog]");
@@ -131,15 +133,13 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const row = all[at]!;
   const i = row.findIndex((box) => box.el === from);
   const next = across(key) ? row[i + (key === "ArrowRight" ? 1 : -1)]?.el : undefined;
-  // Radios side by side keep Left and Right. One above another are left
-  // with them, as any other control is: OK chooses.
-  const beside = radio(from) && next && radio(next) && next.name === from.name;
-  if (!radio(from) || beside) {
+  // Radios are met one by one, side by side or one above another.
+  if (!isRadio(from)) {
     const own = controlDirection(from, key, pad);
     if (own !== "exit") return own;
   }
   if (across(key)) {
-    if (next) return next;
+    if (next) return landOn(from, next);
     if (!outward(key) || overlay) return "handled";
     return currentList() ?? rail() ?? "handled";
   }
@@ -162,8 +162,8 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
     const overlap = Math.min(r.right, c.right) - Math.max(r.left, c.left);
     return overlap > 0 ? -overlap / Math.min(r.width, c.width) : Math.abs(r.left - c.left) + 1;
   };
-  let target = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
-  if (!returned && !target.closest("nav, [role=radiogroup], fieldset")?.contains(from)) target = currentOf(target);
+  const found = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
+  let target = returned ? found : landOn(from, found);
   target = enter({ from, found: target, key, among: to.map((box) => box.el) }) ?? target;
   cameFrom.set(target, { key, el: from });
   return target;

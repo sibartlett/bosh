@@ -1,5 +1,6 @@
 // A controller cannot operate the browser's native popup. Show the same
 // choices in a modal and commit only on OK, so Back leaves the field alone.
+import { keepHead } from "../ui/DialogHead";
 import { shown } from "../ui/focusable";
 import { closeModal, lastOpened, showModal } from "../ui/modal";
 const unavailable = ":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *";
@@ -69,13 +70,19 @@ function openTvSelect(select: HTMLSelectElement) {
   const label = select.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
   label?.querySelector("select")?.remove();
   const title = select.getAttribute("aria-label") || label?.textContent?.trim();
+  let head: HTMLElement | null = null;
   if (title) {
     const heading = document.createElement("h2");
     heading.textContent = title;
-    dialog.append(heading);
+    head = document.createElement("div");
+    head.className = "dialog-head";
+    head.append(heading);
+    dialog.append(head);
     dialog.setAttribute("aria-label", title);
   }
+  const letGo = keepHead(head);
   const close = () => {
+    letGo?.();
     closeModal(dialog);
     dialog.remove();
     select.focus({ preventScroll: true });

@@ -1995,17 +1995,17 @@ test("a segmented control exits at the first enabled choice without changing sel
       </aside>
       <main>
         <fieldset data-nav-segments="">
-          <input name="period" type="radio" disabled data-n="1" />
-          <input name="period" type="radio" defaultChecked data-n="2" />
-          <input name="period" type="radio" data-n="3" />
+          <input name="period" type="radio" disabled data-n="3" />
+          <input name="period" type="radio" defaultChecked data-n="4" />
+          <input name="period" type="radio" data-n="5" />
         </fieldset>
       </main>
     </>,
   );
   const [, first, last] = screen.getAllByRole("radio") as HTMLInputElement[];
   last!.focus();
-  expect(fireEvent.keyDown(last!, { key: "ArrowLeft" })).toBe(true);
-  first!.focus();
+  fireEvent.keyDown(last!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first!, { key: "ArrowLeft" });
   expect(focused()).toBe("0");
   expect(first!.checked).toBe(true);
@@ -2524,8 +2524,10 @@ test("Up from a library's first shelf reaches the shelf's own link before the ta
 test("on a TV the arrows leave a date until OK starts editing it, and leave a number", () => {
   startTv();
   setTvMode(true);
+  // Edit details saves on an Enter nothing else has taken.
+  const enter = vi.fn();
   render(
-    <main>
+    <main onKeyDown={(event) => event.key === "Enter" && !event.defaultPrevented && enter()}>
       <button data-n="3">Before</button>
       <input type="date" aria-label="Since" defaultValue="2026-12-01" data-n="4" />
       <button data-n="5">More</button>
@@ -2539,14 +2541,16 @@ test("on a TV the arrows leave a date until OK starts editing it, and leave a nu
   fireEvent.keyDown(since, { key: "ArrowRight" });
   expect(focused()).toBe("5");
   since.focus();
-  // OK: every arrow is the browser's, for the parts, until OK again.
+  // OK: every arrow is the browser's, for the parts, until OK again. A click goes to another part.
   expect(fireEvent.keyDown(since, { key: "Enter" })).toBe(false);
+  fireEvent.pointerDown(since);
   for (const key of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"])
     expect(fireEvent.keyDown(since, { key })).toBe(true);
   expect(focused()).toBe("4");
   fireEvent.keyDown(since, { key: "Enter" });
   fireEvent.keyDown(since, { key: "ArrowLeft" });
   expect(focused()).toBe("3");
+  expect(enter).not.toHaveBeenCalled();
   // Leaving ends it as well.
   since.focus();
   fireEvent.keyDown(since, { key: "Enter" });
@@ -2609,4 +2613,107 @@ test("A in a dialog's field sends its form only once Save is on", () => {
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Sam" } });
   press(pad, "a");
   expect(sent.mock.calls).toEqual([["Sam"]]);
+});
+
+test("with a controller, A starts editing a date and a time, the directions step their parts, and A or leaving ends it", () => {
+  startTv();
+  setTvMode(true);
+  const sent = vi.fn((event: React.FormEvent) => event.preventDefault());
+  function Between() {
+    const [day, setDay] = useState("2026-01-31");
+    const [time, setTime] = useState("23:05");
+    return (
+      <main>
+        <form onSubmit={sent} onKeyDown={(event) => event.key === "Enter" && !event.defaultPrevented && sent(event)}>
+          <input type="date" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} data-n="0" />
+          <input type="time" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} data-n="1" />
+          <button data-n="2">Show</button>
+        </form>
+      </main>
+    );
+  }
+  render(<Between />);
+  const day = screen.getByLabelText<HTMLInputElement>("Day");
+  const time = screen.getByLabelText<HTMLInputElement>("Time");
+  const pad = makePad();
+  plug(pad);
+  act(() => day.focus());
+  // Until A, a direction leaves it.
+  press(pad, "right");
+  expect(focused()).toBe("1");
+  press(pad, "left");
+  expect(focused()).toBe("0");
+  // Month, day, year, as this language writes them.
+  press(pad, "a");
+  expect(day.dataset.part).toBe("month");
+  press(pad, "up");
+  // No February 31.
+  expect(day.value).toBe("2026-02-28");
+  press(pad, "right");
+  press(pad, "up");
+  expect([day.value, day.dataset.part]).toEqual(["2026-02-01", "day"]);
+  press(pad, "right");
+  press(pad, "right");
+  press(pad, "down");
+  expect([day.value, day.dataset.part, focused()]).toEqual(["2025-02-01", "year", "0"]);
+  // A remote's go on from the part that's marked, not the browser's own.
+  expect(fireEvent.keyDown(day, { key: "ArrowUp" })).toBe(false);
+  expect([day.value, day.dataset.part]).toEqual(["2026-02-01", "year"]);
+  press(pad, "a");
+  expect(day.dataset.part).toBeUndefined();
+  press(pad, "right");
+  expect(focused()).toBe("1");
+  // What's typed goes to the browser's own part, so the mark goes.
+  act(() => day.focus());
+  press(pad, "a");
+  press(pad, "right");
+  fireEvent.keyDown(day, { key: "5" });
+  expect(day.dataset.part).toBeUndefined();
+  press(pad, "right");
+  // 11 PM and one more is 12 PM: each part turns by itself, as the browser's do.
+  press(pad, "a");
+  press(pad, "up");
+  expect(time.value).toBe("12:05");
+  press(pad, "right");
+  // Held, it repeats.
+  hold(pad, "down");
+  frame();
+  frame(REPEAT_AFTER_MS);
+  frame(REPEAT_MS);
+  hold(pad, "down", false);
+  frame();
+  expect(time.value).toBe("12:02");
+  act(() => time.blur());
+  expect(time.dataset.part).toBeUndefined();
+  act(() => time.focus());
+  press(pad, "right");
+  expect(focused()).toBe("2");
+  // A is the field's here, never its form's.
+  expect(sent).not.toHaveBeenCalled();
+});
+
+test("a controller starts an empty date at today", () => {
+  startTv();
+  setTvMode(true);
+  vi.useFakeTimers({ now: new Date(2026, 11, 25, 23, 30), toFake: ["Date"] });
+  try {
+    render(
+      <main>
+        <input type="date" aria-label="Released" data-n="0" />
+      </main>,
+    );
+    const released = screen.getByLabelText<HTMLInputElement>("Released");
+    const pad = makePad();
+    plug(pad);
+    act(() => released.focus());
+    press(pad, "right");
+    press(pad, "a");
+    expect(released.value).toBe("");
+    press(pad, "up");
+    expect(released.value).toBe("2026-12-25");
+    press(pad, "up");
+    expect(released.value).toBe("2026-01-25");
+  } finally {
+    vi.useRealTimers();
+  }
 });

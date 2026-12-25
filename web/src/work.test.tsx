@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
+import { setTvMode, startTv, stopTv } from "./shell/tv";
 import {
   at,
   DROPPED,
@@ -839,6 +840,36 @@ test("Use TMDB's only changes the form, Keep mine undoes it, and Save takes the 
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
   expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({ set: {}, revert: ["title"] });
+});
+
+test("on a TV, the OK that ends a date's edit doesn't save Edit details", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+    "PATCH /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+  });
+  startTv();
+  setTvMode(true);
+  try {
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("button", { name: /Edit details/ }));
+    const dialog = screen.getByRole("dialog", { name: "Edit details" });
+    const date = await within(dialog).findByLabelText("Release date");
+    date.focus();
+    fireEvent.keyDown(date, { key: "Enter" });
+    fireEvent.change(date, { target: { value: "2020-08-27" } });
+    fireEvent.keyDown(date, { key: "Enter" });
+    expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+    // In a field of words, OK is still Save.
+    within(dialog).getByRole("textbox", { name: "Title" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
+  } finally {
+    stopTv();
+    sessionStorage.clear();
+    document.documentElement.classList.remove("tv");
+  }
 });
 
 test("Edit details says why a value was refused, by its field, and saves nothing", async () => {

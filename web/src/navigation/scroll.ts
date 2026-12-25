@@ -87,9 +87,14 @@ export function scrollStep(el: Element, key: string) {
   return true;
 }
 
-/** Whether any of `el` that way is out of sight: past the window, or a box that scrolls it. */
+/** Whether any of `el` that way is out of sight: past the window, a box that scrolls it, or what stays over a dialog's end. */
 export function outOfSight(el: Element, down: boolean) {
   const r = el.getBoundingClientRect();
+  const kept = el.closest(overlays)?.querySelector(down ? ".dialog-save" : ".dialog-head");
+  if (kept && !kept.contains(el)) {
+    const k = kept.getBoundingClientRect();
+    if (down ? r.bottom > k.top + 1 : r.top < k.bottom - 1) return true;
+  }
   for (let box = el.parentElement; box && !box.matches("body"); box = box.parentElement) {
     if (!scrolls(box)) continue;
     const b = box.getBoundingClientRect();

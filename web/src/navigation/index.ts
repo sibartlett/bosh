@@ -26,7 +26,7 @@ const handlers: Handler[] = [
   segments,
 ];
 // A dialog's form moves by rows, as a page's does. Nothing else of the page's applies in it.
-const inOverlay: Handler[] = [reading, disclosure, rows];
+const inOverlay: Handler[] = [reading, disclosure, rows, segments];
 
 export function navigate(input: Navigation, overlay = false) {
   for (const handler of overlay ? inOverlay : handlers) {
