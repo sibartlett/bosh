@@ -1490,6 +1490,9 @@
 .tk-out svg.tk-caution {
   color: var(--color-caution);
 }
+.tk-out svg.tk-nothing {
+  color: var(--color-ink-soft);
+}
 .tk-row.is-failed .tk-out {
   color: var(--color-ink);
 }

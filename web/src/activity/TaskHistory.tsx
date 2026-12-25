@@ -504,7 +504,10 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           {done > 0 && <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>}
         </span>
         <span className={outClass(done > 0)}>
-          <Icon name={fails ? "alert" : done ? "check" : "minus"} className={fails ? "tk-caution" : undefined} />
+          <Icon
+            name={fails ? "alert" : done ? "check" : "minus"}
+            className={fails ? "tk-caution" : done ? undefined : "tk-nothing"}
+          />
           <span>{outcome}</span>
         </span>
         {done > 0 && (
