@@ -4,7 +4,7 @@
 # lower its number, and remove its line once it's back within the limit.
 2136 crates/api/src/libraries.rs
 2265 crates/disks/src/lib.rs
-2936 crates/jellyfin/src/items.rs
+2931 crates/jellyfin/src/items.rs
 2399 crates/jellyfin/src/live_tv.rs
 2016 crates/jellyfin/src/play.rs
 2464 crates/jellyfin/src/sessions.rs

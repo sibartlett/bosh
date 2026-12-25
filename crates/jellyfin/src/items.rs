@@ -813,7 +813,7 @@ impl Listed {
 
     /// What it's called, for a search: a double file's episode by its
     /// second's title too.
-    fn titles(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn titles(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others)).map(String::as_str)
     }
 
@@ -827,8 +827,8 @@ impl Listed {
     }
 
     /// How near its titles are to `term`, for what the catalog has no names
-    /// of ([`browse::nearest`]).
-    fn nearest(&self, term: &str) -> SortKey {
+    /// of ([`browse::keep_found`]).
+    pub(crate) fn nearest(&self, term: &str) -> SortKey {
         let sorted: Vec<String> = self.titles().map(catalog::sort_title).collect();
         catalog::nearest_key(&self.kind, self.titles().chain(sorted.iter().map(String::as_str)), term)
     }
@@ -1381,8 +1381,7 @@ async fn gathered(
     }
     let mut near = HashMap::new();
     if let Some(term) = search_term(q) {
-        near = browse::nearest(jellyfin, caller, works.iter().map(|w| w.id).collect(), &term).await?;
-        works.retain(|w| near.contains_key(&w.id) || w.titles().any(|title| catalog::found_by(title, &term)));
+        near = browse::keep_found(jellyfin, caller, &term, &mut works).await?;
     }
     // By the sort name, as Jellyfin does.
     let bounds = name_bounds(q);
@@ -1459,10 +1458,6 @@ async fn sort_gathered(
             // The last: what's alike by those before it stays as shuffled.
             browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
         } else if sort.0 == WorksSort::Nearest {
-            let term = search_term(q).unwrap_or_default();
-            for w in works.iter() {
-                near.entry(w.id).or_insert_with(|| w.nearest(&term));
-            }
             keys.push(std::mem::take(&mut near));
         } else {
             keys.push(keys_of(jellyfin, caller, works, *sort).await?);

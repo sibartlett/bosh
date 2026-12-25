@@ -1650,7 +1650,9 @@ As Pley does it:
   it's paged and counted, as Jellyfin 12 sorts and filters what a folder
   holds: each of `SortBy`'s sorts in turn, what's alike in the list's own
   order, and with no `SortBy` (or `Default`) the list's own order alone; a
-  search's nearest come [before all of those](#browsing). A shuffle gives every entry a place, also two of one title.
+  search finds a season or an episode with no copy by its title as it does
+  other titles, accents and word order aside, and its nearest come
+  [before all of those](#browsing). A shuffle gives every entry a place, also two of one title.
   `/Playlists/{id}/Items` takes no types, sorts or filters, as in Jellyfin.
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
   the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter

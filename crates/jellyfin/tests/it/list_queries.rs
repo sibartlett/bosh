@@ -10,7 +10,9 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::swiftfin::{Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, server, work};
+use crate::swiftfin::{
+    Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, season, server, work,
+};
 
 /// A film's sort key here is its title's; its year gives its date.
 pub(crate) async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
@@ -303,6 +305,63 @@ async fn item_types_search_a_library_and_whats_begun_and_names_are_found() {
         ],
     )
     .await;
+}
+
+/// A search inside a list finds a season as it finds the other titles there:
+/// by its words in any order, whatever their accents, the nearest first
+/// (specs/jellyfin.md#browsing).
+#[tokio::test]
+async fn a_search_inside_a_list_finds_seasons_as_it_finds_titles() {
+    const SUMMER: &str = "Été à l’Île Kier";
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    run(&s.db, "UPDATE works SET title = 'Été à l’Île Kier' WHERE id = ?1", season(&s.db, severance, 1).await).await;
+    run(&s.db, "UPDATE works SET title = 'Kier' WHERE id = ?1", season(&s.db, bluey, 1).await).await;
+    let film = films(&s, &[(90, "Kier Été", 2001)]).await[0];
+    let holds = ids(&[severance, bluey, film]);
+    let collection = made(&s, &token, &format!("/Collections?name=Mixed&ids={holds}")).await;
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={holds}")).await;
+    for list in [&collection, &playlist] {
+        let of = |types: &str, term: &str| {
+            format!("/Items?ParentId={list}&Recursive=true&IncludeItemTypes={types}&SearchTerm={term}")
+        };
+        let table: Vec<(String, &[&str])> = vec![
+            (of("Season", "%C3%89t%C3%A9"), &[SUMMER]),
+            (of("Season", "ete"), &[SUMMER]),
+            (of("Season", "KIER%20lile"), &[SUMMER]),
+            (of("Season", "a%20l%27ile%20k"), &[SUMMER]),
+            (of("Season", "ier"), &[SUMMER, "Kier"]),
+            (of("Season", "ete%20paris"), &[]),
+            (of("Season", "good%20news"), &[]),
+            // The nearest first, and of those as near the list's order, or
+            // the sort asked for.
+            (of("Season", "kier"), &["Kier", SUMMER]),
+            (of("Season", "kier&SortBy=SortName&SortOrder=Descending"), &["Kier", SUMMER]),
+            (of("Season,Movie", "kier"), &["Kier", "Kier Été", SUMMER]),
+            (of("Season,Movie,Episode", "ete"), &[SUMMER, "Kier Été"]),
+            (of("Season,Movie,Episode", "news%20good"), &["Good News About Hell"]),
+            // With the filters of a list.
+            (of("Season", "kier&Genres=Animation"), &["Kier"]),
+            (of("Season", &format!("kier&ExcludeItemIds={}", hex(bluey))), &["Kier", SUMMER]),
+        ];
+        finds(&s, &token, &table).await;
+        // Each page is of all it finds.
+        for (start, page) in [(0, &["Kier"][..]), (1, &["Kier Été"]), (2, &[SUMMER]), (3, &[])] {
+            let uri = of("Season,Movie", &format!("kier&StartIndex={start}&Limit=1"));
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), page, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], 3, "{uri}");
+        }
+    }
+    // As the same search of every library does.
+    let everywhere = "/Items?Recursive=true&IncludeItemTypes=Season&SearchTerm=kier";
+    finds(&s, &token, &[(everywhere.into(), &["Kier", SUMMER])]).await;
+
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let seen = format!("/Items?ParentId={playlist}&Recursive=true&IncludeItemTypes=Season&SearchTerm=kier");
+    finds(&s, &token, &[(seen, &["Kier"])]).await;
 }
 
 /// The filters apps send that Bosh once left out, listing everything
