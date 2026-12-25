@@ -422,9 +422,10 @@ export function RuleDialog(props: {
                 {t("rule.stopYes")}
               </BareButton>
             ) : (
-              <button type="button" className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
+              // The same button to React, which keeps focus as it asks.
+              <BareButton className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
                 {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
-              </button>
+              </BareButton>
             ))}
           <span className="lv-grow" />
           <BareButton className="lv-btn quiet" onClick={out.backOut} disabled={busy}>

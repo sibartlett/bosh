@@ -10,6 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { duration } from "../../format";
 import { locale } from "../../i18n";
+import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
@@ -73,6 +74,11 @@ export function ProgramDialog(props: {
   }, [stopping, stillRecording, recording.unrecord]);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
+  // Record and Don't record go once they're done: what takes their place has the focus they had.
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (lost()) first.current?.focus({ preventScroll: true });
+  }, [!!mark, !!stopping]);
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
   const record = (kind: "program" | "series") => {
     if (kind === "series") {
@@ -183,6 +189,7 @@ export function ProgramDialog(props: {
           {canRecord && !mark && (
             <>
               <BareButton
+                ref={first}
                 className={on ? "lv-btn secondary" : "lv-btn primary"}
                 disabled={busy}
                 onClick={() => record("program")}
@@ -202,6 +209,7 @@ export function ProgramDialog(props: {
             <>
               {rule && (
                 <BareButton
+                  ref={first}
                   className="lv-btn secondary"
                   disabled={busy}
                   onClick={() => props.onRule(rule, rule.kind === "movie" ? "movie" : "program")}
@@ -212,6 +220,7 @@ export function ProgramDialog(props: {
               )}
               {mark.state === "recording" ? (
                 <BareButton
+                  ref={rule ? undefined : first}
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() => {
@@ -223,6 +232,7 @@ export function ProgramDialog(props: {
                 </BareButton>
               ) : (
                 <BareButton
+                  ref={rule ? undefined : first}
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() =>
