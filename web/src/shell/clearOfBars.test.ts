@@ -194,6 +194,24 @@ test("the person's own scrolling, right after, is left alone, and a key without 
   expect(error).not.toHaveBeenCalled();
 });
 
+test("in a wider window, nothing moves for focus put back where the wheel has scrolled since", () => {
+  phone = false;
+  key("Escape");
+  document.dispatchEvent(new Event("wheel"));
+  put("<input>", 20).focus({ preventScroll: true });
+  frames(20);
+  expect(scrolled).toBe(0);
+});
+
+test("the first arrow is left to itself too, which counts as one once it has moved focus", () => {
+  phone = false;
+  key("ArrowDown");
+  put("<input>", 20).focus({ preventScroll: true });
+  document.documentElement.toggleAttribute("data-pad-focus", true);
+  frames(20);
+  expect(scrolled).toBe(0);
+});
+
 test("nothing moves as Back returns to where the page was", () => {
   vi.spyOn(scrollPlace, "isRestoring").mockReturnValue(true);
   key("Escape");

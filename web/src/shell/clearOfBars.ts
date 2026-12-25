@@ -20,10 +20,16 @@ export function keepClearOfBars(): () => void {
   let pressed: EventTarget | null = null;
   let left: Element | null = null;
   const stop = () => cancelAnimationFrame(frame);
-  const onPress = (event: PointerEvent) => {
+  const onPress = (event: Event) => {
     stop();
     last = "press";
     pressed = event.target;
+  };
+  // The page is where the pointer put it, as after a press of nothing.
+  const onWheel = () => {
+    stop();
+    last = "press";
+    pressed = null;
   };
   const onKey = (event: KeyboardEvent) => {
     // A browser filling in a field sends one without a key.
@@ -41,9 +47,10 @@ export function keepClearOfBars(): () => void {
     // The window has focus again, which nothing on the page moved.
     const back = event.target === left;
     left = null;
-    // A TV keeps focus in sight its own way, and arrows bring what they reach into sight themselves (tv.ts).
+    // A TV keeps focus in sight its own way (tv.ts).
     // Back returns to where the page was scrolled, wherever that leaves what had focus.
-    if (back || onTv() || isRestoring() || (last === "arrow" && directional())) return;
+    if (back || onTv() || isRestoring()) return;
+    const arrowed = last === "arrow";
     const el = drawnOf(event.target as HTMLElement);
     // What was pressed stays under the pointer, and in a wider window a click moves nothing. On a phone, a field that
     // a tap elsewhere opened comes clear. A controller used since has no press of its own.
@@ -55,6 +62,8 @@ export function keepClearOfBars(): () => void {
     let still = 0;
     let done = 0;
     const step = () => {
+      // Arrows that move focus bring what they reach into sight themselves, which tv.ts says once the first has.
+      if (arrowed && directional()) return;
       const at = el.getBoundingClientRect().top;
       still = at === top ? still + 1 : 0;
       top = at;
@@ -73,7 +82,7 @@ export function keepClearOfBars(): () => void {
   document.addEventListener("pointerdown", onPress, how);
   // Heard before tv.ts, which moves focus as it hears an arrow.
   window.addEventListener("keydown", onKey, how);
-  document.addEventListener("wheel", stop, how);
+  document.addEventListener("wheel", onWheel, how);
   document.addEventListener("focusin", onFocus, how);
   window.addEventListener("blur", onLeave, how);
   return () => {
