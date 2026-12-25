@@ -1,0 +1,76 @@
+// Settings pages opened at one of their sections (`/settings/server#quiet-hours`):
+// brought into view as they're opened, but not past what the top of the page
+// says once a switch of profile has it drawn afresh.
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
+import { forgetTakenUp, noteDropped } from "../askedAs";
+import { focused, ok, signedIn } from "../forms/testing";
+import { forgetShellShown } from "../shell/Shell";
+import { nowWatching } from "../signin/session";
+import { alex, DROPPED, nextFrame, settled, start } from "../testing";
+
+await pages.settings();
+
+/** What was brought into view, by its id. */
+const shown = vi.fn<(id: string) => void>();
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  shown.mockClear();
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown(this.id);
+  };
+  onTestFinished(() => void Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+});
+afterEach(() => {
+  cleanup();
+  forgetTakenUp();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+const hours = { learned: true, from: 2, to: 6, zone: "Europe/London", now: false };
+const routes = {
+  "GET /api/v1/libraries/background": ok({ quiet_hours: hours, kinds: [] }),
+  "GET /api/v1/server/history": ok({ keep: "1y" }),
+  "GET /api/v1/server/notifications": ok([
+    { service: "email", configured: true, connected: true, paused: false, failed: false, audience: "admins" },
+  ]),
+};
+
+/** Another tab switches to Alex, a change dropped with it. */
+const switched = async (client: ReturnType<typeof start>["client"]) => {
+  await act(async () => {
+    nowWatching(client, alex as never, true);
+    noteDropped();
+  });
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  await settled(client);
+  await nextFrame();
+  await nextFrame();
+};
+
+test.each([
+  ["quiet-hours", "Quiet hours"],
+  ["server-history", "History"],
+])("Server opened at #%s goes there, but not past what a switch of profile dropped", async (id, name) => {
+  signedIn(routes);
+  const { client } = start(`/settings/server#${id}`);
+  await screen.findByRole("region", { name });
+  await waitFor(() => expect(shown).toHaveBeenCalledWith(id));
+  await settled(client);
+  shown.mockClear();
+  await switched(client);
+  expect(screen.getByRole("region", { name })).toBeTruthy();
+  expect(shown).not.toHaveBeenCalled();
+});
+
+test("Notifications opened at #email has it focused, but not past what a switch of profile dropped", async () => {
+  signedIn(routes);
+  const { client } = start("/settings/notifications#email");
+  const who = await screen.findByRole("combobox");
+  expect(focused()).toBe(who);
+  await switched(client);
+  expect(screen.getByRole("combobox")).toBeTruthy();
+  expect(focused()).not.toBe(screen.getByRole("combobox"));
+});

@@ -3,7 +3,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
-import { inTurn } from "../askedAs";
+import { inTurn, isDropped } from "../askedAs";
 import { Destination, type Service } from "../Destination";
 import { destinations } from "../notices";
 import { AskFirst, Button, Field, Problem, buttonClass } from "../ui";
@@ -169,7 +169,8 @@ function Policy(props: {
         {(control) => (
           <select
             {...control}
-            autoFocus={hash === "#" + service}
+            // Focus scrolls to it: not past what says a change wasn't saved, after a switch of profile.
+            autoFocus={hash === "#" + service && !isDropped()}
             disabled={adding && save.isPending}
             value={audience}
             onChange={(e) => (adding ? setChosen(e.target.value) : change({ audience: e.target.value }))}

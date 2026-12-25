@@ -18,6 +18,7 @@ import {
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
+import { isDropped } from "../askedAs";
 import { cx, Field, Icon } from "../ui";
 import guides from "./guides.json";
 import { areaLine, areaName, type AreaId } from "./areas";
@@ -202,6 +203,23 @@ export function useHeadingFocus() {
         }, 0);
     },
   };
+}
+
+/**
+ * Arriving at a section by its address (`/settings/server#quiet-hours`)
+ * brings its heading into view, once it's `drawn` and after the page's own
+ * scroll to the top. Not where a page drawn afresh by a switch of profile
+ * says at the top that a change wasn't saved.
+ */
+export function useArrivedAt(id: string, drawn: boolean) {
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (!drawn || hash !== `#${id}`) return;
+    const frame = requestAnimationFrame(() => {
+      if (!isDropped()) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, drawn, hash, key]);
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */
