@@ -76,7 +76,7 @@ impl Fixture {
 
     /// Alex's carousel over `libraries`, as `access` sees them.
     async fn carousel(&self, access: &Access, libraries: &[Uuid]) -> Vec<HomeArrival> {
-        let continuing = self.catalog.continue_watching(access, ALEX, ROW).await.unwrap();
+        let continuing = self.catalog.continue_watching(access, access, ALEX, ROW).await.unwrap();
         self.catalog.home_arrivals(access, ALEX, libraries, &continuing, SLIDES).await.unwrap()
     }
 
@@ -156,7 +156,8 @@ async fn whats_watched_or_being_watched_takes_no_turn() {
     for work in [taken_off, put_aside] {
         f.catalog.hide_from_continue(ALEX, work, true).await.unwrap();
     }
-    let row = f.catalog.continue_watching(&Access::everything(), ALEX, ROW).await.unwrap();
+    let all = Access::everything();
+    let row = f.catalog.continue_watching(&all, &all, ALEX, ROW).await.unwrap();
     let on_it: Vec<Uuid> = row.iter().map(|c| c.show.unwrap_or(c.work)).collect();
     assert!(on_it.contains(&begun) && on_it.contains(&going) && on_it.len() == 2, "{row:?}");
     assert_eq!(f.slides().await, [film, show]);
@@ -170,7 +171,8 @@ async fn whats_watched_or_being_watched_takes_no_turn() {
     )
     .await;
     f.put(SHOWS, next, 500).await;
-    let row = f.catalog.continue_watching(&Access::everything(), ALEX, ROW).await.unwrap();
+    let all = Access::everything();
+    let row = f.catalog.continue_watching(&all, &all, ALEX, ROW).await.unwrap();
     assert!(row.iter().any(|c| c.work == next && c.next));
     assert_eq!(f.slides().await, [film, show]);
 

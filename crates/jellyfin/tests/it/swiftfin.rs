@@ -1751,7 +1751,7 @@ async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
         catalog.shows_watching(&access, profile, 10).await.unwrap().into_iter().map(|(show, _)| show).collect();
     assert_eq!(watching, [bluey, severance]);
     // Continue Watching reads Bluey first, so a single card is Bluey's.
-    let cards = catalog.continue_watching(&access, profile, 1).await.unwrap();
+    let cards = catalog.continue_watching(&access, &access, profile, 1).await.unwrap();
     assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [xylophone]);
 
     // Sorted by when they were last played, Bluey's is the later.

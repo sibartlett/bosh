@@ -1,0 +1,352 @@
+//! A double file goes by the copies the profile sees, everywhere it's listed
+//! (catalog.md#copies): its second episode is in its first's row unless it has
+//! a file of its own there, in every list, count, search, rule and Next up.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{
+    Access, Catalog, EpisodesOf, Mark, NewCollection, RuleScope, SmartRule, SortKey, WatchStatus, WorksFilter,
+    WorksQuery, WorksSort,
+};
+use context::{Context, ManualClock, SeededRandom};
+use serde_json::json;
+use uuid::Uuid;
+
+const PROFILE: Uuid = Uuid::from_u128(4000);
+/// Two libraries, each with a folder of the same id: one with the double
+/// file, one with each of its episodes in a file of its own.
+const DOUBLE: Uuid = Uuid::from_u128(1);
+const APART: Uuid = Uuid::from_u128(2);
+const SHOW: Uuid = Uuid::from_u128(200);
+const SEASON: Uuid = Uuid::from_u128(201);
+/// The double file's two, and one after them, in a file of its own in each
+/// library.
+const FIRST: Uuid = Uuid::from_u128(211);
+const SECOND: Uuid = Uuid::from_u128(212);
+const THIRD: Uuid = Uuid::from_u128(213);
+/// The files, and the copies of the same ids.
+const BOTH_FILE: Uuid = Uuid::from_u128(301);
+const SECOND_FILE: Uuid = Uuid::from_u128(303);
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+}
+
+fn blob(id: Uuid) -> String {
+    format!("x'{}'", id.simple())
+}
+
+/// The show, with the second episode's own file in `library`.
+async fn fixture(library: Uuid) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let mut sql = format!(
+        "INSERT INTO accounts (id, name, created) VALUES (x'01', 'household', 0);
+         INSERT INTO profiles (id, account_id, name, role, main, created) VALUES ({}, x'01', 'P', 3, 1, 0);",
+        blob(PROFILE)
+    );
+    for library in [DOUBLE, APART].map(blob) {
+        sql += &format!(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES ({library}, 'Library', 'shows', 1, 'en', 'US', 0, 0);
+             INSERT INTO locations (id, library_id, connection_id, root, position)
+             VALUES ({library}, {library}, {library}, '/', 1);"
+        );
+    }
+    for (id, kind, parent, title, number) in [
+        (SHOW, "show", None, "Show", 1),
+        (SEASON, "season", Some(SHOW), "Season", 1),
+        (FIRST, "episode", Some(SEASON), "First", 1),
+        (SECOND, "episode", Some(SEASON), "Second", 2),
+        (THIRD, "episode", Some(SEASON), "Third", 3),
+    ] {
+        sql += &format!(
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", year, origin, seq)
+             VALUES ({}, '{kind}', {}, {}, 'en', '{title}', lower('{title}'), {number}, 2000 + {number}, 'provider', 0);",
+            blob(id),
+            parent.map_or("NULL".into(), blob),
+            blob(SHOW)
+        );
+    }
+    let files = [
+        (BOTH_FILE, DOUBLE, FIRST),
+        (Uuid::from_u128(302), APART, FIRST),
+        (SECOND_FILE, library, SECOND),
+        (Uuid::from_u128(304), DOUBLE, THIRD),
+        (Uuid::from_u128(305), APART, THIRD),
+    ];
+    for (file, library, work) in files {
+        let (n, id) = (file.as_u128(), blob(file));
+        sql += &format!(
+            "INSERT INTO files (id, location_id, path, size, change_seq, added, missing_since)
+             VALUES ({id}, {}, '{n}.mkv', 1, 0, 0, 1);
+             INSERT INTO copies (id, work_id, origin, added, seq) VALUES ({id}, {}, 'scanned', {n}, 0);
+             INSERT INTO copy_parts (copy_id, position, file_id) VALUES ({id}, 1, {id});",
+            blob(library),
+            blob(work)
+        );
+    }
+    sql += &format!(
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'02', {}, 'scanned', 301, 0, {file});
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'02', 1, {file});",
+        blob(SECOND),
+        file = blob(BOTH_FILE)
+    );
+    let mut tx = db.write().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    // Found again, which counts them in their libraries.
+    catalog.files_returned(&files.map(|(file, ..)| file)).await.unwrap();
+    Fixture { _dir: dir, db, catalog }
+}
+
+impl Fixture {
+    async fn listed(&self, access: &Access, query: WorksQuery) -> Vec<Uuid> {
+        let query = WorksQuery { kinds: vec!["episode".into()], limit: 10, ..query };
+        let page = self.catalog.query_works(access, &query).await.unwrap();
+        assert_eq!(page.total, i64::try_from(page.items.len()).unwrap());
+        page.items.into_iter().map(|w| w.id).collect()
+    }
+
+    /// The show's episodes as each list has them for `access`: the second in
+    /// a row of its own, or its first's.
+    async fn lists(&self, access: &Access, apart: bool) {
+        let follows = (!apart).then_some(FIRST);
+        let rows = [(FIRST, None), (SECOND, follows), (THIRD, None)];
+        let own: Vec<Uuid> = rows.iter().filter(|(_, follows)| follows.is_none()).map(|(id, _)| *id).collect();
+        let catalog = &self.catalog;
+
+        let (_, season) = catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+        assert_eq!(season.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "a season's page");
+        let episodes = catalog.show_episodes(access, PROFILE, SHOW).await.unwrap();
+        assert_eq!(episodes.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "Next up's");
+        let batch = catalog.shows_episodes_for(SHOW, &[(PROFILE, access)]).await.unwrap();
+        assert_eq!(batch, [(PROFILE, episodes)], "many profiles'");
+
+        let libraries: Vec<Uuid> = [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id)).collect();
+        let ids = [FIRST, SECOND, THIRD];
+        let mut of = vec![EpisodesOf::Show(SHOW), EpisodesOf::Season(SEASON), EpisodesOf::Ids(&ids)];
+        of.extend(libraries.iter().map(|id| EpisodesOf::Library(*id)));
+        for of in of {
+            let listed = catalog.episodes(access, of, false, None).await.unwrap();
+            assert_eq!(listed.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "{of:?}");
+        }
+        for libraries in std::iter::once(None).chain(libraries.iter().map(|id| Some(vec![*id]))) {
+            let query = WorksQuery { libraries: libraries.clone(), sort: WorksSort::Place, ..WorksQuery::default() };
+            assert_eq!(self.listed(access, query).await, own, "in {libraries:?}");
+            let kinds = ["episode".to_owned()];
+            let years = catalog.query_filters(access, &kinds, libraries.as_deref()).await.unwrap().years;
+            let expected: &[i64] = if apart { &[2001, 2002, 2003] } else { &[2001, 2003] };
+            assert_eq!(years, expected, "the years in {libraries:?}");
+        }
+        // Its first's name has both numbers ("E1–2") where the two are one row.
+        let numbers = (!apart).then_some(2);
+        assert_eq!(
+            catalog.last_numbers(access, &ids).await.unwrap(),
+            numbers.map(|n| (FIRST, n)).into_iter().collect()
+        );
+        assert_eq!(catalog.episode_places(access, &ids).await.unwrap()[&FIRST].last_number, numbers);
+        assert_eq!(catalog.queue_titles(access, &[FIRST]).await.unwrap()[0].last_episode, numbers);
+
+        let (within, total) = catalog.works_within(access, &[SHOW], &["episode"], true, 0, 10).await.unwrap();
+        assert_eq!(within.into_iter().map(|(_, id)| id).collect::<Vec<_>>(), own, "in a list with the show");
+        assert_eq!(total, i64::try_from(own.len()).unwrap());
+        let rule = json!({ "version": 1, "kind": "episode", "match": { "all": [] } });
+        let rule = SmartRule::parse(&rule).unwrap();
+        let found = catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
+        assert_eq!(found.items.iter().map(|w| w.id).collect::<Vec<_>>(), own, "a rule's");
+        // A search finds the second itself, or its file by its first.
+        let query = WorksQuery { search: Some("second".into()), sort: WorksSort::Name, ..WorksQuery::default() };
+        let found = self.listed(access, query).await;
+        assert!(found.contains(&SECOND) == apart && found.contains(&FIRST) == access.sees_library(DOUBLE), "{found:?}");
+    }
+
+    /// What the show's watch state says once its first and third are
+    /// watched, kept or worked out, with every reader of it.
+    async fn counts(&self, access: &Access, apart: bool) {
+        let catalog = &self.catalog;
+        let state = catalog.show_watch(access, PROFILE, &[SHOW]).await.unwrap()[&SHOW];
+        assert_eq!((state.episodes, state.episodes_watched), (3, 2));
+        assert_eq!((state.files, state.files_watched), (if apart { 3 } else { 2 }, 2));
+        assert_eq!(state, catalog.worked_out_watch_states(access, PROFILE).await.unwrap()[&SHOW]);
+        let status = if apart { WatchStatus::Started } else { WatchStatus::Watched };
+        assert_eq!(state.status(), status);
+        for library in [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id)) {
+            let filter = WorksFilter { watch: Some((PROFILE, status)), ..WorksFilter::default() };
+            let page = catalog.library_works_filtered(access, library, None, 10, &filter).await.unwrap();
+            assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [SHOW], "{status:?} in {library}");
+        }
+        let watched = (WorksSort::Watched, false);
+        let keys = catalog.sort_keys(access, PROFILE, &[SHOW, SEASON], watched, None).await.unwrap();
+        for work in [SHOW, SEASON] {
+            assert_eq!(keys[&work].key, SortKey::Int(i64::from(!apart)), "{work}");
+        }
+        let rule = |field: &str, values: serde_json::Value| {
+            let when = json!([{ "field": field, "op": "is", "values": values }]);
+            SmartRule::parse(&json!({ "version": 1, "kind": "show", "match": { "all": when } })).unwrap()
+        };
+        let state = if apart { "in_progress" } else { "watched" };
+        for rule in [rule("watch_state", json!([state])), rule("times_watched", json!([2]))] {
+            let found = catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
+            assert_eq!(found.items.iter().map(|w| w.id).collect::<Vec<_>>(), [SHOW]);
+        }
+    }
+
+    async fn mark(&self, episode: Uuid) {
+        self.catalog.mark_watched(PROFILE, episode, Mark::Watched).await.unwrap();
+    }
+
+    async fn keep(&self, access: &Access) {
+        self.catalog.keep_watch_states(PROFILE, access, false, None, &|| false).await.unwrap();
+        let kept = self.catalog.kept_watch_states(access, PROFILE).await.unwrap();
+        assert!(kept.contains_key(&SHOW));
+    }
+}
+
+/// Each profile's libraries, and whether the second episode is on its own
+/// there.
+fn profiles() -> [(Access, bool); 4] {
+    let of = |libraries: &[Uuid]| Access::new(Some(libraries.to_vec()), Vec::new());
+    [(Access::everything(), true), (of(&[DOUBLE, APART]), true), (of(&[DOUBLE]), false), (of(&[APART]), true)]
+}
+
+#[tokio::test]
+async fn every_list_has_a_double_files_second_by_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    for (access, apart) in &profiles() {
+        f.lists(access, *apart).await;
+    }
+}
+
+#[tokio::test]
+async fn watch_counts_have_a_double_files_second_by_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    f.mark(FIRST).await;
+    f.mark(THIRD).await;
+    for (kept_for, _) in &profiles() {
+        f.keep(kept_for).await;
+        // One's kept counts are never another's.
+        for (access, apart) in &profiles() {
+            f.counts(access, *apart).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn next_up_goes_on_by_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    f.mark(FIRST).await;
+    for (access, apart) in &profiles() {
+        let next = if *apart { SECOND } else { THIRD };
+        let episodes = f.catalog.show_episodes(access, PROFILE, SHOW).await.unwrap();
+        assert_eq!(catalog::next_up(&episodes).map(|at| episodes[at].id), Some(next));
+        let cards = f.catalog.continue_watching(access, access, PROFILE, 10).await.unwrap();
+        assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(next, true)]);
+        // A row of one library's goes on as the show's page does.
+        for library in [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id)) {
+            let here = Access::new(Some(vec![library]), Vec::new());
+            let cards = f.catalog.continue_watching(&here, access, PROFILE, 10).await.unwrap();
+            assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [next], "{library}'s");
+        }
+    }
+}
+
+/// Marked together only by a file the profile sees.
+#[tokio::test]
+async fn a_double_files_episodes_are_marked_together_where_the_profile_sees_it() {
+    let f = fixture(APART).await;
+    for (access, _) in &profiles() {
+        let joined = access.sees_library(DOUBLE);
+        for (episode, other) in [(FIRST, SECOND), (SECOND, FIRST)] {
+            let with = f.catalog.played_with_seen(access, episode).await.unwrap();
+            assert_eq!(with, if joined { vec![other] } else { Vec::new() });
+        }
+        assert!(f.catalog.played_with_seen(access, THIRD).await.unwrap().is_empty());
+    }
+}
+
+/// A smart collection left empty by what the person watched is shown where
+/// it would hold something for them, and an episode listed with another
+/// isn't that.
+#[tokio::test]
+async fn a_smart_collection_is_shown_by_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    let when = json!([{ "field": "title", "op": "is", "values": ["Second"] },
+                      { "field": "watch_state", "op": "is", "values": ["watched"] }]);
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "episode", "match": { "all": when } })).unwrap();
+    let new = NewCollection {
+        library: DOUBLE,
+        title: "Seconds".into(),
+        summary: None,
+        rule: Some(rule),
+        works: Vec::new(),
+        builtin: None,
+        kept_by: None,
+    };
+    let collection = f.catalog.add_collection(new).await.unwrap();
+    for (access, apart) in profiles().iter().take(3) {
+        assert_eq!(f.catalog.collection_shown_to(access, PROFILE, &collection).await.unwrap(), *apart);
+    }
+}
+
+/// The second's own file in the same library as the double file: gone, the
+/// second joins its first; back, it's on its own again. What's kept of the
+/// show follows, though the library has a copy of it throughout.
+#[tokio::test]
+async fn a_file_gone_or_back_moves_a_double_files_second() {
+    let f = fixture(DOUBLE).await;
+    f.mark(FIRST).await;
+    f.mark(THIRD).await;
+    let access = Access::new(Some(vec![DOUBLE]), Vec::new());
+    // The other library has no second episode, so its own lists aren't asked for.
+    f.lists(&access, true).await;
+    f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
+    f.lists(&access, false).await;
+    f.catalog.files_returned(&[SECOND_FILE]).await.unwrap();
+    f.lists(&access, true).await;
+    for access in [&access, &Access::everything()] {
+        f.keep(access).await;
+        f.counts(access, true).await;
+        f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
+        f.counts(access, false).await;
+        f.keep(access).await;
+        f.catalog.files_returned(&[SECOND_FILE]).await.unwrap();
+        f.counts(access, true).await;
+    }
+    // The double file gone instead: neither joins the other, nor is found by
+    // its name.
+    f.catalog.files_missing(&[BOTH_FILE]).await.unwrap();
+    let all = Access::everything();
+    let query = WorksQuery { search: Some("second".into()), sort: WorksSort::Nearest, ..WorksQuery::default() };
+    assert_eq!(f.listed(&all, query).await, [SECOND]);
+    assert!(f.catalog.played_with_seen(&all, SECOND).await.unwrap().is_empty());
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("DELETE FROM files WHERE id = ?1").bind(SECOND_FILE).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (_, season) = f.catalog.season_episodes(&all, SHOW, 1).await.unwrap().unwrap();
+    assert!(season.iter().all(|e| e.follows.is_none()));
+}
+
+/// How long the two run in a list: by the copies the profile sees, and the
+/// one file they share once.
+#[tokio::test]
+async fn a_double_files_episodes_run_as_long_as_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = CASE WHEN id IN (?1, x'02') THEN 3600000 ELSE 1500000 END")
+        .bind(BOTH_FILE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (access, _) in &profiles() {
+        let minutes = if access.sees_library(DOUBLE) { 60 } else { 50 };
+        assert_eq!(f.catalog.run_time(access, None, &[FIRST, SECOND]).await.unwrap(), Some(minutes));
+    }
+}

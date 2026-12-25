@@ -1123,13 +1123,18 @@ impl Catalog {
         if !access.sees_library(library) {
             return Ok(HashSet::new());
         }
-        let rules = access.rules_json();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query_scalar!(
             r#"SELECT w.id AS "id!: Uuid" FROM library_works v JOIN works w ON w.id = v.work_id
                WHERE v.library_id = ?1 AND v.kind = ?2
                  -- An episode with a copy of its own: a double file's second is its first's.
-                 AND (w.kind <> 'episode' OR (v.copies > 0 AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
-                                                                       AND c.part_of IS NULL)))
+                 AND (w.kind <> 'episode' OR (v.copies > 0 AND (SELECT MIN(c.part_of IS NULL) OR EXISTS (
+                     SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                       AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                            AND (?4 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                            FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                            WHERE p.copy_id = o.id))
+                   FROM copies c WHERE c.work_id = w.id)))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -1140,7 +1145,8 @@ impl Catalog {
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
             library,
             kind,
-            rules
+            rules,
+            libraries
         )
         .fetch_all(self.db.read())
         .await?

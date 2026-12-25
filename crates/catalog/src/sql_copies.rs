@@ -2,6 +2,7 @@
 //! have alike ([`crate::RULES_SQL`], [`crate::WATCH_SQL`], a language's
 //! lookup): this crate's sources, and SQL with its white space evened out.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Every source file in this crate's `src`, its folders' too, by its path
@@ -44,6 +45,36 @@ pub(crate) fn squashed(sql: &str) -> String {
         }
     }
     out
+}
+
+/// Whether `source` starts with `canonical`, each `?P`, `?T`, `?L` and
+/// `?R` there one parameter of `source`'s (`?10`), the same each time and
+/// a different one for each letter: which, by letter.
+pub(crate) fn alike(canonical: &str, source: &str) -> Option<HashMap<char, String>> {
+    let (mut c, mut s) = (canonical.chars().peekable(), source.chars().peekable());
+    let mut roles: HashMap<char, String> = HashMap::new();
+    while let Some(want) = c.next() {
+        let got = s.next()?;
+        if want == '?' && c.peek().is_some_and(char::is_ascii_uppercase) {
+            let role = c.next()?;
+            if got != '?' {
+                return None;
+            }
+            let mut number = String::new();
+            while let Some(d) = s.next_if(char::is_ascii_digit) {
+                number.push(d);
+            }
+            if roles.entry(role).or_insert_with(|| number.clone()) != &number || number.is_empty() {
+                return None;
+            }
+        } else if want != got {
+            return None;
+        }
+    }
+    let mut numbers: Vec<&String> = roles.values().collect();
+    numbers.sort();
+    numbers.dedup();
+    (numbers.len() == roles.len()).then_some(roles)
 }
 
 /// `sql` with each run of white space as one space, and each numbered
