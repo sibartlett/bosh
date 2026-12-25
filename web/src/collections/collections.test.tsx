@@ -185,6 +185,23 @@ test("a library's Collections tab is one grid, with its count and New collection
   expect(within(sections).getByRole("link", { name: "Collections" }).getAttribute("aria-current")).toBe("page");
 });
 
+test.each(["/", "/libraries/l1/recommended"])("each View collection link in %s says which collection", async (path) => {
+  const row = (collection: string, title: string) => ({
+    kind: "collection",
+    title,
+    collection,
+    library: "l1",
+    items: [card(`w-${collection}`, "Heat")],
+  });
+  const home = () => ({ status: 200, body: { rows: [row("c1", "Late Night"), row("c2", "Top Unwatched")] } });
+  signedIn({ "GET /api/v1/home": home, "GET /api/v1/libraries/l1/home": home });
+  start(path);
+  const link = await screen.findByRole("link", { name: "View collection Late Night" });
+  expect(link.getAttribute("href")).toBe("/collections/c1");
+  expect(link.textContent).toBe("View collection");
+  screen.getByRole("link", { name: "View collection Top Unwatched" });
+});
+
 test("the Collections tab asks the server for the order chosen, and keeps it in the address", async () => {
   const asked: string[] = [];
   signedIn(

@@ -561,6 +561,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A shelf is a `subheading`, an optional "View collection" or "All …" link,
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
+  "View collection" is on several shelves at once, so its name says whose
+  it is ("View collection Late Night").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
