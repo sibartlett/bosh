@@ -411,6 +411,12 @@ export default function LivePlayer(props: {
     setWhyHere(why);
     say(why);
   }, [plays]);
+  // Not once it has stopped: nothing plays here, nor while it's tuned again.
+  useEffect(() => {
+    if (!carded || !whyHere) return;
+    setWhyHere(null);
+    setSaid((before) => (before.text === whyHere ? { ...before, text: "" } : before));
+  }, [carded]);
 
   // ---- Doing what's asked ----
   const blocked = card !== null || !watching;
@@ -1120,7 +1126,7 @@ export default function LivePlayer(props: {
                 )}
               </span>
             </small>
-            {whyHere && !carded && <small className="p-mini-said">{whyHere}</small>}
+            {whyHere && <small className="p-mini-said">{whyHere}</small>}
           </button>
           {watching && isBehind && (
             <button

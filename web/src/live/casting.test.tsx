@@ -409,7 +409,7 @@ test("a channel that stops in the small player no longer says it plays here", as
   await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
   stream.send("live_session_ended", { session: "s1", reason: "taken_over", by: "Sam", channel: "Sky News" });
   expect(await screen.findByRole("button", { name: /^Open the player.*Not playing$/ })).toBeTruthy();
-  expect(screen.queryByText(NOT_SENT, { selector: ".p-mini-said" })).toBeNull();
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
 });
 
 test("a channel plays here with no word of where Play went before it started, and the next one stays here too", async () => {
