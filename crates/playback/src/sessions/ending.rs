@@ -39,6 +39,22 @@ impl Playback {
         }
     }
 
+    /// After a session ends: its position written, its job ended. In a
+    /// task of its own, so a request given up on doesn't leave it undone.
+    pub(super) async fn finish(&self, ended: Ended) {
+        let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
+        let this = self.clone();
+        let done = tokio::spawn(async move {
+            this.write_now(ended.id).await;
+            if let Some((transcoder, jobs)) = ended.jobs {
+                end_jobs(&transcoder, &jobs).await;
+            }
+        });
+        if let Err(err) = done.await {
+            tracing::warn!("ending a session failed: {err}");
+        }
+    }
+
     /// Ends what `profile` plays on `device`, writing its progress: one
     /// thing plays at a time on a device, so a channel starting there ends
     /// its film (web.md#live-tv). Whether anything was playing.

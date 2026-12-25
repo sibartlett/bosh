@@ -1,5 +1,5 @@
-//! Asking to play a work (playback.md#asking-to-play): the copies tried
-//! in order until one starts, with the profile's limits.
+//! Playing a work asked for (playback.md#asking-to-play): its copies tried
+//! in order until one starts, within the profile's limits.
 
 use std::time::Duration;
 

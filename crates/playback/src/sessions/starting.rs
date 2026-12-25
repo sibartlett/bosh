@@ -1,6 +1,6 @@
-//! Starting a session on a copy (playback.md#asking-to-play): where it
-//! starts, where it was asked to, else where the title was left; and its
-//! files opened to play as they are, or its transcoder jobs made.
+//! Starting a session on a copy (playback.md#asking-to-play): from where
+//! it was asked to, else where the title was left, with its files opened
+//! to play as they are, or its transcoder jobs made.
 
 use std::sync::Arc;
 

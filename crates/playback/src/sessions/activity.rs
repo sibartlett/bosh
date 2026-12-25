@@ -3,9 +3,29 @@
 
 use uuid::Uuid;
 
-use super::{PlayRequest, PlayState, Playback, Played, Shown, Who};
+use super::{PlayRequest, PlayState, Playback, Played, Session, SessionPart, Shown, State, Who};
 use crate::live::{Live, LiveChange};
+use crate::parts;
 use crate::quality::QualityId;
+
+impl State {
+    /// The sessions Activity shows: not one kept playing while the one
+    /// replacing it gets ready, nor one being registered, not yet shown.
+    fn live(&self) -> impl Iterator<Item = &Session> {
+        self.sessions.values().filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
+    }
+}
+
+impl Session {
+    /// The part at `position` in the copy. Where one after a part of
+    /// unknown length starts isn't known, so none of those is taken to be
+    /// there.
+    fn part_at(&self, position: i64) -> Option<&SessionPart> {
+        let known = parts::known(self.parts.iter().map(|p| p.length));
+        let starts: Vec<i64> = self.parts.iter().take(known).map(|p| p.start).collect();
+        self.parts.get(parts::at(&starts, position).0)
+    }
+}
 
 impl Playback {
     /// The profiles with a session playing now (not ended): who's

@@ -27,17 +27,17 @@
 //! transcoder as WebVTT, at the session's address too (`subtitles.vtt`).
 //!
 //! Here is what the parts share: the sessions and queues, under one lock,
-//! what playback is given as the server starts, and how long things last.
-//! `types` is what callers ask with and are told. `playing` asks to play:
-//! `asking` settles the quality and subtitles, `candidates` the copies to
-//! try, `starting` starts one, `access` checks it against the profile's
-//! limits and `counts` against how much plays at once, and `registering`
-//! holds its session. `reading_ahead` reads what a play would read first.
-//! `streams` answers a stream's address, `subtitles_beside` and `previews`
-//! what's sent beside it. `reports` takes in where the player is, and
-//! `viewing` writes it. `ending` ends sessions, `cut` with what's being
-//! sent, `upkeep` is what runs on its own, and `activity` what Activity
-//! shows.
+//! what playback is given as the server starts, its settings, and timings.
+//! `types` is what callers ask with and are told. `playing` plays a work
+//! asked for: `asking` settles the quality and subtitles, `candidates` the
+//! copies to try, `starting` starts one, `access` checks it against the
+//! profile's limits and `counts` against how much plays at once, and
+//! `registering` holds its session. `reading_ahead` reads what a play would
+//! read first. `streams` answers a stream's address, `subtitles_beside` and
+//! `previews` what goes beside it. `reports` takes in where the player is,
+//! and `viewing` writes it. `ending` ends sessions, and `cut` also stops
+//! the files still being sent for them. `upkeep` is what runs on its own,
+//! and `activity` what Activity shows.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -59,7 +59,6 @@ use crate::limits_changes::LimitsChanges;
 use crate::live::{Client, LiveChange, StopNote};
 use crate::network::{NetworkId, NetworkMemory};
 use crate::output::StreamOut;
-use crate::parts;
 use crate::quality::{Quality, QualityId};
 use crate::queue::{Autoplay, EntryKind, QueueKind, QueueListener, Queues};
 use crate::reason::Reason;
@@ -186,14 +185,6 @@ pub(crate) struct State {
     /// Files still being sent of sessions forgotten: what limits changed
     /// or a sign-in's end cut off, as they do a session's not yet forgotten.
     sending: Vec<Sending>,
-}
-
-impl State {
-    /// The sessions Activity shows: not one kept playing while the one
-    /// replacing it gets ready, nor one being registered, not yet shown.
-    fn live(&self) -> impl Iterator<Item = &Session> {
-        self.sessions.values().filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
-    }
 }
 
 /// A file response still being sent of a session forgotten
@@ -325,17 +316,6 @@ struct SessionPart {
     output: Option<StreamOut>,
     /// Its file as it is, where it was read.
     source: Option<crate::live::Source>,
-}
-
-impl Session {
-    /// The part at `position` in the copy. Where one after a part of
-    /// unknown length starts isn't known, so none of those is taken to be
-    /// there.
-    fn part_at(&self, position: i64) -> Option<&SessionPart> {
-        let known = parts::known(self.parts.iter().map(|p| p.length));
-        let starts: Vec<i64> = self.parts.iter().take(known).map(|p| p.start).collect();
-        self.parts.get(parts::at(&starts, position).0)
-    }
 }
 
 /// A text track a part sends beside the stream when asked.
@@ -629,9 +609,7 @@ impl Playback {
         self.inner.context.random().fill(&mut bytes);
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
-}
 
-impl Playback {
     pub(crate) fn db(&self) -> &db::Db {
         &self.inner.db
     }

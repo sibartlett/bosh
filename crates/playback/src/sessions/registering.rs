@@ -1,6 +1,6 @@
-//! Holding a session just started: its limits checked once more in the
-//! same look, the play and the queue it carries on, and the device's
-//! session before it ended, or kept until this one plays.
+//! Holding a session just started. In one hold of the lock, its limits are
+//! checked again, it takes on the play and the queue it carries on, and the
+//! device's session before it ends, or is kept until this one plays.
 
 use std::time::Duration;
 

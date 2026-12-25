@@ -1,5 +1,6 @@
 //! A session's seek previews (playback.md#progress-and-markers): those of
-//! its copy, and their sheets' names at its stream's key.
+//! its copy, which `crate::previews` makes, and their sheets' names at its
+//! stream's key.
 
 use uuid::Uuid;
 
