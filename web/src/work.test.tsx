@@ -813,7 +813,7 @@ test("Edit details says which country a rating is for, where that's known", asyn
   });
   const on = Date.UTC(2026, 10, 24, 12);
   const replaced = { value: "PG-13", source: "provider", on };
-  for (const [given, said] of [
+  const rows: [given: Record<string, unknown>, said: string, goesBack?: string][] = [
     [{ country: "US" }, "From TMDB, for the United States"],
     [{ country: "DE" }, "From TMDB, for Germany"],
     // Unknown, or one the browser has no name for: nothing said of it.
@@ -825,12 +825,15 @@ test("Edit details says which country a rating is for, where that's known", asyn
     [
       { value: "15", source: "owner", country: "GB", replaced: { ...replaced, country: "US" } },
       "Your edit, Nov 24, 2026, for the United Kingdom. It replaced the value from TMDB, for the United States: “PG-13”.",
+      "TMDB's, for the United States: “PG-13”. It goes back on Save.",
     ],
     [
       { value: "R", source: "owner", country: "US", replaced: { ...replaced, country: "US" } },
       "Your edit, Nov 24, 2026, for the United States. It replaced the value from TMDB: “PG-13”.",
+      "TMDB's: “PG-13”. It goes back on Save.",
     ],
-  ] as const) {
+  ];
+  for (const [given, said, goesBack] of rows) {
     rating = given;
     const user = userEvent.setup();
     start("/works/w1");
@@ -839,15 +842,9 @@ test("Edit details says which country a rating is for, where that's known", asyn
     const field = await screen.findByRole("textbox", { name: "Rating" });
     const line = document.getElementById(field.getAttribute("aria-describedby")!)!;
     expect(line.querySelector("span")?.textContent).toBe(said);
-    if (given === undefined) continue;
-    const back = within(line).queryByRole("button", { name: "Use TMDB's" });
-    if (back) {
-      await user.click(back);
-      expect(line.querySelector("span")?.textContent).toBe(
-        given && "country" in given && given.country === "GB"
-          ? "TMDB's, for the United States: “PG-13”. It goes back on Save."
-          : "TMDB's: “PG-13”. It goes back on Save.",
-      );
+    if (goesBack) {
+      await user.click(within(line).getByRole("button", { name: "Use TMDB's" }));
+      expect(line.querySelector("span")?.textContent).toBe(goesBack);
     }
     cleanup();
   }

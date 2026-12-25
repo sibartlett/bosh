@@ -6,7 +6,6 @@ import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, fieldsOf, Icon, Notice, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
 import { AreaHead, callWithReason, reasonOf, Section, useSay } from "./common";
-import { connectionReason } from "./connectionReasons";
 import { SetByEnvironment } from "./setBy";
 import { connectionsQuery, type Connection } from "./tmdb";
 
@@ -55,6 +54,9 @@ const messages = {
   "smtp.exists": "mail.reload",
   "smtp.unavailable": "mail.reload",
   secrets_unreadable: "mail.reload",
+  // Why Bosh can't start the connection itself, whatever it connects to.
+  not_readable: "connections.reasons.not_readable",
+  integration_missing: "connections.reasons.integration_missing",
 } as const;
 
 /**
@@ -66,10 +68,8 @@ function useWords() {
   const { t } = useTranslation("settings");
   return (reason?: string | null) => {
     if (!reason) return t("connections.triesAgain");
-    if (Object.hasOwn(messages, reason)) return t(messages[reason as keyof typeof messages]);
-    // Why Bosh can't start the connection itself, whatever it connects to.
-    const ours = reason === "not_readable" || reason === "integration_missing";
-    return (ours && connectionReason(reason, t("mail.named"))) || t("mail.failed");
+    if (!Object.hasOwn(messages, reason)) return t("mail.failed");
+    return t(messages[reason as keyof typeof messages], { name: t("mail.named") });
   };
 }
 

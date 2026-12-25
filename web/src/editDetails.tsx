@@ -184,9 +184,13 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
 /** The value of a field that isn't an edit, by where it came from: "From TMDB, for the United States". */
 function fromLine(info: FieldInfo, provider?: string | null): string {
   if (!valueText(info.value)) return t("work:edit.notSet");
-  const source = sourceName(info.source, provider);
-  const country = knownCountry(info.country);
-  return country ? t("work:edit.fromFor", { source, country }) : t("work:edit.from", { source });
+  return t("work:edit.from", { source: ratingOf(sourceName(info.source, provider), info.country) });
+}
+
+/** Where a value is from, with the country a rating is for: "TMDB, for the United States". */
+function ratingOf(source: string, code: string | null | undefined): string {
+  const country = knownCountry(code);
+  return country ? t("work:edit.sourceFor", { source, country }) : source;
 }
 
 /** The owner's edit, and the value it replaced, whose country is said where it's another. */
@@ -202,29 +206,26 @@ function editLine(info: FieldInfo, provider?: string | null): string {
       ? t("work:edit.yourEditOn", { day })
       : t("work:edit.yourEdit");
   if (!replaced) return edited;
-  const said = { from: sourceName(replaced.source, provider), value: replacedValue(replaced) };
-  const other = otherCountry(info, replaced);
-  return `${edited} ${other ? t("work:edit.replacedFor", { ...said, country: other }) : t("work:edit.replaced", said)}`;
+  const from = ratingOf(sourceName(replaced.source, provider), otherCountry(info, replaced));
+  return `${edited} ${t("work:edit.replaced", { from, value: replacedValue(replaced) })}`;
 }
 
 /** The value an edit goes back to on Save. */
 function goesBackLine(info: FieldInfo, replaced: ReplacedInfo, provider?: string | null): string {
   const value = replacedValue(replaced);
-  const country = otherCountry(info, replaced);
-  if (replaced.source === "provider") {
-    const said = { provider: providerName(provider), value };
-    return country ? t("work:edit.goesBackProviderFor", { ...said, country }) : t("work:edit.goesBackProvider", said);
-  }
-  const said = { from: sourceName(replaced.source, provider), value };
-  return country ? t("work:edit.goesBackFor", { ...said, country }) : t("work:edit.goesBack", said);
+  const other = otherCountry(info, replaced);
+  if (replaced.source !== "provider")
+    return t("work:edit.goesBack", { from: ratingOf(sourceName(replaced.source, provider), other), value });
+  const country = knownCountry(other);
+  const said = { provider: providerName(provider), value };
+  return country ? t("work:edit.goesBackProviderFor", { ...said, country }) : t("work:edit.goesBackProvider", said);
 }
 
 const replacedValue = (replaced: ReplacedInfo) => valueText(replaced.value) || t("work:edit.nothing");
 
 /** The country a replaced rating was for, where it isn't the edit's own. */
-function otherCountry(info: FieldInfo, replaced: ReplacedInfo): string | null {
-  return replaced.country === info.country || !valueText(replaced.value) ? null : knownCountry(replaced.country);
-}
+const otherCountry = (info: FieldInfo, replaced: ReplacedInfo) =>
+  replaced.country === info.country || !valueText(replaced.value) ? null : replaced.country;
 
 function FieldRow(props: {
   info: FieldInfo;

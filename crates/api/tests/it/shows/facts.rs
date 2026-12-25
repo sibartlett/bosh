@@ -4,15 +4,9 @@
 use super::following::{MEMBER, hide_third_episode, household};
 use super::*;
 
-/// Adds an episode of a show no provider has, at `path`.
+/// Adds the first episode of a show no provider has, at `path`.
 async fn unmatched(s: &Server, title: &str, path: &str, n: u8) -> Uuid {
-    let (mut part, mut guess) = Server::episode_file(title, 1, &[1], n);
-    part.file.path = path.into();
-    let name = scan::episodes::parse_episode(path, 2027);
-    let episode = guess.episode.as_mut().unwrap();
-    (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
-    s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
-    s.work("show", title).await
+    unmatched_file(s, title, path, &[1], n).await
 }
 
 #[tokio::test]

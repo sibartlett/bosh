@@ -40,7 +40,6 @@
         "no_key": "TMDB needs a key, and none has been added."
       },
       "dns_down": "TMDB can't be found: this server's DNS isn't answering. Check its network settings, then try again.",
-      "name_not_found": "This server couldn't find the address for TMDB. Check whether your network blocks it.",
       "cant_connect": "TMDB can't be reached from the server just now. Try again in a moment."
     }
   },
@@ -68,7 +67,7 @@
     "libraries_other": "{{shown}} libraries",
     "follows_one": "{{libraries}} now follows {{what}}: works waiting for a match are looked up again, and each work already matched keeps what it has until it's fetched again.",
     "follows_other": "{{libraries}} now follow {{what}}: works waiting for a match are looked up again, and each work already matched keeps what it has until it's fetched again.",
-    "newLibraries": "New libraries fetch in {{language}}, for {{country}}.",
+    "newLibraries": "New libraries fetch in {{language}}, for {{country, withThe}}.",
     "historyTitle": "History",
     "historyLine": "How long Activity's History keeps each play. Plays older than this are removed once a day.",
     "historyKeep": "Keep plays for",
@@ -588,9 +587,6 @@
     },
     "noCandidates": "No candidates. Search with another title or year, enter an id, or mark it as your own.",
     "candidates": "Candidates, best first",
-    "candidateLine": "Movie · {{provider}} {{id}}",
-    "candidateLineShow": "Show · {{provider}} {{id}}",
-    "tmdb": "TMDB",
     "score": "Score {{score, number}}",
     "outOf": "out of 100",
     "best": "Best match",
@@ -644,7 +640,6 @@
       "provider": "Provider",
       "id": "Id",
       "idHint": "From the work's address on the provider's site, like 577922 on TMDB or tt6723592 on IMDb.",
-      "idHintShow": "From the show's address on the provider's site, like 1399 on TMDB, 121361 on TVDB or tt0944947 on IMDb.",
       "lookingUp": "Looking up…",
       "lookUp": "Look up",
       "noProvider": "Not on any provider?",
@@ -652,8 +647,6 @@
       "marking": "Marking…",
       "mark": "Mark as your own"
     },
-    "imdb": "IMDb",
-    "tvdb": "TVDB",
     "problemsLine": "Files Bosh couldn't read or probe, with the reason. They never stop the rest of a scan, and each is tried again on the next scan you ask for.",
     "noProblems": "No files with problems",
     "noProblemsMore": "Every file Bosh has found could be read.",

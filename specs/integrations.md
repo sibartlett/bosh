@@ -308,8 +308,8 @@ pub enum Health {
   key refused is said beside the key's field), so they're codes, as a
   remote control's are ([api.md](api.md#languages)). The web app words those
   any connection can give (`cant_connect`, `not_answering`,
-  `secrets_unreadable`…) alike whatever it connects to, saying what to do,
-  and an integration's own with it. A key a client
+  `secrets_unreadable`…) for any of them, saying what to do, where an
+  integration hasn't words of its own for one. A key a client
   doesn't know yet it shows by its error's `message`, or as offline alone,
   never as it is.
 - The server checks health on a schedule and when calls fail, and sends a

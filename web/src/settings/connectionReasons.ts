@@ -1,26 +1,12 @@
 // Why a connection of any kind isn't working, in words
 // (specs/integrations.md#health): the reasons every connection can give,
 // whatever it connects to. An integration's own are worded with it.
-import { t } from "../i18n";
+import { i18n, t } from "../i18n";
 
-/** The reasons worded for any connection, as `settings:connections.reasons` has them. */
-const KNOWN = [
-  "dns_down",
-  "name_not_found",
-  "cant_connect",
-  "not_answering",
-  "rate_limited",
-  "address_not_found",
-  "settings_invalid",
-  "secrets_unreadable",
-  "not_readable",
-  "integration_missing",
-] as const;
-
-/** Why `name` isn't working; undefined for a reason not known here, which is never shown as it is. */
+/** Why `name` isn't working; undefined for a reason with no words here, which is never shown as it is. */
 export function connectionReason(reason: string | null | undefined, name: string): string | undefined {
-  const known = KNOWN.find((key) => key === reason);
-  return known && t(`settings:connections.reasons.${known}`, { name });
+  const key = `settings:connections.reasons.${reason}`;
+  return reason && i18n.exists(key) ? t(key as "settings:connections.reasons.cant_connect", { name }) : undefined;
 }
 
 /** The reasons that pass by themselves, which Bosh asks again about. */

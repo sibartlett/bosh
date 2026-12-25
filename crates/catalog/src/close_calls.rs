@@ -12,10 +12,11 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::attention::first_file;
 use crate::labels::{Moves, labels_follow};
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
 use crate::scanned::availability;
-use crate::{Catalog, CatalogError, Metadata, Written};
+use crate::{Catalog, CatalogError, Metadata, Written, ids_json};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -126,19 +127,23 @@ impl Catalog {
             else {
                 continue;
             };
-            let file = sqlx::query!(
-                r#"SELECT l.root, f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id
-                   JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                   WHERE c.id IN (SELECT ?1 UNION ALL
-                                  SELECT s.id FROM works e JOIN visible_copies s ON s.work_id = e.id
-                                  WHERE ?1 IS NULL AND e.root_id = ?2) AND l.library_id = ?3
-                   ORDER BY c.added, c.id, p.position LIMIT 1"#,
-                row.copy,
-                row.work,
-                row.library
-            )
-            .fetch_optional(&mut *read)
-            .await?;
+            // A movie's is its copy's; a show's, matched whole, its first.
+            let file = match row.copy {
+                Some(copy) => sqlx::query!(
+                    r#"SELECT l.root, f.path FROM copy_parts p
+                       JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                       WHERE p.copy_id = ?1 AND l.library_id = ?2 ORDER BY p.position LIMIT 1"#,
+                    copy,
+                    row.library
+                )
+                .fetch_optional(&mut *read)
+                .await?
+                .map(|f| (f.root, f.path)),
+                None => {
+                    first_file(&mut *read, row.work, Some(&ids_json(&[row.library]))).await?.map(|f| (f.root, f.path))
+                }
+            };
+            let (root, path) = file.unzip();
             items.push(Closed {
                 id: row.id,
                 work: row.work,
@@ -147,8 +152,8 @@ impl Catalog {
                 year: row.year,
                 library: row.library,
                 library_name: row.library_name,
-                root: file.as_ref().map(|f| f.root.clone()),
-                path: file.map(|f| f.path),
+                root,
+                path,
                 decided: row.decided,
                 provider: row.provider,
                 call: CloseCall {

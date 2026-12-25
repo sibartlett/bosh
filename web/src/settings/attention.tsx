@@ -10,7 +10,9 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
+import { providerName } from "../aboutWork";
 import { api, call } from "../api";
+import { libraryKindOf } from "../browse";
 import { useFocusNearby } from "../focusNearby";
 import { count, when } from "../format";
 import { t as translate } from "../i18n";
@@ -24,6 +26,7 @@ import {
   EmptyState,
   Field,
   Icon,
+  kindIcon,
   LoadMore,
   Notice,
   pagesItems,
@@ -159,9 +162,6 @@ function folderName(path: string): string {
   return parts.slice(-2).join(by) || by;
 }
 
-/** The icon of a movie or a show. */
-const kindOf = (of: { kind: string }) => (of.kind === "show" ? "tv" : "movie");
-
 /** The candidate list (DESIGN.md#the-candidate-list), best first. */
 export function CandidateList(props: {
   candidates: Candidate[];
@@ -189,7 +189,7 @@ export function CandidateList(props: {
               {candidate.poster ? (
                 <img src={candidate.poster} alt="" loading="lazy" className="size-full object-cover" />
               ) : (
-                <Icon name={kindOf(candidate)} className="size-6" />
+                <Icon name={kindIcon(libraryKindOf(candidate.kind))} className="size-6" />
               )}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -251,13 +251,10 @@ export function CandidateList(props: {
 
 /** What a candidate is, and its id: "Movie · TMDB 949". */
 function candidateLine(candidate: Candidate): string {
-  return translate(
-    candidate.kind === "show" ? "settings:attention.candidateLineShow" : "settings:attention.candidateLine",
-    {
-      provider: candidate.provider === "tmdb" ? translate("settings:attention.tmdb") : candidate.provider,
-      id: candidate.id,
-    },
-  );
+  return translate(candidate.kind === "show" ? "work:fix.metaShow" : "work:fix.meta", {
+    provider: providerName(candidate.provider),
+    id: candidate.id,
+  });
 }
 
 /** A candidate's name, with its year where it has one: "Heat (1995)". */
@@ -372,7 +369,7 @@ function settledHow(item: CloseCall): string {
 function namedWithId(candidate: Candidate): string {
   return translate("settings:attention.close.runnerUp", {
     name: titled(candidate),
-    provider: candidate.provider === "tmdb" ? translate("settings:attention.tmdb") : candidate.provider,
+    provider: providerName(candidate.provider),
     id: candidate.id,
   });
 }
@@ -478,7 +475,7 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
         {item.chosen.poster ? (
           <img src={item.chosen.poster} alt="" loading="lazy" className="size-full object-cover" />
         ) : (
-          <Icon name={kindOf(item.chosen)} className="size-5" />
+          <Icon name={kindIcon(libraryKindOf(item.chosen.kind))} className="size-5" />
         )}
       </span>
       <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
@@ -643,7 +640,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     <li aria-labelledby={heading} className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-col gap-1.5">
         <h2 id={heading} className="flex flex-wrap items-center gap-2 font-display text-subheading">
-          <Icon name={kindOf(item)} className="size-5 text-muted" />
+          <Icon name={kindIcon(libraryKindOf(item.kind))} className="size-5 text-muted" />
           <bdi>{item.title}</bdi>
           {item.year != null && <span className="font-sans text-md text-muted">{item.year}</span>}
         </h2>
@@ -790,9 +787,9 @@ function OtherWays(props: {
               label={t("attention.other.provider")}
               value={provider}
               choices={[
-                { value: "tmdb", label: t("attention.tmdb") },
-                { value: "imdb", label: t("attention.imdb") },
-                ...(show ? [{ value: "tvdb", label: t("attention.tvdb") }] : []),
+                { value: "tmdb", label: providerName("tmdb") },
+                { value: "imdb", label: providerName("imdb") },
+                ...(show ? [{ value: "tvdb", label: providerName("tvdb") }] : []),
               ]}
               onChange={setProvider}
             />
@@ -802,7 +799,7 @@ function OtherWays(props: {
               value={entered}
               autoComplete="off"
               spellCheck={false}
-              hint={t(show ? "attention.other.idHintShow" : "attention.other.idHint")}
+              hint={show ? translate("work:fix.idHintShow") : t("attention.other.idHint")}
               error={fieldError(lookUp.error, "id")}
               onChange={(event) => setEntered(event.target.value)}
             />

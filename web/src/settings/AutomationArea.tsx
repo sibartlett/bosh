@@ -97,9 +97,9 @@ export function useReasonWords() {
       "fulfiller.quality_profile_gone",
       "fulfiller.errors",
     ];
+    const shared = connectionReason(said.key, name);
+    if (!known.includes(said.key) && shared) return shared;
     const key = known.includes(said.key) ? said.key : "other";
-    const shared = key === "other" && connectionReason(said.key, name);
-    if (shared) return shared;
     return t(`automation.reasons.${key.replace("fulfiller.", "") as "other"}`, {
       ...said.values,
       name,

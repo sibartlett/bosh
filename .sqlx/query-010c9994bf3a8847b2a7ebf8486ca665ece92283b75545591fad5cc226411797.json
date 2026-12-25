@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT w.id AS \"id!: Uuid\", w.title, w.year, f.path\n           FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n           JOIN works w ON w.id = c.work_id JOIN match_attempts a ON a.work_id = w.id\n           WHERE f.location_id = ?1 AND w.origin = 'unidentified' AND w.id != ?2 AND f.path >= ?3 AND f.path < ?4",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, f.location_id AS \"location!: Uuid\", f.path\n               FROM match_attempts a CROSS JOIN works w ON w.id = a.work_id CROSS JOIN copies c ON c.work_id = w.id\n               CROSS JOIN copy_parts p ON p.copy_id = c.id CROSS JOIN files f ON f.id = p.file_id\n               WHERE w.origin = 'unidentified' AND w.kind = 'movie' ORDER BY w.id",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "path",
+        "name": "location!: Uuid",
         "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,14 +60,15 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 0
     },
     "nullable": [
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "c8ad041652bf7cbf2521a35c902bcfdd09888927ec6fa1538677c88c9e327259"
+  "hash": "010c9994bf3a8847b2a7ebf8486ca665ece92283b75545591fad5cc226411797"
 }

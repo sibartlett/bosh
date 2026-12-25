@@ -9,12 +9,7 @@ const LIST: &str = "/api/v1/libraries/needs-match";
 /// not matched, with one candidate.
 async fn waiting(s: &Server, title: &str, paths: &[(&str, &[i64])], n: u8) -> Uuid {
     for (at, (path, numbers)) in (0u8..).zip(paths) {
-        let (mut part, mut guess) = Server::episode_file(title, 1, numbers, n + at);
-        part.file.path = (*path).into();
-        let name = scan::episodes::parse_episode(path, 2027);
-        let episode = guess.episode.as_mut().unwrap();
-        (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
-        s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+        unmatched_file(s, title, path, numbers, n + at).await;
     }
     let show = s.work("show", title).await;
     run(

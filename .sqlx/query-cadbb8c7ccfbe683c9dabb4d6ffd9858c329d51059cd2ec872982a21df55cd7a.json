@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.root, f.path\n               FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               ORDER BY c.added, c.id, p.position LIMIT 1",
+  "query": "SELECT l.root, f.path FROM copy_parts p\n                       JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                       WHERE p.copy_id = ?1 AND l.library_id = ?2 ORDER BY p.position LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "7dbdbab01e6a7b551c29e3f1ac5a5251cabfabca16fd0d8d5d6be455af148298"
+  "hash": "cadbb8c7ccfbe683c9dabb4d6ffd9858c329d51059cd2ec872982a21df55cd7a"
 }
