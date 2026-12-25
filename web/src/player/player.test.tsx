@@ -1367,11 +1367,11 @@ test("subtitles in picture in picture are sized from its window, and back after"
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
   // Each time a track is drawn anew, the size it's drawn at.
   const drawn: string[] = [];
-  const track = Object.defineProperty({}, "mode", {
+  const track = Object.defineProperty(new EventTarget(), "mode", {
     get: () => "showing",
     set: (mode) => mode === "showing" && drawn.push(player.style.getPropertyValue("--p-cue-size")),
   });
-  Object.defineProperty(video(), "textTracks", { value: [track, { mode: "disabled" }] });
+  Object.defineProperty(video(), "textTracks", { value: [track, new EventTarget()] });
   const window = Object.assign(new EventTarget(), { width: 480, height: 270 });
   const enter = Object.assign(new Event("enterpictureinpicture"), { pictureInPictureWindow: window });
   act(() => {
