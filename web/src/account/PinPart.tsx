@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { asError, fieldError, Section, useSay } from "../settings/common";
 import { useAccess } from "../downloads/access";
-import { Button, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Icon, Problem } from "../ui";
+import { Button, Dialog, DialogFoot, DialogSave, Field, Icon, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
 import { useHeldOpen } from "./parts";
 
@@ -121,8 +121,7 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
           />
         </div>
         {save.error && !fieldError(save.error, "pin") && <Problem error={asError(save.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={save.isPending && t("pin.saving")}>{t("pin.save")}</DialogSave>
         </DialogFoot>
       </form>

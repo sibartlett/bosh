@@ -224,7 +224,6 @@ export function useCollectionManage(props: {
         <AskFirst
           title={t("delete.title", { name: collection.title })}
           confirm={t("delete.confirm")}
-          kind="danger-fill"
           busy={deleting && t("delete.deleting")}
           error={deleteError}
           onConfirm={() => void remove()}

@@ -20,7 +20,7 @@ import { meQuery } from "../signin/session";
 import { confirmAnswer } from "../sso/answers";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { OrRule } from "../sso/parts";
-import { Button, Dialog, Field, Notice, useUntil } from "../ui";
+import { Button, Dialog, DialogFoot, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
 import { codeProblem, ownTwoStepQuery, sendable, useCodeNowNeeded } from "../twoStep/data";
 import { provePasskey, usePasskeysWhere } from "../passkeys/data";
@@ -330,7 +330,7 @@ export function ConfirmAdmin() {
                 {answered.more}
               </Notice>
             )}
-            <ThroughProvider way={viaProvider} only onCancel={cancel} />
+            <ThroughProvider way={viaProvider} only />
           </>
         ) : (
           <>
@@ -366,7 +366,7 @@ export function ConfirmAdmin() {
                   }}
                 />
               )}
-              <div className="flex flex-wrap items-center gap-2">
+              <DialogFoot cancel={t("cancel")}>
                 <Button
                   type="submit"
                   kind="primary"
@@ -375,10 +375,7 @@ export function ConfirmAdmin() {
                 >
                   {t("confirm")}
                 </Button>
-                <Button kind="quiet" onClick={cancel}>
-                  {t("cancel")}
-                </Button>
-              </div>
+              </DialogFoot>
             </form>
             {(viaProvider || account?.passkeys) && <OrRule />}
             {viaProvider && (
@@ -418,7 +415,7 @@ export function ConfirmAdmin() {
 }
 
 /** Sign in again with the provider: primary when it's the only way, else under the password. */
-function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; onCancel?: () => void }) {
+function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
   const { t } = useTranslation("confirm");
   // Back to the page that asked, where the person does it again.
   const { pathname, search } = useLocation();
@@ -434,6 +431,18 @@ function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; on
       ? `${t("sso.down", { provider: way.name })} ${only ? t("sso.tryAgain") : t("sso.downWithPassword")}`
       : go.error.message
     : null;
+  const again = (
+    <Button
+      kind={only ? "primary" : "secondary"}
+      icon="enter"
+      // The only way, it takes the focus the password had.
+      autoFocus={only}
+      busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
+      onClick={() => go.mutate()}
+    >
+      {t("sso.again", { provider: way.name })}
+    </Button>
+  );
   return (
     <div className="flex flex-col gap-3">
       {problem && !elsewhere && <Notice tone="problem" title={problem} alert />}
@@ -447,31 +456,9 @@ function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; on
           />
         </p>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            kind={only ? "primary" : "secondary"}
-            icon="enter"
-            // The only way, it takes the focus the password had.
-            autoFocus={only}
-            busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
-            onClick={() => go.mutate()}
-          >
-            {t("sso.again", { provider: way.name })}
-          </Button>
-          {only && onCancel && (
-            <Button kind="quiet" onClick={onCancel}>
-              {t("cancel")}
-            </Button>
-          )}
-        </div>
+        !only && <div>{again}</div>
       )}
-      {elsewhere && only && onCancel && (
-        <div>
-          <Button kind="quiet" onClick={onCancel}>
-            {t("cancel")}
-          </Button>
-        </div>
-      )}
+      {only && <DialogFoot cancel={t("cancel")}>{!elsewhere && again}</DialogFoot>}
     </div>
   );
 }

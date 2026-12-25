@@ -16,7 +16,6 @@ import {
   Button,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   EmptyState,
@@ -403,8 +402,7 @@ function RenameGroup({ group, called, onClose }: { group: GroupEdit; called: str
           autoFocus
         />
         {change.error != null && <Problem error={asError(change.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={change.isPending && t("saving")}>{t("groups.rename")}</DialogSave>
         </DialogFoot>
       </form>
@@ -459,14 +457,11 @@ function MergeGroups({ groups, onClose, onDone }: { groups: GroupEdit[]; onClose
         ))}
       </fieldset>
       {merge.error != null && <Problem error={asError(merge.error)} />}
-      <div className="flex justify-end gap-3">
-        <Button kind="secondary" onClick={onClose}>
-          {t("cancel")}
-        </Button>
+      <DialogFoot cancel={t("cancel")}>
         <Button kind="primary" icon="merge" busy={merge.isPending && t("saving")} onClick={() => merge.mutate()}>
           {t("groups.merge")}
         </Button>
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }

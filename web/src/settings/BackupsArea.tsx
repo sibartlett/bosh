@@ -16,7 +16,7 @@ import {
   Button,
   cx,
   Dialog,
-  DialogCancel,
+  DialogFoot,
   DialogSave,
   Field,
   Icon,
@@ -719,14 +719,6 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
         editor={{ saving: set.isPending }}
         title={props.changing ? t("passphrase.changeTitle") : t("passphrase.setTitle")}
         description={`${props.changing ? t("passphrase.changeLede") : t("passphrase.setLede")} ${t("passphrase.writeDown")}`}
-        actions={
-          <>
-            <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-            <DialogSave form={formId} busy={set.isPending && t("passphrase.setting")}>
-              {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
-            </DialogSave>
-          </>
-        }
       >
         <form ref={form} id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
           <Field
@@ -755,6 +747,11 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
           />
         </form>
         {set.error != null && !serverSaid && <Problem error={asError(set.error)} />}
+        <DialogFoot sticky cancel={t("cancel")}>
+          <DialogSave form={formId} busy={set.isPending && t("passphrase.setting")}>
+            {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
+          </DialogSave>
+        </DialogFoot>
       </Dialog>
     </div>
   );

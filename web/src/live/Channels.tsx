@@ -18,7 +18,6 @@ import {
   Button,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   EmptyState,
@@ -857,8 +856,7 @@ function EditChannel(props: {
           </div>
         )}
         {save.error != null && <Problem error={asError(save.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={save.isPending && t("saving")}>{t("save")}</DialogSave>
         </DialogFoot>
       </form>
@@ -918,14 +916,11 @@ function MergeDialog(props: {
         ))}
       </fieldset>
       {merge.error != null && <Problem error={asError(merge.error)} />}
-      <div className="flex justify-end gap-3">
-        <Button kind="secondary" onClick={props.onClose}>
-          {t("cancel")}
-        </Button>
+      <DialogFoot cancel={t("cancel")}>
         <Button kind="primary" busy={merge.isPending && t("saving")} onClick={() => merge.mutate()}>
           {t("channels.merge.confirm")}
         </Button>
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }
@@ -956,14 +951,11 @@ function SplitDialog(props: {
     >
       <p className="text-base text-ink-soft">{t("channels.splitKept")}</p>
       {split.error != null && <Problem error={asError(split.error)} />}
-      <div className="flex justify-end gap-3">
-        <Button kind="secondary" onClick={props.onClose}>
-          {t("cancel")}
-        </Button>
+      <DialogFoot cancel={t("cancel")}>
         <Button kind="primary" icon="split" busy={split.isPending && t("saving")} onClick={() => split.mutate()}>
           {t("channels.splitConfirm")}
         </Button>
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }

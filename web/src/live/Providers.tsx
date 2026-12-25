@@ -23,9 +23,7 @@ import {
   buttonClass,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
-  DialogRemove,
   DialogSave,
   Field,
   Icon,
@@ -637,9 +635,11 @@ function EditProvider({
           </select>
         </div>
         {save.error != null && <OpenProblem error={save.error} />}
-        <DialogFoot sticky>
-          <DialogRemove onClick={() => setRemoving(true)}>{t("providers.remove")}</DialogRemove>
-          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
+        <DialogFoot
+          sticky
+          cancel={t("cancel")}
+          remove={{ label: t("providers.remove"), onClick: () => setRemoving(true) }}
+        >
           <DialogSave ready={dirty || unset} busy={save.isPending && t("saving")}>
             {t("save")}
           </DialogSave>

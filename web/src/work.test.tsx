@@ -1074,7 +1074,7 @@ test("backing out of a changed Edit details asks first, on every way out; unchan
     expect(within(ask).getByText("Your changes to Tenet's details aren't saved.")).toBeTruthy();
     const keep = within(ask).getByRole("button", { name: "Keep editing" });
     expect(document.activeElement).toBe(keep);
-    expect(within(ask).getByRole("button", { name: "Discard changes" }).className).toContain("text-danger");
+    expect(within(ask).getByRole("button", { name: "Discard changes" }).className).toContain("bg-danger");
     await user.click(keep);
     await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
     expect(screen.getByRole("dialog", { name: "Edit details" })).toBeTruthy();

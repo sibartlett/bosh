@@ -16,7 +16,7 @@ import { LimitsEditor } from "../limits/LimitsEditor";
 import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
 import { LimitsTabs, tabOf, type LimitsTab } from "../limits/tabs";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
-import { AskFirst, Button, Dialog, Field, Notice, Problem, Skeleton, Segmented } from "../ui";
+import { AskFirst, Button, Dialog, DialogFoot, Field, Notice, Problem, Segmented, Skeleton } from "../ui";
 import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
@@ -414,14 +414,11 @@ function HandOver({ profile }: { profile: Profile }) {
             ) : (
               hand.error && !wrong && !wrongCode && <Problem error={asError(hand.error)} />
             )}
-            <div className="flex flex-wrap justify-end gap-3">
-              <Button kind="quiet" onClick={close} disabled={hand.isPending}>
-                {t("cancel")}
-              </Button>
-              <Button type="submit" kind="primary" busy={hand.isPending && t("hand.handing")}>
+            <DialogFoot cancel={t("cancel")} waits={hand.isPending}>
+              <Button type="submit" kind="danger-fill" busy={hand.isPending && t("hand.handing")}>
                 {t("hand.confirm")}
               </Button>
-            </div>
+            </DialogFoot>
           </form>
         </Dialog>
       )}

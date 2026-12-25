@@ -9,7 +9,7 @@ import { nearby } from "../focusNearby";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { asError, useSay } from "../settings/common";
-import { Badge, Button, Dialog, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
+import { Badge, Button, Dialog, DialogFoot, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
 import { appsQuery, browserOf, sessionsQuery, type Session } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -108,22 +108,17 @@ export function SessionsArea() {
           onClose={held.onClose}
           title={t("sessions.everywhereTitle")}
           description={others > 0 ? t("sessions.everywhereBody", { count: others }) : t("sessions.everywhereApps")}
-          actions={
-            <>
-              <Button kind="quiet" disabled={everywhere.isPending} onClick={close}>
-                {t("cancel")}
-              </Button>
-              <Button
-                kind="primary"
-                busy={everywhere.isPending && t("sessions.signingOut")}
-                onClick={() => everywhere.mutate()}
-              >
-                {t("sessions.everywhereConfirm")}
-              </Button>
-            </>
-          }
         >
           {everywhere.error && <Problem error={asError(everywhere.error)} />}
+          <DialogFoot cancel={t("cancel")} waits={everywhere.isPending}>
+            <Button
+              kind="primary"
+              busy={everywhere.isPending && t("sessions.signingOut")}
+              onClick={() => everywhere.mutate()}
+            >
+              {t("sessions.everywhereConfirm")}
+            </Button>
+          </DialogFoot>
         </Dialog>
       )}
     </div>

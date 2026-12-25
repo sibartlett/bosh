@@ -20,7 +20,6 @@ import {
   buttonClass,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Field,
@@ -439,8 +438,7 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
         {/* On a TV the form is taller than the screen: its buttons stay in view. */}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={make.isPending && t("make.making")}>{t("make.confirm")}</DialogSave>
         </DialogFoot>
       </form>

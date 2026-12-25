@@ -1464,7 +1464,7 @@ is built on the shared `Dialog`'s `editor` (`web/src/ui/backOut.tsx`).
 Backing out (Cancel, Escape, the close button, a click pressed and let go
 outside it, a TV remote's Back, the browser's Back) closes it at once when
 nothing changed, and otherwise asks **Discard changes?** in a small dialog
-over it, with Keep editing focused and Discard changes in danger text; Keep
+over it, with Keep editing focused; Keep
 editing (or Escape or Back on the question) returns with focus where it
 was. In a collection's Choose artwork, a picture on its way counts as a
 change. A link in it asks the same way, and Discard then follows it. Edit
@@ -1494,6 +1494,12 @@ as it's typed. A recording rule being stopped can't be saved, nor one being
 saved stopped. Refused, by the form's own check or by the server, focus
 goes to the first field in error, but stays with someone who moved to another
 field while the server was asked.
+
+Every dialog's buttons are one piece, `DialogFoot` (`web/src/ui/DialogFoot.tsx`):
+Cancel first and quiet, then the action
+([DESIGN.md](../DESIGN.md#a-dialogs-buttons)). A recording rule's foot is its
+own, in the same order. A provider's dialog sends only the limits that were
+changed, so another administrator's change made meanwhile stays.
 
 "Stop recording?" over Live TV's player, or a cast's remote, stays until it's
 answered: through the end of the program, a change of channel and whatever

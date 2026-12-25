@@ -1624,7 +1624,7 @@
       `${closeX}<h2 id="adm-dialog-title">Episode order</h2>
       <p class="dialog-lede">How ${esc(possessive(show.title))} seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes, and its files are matched again by the new numbers.</p>
       <fieldset class="order-choice"><legend class="adm-sr">Episode order</legend>${orders.map(([id, name, what]) => `<label class="copy-opt order-opt"><input type="radio" name="show-order" value="${id}"${id === chosen ? " checked" : ""}><span><strong>${name}</strong>${id === chosen ? ' <span class="pill ok">Now</span>' : ""}<small>${what}</small></span></label>`).join("")}</fieldset>
-      <div class="dialog-foot"><button type="button" class="btn secondary" data-close>Cancel</button><button type="button" class="btn primary" data-set-order="${show.id}">Use this order</button></div>`,
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-set-order="${show.id}">Use this order</button></div>`,
       false,
     );
     dialog.querySelector('input[name="show-order"]:checked').focus();
@@ -1940,7 +1940,7 @@
     askFocus = document.activeElement;
     ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
       <p class="dialog-lede" id="ask-discard-body">Your changes ${what ? `to ${what} ` : ""}aren’t saved.</p>
-      <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger" data-ask-discard>Discard changes</button></div>`;
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger-fill" data-ask-discard>Discard changes</button></div>`;
     ask.showModal();
     ask.querySelector("[data-ask-keep]").focus();
   }
@@ -2526,7 +2526,7 @@
         const n = t.value === "3 months" ? (before === "1 year" ? "4,212" : "9,870") : "5,658";
         openDialog(
           `<form method="dialog" id="hist-form"><h2>Keep plays for ${t.value}?</h2><p>${n} plays from before then are removed from History within the hour. Watched marks and resume points stay. Backups made before now still have them.</p>
-          <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger">Remove ${n} plays</button></div></form>`,
+          <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger-fill">Remove ${n} plays</button></div></form>`,
           false,
         );
         // Cancel, Escape or the close button leave the setting as it was.

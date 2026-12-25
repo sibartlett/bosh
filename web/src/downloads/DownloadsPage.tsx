@@ -1621,7 +1621,6 @@ function RemoveDevice(props: {
     <AskFirst
       title={t("device.removeTitle", { name })}
       confirm={t("device.removeConfirm")}
-      kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       error={problem}
       onCancel={() => props.onDone()}

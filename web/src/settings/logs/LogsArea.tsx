@@ -29,7 +29,7 @@ import {
   buttonClass,
   cx,
   Dialog,
-  DialogCancel,
+  DialogFoot,
   Field,
   Icon,
   Notice,
@@ -1203,14 +1203,6 @@ function RaiseDialog(props: {
       editor={{}}
       title={t("logs.raise.title")}
       description={t("logs.raise.lede", { level: baseLevel(props.configured, area === "all" ? null : area) })}
-      actions={
-        <>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button kind="primary" type="submit" form="lg-raise-form">
-            {t("logs.raise.submit", { time: until })}
-          </Button>
-        </>
-      }
     >
       <form
         id="lg-raise-form"
@@ -1262,6 +1254,11 @@ function RaiseDialog(props: {
           {level === "trace" && <p className="text-sm text-ink-soft">{t("logs.raise.traceHint")}</p>}
         </fieldset>
       </form>
+      <DialogFoot sticky cancel={t("cancel")}>
+        <Button kind="primary" type="submit" form="lg-raise-form">
+          {t("logs.raise.submit", { time: until })}
+        </Button>
+      </DialogFoot>
     </Dialog>
   );
 }

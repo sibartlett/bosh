@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { padPress, stopTv, turnOnTv } from "../shell/tv";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+  AskFirst,
   Badge,
   BareButton,
   Button,
   Choice,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   EmptyState,
@@ -325,15 +325,13 @@ test("a dialog asks, and Escape or Cancel closes it", async () => {
         onClose={() => setOpen(false)}
         title="Remove Movies?"
         description="Nothing on disk is touched."
-        actions={
-          <>
-            <Button kind="danger" onClick={onRemove}>
-              Remove the library
-            </Button>
-            <Button onClick={() => setOpen(false)}>Cancel</Button>
-          </>
-        }
-      />
+      >
+        <DialogFoot cancel="Cancel">
+          <Button kind="danger-fill" onClick={onRemove}>
+            Remove the library
+          </Button>
+        </DialogFoot>
+      </Dialog>
     );
   }
   const remove = vi.fn();
@@ -757,14 +755,81 @@ function Editing(props: { saving?: boolean; onClosed: () => void }) {
       <form className="flex flex-col gap-4">
         <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
         <Field label="Number" defaultValue="101" />
-        <DialogFoot>
-          <DialogCancel>Cancel</DialogCancel>
+        <DialogFoot cancel="Cancel">
           <Button kind="primary">Save</Button>
         </DialogFoot>
       </form>
     </Dialog>
   );
 }
+
+const asked = { title: "Delete Late Night?", confirm: "Delete it", onConfirm: () => {}, onCancel: () => {} };
+/** A dialog's buttons as they're met, each with its look. */
+const looks = (dialog: HTMLElement) =>
+  within(dialog)
+    .getAllByRole("button")
+    .map((button) => [
+      button.textContent,
+      button.matches(".bg-danger") ? "filled danger" : button.matches(".bg-primary") ? "primary" : "",
+      button.matches(".border") ? "outlined" : "",
+    ]);
+
+test("Remove is at a foot's other end, and on a phone comes last, as it's drawn", () => {
+  const foot = () => {
+    const { unmount } = render(
+      <DialogFoot cancel="Cancel" remove={{ label: "Remove", onClick: () => {} }}>
+        <DialogSave>Save</DialogSave>
+      </DialogFoot>,
+    );
+    const names = screen.getAllByRole("button").map((button) => button.textContent);
+    unmount();
+    return names;
+  };
+  expect(foot()).toEqual(["Remove", "Cancel", "Save"]);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 480px)",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  try {
+    expect(foot()).toEqual(["Cancel", "Save", "Remove"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a question has Cancel first, focused and plain, then its action, filled", async () => {
+  const { rerender } = render(<AskFirst {...asked}>It goes for good.</AskFirst>);
+  const dialog = screen.getByRole("dialog", { name: "Delete Late Night?" });
+  const cancel = ["Cancel", "", ""];
+  expect(looks(dialog)).toEqual([cancel, ["Delete it", "filled danger", ""]]);
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  rerender(
+    <AskFirst {...asked} kind="primary">
+      It can be undone.
+    </AskFirst>,
+  );
+  expect(looks(dialog)).toEqual([cancel, ["Delete it", "primary", ""]]);
+  rerender(
+    <AskFirst {...asked} preferred={{ label: "Change it", run: () => {} }}>
+      It won’t help.
+    </AskFirst>,
+  );
+  expect(looks(dialog)).toEqual([cancel, ["Delete it", "", "outlined"], ["Change it", "primary", ""]]);
+  // On its way, Cancel waits; nothing left to ask, there's only the way out.
+  rerender(
+    <AskFirst {...asked} busy="Deleting…">
+      It goes for good.
+    </AskFirst>,
+  );
+  expect(within(dialog).getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBe("true");
+  rerender(
+    <AskFirst {...asked} over>
+      It has gone.
+    </AskFirst>,
+  );
+  expect(looks(dialog)).toEqual([["Close", "", ""]]);
+});
 
 test("an editing dialog closes at once unchanged, and asks before discarding its changes", async () => {
   const user = userEvent.setup();
@@ -783,6 +848,10 @@ test("an editing dialog closes at once unchanged, and asks before discarding its
   const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
   expect(within(ask).getByText("Your changes aren't saved.")).toBeTruthy();
   expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Keep editing" }));
+  expect(looks(ask)).toEqual([
+    ["Keep editing", "", ""],
+    ["Discard changes", "filled danger", ""],
+  ]);
   expect(closed).not.toHaveBeenCalled();
   await user.click(within(ask).getByRole("button", { name: "Discard changes" }));
   expect(closed).toHaveBeenCalledTimes(1);
@@ -901,8 +970,7 @@ function Naming({ save }: { save: (name: string) => Promise<string | undefined> 
         }}
       >
         <Field label="Name" name="name" defaultValue="Den" error={error} />
-        <DialogFoot sticky>
-          <DialogCancel>Cancel</DialogCancel>
+        <DialogFoot sticky cancel="Cancel">
           <DialogSave busy={saving && "Saving…"}>Save</DialogSave>
         </DialogFoot>
       </form>

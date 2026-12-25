@@ -14,7 +14,7 @@ import { inTurn } from "../askedAs";
 import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
-import { Badge, Button, Dialog, DialogCancel, Field, Notice, Problem, asError } from "../ui";
+import { asError, Badge, Button, Dialog, DialogFoot, Field, Notice, Problem } from "../ui";
 import type { Said } from "./answers";
 import { goThrough, useShownAgain, type Link as SsoLink, type Purpose, type Way } from "./data";
 import { SignOutToo } from "./parts";
@@ -337,8 +337,7 @@ function AskAgain(props: {
           ) : (
             <Problem error={asError(go.error)} />
           ))}
-        <div className="flex flex-wrap justify-end gap-3">
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <Button
             type="submit"
             kind="primary"
@@ -348,7 +347,7 @@ function AskAgain(props: {
           >
             {throughProvider ? t("sso.continueWith", { provider: props.way.name }) : props.action}
           </Button>
-        </div>
+        </DialogFoot>
       </form>
     </Dialog>
   );

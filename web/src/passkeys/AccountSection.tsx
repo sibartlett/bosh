@@ -31,7 +31,6 @@ import {
   AskFirst,
   Button,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Field,
@@ -237,15 +236,12 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             <Spinner />
             {t("passkeys.waitingBrowser")}
           </p>
-          <div className="flex justify-end">
-            <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          </div>
+          <DialogFoot cancel={t("cancel")}></DialogFoot>
         </>
       ) : stage.kind === "none" ? (
         <>
           <p className="text-base text-ink-soft">{t("passkeys.noneLine")}</p>
-          <div className="flex flex-wrap justify-end gap-3">
-            <DialogCancel kind="quiet">{t("passkeys.close")}</DialogCancel>
+          <DialogFoot cancel={t("passkeys.close")}>
             <Button
               kind="primary"
               autoFocus
@@ -253,7 +249,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             >
               {t("passkeys.tryAgain")}
             </Button>
-          </div>
+          </DialogFoot>
         </>
       ) : (
         <NameForm
@@ -365,8 +361,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <div className="flex flex-wrap justify-end gap-3">
-        <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+      <DialogFoot cancel={t("cancel")}>
         <Button
           type="submit"
           kind="primary"
@@ -375,7 +370,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
         >
           {t("twoStep.continue")}
         </Button>
-      </div>
+      </DialogFoot>
     </form>
   );
 }
@@ -511,8 +506,7 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
           }}
         />
         {rename.error && !marked && <Problem error={asError(rename.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={rename.isPending && t("passkeys.saving")}>{t("passkeys.save")}</DialogSave>
         </DialogFoot>
       </form>
@@ -551,11 +545,11 @@ function Remove(props: {
         <p className="text-base text-ink-soft">
           {info?.required ? t("passkeys.onlyLine") : t("passkeys.onlyLineOptional")}
         </p>
-        <div className="flex justify-end">
+        <DialogFoot>
           <Button kind="primary" autoFocus onClick={props.onClose}>
             {t("passkeys.ok")}
           </Button>
-        </div>
+        </DialogFoot>
       </Dialog>
     );
   return (

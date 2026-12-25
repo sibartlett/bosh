@@ -6,7 +6,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { Button, Dialog, Notice, controlClass, cx } from "../ui";
+import { Button, controlClass, cx, Dialog, DialogFoot, Notice } from "../ui";
 import { appWithoutVersion, deviceName, type Session } from "./data";
 
 /** The longest message, in characters, as the server takes it. */
@@ -128,14 +128,11 @@ export function StopDialog(props: { session: Session; onClose: () => void; onSto
         <p className="text-sm text-muted">{hint}</p>
         {problem && <Notice tone="problem" alert title={problem} />}
       </form>
-      <div className="flex flex-wrap justify-end gap-3">
-        <Button kind="quiet" onClick={props.onClose}>
-          {t("stop.cancel")}
-        </Button>
+      <DialogFoot cancel={t("stop.cancel")}>
         <Button kind="primary" type="submit" form={`${id}-form`} icon="stop" busy={busy && t("stop.stopping")}>
           {problem ? t("stop.tryAgain") : t("stop.go", { title })}
         </Button>
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }

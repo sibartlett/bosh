@@ -12,19 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
 import { aboutFields, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
-import {
-  AskFirst,
-  Button,
-  Dialog,
-  DialogCancel,
-  DialogFoot,
-  DialogSave,
-  Field,
-  Icon,
-  Notice,
-  Problem,
-  Skeleton,
-} from "../ui";
+import { AskFirst, Button, Dialog, DialogFoot, DialogSave, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountQuery, profileQuery, roleName, type Profile } from "./data";
 import { Face } from "../signin/Face";
 import { AccountHead, useHeldOpen } from "./parts";
@@ -145,8 +133,7 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
           onChange={(event) => setName(event.target.value)}
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot sticky cancel={t("cancel")}>
           <DialogSave busy={add.isPending && t("profiles.adding")}>{t("profiles.addConfirm")}</DialogSave>
         </DialogFoot>
       </form>

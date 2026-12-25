@@ -75,7 +75,6 @@ import {
   BareButton,
   Button,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Field,
@@ -1601,9 +1600,9 @@ export function WorkManageDialog({
             t(work.kind === "show" ? "fix.noneShow" : "fix.none")
           )
         }
-        actions={<Button onClick={onClose}>{t("fix.cancel")}</Button>}
       >
         {which === "fix" && <FixBody work={work} local={local} onClose={onClose} onDone={onDone} />}
+        <DialogFoot cancel={t("fix.cancel")} />
       </Dialog>
       {which === "edit" && <EditDialog work={work} onClose={onClose} />}
       {which === "art" && <ArtworkDialog work={work} onClose={onClose} />}
@@ -1991,8 +1990,7 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
         </>
       )}
       {save.error && <Problem error={save.error} />}
-      <DialogFoot sticky>
-        <DialogCancel>{t("cancel")}</DialogCancel>
+      <DialogFoot sticky cancel={t("cancel")}>
         <DialogSave type="button" busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
           {t("save")}
         </DialogSave>

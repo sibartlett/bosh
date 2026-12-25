@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
 import { isOwner } from "../users/data";
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, DialogFoot } from "../ui";
 
 type Occasion = import("../schema").components["schemas"]["Occasion"];
 let phone: string | undefined;
@@ -49,16 +49,12 @@ export function AddressOffer({ me, occasion }: { me: Me; occasion?: Occasion }) 
       icon="globe"
       title={t("addressOffer.title")}
       description={t(`addressOffer.${occasion ?? "phone"}`)}
-      actions={
-        <>
-          <Button kind="quiet" onClick={close}>
-            {t("addressOffer.later")}
-          </Button>
-          <Button kind="primary" ref={action} onClick={setup}>
-            {t("addressOffer.setup")}
-          </Button>
-        </>
-      }
-    />
+    >
+      <DialogFoot cancel={t("addressOffer.later")}>
+        <Button kind="primary" ref={action} onClick={setup}>
+          {t("addressOffer.setup")}
+        </Button>
+      </DialogFoot>
+    </Dialog>
   );
 }

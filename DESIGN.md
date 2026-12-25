@@ -1519,8 +1519,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   opening the small player, switching profile or Sign out, with something changed,
   asks first in the usual question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
-  "The new collection isn’t made yet."), **Leave without saving** in
-  `danger` and Cancel, which has focus and stays. Closing or reloading the
+  "The new collection isn’t made yet."), Cancel, which has focus and stays,
+  and **Leave without saving** in filled danger. Closing or reloading the
   tab asks as the browser does. Autoplay's next title and Play from another
   device ask nothing: they start in the small player, over the page as it is.
 - **Errors**: Save checks first: a missing name on its field; a condition
@@ -2272,8 +2272,8 @@ request sees its Request.
 | On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions |
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
 | Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
-| Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
-| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`) | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw); never on a page |
+| Danger | `danger` text or outline | On a page, or at the far end of an editor's foot: what opens the question before something is removed |
+| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`) | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw, Discard changes); never on a page |
 | Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
 
 On a touch screen (`pointer: coarse`) every control is at least 44px
@@ -2313,8 +2313,9 @@ that all 27 fit.
   sight whole, below the top bar and never over search; a taller one
   scrolls its own choices, and focus moving in it leaves the page still.
 - Dialogs (`<dialog>`, modal) for questions and the administrator's
-  editors: a `heading`, a line saying what will happen, the action named
-  for what it does ("Remove the library"), and Cancel. A dialog that
+  editors: a `heading`, a line saying what will happen, and
+  [its buttons](#a-dialogs-buttons), the action named for what it does
+  ("Remove the library"). A dialog that
   edits never saves on its own: nothing is written until its Save
   ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
@@ -2323,6 +2324,28 @@ that all 27 fit.
   title, with a close button there, stays in view while the rest scrolls
   under it, and what takes focus stops clear of the title and the foot
   (`DialogHead`); on phones and desktops the title scrolls away.
+
+#### A dialog's buttons
+
+Every dialog ends the same way, whether it asks, edits or proves who you
+are (`DialogFoot`):
+
+- **The order**: at the right, **Cancel, then the action**. Another action
+  goes between them, outlined (a notification channel's **Test**, before
+  Save). Tab and a remote meet them in the order they're drawn.
+- **Cancel** is always quiet, as is what stands in its place: Close, Keep
+  editing, Not now, Back to the passphrase.
+- **The action** is primary, or filled danger where it removes or replaces
+  something for good. What can be undone (Disable, Sign out) stays primary.
+- **Removing what an editor edits** (**Remove**) is red text at the foot's
+  other end. It opens the question.
+- **On a phone** an editor's Cancel and Save share the width, and Remove
+  takes a line under them. Where the buttons don't fit side by side,
+  Cancel is above and the action under it.
+- **Focus**: a question opens on Cancel. An editor opens on its first
+  field, or what it says of itself.
+
+A form on a page isn't a dialog: its primary button comes first, at the left.
 
 ### Form fields and errors
 
@@ -6649,11 +6672,11 @@ of one, so a dialog that edits (Edit details, Choose artwork, a channel,
 a provider, a recording rule) changes nothing until its Save
 (`#title/film-1538251548`, More → Edit details):
 
-- **The foot**: Cancel and the primary button at the right, the primary
-  last. It reads **Save**, or names what it does where that says more
+- **The foot**: Cancel, then the primary button
+  ([a dialog's buttons](#a-dialogs-buttons)). It reads **Save**, or names
+  what it does where that says more
   ("Use this order", "Save the PIN"). A tall dialog's foot stays in view
-  while its body scrolls, as a recording rule's does; on phones the two
-  share the width, Save on the right.
+  while its body scrolls, as a recording rule's does.
 - **Nothing is written before Save.** Typing, choosing a tile, or a
   field's own **Use TMDB's** (Edit details' way back to the value a field
   replaced) only change the form: Use TMDB's fills the field and its line
@@ -6685,8 +6708,8 @@ a provider, a recording rule) changes nothing until its Save
   ask first, in a small dialog over it
   ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone),
   as the editor's "Leave without saving?"): **Discard changes?**, "Your
-  changes to Tenet's details aren't saved.", **Discard changes** in
-  `danger` and **Keep editing**, which has focus. Keep editing (and
+  changes to Tenet's details aren't saved.", **Keep editing**, which has
+  focus, and **Discard changes** in filled danger. Keep editing (and
   Escape or Back on the question) returns to the dialog as it was, focus
   where it was; Discard closes both, writes nothing, and focus goes back
   to what opened the dialog. Closing or reloading the tab asks as the
@@ -7024,7 +7047,7 @@ What the mockup uses, and the rules for the client:
 - **Home network**, with a house, in the account list and its filter, not
   "Home" (specs keep "home").
 - **The filled danger button** is the one final confirmation inside a
-  dialog.
+  dialog, in every one (2026-12-20). Cancel comes first, then the action.
 - **Unavailable is trouble**, not a problem: `well` and the offline icon;
   danger stays for real failures.
 - **Missing is not offline**: a work whose files are gone says "Its files
