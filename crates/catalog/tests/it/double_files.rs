@@ -418,6 +418,42 @@ async fn a_row_names_only_the_episodes_a_list_has_in_it() {
     assert_eq!(found.iter().map(|w| w.id).collect::<Vec<_>>(), [SECOND]);
 }
 
+/// A show came when the newest of its episodes the profile sees did, and
+/// one with none to it hasn't.
+#[tokio::test]
+async fn a_show_arrives_with_the_episodes_a_profile_sees() {
+    let f = fixture(APART).await;
+    let label = async |work: Uuid| {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', 'Scary', 0)")
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let limited = Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }]);
+    let arrived = async |access: &Access| {
+        let mut found = Vec::new();
+        for library in [DOUBLE, APART] {
+            found.push(f.catalog.shows_arrived(access, &[SHOW], library).await.unwrap().get(&SHOW).copied());
+        }
+        found
+    };
+    let all = Access::everything();
+    assert_eq!(arrived(&all).await, [Some(304), Some(305)]);
+    assert_eq!(arrived(&limited).await, [Some(304), Some(305)]);
+    label(THIRD).await;
+    assert_eq!(arrived(&limited).await, [Some(301), Some(303)]);
+    label(SECOND).await;
+    assert_eq!(arrived(&limited).await, [Some(301), Some(302)]);
+    label(FIRST).await;
+    assert_eq!(arrived(&limited).await, [None, None]);
+    assert_eq!(arrived(&all).await, [Some(304), Some(305)]);
+    let one = Access::new(Some(vec![DOUBLE]), limited.rules().to_vec());
+    assert_eq!(arrived(&one).await, [None, None]);
+}
+
 /// The counts have the second where the first is hidden, kept or worked out.
 #[tokio::test]
 async fn watch_counts_have_a_double_files_second_where_its_first_is_hidden() {

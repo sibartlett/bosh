@@ -431,4 +431,46 @@ impl Catalog {
         .map(|r| (r.work, r.added))
         .collect())
     }
+
+    /// When the newest episode in `library` that `access` sees arrived, of
+    /// each of `shows` with one there. [`Self::arrivals`] goes by a show's
+    /// own row, which has its newest's, seen or not.
+    pub async fn shows_arrived(
+        &self,
+        access: &Access,
+        shows: &[Uuid],
+        library: Uuid,
+    ) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        if !access.sees_library(library) {
+            return Ok(HashMap::new());
+        }
+        let Some(rules) = access.rules_json() else { return self.arrivals(access, shows, Some(library)).await };
+        let (wanted, rules) = (crate::ids_json(shows), Some(rules));
+        let rows = sqlx::query!(
+            r#"SELECT s.id AS "work!: Uuid", MAX(lw.added) AS "added!: i64"
+               -- In this order, and by the show: from the few shows, not every
+               -- episode of the library, which SQLite reads for each otherwise.
+               FROM json_each(?1) x
+               CROSS JOIN works s ON s.id = unhex(x.value) AND s.kind = 'show'
+               CROSS JOIN library_works lw INDEXED BY library_works_by_root
+                 ON lw.library_id = ?2 AND lw.root_id = s.root_id AND lw.kind = 'episode'
+               CROSS JOIN works w ON w.id = lw.work_id
+               WHERE lw.added IS NOT NULL
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY s.id"#,
+            wanted,
+            library,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.work, r.added)).collect())
+    }
 }

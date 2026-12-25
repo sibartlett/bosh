@@ -676,19 +676,27 @@ async fn latest_works(
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     // Whether a show is watched is its episodes', which the catalog doesn't
-    // read here: every show is looked through.
-    let most = if kind == "show" && marked.is_some() { WALK_AT_MOST } else { LATEST_AT_MOST };
+    // read here, nor, for a profile with limits, which of them came last of
+    // those it sees: every show is looked through.
+    let through = kind == "show" && (marked.is_some() || !access.rules().is_empty());
+    let most = if through { WALK_AT_MOST } else { LATEST_AT_MOST };
     let works = catalog.recently_added(access, library, marked, u32::try_from(most).unwrap_or(u32::MAX)).await?;
     let mut works: Vec<Listed> =
         works.into_iter().filter(|w| w.kind == kind).map(|w| Listed::of(w, Some(library))).collect();
     if kind == "show" {
         let played = marked.map(|m| m.watched);
         Traits { played, ..Traits::default() }.keep(jellyfin, caller, &mut works).await?;
-        works.truncate(LATEST_AT_MOST);
     }
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let arrivals = catalog.arrivals(access, &ids, Some(library)).await?;
-    Ok(works.into_iter().map(|w| (arrivals.get(&w.id).copied().unwrap_or(0), w)).collect())
+    // A show none of whose episodes here the profile sees isn't new to it.
+    let arrivals = match kind {
+        "show" => catalog.shows_arrived(access, &ids, library).await?,
+        _ => catalog.arrivals(access, &ids, Some(library)).await?,
+    };
+    let mut works: Vec<(i64, Listed)> = works.into_iter().filter_map(|w| Some((*arrivals.get(&w.id)?, w))).collect();
+    works.sort_by_key(|(added, _)| std::cmp::Reverse(*added));
+    works.truncate(LATEST_AT_MOST);
+    Ok(works)
 }
 
 /// A show's new episodes in Latest: when the newest arrived, and in

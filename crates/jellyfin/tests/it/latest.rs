@@ -6,7 +6,7 @@
 use axum::http::Method;
 use uuid::Uuid;
 
-use crate::swiftfin::{Server, film, hex, names, run, server, work};
+use crate::swiftfin::{Server, film, hex, hiding, limit, names, run, server, work};
 
 /// The library as one of movies: a film's row there is all that's asked.
 async fn of_movies(s: &Server) {
@@ -120,4 +120,37 @@ async fn shows_alone_are_listed_as_shows() {
         let uri = format!("/Items/Latest?includeItemTypes=Series&groupItems=false&isPlayed={played}");
         assert_eq!(names(s.get(&token, &uri).await.as_array().unwrap()), [name]);
     }
+}
+
+/// Each is where the newest of its episodes the profile sees puts it, and
+/// one with none to it isn't there.
+#[tokio::test]
+async fn shows_alone_go_by_the_episodes_a_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let [severance, bluey] = [work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await];
+    for (show, sql) in [
+        (severance, "UPDATE library_works SET added = 1000 + (kind = 'show') * 1000 WHERE root_id = ?1"),
+        (bluey, "UPDATE library_works SET added = 1500 WHERE root_id = ?1"),
+    ] {
+        run(&s.db, sql, show).await;
+    }
+    let newest = work(&s.db, "episode", "Half Loop").await;
+    run(&s.db, "UPDATE library_works SET added = 2000 WHERE work_id = ?1", newest).await;
+    let shows = async || {
+        let latest = s.get(&token, "/Items/Latest?includeItemTypes=Series").await;
+        names(latest.as_array().unwrap()).into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(shows().await, ["Severance", "Bluey"]);
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", newest).await;
+    limit(&s, &user, hiding("Gore")).await;
+    assert_eq!(shows().await, ["Bluey", "Severance"]);
+    run(
+        &s.db,
+        "INSERT OR IGNORE INTO work_tags (work_id, kind, value)
+         SELECT id, 'label', 'Gore' FROM works WHERE root_id = ?1 AND kind = 'episode'",
+        severance,
+    )
+    .await;
+    assert_eq!(shows().await, ["Bluey"]);
 }

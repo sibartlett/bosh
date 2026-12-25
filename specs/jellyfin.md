@@ -511,9 +511,12 @@ same limits as the server's own API: an episode is seen where its show is.
   episodes; one with one, as the episode. For `Series` alone, the shows
   themselves, grouped or not, as in Jellyfin: each once, the one whose
   newest episode arrived last first, without a `ChildCount` of new
-  episodes. With `IsPlayed`, only those played or not (a show, every
-  episode of it here), looked for in the whole library, so an app that
-  asks for what's unwatched gets as many as it asked for.
+  episodes. A profile's limits count there: a show goes by the newest
+  episode it sees in that library, and is left out where it sees none.
+  With `IsPlayed`, only those played or not (a show, every episode of it
+  here), looked for in the whole library.
+  Episodes are grouped from the latest 500 of them in each library, so a
+  show with more new ones than that leaves fewer beside it.
 - **Playing** an episode is as a movie: `PlaybackInfo`, the stream, the
   reports. Marking a show or season played or unplayed marks it as the
   web's show and season marks do (`catalog::episodes_to_mark`): its
