@@ -2279,8 +2279,9 @@ who has gone on to something else meanwhile, and a failure of no field
 moves nothing: TMDB that can't be reached or found is said below its form,
 since the key may be fine.
 
-An answer is about what was sent. In Radarr's and Sonarr's forms, and a
-passkey's name, what is typed while Bosh asks stays as it is: the answer
+An answer is about what was sent. In Radarr's and Sonarr's forms, a
+passkey's name, and a Plex server's address and token, what is typed while
+Bosh asks stays as it is: the answer
 doesn't clear it or mark it, though why it was refused is still said, and
 Radarr or Sonarr is still to be tested. A Plex server picked while another
 is connected stays picked, and **Continue** connects it; an address typed
