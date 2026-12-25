@@ -294,8 +294,11 @@ function FieldRow(props: {
           </>
         ) : info.source === "owner" ? (
           <>
-            <Icon name="pencil" />
-            <span>{editLine(info, provider)}</span>
+            {/* Together, so a line that wraps keeps its pencil. */}
+            <span className="flex min-w-0 items-start gap-2">
+              <Icon name="pencil" />
+              {editLine(info, provider)}
+            </span>
             {replaced && (
               <Button
                 kind="quiet"
