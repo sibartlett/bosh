@@ -550,8 +550,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   among those it's on, and it can be downloaded to again; there's nothing
   more to remove. A failed one that device is still to remove (the profile
   lost the title, say) is the same once cleared, and what's announced is
-  when it goes, not that it's cleared; a season's, where any is. On this
-  device it goes at once.
+  when it goes, not that it's cleared; a season's, where any is. Once
+  cleared it no longer shows as a failure. On this
+  device it goes at once, unless it can't keep downloads any more: it
+  doesn't check in, so it's said and listed as another device's is.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
@@ -619,8 +621,15 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
   opens, comes back online, is shown again, when the event stream says a
   download changed (`conversion_changed`, unless only how far it has
-  come changed, `progress`), and when the service worker
-  filed a file. What was played offline goes first. Then it does what
+  come changed, `progress`), when the service worker
+  filed a file, and as a stream ends in this tab: closed, played to its
+  end, ended by the server, failed for good or left for what's next, once
+  the server has answered its stop. That one is only where something of the
+  profile's is kept here, and nothing waits for it: a file coming in stops
+  at its next chunk for it and goes on after, and in the full player, with
+  no page behind it to collect, none starts coming in. A stream that ends as
+  the tab closes or Bosh goes out of reach is heard of as Bosh next opens or
+  answers. What was played offline goes first. Then it does what
   the check-in says, one download at a time, oldest asked first:
   collects; keeps (renewing, for a profile with an offline limit, how
   long it plays here); removes. One the server says is here but isn't
@@ -686,8 +695,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   download is removed when that device next checks in.
 - **Failed ones asked for again**: once a season, or the rest of it, is
   asked for on a device, the profile's failed downloads there of the
-  episodes asked for go, as Try again's does; one the server refuses to start keeps
-  them. On this device, a season counts as downloaded what's still kept
+  episodes asked for go, as Try again's does: the server removes them as it
+  makes the new ones, one still on its device included, which then isn't
+  listed as going. One the server refuses to start keeps them. On this device, a season counts as downloaded what's still kept
   here, as its size does, whatever the server last heard: one the browser
   cleared is among the rest to download.
 - **Signing out** sends what was played offline, while the session
@@ -797,8 +807,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   the download goes by what the last check-in said of
   it (its resume point, whether it was watched, whether a queue would begin
   it, and where it counts as watched), whether it was finished here since,
-  and whether the episode before it was just finished. What was streamed or
-  watched on another device since that check-in isn't known here.
+  and whether the episode before it was just finished. A stream that ends in
+  this browser has it check in; what's watched on another device since, or
+  played from here on one, isn't known until it next does.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the

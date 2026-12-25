@@ -15,7 +15,7 @@ import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
-import { lastHere, noteLastHere } from "./device";
+import { keepsNone, lastHere, noteLastHere } from "./device";
 import { finishedAt } from "./inTurn";
 import { OPEN, pathOf } from "./nudges";
 import { onWorkerMessage } from "./workerMessages";
@@ -116,10 +116,16 @@ export async function keptBy(me: Pick<Me, "account" | "profile">): Promise<Kept[
 interface Who {
   account: string;
   profile: string;
+  /** For a play's end alone (`playEnded`), with no page behind the player to collect. */
+  checksOnly?: boolean;
 }
 let who: Who | null = null;
 let running: Promise<void> | null = null;
 let again = false;
+/** A play just ended (`playEnded`): the file coming in stops at its next chunk, so the check-in for it isn't put off, then goes on. */
+let soon = false;
+/** Signing out: nothing checks in until it's done, or has failed. */
+let leaving = false;
 /** Downloads removed on this device by this page: a check-in begun before doesn't keep them again. */
 const removedHere = new Set<string>();
 /** Those of them the server is being told of now. */
@@ -256,14 +262,34 @@ export function checkIn(): Promise<void> {
   }
   running = (async () => {
     do {
-      again = false;
+      again = soon = false;
       await checkInOnce().catch(() => undefined);
     } while (again && who);
   })().finally(() => {
     running = null;
+    if (here.collecting) show({ collecting: null });
     void tellAgainLater();
   });
   return running;
+}
+
+/**
+ * Checks in as a play of `me`'s ends here, so what's kept here knows where
+ * each now starts with Bosh out of reach (inTurn.ts). Nothing where the
+ * profile keeps none here, or the page is another's by now. Nothing waits
+ * for it, and it fails quietly. In the full player no page collects: it
+ * checks in alone, the files coming in waiting for one that does.
+ */
+export async function playEnded(me: { account: { id: string }; profile: { id: string } } | undefined): Promise<void> {
+  if (!me || keepsNone()) return;
+  const profile = me.profile.id;
+  const kept = await keptOf(profile).catch(() => [] as Kept[]);
+  if (!kept.length || leaving || (showing ?? profile) !== profile || (who && who.profile !== profile)) return;
+  const alone: Who | null = who ? null : { account: me.account.id, profile, checksOnly: true };
+  who ??= alone;
+  soon = true;
+  await checkIn();
+  if (alone && who === alone) who = null;
 }
 
 /**
@@ -431,6 +457,7 @@ async function checkInOnce() {
   // The profile's own first, then the others', each the oldest asked first: one file at a time.
   for (const entry of toCollect) {
     if (who !== mine) return;
+    if (soon || mine.checksOnly) return;
     if (removedHere.has(entry.download.id)) continue;
     await collect(mine, entry, (entry.own ? kept : theirs).get(entry.download.id));
   }
@@ -544,6 +571,7 @@ async function sendPlayed(profile: string) {
 export async function leaveHere<T>(account: string | undefined, signOut: () => Promise<T>): Promise<T> {
   const mine = who;
   who = null;
+  leaving = true;
   // The file coming in stops at its next chunk; signing out waits a few seconds for it at most.
   const late = running;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -555,6 +583,7 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   try {
     out = await signOut();
   } catch (error) {
+    leaving = false;
     // Put back without holding up the error: sent again in the background.
     void pushBack?.().catch(() => undefined);
     if (mine && !who) {
@@ -568,6 +597,7 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
     await forgetAll(await keptOfAccount(account).catch(() => [] as Kept[]));
   };
   await forgetAccount();
+  leaving = false;
   // A chunk still coming when it was waited for: forgotten again once it's in.
   void late?.finally(forgetAccount);
   // Someone may have signed in in another tab by now.
@@ -757,7 +787,7 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
       progress: (now) => {
         if (who === mine) drawCollecting(now);
       },
-      stopped: () => who !== mine || removedHere.has(d.id),
+      stopped: () => who !== mine || soon || removedHere.has(d.id),
     });
     if (result === "stopped") return;
     await finish(mine.profile, k, file);
@@ -1009,7 +1039,7 @@ export function seeHere(kept: Kept[]) {
 export function forgetCollecting() {
   who = null;
   running = null;
-  again = false;
+  again = soon = leaving = false;
   here = empty;
   removedHere.clear();
   telling.clear();
