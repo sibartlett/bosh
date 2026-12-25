@@ -777,6 +777,20 @@ async fn a_cast_that_doesnt_play_in_time_keeps_the_resume_point() {
 }
 
 #[tokio::test]
+async fn a_cast_of_a_film_seen_before_goes_on_from_its_rewatch() {
+    let s = setup_within("Heat (1995).mkv", here(), quick_setup_api().await, Duration::from_millis(1500)).await;
+    s.catalog.mark_watched(SAM.profile, s.work, catalog::Mark::Watched).await.unwrap();
+    s.clock.advance(Duration::from_secs(60));
+    s.watched_to(2_520_000).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Failed(_))));
+    assert_eq!(next(&mut sent, "LOAD").await.1["currentTime"], 2520.0);
+}
+
+#[tokio::test]
 async fn a_cast_its_caller_gives_up_on_still_ends_what_it_started() {
     let s = setup_within("Heat (1995).mkv", here(), quick_setup_api().await, Duration::from_millis(1500)).await;
     s.watched_to(2_520_000).await;

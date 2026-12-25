@@ -206,17 +206,26 @@ impl ShowPlace {
     }
 }
 
+/// Whether an episode of the same kind as `this` (specials, or the show's
+/// own) was finished or marked watched after `when`.
+fn finished_since(episodes: &[ShowEpisode], this: &ShowEpisode, when: i64) -> bool {
+    episodes
+        .iter()
+        .any(|e| e.special() == this.special() && e.watched && e.last_watched.is_some_and(|other| other > when))
+}
+
 /// The show's place for Continue Watching, and when it was made: the
 /// episode it last stopped part way, when it stopped there after it last
-/// finished one, else its next episode. A seen episode stopped part way
-/// isn't offered to resume (it plays from its start), and can still be
-/// next up. `None` when there's neither.
+/// finished one, else its next episode. One being seen again counts while
+/// it's the last played of its kind, so an old rewatch never holds the
+/// show back. `None` when there's neither.
 pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
     let resumed = episodes
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.here && !e.watched)
+        .filter(|(_, e)| e.here)
         .filter_map(|(at, e)| e.resume.map(|r| (r.updated, at)))
+        .filter(|(when, at)| !episodes[*at].watched || !finished_since(episodes, &episodes[*at], *when))
         .max();
     let last = last_watched(episodes).and_then(|at| episodes[at].last_watched);
     match (resumed, last) {
@@ -241,7 +250,9 @@ pub fn following(
         None => match show_place(episodes) {
             Some((place, _)) => {
                 // Through a rewatch, it goes on through it.
-                let again = last_watched(episodes).is_some_and(|last| going_through_again(episodes, last));
+                let resumed_again = matches!(place, ShowPlace::Resume(at) if episodes[at].watched);
+                let again =
+                    resumed_again || last_watched(episodes).is_some_and(|last| going_through_again(episodes, last));
                 (Some(place.at()), again)
             }
             None => (first_episode(episodes), false),
@@ -889,12 +900,54 @@ mod tests {
         // Finished another since: its next episode.
         let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 90), part.clone(), ep(1, 4)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 90)));
-        // A seen episode stopped part way isn't resumed.
-        let rewatching = ShowEpisode { resume: part.resume, ..seen(ep(1, 2), 20) };
-        let episodes = vec![seen(ep(1, 1), 10), rewatching, ep(1, 3)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 20)));
         // Never started: none.
         assert_eq!(show_place(&[ep(1, 1)]), None);
+    }
+
+    #[test]
+    fn a_rewatchs_place_counts_while_its_the_last_play() {
+        let part = |e: ShowEpisode, updated: i64| ShowEpisode {
+            resume: Some(Resume { position: 600_000, duration: Some(2_400_000), updated }),
+            ..e
+        };
+        // Seen again and stopped after everything finished.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 20), ep(1, 3)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(0), 50)));
+        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::Resume);
+        assert_eq!(following(&episodes, None, 3, |_| false), vec![0, 1, 2], "on through it, seen or not");
+        // Another finished since: the show goes on from that one.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 60), ep(1, 3)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 60)));
+        // Another stopped part way since: that one.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 20), part(ep(1, 3), 70)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 70)));
+        // Caught up: only while it's the last played.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 20)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(0), 50)));
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 60)];
+        assert_eq!(show_place(&episodes), None);
+        // A copy gone from here has no place to offer.
+        let gone = ShowEpisode { here: false, ..part(seen(ep(1, 1), 10), 50) };
+        assert_eq!(show_place(&[gone, seen(ep(1, 2), 20), ep(1, 3)]), Some((ShowPlace::Next(2), 20)));
+    }
+
+    #[test]
+    fn a_special_seen_again_gives_way_to_later_specials_and_the_shows_own() {
+        let part = |e: ShowEpisode, updated: i64| ShowEpisode {
+            resume: Some(Resume { position: 600_000, duration: Some(2_400_000), updated }),
+            ..e
+        };
+        // A special finished since doesn't move an episode's place.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), ep(1, 2), seen(ep(0, 1), 60)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(0), 50)));
+        // A special's own place yields to one finished since, of either kind.
+        let special = part(seen(ep(0, 1), 15), 50);
+        let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), special.clone(), ep(0, 2)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 50)));
+        let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), special.clone(), seen(ep(0, 2), 60)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(1), 10)));
+        let episodes = vec![seen(ep(1, 1), 60), ep(1, 2), special, ep(0, 2)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(1), 60)));
     }
 
     #[test]

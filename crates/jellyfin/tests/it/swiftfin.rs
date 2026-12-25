@@ -67,7 +67,7 @@ pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     _tmdb: FakeTmdb,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
     pub(crate) router: Router,
     pub(crate) db: db::Db,
     pub(crate) library: Uuid,
