@@ -137,14 +137,19 @@ test("a picture fetched leaves focus where someone moved it meanwhile", async ()
   expect(focused()).toBe(cancel);
 });
 
-test("a link refused leaves focus in its field", async () => {
+test("a link refused leaves focus in its field, and the choice made before can be saved", async () => {
   const link = held();
   const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
   const field = await typeLink(part);
   await userEvent.keyboard("{Enter}");
+  await link.sent();
+  const save = within(part).getByRole("button", { name: "Save" });
+  await waitFor(() => expect(off(save)).toBe(true));
   await link.answer({ status: 400, body: { code: "invalid", message: "That isn't a picture." } });
   expect(await within(part).findByText("That isn't a picture.")).toBeTruthy();
   expect(focused()).toBe(field);
+  await waitFor(() => expect(off(save)).toBe(false));
   expect(off(fetchIt(part))).toBe(false);
 });
 
@@ -199,6 +204,7 @@ test.each([
   expect(off(linkTile(part))).toBe(true);
   for (const radio of within(part).getAllByRole("radio")) expect(off(radio)).toBe(true);
   await userEvent.click(within(part).getByRole("tab", { name: "Backdrop" }));
+  expect(off(addTile(part))).toBe(true);
   await userEvent.click(save);
   expect(sent.some((s) => s.route === "PATCH /api/v1/collections/c1/artwork")).toBe(false);
   await adding.answer({ status: 201, body: picture("/new.png") });
@@ -211,15 +217,21 @@ test.each([
   );
 });
 
-test("a picture refused lets the choice be saved again", async () => {
-  const adding = held();
-  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": adding.route });
-  await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
+test("while a box set's poster is added, its backdrop and who sees it wait", async () => {
+  const link = held();
+  const { part, sent } = await boxSetPoster({ "POST /api/v1/artwork/pictures/link": link.route });
   await typeLink(part);
   await userEvent.keyboard("{Enter}");
-  const save = within(part).getByRole("button", { name: "Save" });
-  await adding.sent();
-  await waitFor(() => expect(off(save)).toBe(true));
-  await adding.answer({ status: 400, body: { code: "invalid", message: "That isn't a picture." } });
-  await waitFor(() => expect(off(save)).toBe(false));
+  await link.sent();
+  const backdrop = screen.getByRole("region", { name: "Backdrop" });
+  const show = screen.getByRole("switch", { name: "Show this box set" });
+  await waitFor(() => expect(off(show)).toBe(true));
+  expect(off(addTile(backdrop))).toBe(true);
+  for (const radio of within(backdrop).getAllByRole("radio")) expect(off(radio)).toBe(true);
+  await link.answer({ status: 201, body: picture("/fetched.png") });
+  await waitFor(() => expect(off(show)).toBe(false));
+  expect(off(addTile(backdrop))).toBe(false);
+  expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([
+    { poster: { kind: "picture", picture: "/fetched.png", link: true } },
+  ]);
 });

@@ -104,13 +104,14 @@ export function ArtTiles({
   side: ArtworkSide;
   chosen: ArtworkPick;
   added: Added[];
-  busy?: boolean;
+  /** While a choice saves, or a picture is added on either side: one at a time, as the last to finish would win. */
+  busy: boolean;
   /** Collections only: the Plex tile when a move brought one. */
   plex?: boolean;
   onChoose: (pick: ArtworkPick) => void;
   onAdd: (picture: Added) => void;
-  /** Whether one is on its way, from this computer or a link: it's chosen once it's here, so a save waits for it. */
-  onAdding?: (adding: boolean) => void;
+  /** Whether one is on its way, from this computer or a link: it's chosen once it's here. */
+  onAdding: (adding: boolean) => void;
 }) {
   const { t } = useTranslation("collections");
   const name = useId();
@@ -120,10 +121,10 @@ export function ArtTiles({
   const [linking, setLinking] = useState(false);
   const [link, setLink] = useState("");
   const poster = kind === "poster";
+  const going = { onMutate: () => onAdding(true), onSettled: () => onAdding(false) };
   const upload = useMutation({
     mutationFn: addPicture,
-    onMutate: () => onAdding?.(true),
-    onSettled: () => onAdding?.(false),
+    ...going,
     onSuccess: (picture) => {
       onAdd({ ...picture, link: false });
       onChoose({ kind: "picture", picture: picture.hash });
@@ -131,8 +132,7 @@ export function ArtTiles({
   });
   const fetchLink = useMutation({
     mutationFn: addPictureFromLink,
-    onMutate: () => onAdding?.(true),
-    onSettled: () => onAdding?.(false),
+    ...going,
     onSuccess: (picture) => {
       // The field goes: its focus is the tile's that opened it, unless someone has moved on.
       if (linkField.current?.contains(document.activeElement)) linkTile.current?.focus();
@@ -355,7 +355,7 @@ export function CollectionArtworkDialog({
   const [tab, setTab] = useState<ArtworkKind>("poster");
   const [draft, setDraft] = useState<ArtworkDraft>(initial ?? {});
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
-  const [adding, setAdding] = useState<Record<ArtworkKind, boolean>>({ poster: false, backdrop: false });
+  const [adding, setAdding] = useState(false);
   const ids = useId();
   const kinds: ArtworkKind[] = ["poster", "backdrop"];
   const changed = art.data
@@ -447,10 +447,10 @@ export function CollectionArtworkDialog({
                 plex
                 chosen={draft[k] ?? savedPick(art.data[k])}
                 added={added[k]}
-                busy={save.isPending}
+                busy={save.isPending || adding}
                 onChoose={(pick) => setDraft((now) => ({ ...now, [k]: pick }))}
                 onAdd={(picture) => setAdded((now) => ({ ...now, [k]: [...now[k], picture] }))}
-                onAdding={(on) => setAdding((now) => ({ ...now, [k]: on }))}
+                onAdding={setAdding}
               />
             </div>
           ))}
@@ -461,7 +461,7 @@ export function CollectionArtworkDialog({
         <DialogCancel>{t("art.cancel")}</DialogCancel>
         <DialogSave
           type="button"
-          ready={dirty && !adding.poster && !adding.backdrop}
+          ready={dirty && !adding}
           busy={save.isPending && t("art.saving")}
           onClick={() => (onUse ? use() : save.mutate())}
         >

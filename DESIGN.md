@@ -1602,8 +1602,9 @@ now checked:
   ends in the picture itself: JPEG, PNG or WebP." (`?art=linkerror`).
 - On Backdrop, **None**, "The plain head", after Automatic.
 
-One picture is added at a time, and never while a choice is saved: until
-it's here or refused, the tiles, Fetch it and Save (or Use these) are off.
+One picture is added at a time, for either side, and never while a choice
+is saved: until it's here or refused, the tiles, Fetch it and Save (or Use
+these) are off, as is a box set's Show this box set.
 
 Save is disabled until something changes; Cancel and the rest back out
 as every dialog does, asking first with changes ("Your changes to Oscar
