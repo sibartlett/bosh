@@ -205,7 +205,7 @@ left to this server's own matching.
 | The work here | What happens |
 |---|---|
 | Shares any of the ids | Nothing: it's the same match |
-| Matched by someone here, or said to be in no provider | It stays as it is |
+| Matched by someone here, or said to be in no provider | It stays as it is, also when another title's match joins it |
 | Still waiting for its match | It takes Plex's ids, and matching fetches it by them, not by its name |
 | Matched to something else | It's matched again to Plex's, as Fix the match does, by the first id TMDB knows: its own, TheTVDB's (shows only), then IMDb's |
 | A movie together with other Plex titles | Its copies leave for a work of their own, with Plex's ids; the rest stay |
@@ -220,14 +220,16 @@ left to this server's own matching.
 - **Two of one title** join, as in this server's own matching, unless
   someone keeps the two apart. Where one title's match is on a work that is
   itself to change, that one changes first. Where each waits for another,
-  as when two films' matches are swapped, one takes the ids from the
-  other, which then takes its own: they never become one, and each keeps
-  who watched it here.
+  as when two films' matches are swapped, all are fetched first and change
+  in one write, or none does: they never become one, and each keeps who
+  watched it here. A copy someone here matched stays, and a title with its
+  match joins it.
 - **TMDB away**: the move looks again every 30 seconds, while there's a
   key, for as long as TMDB is still to be asked, up to 30 minutes, and
   then goes on; longer while titles with no file found are still looked
-  for ([above](#finding-plexs-titles)). Stopping it doesn't wait for TMDB's
-  answer.
+  for ([above](#finding-plexs-titles)). Until then what people have of a
+  title still to be matched waits with it, and the work keeps the match it
+  had. Stopping the move doesn't wait for TMDB's answer.
 - **Titles found by their ids** are looked for again once matches change,
   as the ids are on other works then.
 - **Not kept**, listed in the report by why, with the first 20 titles of

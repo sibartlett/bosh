@@ -144,15 +144,11 @@ impl Catalog {
     }
 
     /// Takes the ids of `works`, movies and shows (their seasons' and
-    /// episodes' too), for another work to have them: each is to be matched
-    /// to something else next, which gives it its own. Its details stay.
+    /// episodes' too), which have each other's matches, for each to be given
+    /// its own in the same `tx`.
     pub async fn free_ids(&self, tx: &mut Tx, works: &[Uuid]) -> Result<(), CatalogError> {
         for work in works {
             sqlx::query!("DELETE FROM work_ids WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)", work)
-                .execute(&mut **tx)
-                .await?;
-            let seq = next_seq(tx).await?;
-            sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
                 .execute(&mut **tx)
                 .await?;
         }

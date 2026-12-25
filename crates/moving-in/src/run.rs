@@ -1256,29 +1256,41 @@ impl MovingIn {
         let settled_before = !waits || !self.settling(run).await?;
         let locations = self.locations().await?;
         let matching = run.choices.bring.matches_and_edits;
-        if !self.find_pending(run, job, &locations).await? {
-            return Ok(Step::Wait(Duration::ZERO, None));
-        }
-        let (read, mut found, mut pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         let given_up = run.progress.matching_since.is_some_and(|since| now - since >= MATCHES_AT_MOST_MS);
-        // Looked at again only for more titles while files are still read
-        // and identified: it reads every title.
-        let look = settled_before || given_up || run.progress.matches_looked != Some(found);
-        let (matches, changed) = match (matching, look) {
-            (true, true) => self.matches(run, job, &locations).await?,
-            (true, false) => (Matching::Waits, false),
-            (false, _) => (Matching::Done, false),
+        let mut again = false;
+        let (read, found, pending, matches) = loop {
+            if !self.find_pending(run, job, &locations).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+            let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
+            if !matching {
+                self.bring_found(run, &[]).await?;
+                break (read, found, pending, Matching::Done);
+            }
+            // Looked at again only for more titles while files are still
+            // read and identified: it reads every title. What could be
+            // brought to those there was then.
+            if !(again || settled_before || given_up || run.progress.matches_looked != Some(found)) {
+                break (read, found, pending, Matching::Waits);
+            }
+            let matched = self.matches(run, job, &locations).await?;
+            if matched.ended == Matching::Stopped {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+            // Ids are on other works now, and files may be here since:
+            // titles are looked for again, and those found then have
+            // matches too.
+            again = matched.changed;
+            if again {
+                continue;
+            }
+            // What people have of a title waits for its match, unless the
+            // move goes on without.
+            let waits = matched.ended == Matching::Waits && !given_up;
+            self.bring_found(run, if waits { &matched.left } else { &[] }).await?;
+            run.progress.matches_looked = Some(found);
+            break (read, found, pending, matched.ended);
         };
-        // Ids are on other works now: titles without a file here are looked
-        // for by them again.
-        if matches == Matching::Stopped || (changed && !self.find_pending(run, job, &locations).await?) {
-            return Ok(Step::Wait(Duration::ZERO, None));
-        }
-        if changed {
-            (_, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
-        }
-        run.progress.matches_looked = matching.then_some(found);
-        self.bring_found(run).await?;
         #[cfg(feature = "test-util")]
         if let Some(looked) = &self.inner.looked {
             looked().await;
@@ -1332,7 +1344,7 @@ impl MovingIn {
                 }
             }
             if !run.choices.bring.matches_and_edits {
-                self.bring_found(run).await?;
+                self.bring_found(run, &[]).await?;
             }
             if job.should_stop() || self.stopped(run).await? {
                 return Ok(false);
@@ -1440,12 +1452,13 @@ impl MovingIn {
         Ok(same.into_iter().find(|(here, _)| folders::fold(here) == folded).map(|(_, found)| found))
     }
 
-    /// Brings what's read of each person to the titles found so far.
-    async fn bring_found(&self, run: &mut Run) -> Result<(), JobError> {
+    /// Brings what's read of each person to the titles found so far, but
+    /// those on the works of `held`.
+    async fn bring_found(&self, run: &mut Run, held: &[Uuid]) -> Result<(), JobError> {
         let profiles: HashMap<String, Uuid> =
             run.progress.people.iter().filter_map(|p| Some((p.plex_user.clone(), p.profile?))).collect();
         loop {
-            let batch = self.inner.store.to_bring(run.id, BATCH).await.map_err(failed)?;
+            let batch = self.inner.store.to_bring(run.id, held, BATCH).await.map_err(failed)?;
             if batch.is_empty() {
                 return Ok(());
             }

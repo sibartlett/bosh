@@ -201,6 +201,11 @@ pub(crate) struct Store {
     db: Db,
 }
 
+/// Ids as SQL takes a list of them, from JSON.
+fn hex(ids: &[Uuid]) -> Vec<String> {
+    ids.iter().map(|id| id.simple().to_string()).collect()
+}
+
 pub(crate) fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
@@ -680,22 +685,31 @@ impl Store {
         Ok(movies.chain(shows).collect())
     }
 
-    /// Titles found by their ids in `works` (movies and shows, whose match
-    /// changed), or in one gone since, are looked for again.
-    pub async fn look_again_by_ids(&self, run: Uuid, works: &[Uuid]) -> Result<(), db::DbError> {
-        let works = json(&works.iter().map(|work| work.simple().to_string()).collect::<Vec<_>>());
-        let mut tx = self.db.write().await?;
+    /// The movies and shows titles were found in by their ids alone.
+    pub async fn works_by_ids(&self, run: Uuid) -> Result<HashSet<Uuid>, db::DbError> {
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT w.root_id AS "work!: Uuid" FROM moving_in_titles t JOIN works w ON w.id = t.work_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'ids'"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(works.into_iter().collect())
+    }
+
+    /// Titles found by their ids in `works`, movies and shows whose match
+    /// changes, are looked for again.
+    pub async fn look_again_by_ids_in(tx: &mut catalog::Tx, run: Uuid, works: &[Uuid]) -> Result<(), db::DbError> {
+        let works = json(&hex(works));
         sqlx::query!(
             "UPDATE moving_in_titles SET found = 'pending', work_id = NULL, copy_id = NULL, how = NULL
              WHERE run_id = ?1 AND found = 'found' AND how = 'ids'
-               AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_titles.work_id
-                               AND w.root_id NOT IN (SELECT unhex(value) FROM json_each(?2)))",
+               AND work_id IN (SELECT id FROM works WHERE root_id IN (SELECT unhex(value) FROM json_each(?2)))",
             run,
             works
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 
@@ -847,16 +861,22 @@ impl Store {
     /// each person's on titles merged into another since last, as what Plex
     /// has for that other itself comes first. `CROSS JOIN` has SQLite look
     /// each title's states up, not go through every state for each batch.
-    pub async fn to_bring(&self, run: Uuid, limit: i64) -> Result<Vec<ToBring>, db::DbError> {
+    /// None on `held`, movies and shows still to be matched to something
+    /// else.
+    pub async fn to_bring(&self, run: Uuid, held: &[Uuid], limit: i64) -> Result<Vec<ToBring>, db::DbError> {
+        let held = json(&hex(held));
         let rows = sqlx::query!(
             r#"SELECT s.rating_key, s.person, t.work_id AS "work!: Uuid", t.copy_id AS "copy: Uuid",
                       s.views, s.last_viewed, s.position, s.rating
                FROM moving_in_titles t CROSS JOIN moving_in_states s
                  ON t.run_id = s.run_id AND t.rating_key = s.rating_key
                WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL
+                 AND (?3 = '[]' OR NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id
+                                               AND w.root_id IN (SELECT unhex(value) FROM json_each(?3))))
                ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2"#,
             run,
-            limit
+            limit,
+            held
         )
         .fetch_all(self.db.read())
         .await?;

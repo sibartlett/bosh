@@ -7,7 +7,7 @@
 use integrations::Role;
 use metadata_tmdb::fake::{FakeEpisode, FakeMovie, FakeSeason, FakeShow, FakeTmdb};
 use moving_in::fake::{FakeCollection, FakePlex, FakeState, FakeTitle};
-use moving_in::{Bring, MoveStateName, StartRequest};
+use moving_in::{Bring, MOVE, MoveStateName, StartRequest};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -136,6 +136,22 @@ impl Server {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
         panic!("not in 10 seconds: {what}");
+    }
+
+    /// Lets a move go on until it has asked `tmdb` something, in vain, and
+    /// waits to ask again.
+    async fn until_asked(&self, tmdb: &FakeTmdb) {
+        let asked = tmdb.requests();
+        for _ in 0..400 {
+            if tmdb.requests() > asked {
+                let running = async || self.jobs.list(50).await.unwrap().iter().any(|j| j.kind == MOVE && j.running);
+                return self.soon("the look ends", async || !running().await).await;
+            }
+            self.clock.advance(std::time::Duration::from_secs(1));
+            self.jobs.wake();
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("TMDB wasn't asked");
     }
 
     async fn again(&self, fake: &FakePlex) -> Value {
@@ -547,6 +563,7 @@ async fn a_film_that_is_two_here_joins() {
         let (first, second) = (s.matched(ARRIVAL).await, s.matched("Wang.mkv").await);
         assert_eq!((first.0, first.2.as_deref()), (second.0, Some(ON_PLEX)), "{one}");
         assert_eq!(matches["matched"], if one { 1 } else { 2 }, "{one}: {matches}");
+        assert_eq!(matches["changed"], 1, "the other waited for its match: {one}: {matches}");
         let films: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'movie'").fetch_one(s.db.read()).await.unwrap();
         assert_eq!(films, 1, "{one}");
@@ -575,6 +592,118 @@ async fn films_that_swap_matches_stay_two() {
         assert_eq!((first.2.as_deref(), second.2.as_deref()), (Some(arrives_as), Some(dune)));
         assert_eq!((s.has_watched(first.0).await, s.has_watched(second.0).await), (false, true), "{dune}");
     }
+}
+
+/// Shows matched to each other's match here end as Plex has them, too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shows_that_swap_matches_stay_two() {
+    let (fake, tmdb) = (plex_with(&["tmdb://329865"]).await, tmdb().await);
+    severance(&fake, &["tmdb://8001"]);
+    fake.add_title(title("2", "301", 2, "Severance: The Cut", "tmdb://95396", None));
+    let file = "/plex/media/TV/Severance The Cut/Season 01/The Cut - S01E01.mkv";
+    let episode = title("2", "302", 4, "The Cut", "tvdb://1", Some((file, 3)));
+    fake.add_title(FakeTitle { show: Some("301".to_owned()), season: Some(1), episode: Some(1), ..episode });
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    let folder = s.media.path().join("TV/Severance The Cut/Season 01");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("The Cut - S01E01.mkv"), b"cut").unwrap();
+    s.connect().await;
+    let bring = Bring { matches_and_edits: false, ..Bring::default() };
+    s.moved_with(&fake, StartRequest { bring: Some(bring), ..without_sam() }).await;
+    s.match_all().await;
+    let ids = async || {
+        let (first, second) = (s.matched("Severance - S01E01.mkv").await, s.matched("The Cut - S01E01.mkv").await);
+        assert_ne!(first.0, second.0);
+        (first.2.unwrap(), second.2.unwrap())
+    };
+    assert_eq!(ids().await, ("95396".into(), "8001".into()));
+    s.execute("DELETE FROM moving_in_runs").await;
+    let matches = s.moved(&fake).await;
+    assert_eq!((&matches["matched"], &matches["changed"]), (&json!(3), &json!(2)), "{matches}");
+    assert_eq!(ids().await, ("8001".into(), "95396".into()));
+}
+
+/// Of films that have each other's match, one TMDB can't be asked for keeps
+/// both as they were, whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn films_that_swap_matches_do_so_together_or_not() {
+    let (fake, tmdb) = (plex_with(&["tmdb://438631"]).await, tmdb().await);
+    let file = "Dune (2021)/Dune (2021).mkv";
+    fake.add_title(film("102", "Dune", &["tmdb://329865"], file, 4));
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(file, "dune")]).await;
+    s.connect().await;
+    s.match_all().await;
+    let before = (s.matched(ARRIVAL).await, s.matched("Dune (2021).mkv").await);
+    tmdb.fail("329865");
+    let matches = s.moved(&fake).await;
+    assert_eq!((&matches["matched"], &matches["not_kept"][0]["count"]), (&json!(0), &json!(2)), "{matches}");
+    assert_eq!((s.matched(ARRIVAL).await, s.matched("Dune (2021).mkv").await), before);
+}
+
+/// A film matched by hand here stays so when another whose match on Plex is
+/// the same joins it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_choice_made_here_stays_as_another_film_joins_it() {
+    let (fake, tmdb) = (plex_with(&["tmdb://7001"]).await, tmdb().await);
+    let file = "Dune (2021)/Dune (2021).mkv";
+    fake.add_title(film("102", "Dune", &["tmdb://438631"], file, 4));
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(file, "dune")]).await;
+    s.connect().await;
+    s.match_all().await;
+    s.fix(s.matched("Dune (2021).mkv").await.0, "7001").await;
+    for again in [false, true] {
+        let matches = if again { s.again(&fake).await } else { s.moved(&fake).await };
+        assert_eq!((&matches["matched"], &matches["kept_here"]), (&json!(1), &json!(1)), "{again}: {matches}");
+        let (first, second) = (s.matched(ARRIVAL).await, s.matched("Dune (2021).mkv").await);
+        assert_eq!((first.0, first.2.as_deref()), (second.0, Some(ON_PLEX)), "{again}");
+    }
+}
+
+/// A copy someone here matched stays with its match, as the film it was one
+/// of takes Plex's; another film with that match joins it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_matched_here_stays_as_its_film_leaves() {
+    let (fake, tmdb) = (plex_with(&["tmdb://438631"]).await, tmdb().await);
+    let (dune, second) = ("Dune (2021)/Dune (2021).mkv", "Arrival (2016)/Arrival (2016) - Second.mkv");
+    fake.add_title(film("102", "Dune", &["tmdb://329865"], dune, 4));
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(dune, "dune"), (second, "second")]).await;
+    s.connect().await;
+    s.match_all().await;
+    s.execute(
+        "UPDATE copies SET work_by_owner = 1 WHERE id IN
+         (SELECT p.copy_id FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE f.path LIKE '%Second.mkv')",
+    )
+    .await;
+    let matches = s.moved(&fake).await;
+    assert_eq!(matches["matched"], 2, "{matches}");
+    let ids = async |name| s.matched(name).await.2.unwrap();
+    assert_eq!(ids(ARRIVAL).await, "438631");
+    assert_eq!((ids("Second.mkv").await, ids("Dune (2021).mkv").await), (BY_NAME.into(), BY_NAME.into()));
+}
+
+/// What people have of a film waits for its match, not to go on what it
+/// was matched to while TMDB is away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_watched_waits_for_the_match() {
+    let (fake, tmdb) = (plex_with(&["tmdb://7001"]).await, tmdb().await);
+    fake.watched("1", "101", FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.connect().await;
+    s.match_all().await;
+    tmdb.set_down(true);
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until_asked(&tmdb).await;
+    assert!(!s.has_watched(s.arrival).await);
+    tmdb.set_down(false);
+    s.until(MoveStateName::Finished).await;
+    let now = s.matched(ARRIVAL).await;
+    assert_eq!(now.2.as_deref(), Some(ON_PLEX));
+    assert!(s.has_watched(now.0).await);
 }
 
 /// TMDB away: the move waits a while for it, then goes on, and says which
@@ -648,17 +777,7 @@ async fn a_move_stopped_at_its_matches_goes_on_from_there() {
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
-    // Asked, in vain: it waits to ask again.
-    let asked = tmdb.requests();
-    for _ in 0..400 {
-        if tmdb.requests() > asked {
-            break;
-        }
-        s.clock.advance(std::time::Duration::from_secs(1));
-        s.jobs.wake();
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    assert!(tmdb.requests() > asked, "TMDB was asked");
+    s.until_asked(&tmdb).await;
     s.moving_in.stop().await.unwrap();
     assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(BY_NAME));
     tmdb.set_down(false);
@@ -684,7 +803,7 @@ async fn a_stop_doesnt_wait_for_tmdb() {
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.soon("TMDB is asked", async || tmdb.arrived() > asked).await;
     tokio::time::timeout(slow / 2, s.moving_in.stop()).await.expect("it waited for TMDB").unwrap();
-    let ended = async || !s.jobs.list(50).await.unwrap().iter().any(|j| j.kind == moving_in::MOVE && j.running);
+    let ended = async || !s.jobs.list(50).await.unwrap().iter().any(|j| j.kind == MOVE && j.running);
     s.soon("its job ends, with TMDB's answer", ended).await;
     assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(BY_NAME));
     tmdb.set_delay(std::time::Duration::ZERO);
