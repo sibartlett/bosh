@@ -9,7 +9,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { ago, dayKey, size as bytesWords, timeOfDay } from "../format";
+import { aboutLeft, ago, dayKey, size as bytesWords, timeOfDay } from "../format";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
 import { EmptyState, Icon, Problem, Skeleton } from "../ui";
@@ -141,7 +141,7 @@ function stateWords(
 ): [string, string | null] {
   switch (d.state) {
     case "converting":
-      return [t("queue.state.converting", { pct }), null];
+      return [t("queue.state.converting", { pct }), aboutLeft(d.left_ms)];
     case "ready":
       return [
         t("queue.state.ready"),

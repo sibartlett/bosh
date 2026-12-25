@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
@@ -440,6 +440,245 @@ describe("a film's Download menu", () => {
     const body = sent.find((s) => s.route === "POST /api/v1/conversions")?.body as Record<string, unknown>;
     expect(body.audio).toBeNull();
     expect("subtitles" in body).toBe(false);
+  });
+
+  test("while it converts, its row says about how long is left, once the server knows: not the control, nor a live region", async () => {
+    const converting = (id: string, on: string, left: number | null) =>
+      download(id, on, "converting", { progress: 0.42, left_ms: left });
+    signedIn([
+      converting("x1", IPAD, 12 * 60_000),
+      converting("x2", IPHONE, 20_000),
+      converting("x3", MAC, 2.4 * 3_600_000),
+      converting("x4", OLD_MAC, null),
+    ]);
+    start("/works/w1");
+    await userEvent.click(await screen.findByRole("button", { name: "For 4 devices: Tenet" }));
+    const lines = [
+      "Converting 42% · about 12 min · 720p",
+      "Converting 42% · under a minute · 720p",
+      "Converting 42% · about 2 hr · 720p",
+      "Converting 42% · 720p",
+    ];
+    for (const line of lines)
+      expect((await screen.findByText(line)).closest("[role=status], [role=alert], [aria-live]")).toBeNull();
+    // Each bar's name stays as it is while the time changes.
+    expect(screen.getAllByRole("progressbar", { name: "Converted so far" })).toHaveLength(4);
+  });
+
+  test("this device's own says about how long is left, its control only how much is done", async () => {
+    signedIn([download("x1", deviceId(), "converting", { progress: 0.42, left_ms: 12 * 60_000 })]);
+    start("/works/w1");
+    await userEvent.click(await screen.findByRole("button", { name: "Converting, 42%: Tenet" }));
+    expect(await screen.findByText("Converting on the server · 42% · about 12 min")).toBeTruthy();
+  });
+
+  test("a failed one's row has the alert icon, and says what its device found", async () => {
+    signedIn([
+      download("x1", IPAD, "failed", { error: "device", collected: null }),
+      download("x2", IPHONE, "failed", { error: "device", collected: 5 }),
+    ]);
+    start("/works/w1");
+    await userEvent.click(await screen.findByRole("button", { name: "Download failed: Tenet" }));
+    const damaged = await screen.findByText("The file arrived damaged.");
+    expect(damaged.querySelector("svg")).toBeTruthy();
+    expect(screen.getByText("The device no longer has the file.").querySelector("svg")).toBeTruthy();
+  });
+
+  /** On Mac, the chooser opened from the list. */
+  async function choosing() {
+    const sent = signedIn([download("x1", MAC, "on_device")]);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(within(choose).getByRole("radio", { checked: true })));
+    return { user, choose, sent };
+  }
+  const another = () => screen.getByRole("button", { name: "Download to another device" });
+
+  test("Back in the chooser returns to the devices, focus where it left them, keeping what was picked", async () => {
+    const { user, choose } = await choosing();
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    await user.click(within(choose).getByRole("radio", { name: /^360p/ }));
+    await user.click(within(choose).getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Tenet · on Mac" })).toBeTruthy();
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+    await user.click(another());
+    const again = await screen.findByRole("group", { name: "Download Tenet" });
+    expect(within(again).getByLabelText<HTMLSelectElement>("For").value).toBe(IPHONE);
+    const size = within(again).getByRole<HTMLInputElement>("radio", { name: /^360p/ });
+    expect(size.checked).toBe(true);
+    await vi.waitFor(() => expect(document.activeElement).toBe(size));
+  });
+
+  test("Escape in the chooser steps back to the devices, then closes the menu, forgetting what was picked", async () => {
+    const { user, choose } = await choosing();
+    await user.click(within(choose).getByRole("radio", { name: /^360p/ }));
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const control = screen.getByRole("button", { name: "On Mac: Tenet" });
+    expect(document.activeElement).toBe(control);
+    await user.click(control);
+    await user.click(another());
+    expect((await screen.findByRole<HTMLInputElement>("radio", { name: /^360p/ })).checked).toBe(false);
+  });
+
+  test("Escape steps back wherever focus is, and one press opens the chooser on its title until the sizes are known", async () => {
+    let answer = (): void => undefined;
+    const known = new Promise<void>((done) => (answer = done));
+    signedIn([download("x1", IPAD, "on_device", { work: "e1" })], {
+      ...seasonRoutes,
+      "GET /api/v1/works/e1": async () => {
+        await known;
+        return { status: 200, body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
+    await user.click(another());
+    // A second press would act on Back.
+    const title = await screen.findByRole("heading", { name: "Download season 1" });
+    expect(document.activeElement).toBe(title);
+    answer();
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { checked: true })));
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+  });
+
+  test("clearing one that's gone already is cleared", async () => {
+    let there = [download("x1", IPAD, "failed", { error: "conversion" })];
+    signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": () => {
+        there = [];
+        return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download failed: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Clear Tenet for iPad · Bosh app" }));
+    expect(await screen.findByRole("button", { name: "Download Tenet" })).toBeTruthy();
+    expect(screen.queryByText("There's nothing here.")).toBeNull();
+  });
+
+  test("Cancel in the chooser closes the whole menu, focus back on the control", async () => {
+    const { user, choose } = await choosing();
+    await user.click(within(choose).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "On Mac: Tenet" }));
+  });
+
+  test("Escape held a little too long is one step back", async () => {
+    await choosing();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+  });
+
+  test("Escape while a choice is being sent waits, so a refusal is said", async () => {
+    let answer = (): void => undefined;
+    const asked = new Promise<void>((done) => (answer = done));
+    signedIn([download("x1", MAC, "on_device")], {
+      "POST /api/v1/conversions": async () => {
+        await asked;
+        return { status: 409, body: { code: "full", message: "There's no room." } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    const go = within(choose).getByRole<HTMLButtonElement>("button", { name: "Download" });
+    await vi.waitFor(() => expect(go.disabled).toBe(false));
+    await user.click(go);
+    await user.keyboard("{Escape}");
+    answer();
+    expect(await screen.findByText("There's no room.")).toBeTruthy();
+  });
+
+  test("opened with nothing asked for yet, the chooser has no Back, and Escape closes it", async () => {
+    signedIn([]);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download Tenet" }));
+    await screen.findByRole("radio", { name: /^360p/ });
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("removing another device's copy asks first, naming it and the device; Cancel leaves it", async () => {
+    let there = [download("x1", IPAD, "on_device")];
+    const answers = [
+      { status: 500, body: { code: "internal", message: "Something went wrong." } },
+      { status: 204, body: undefined },
+    ];
+    const sent = signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": () => {
+        const answer = answers.shift()!;
+        if (answer.status === 204) there = [];
+        return answer;
+      },
+    });
+    const deleted = () => sent.filter((s) => s.route.startsWith("DELETE")).length;
+    const user = userEvent.setup();
+    start("/works/w1");
+    const open = async () => {
+      await user.click(await screen.findByRole("button", { name: "On iPad: Tenet" }));
+      await user.click(await screen.findByRole("button", { name: "Remove Tenet from iPad · Bosh app" }));
+      return screen.findByRole("dialog", { name: "Remove Tenet from iPad · Bosh app?" });
+    };
+    let ask = await open();
+    expect(ask.textContent).toContain("The file on iPad goes the next time Bosh opens there.");
+    expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(deleted()).toBe(0);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "On iPad: Tenet" })));
+    ask = await open();
+    await user.click(within(ask).getByRole("button", { name: "Remove" }));
+    // Refused: why, in the question, which stays.
+    expect(await within(ask).findByText("Something went wrong.")).toBeTruthy();
+    await user.click(within(ask).getByRole("button", { name: "Remove" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(deleted()).toBe(2);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Download Tenet" })));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Tenet goes from iPad the next time Bosh opens there."),
+    );
+  });
+
+  test("this device's own copy still goes at once, and so does canceling another device's", async () => {
+    storeKept(keptDownload({ id: "x1", work: "w1" }));
+    let there = [download("x1", deviceId(), "on_device"), download("x2", IPAD, "queued")];
+    const gone = (id: string) => () => {
+      there = there.filter((d) => d.id !== id);
+      return { status: 204 };
+    };
+    const sent = signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": gone("x1"),
+      "DELETE /api/v1/conversions/x2": gone("x2"),
+    });
+    await readHere(me.profile.id, me.account.id);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Downloaded: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel Tenet for iPad · Bosh app" }));
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/x2")).toBe(true));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Downloaded: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Remove Tenet from this device" }));
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/x1")).toBe(true));
+    expect(screen.queryByRole("dialog", { name: /^Remove/ })).toBeNull();
   });
 });
 
@@ -1080,7 +1319,7 @@ describe("a season's Download menu", () => {
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    await user.click(await screen.findByRole("button", { name: "Download failed: season 1" }));
     // Every one failed: the title alone, as a title's.
     expect(await screen.findByRole("heading", { name: "Season 1" })).toBeTruthy();
     const iphone = screen.getByRole("group", { name: "iPhone · Bosh app" });
@@ -1101,6 +1340,22 @@ describe("a season's Download menu", () => {
     expect(changes[0]!.body).toEqual({ from: deviceId() });
   });
 
+  test("with every one failed the control says so, as a title's does; with one under way it doesn't", async () => {
+    signedIn([failed("x1", IPAD, "e1"), failed("x2", IPHONE, "e2")], seasonRoutes);
+    start("/works/s1/season-1");
+    const control = await screen.findByRole("button", { name: "Download failed: season 1" });
+    expect(control.textContent).toBe("Download failed");
+    expect(control.className).toContain("is-failed");
+    await userEvent.click(control);
+    // Its menu lists them, each with the alert icon.
+    const ipad = await screen.findByRole("group", { name: "iPad · Bosh app" });
+    expect(within(ipad).getByText("1 failed").querySelector("svg")).toBeTruthy();
+    cleanup();
+    signedIn([failed("x1", IPAD, "e1"), download("x2", IPAD, "queued", { work: "e2" })], seasonRoutes);
+    start("/works/s1/season-1");
+    expect(await screen.findByRole("button", { name: /^0 of 2 on iPad/ })).toBeTruthy();
+  });
+
   test("Try again leaves one the server refuses as it was, saying why, and asks for the rest", async () => {
     let there = [failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")];
     const sent = signedIn([], {
@@ -1114,7 +1369,7 @@ describe("a season's Download menu", () => {
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    await user.click(await screen.findByRole("button", { name: "Download failed: season 1" }));
     await user.click(await screen.findByRole("button", { name: /^Try again/ }));
     const ipad = screen.getByRole("group", { name: "iPad · Bosh app" });
     expect(await within(ipad).findByText("There's no room.")).toBeTruthy();
@@ -1138,7 +1393,7 @@ describe("a season's Download menu", () => {
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    const control = await screen.findByRole("button", { name: "Download season 1" });
+    const control = await screen.findByRole("button", { name: "Download failed: season 1" });
     await user.click(control);
     await user.click(await screen.findByRole("button", { name: /^Try again/ }));
     await user.keyboard("{Escape}");
@@ -1180,13 +1435,13 @@ describe("a season's Download menu", () => {
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    await user.click(await screen.findByRole("button", { name: "Download failed: season 1" }));
     // It has Try again, so it isn't among those the season can be sent to.
     await user.click(await screen.findByRole("button", { name: "Download to another device" }));
     const choose = await screen.findByRole("group", { name: /^Download/ });
     expect(within(choose).queryByRole("option", { name: "iPad · Bosh app" })).toBeNull();
     await user.click(within(choose).getByRole("button", { name: "Cancel" }));
-    await user.click(screen.getByRole("button", { name: "Download season 1" }));
+    await user.click(screen.getByRole("button", { name: "Download failed: season 1" }));
     await user.click(await screen.findByRole("button", { name: "Clear Season 1 for iPad · Bosh app" }));
     await vi.waitFor(() => expect(there).toEqual([]));
     await vi.waitFor(async () => {

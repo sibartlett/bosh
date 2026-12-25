@@ -3,7 +3,7 @@
 // Done there, since they cover their own button. Escape closes the
 // innermost one and gives focus back to its trigger; a press outside
 // closes it without doing anything else.
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
 import { drawnScale, remote, topOfPage } from "./focusable";
@@ -47,7 +47,8 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || last() !== refs.current[0]?.current) return;
       event.preventDefault();
-      latest.current(true);
+      // Held too long, it's still one press: a step back, not the menu closed after it.
+      if (!event.repeat) latest.current(true);
     };
     const press = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -100,6 +101,24 @@ export function showMenu(menu: HTMLElement) {
   menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
+/** The open menu's step back, where something in it is a step in. */
+const StepBack = createContext<RefObject<(() => void) | null> | null>(null);
+
+/**
+ * While `back` is given, Escape (a TV's Back too) goes back a step in the
+ * menu this is drawn in, wherever focus is, rather than closing the menu.
+ */
+export function useStepBack(back: (() => void) | null) {
+  const step = useContext(StepBack);
+  useEffect(() => {
+    if (!step) return;
+    step.current = back;
+    return () => {
+      step.current = null;
+    };
+  });
+}
+
 export function Menu(props: {
   label: string;
   open: boolean;
@@ -113,7 +132,9 @@ export function Menu(props: {
 }) {
   const { t } = useTranslation("ui");
   const panel = useRef<HTMLDivElement>(null);
+  const step = useRef<(() => void) | null>(null);
   useDismiss(props.open, [panel, props.trigger], (escape) => {
+    if (escape && step.current) return step.current();
     if (escape) giveBack([props.trigger.current]);
     props.onClose();
   });
@@ -187,7 +208,7 @@ export function Menu(props: {
           </button>
         </div>
       )}
-      {props.children}
+      <StepBack value={step}>{props.children}</StepBack>
     </div>
   );
 }

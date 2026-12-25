@@ -2,9 +2,9 @@
 // control's states): the control's label, and the sentence its menu opens
 // with. Never a plain check for one that's here: that's Watched's.
 import { t } from "../i18n";
-import { size } from "../format";
+import { aboutLeft, size } from "../format";
 import type { IconName } from "../ui";
-import { longName, plainName, sizeWords, whyFailed, type AccountDevice, type Seen } from "./data";
+import { longName, plainName, sizeWords, whyFailed, type AccountDevice, type Download, type Seen } from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
@@ -19,6 +19,9 @@ export interface Words {
   /** The menu's sentence. */
   line: string;
 }
+
+/** A step under way, with about how long it has left once that's known: "Converting 42% · about 12 min". */
+const withLeft = (line: string, d: Download) => [line, aboutLeft(d.left_ms)].filter(Boolean).join(" · ");
 
 export function wordsOf(
   s: Seen,
@@ -46,7 +49,7 @@ export function wordsOf(
         ring: { pct: s.pct ?? 0, arrow: false },
         label: s.mine ? t("downloads:state.converting") : t("downloads:state.convertingFor", { device: short }),
         pct: s.pct,
-        line: t("downloads:line.converting", { pct: s.pct ?? 0 }),
+        line: withLeft(t("downloads:line.converting", { pct: s.pct ?? 0 }), d),
       };
     case "ready":
       // Coming to this device one at a time: the rest wait their turn.
@@ -136,7 +139,7 @@ export function wordsOf(
         ring: null,
         label: t("downloads:state.failed"),
         pct: null,
-        line: whyFailed(d.error),
+        line: whyFailed(d),
       };
   }
 }
@@ -148,7 +151,7 @@ export function elsewhereWords(s: Seen): string {
     case "queued":
       return t("downloads:there.queued");
     case "converting":
-      return t("downloads:there.converting", { pct: s.pct ?? 0 });
+      return withLeft(t("downloads:there.converting", { pct: s.pct ?? 0 }), d);
     case "ready":
       return t("downloads:there.ready");
     case "collecting":
@@ -160,6 +163,6 @@ export function elsewhereWords(s: Seen): string {
     case "on_device":
       return t("downloads:there.here", { quality: sizeWords(d.size), size: size(d.bytes ?? 0) });
     case "failed":
-      return whyFailed(d.error);
+      return whyFailed(d);
   }
 }

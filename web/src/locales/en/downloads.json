@@ -10,6 +10,7 @@
   "episodes_other": "{{count, number}} episodes",
   "tryAgain": "Try again",
   "removeAll": "Remove all from this device",
+  "back": "Back",
   "cancel": "Cancel",
   "done": "Done",
   "seeAll": "See all downloads",
@@ -136,7 +137,8 @@
     "noRoom": "The server’s disk doesn’t have room for it.",
     "copyGone": "The copy it was made from is no longer in the library.",
     "notAllowed": "Downloads aren’t allowed for this profile any more.",
-    "device": "The device couldn’t keep it.",
+    "damaged": "The file arrived damaged.",
+    "lost": "The device no longer has the file.",
     "other": "It couldn’t be downloaded."
   },
   "none": {
@@ -180,6 +182,8 @@
   },
   "remove": {
     "title": "Remove {{what}} from this device?",
+    "titleFrom": "Remove {{what}} from {{device}}?",
+    "goesFrom": "The file on {{device}} goes the next time Bosh opens there.",
     "all": "all {{count, number}} downloads",
     "season": "season {{number}}",
     "frees": "That frees {{size}}.",

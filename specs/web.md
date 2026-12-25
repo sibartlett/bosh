@@ -525,10 +525,22 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   whose copy has the subtitles, with the usual audio; else the size
   suggested, with the usual of each. Text subtitles aren't burned in, and
   leave Original as it is.
+- **How long a conversion has left** (`left_ms`) follows its percentage
+  on the lines that say it, once the server knows: on Downloads, in a
+  title's menu and in Activity's queue.
+- **Why it failed**: the server's reason. A device reports only that it
+  failed (`device`): where it had collected it (`collected`), the file is
+  gone from its browser's storage; where it hadn't, a part never matched
+  its hash. The line says which.
+- **Download to another device**, in the menu of a title or a season with
+  downloads, opens the chooser in the list's place, with Back to the
+  list; what's picked is kept until the menu closes.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
-  refuses stays as it was, with why, and the others go on.
+  refuses stays as it was, with why, and the others go on. Where every
+  one asked for failed, on every device, its control says "Download
+  failed", as a title's does (decided in #492).
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
@@ -641,7 +653,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   `{ "remove_watched" }`). On, a download played here past where it
   counts as watched is removed from this device and reported removed.
 - **Removing**: one row's ×, a season or all, from the page or a
-  control's menu. Online it goes from here, is canceled on the server
+  control's menu. A season, all, and another device's copy from a title's
+  menu ask first (decided in #492). Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and
   the server is told at the next check-in. Where the server can't be
   reached or fails as it's told, the removal is kept on the device and told
