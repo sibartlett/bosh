@@ -32,6 +32,7 @@ use transcoder_api::{
 use crate::language;
 use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use crate::quality::{self, CopySize, QualityId};
+use crate::reason::Reason;
 use crate::subtitles::{self, Wanted};
 
 /// How a copy plays.
@@ -98,88 +99,6 @@ pub struct NoCopy {
     /// in its own codec or the one it was made into, nor one the device
     /// only decodes: a receiver's other one, else AAC.
     pub audio: bool,
-}
-
-/// Why it plays as it does, as keys a client translates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Reason {
-    /// The device doesn't play the container.
-    Container,
-    VideoCodec,
-    VideoProfile,
-    VideoSize,
-    FrameRate,
-    BitDepth,
-    VideoLevel,
-    VideoBitrate,
-    /// The device doesn't show the video's HDR: it's tone mapped.
-    DynamicRange,
-    AudioCodec,
-    /// The audio chosen isn't the file's default, and the device doesn't
-    /// switch tracks itself.
-    AudioTrack,
-    /// The file hasn't been probed yet.
-    NotProbed,
-    /// The copy is several files, joined into one stream; or its parts'
-    /// video is converted, so they stream alike.
-    SeveralParts,
-    /// The device plays no HLS, and the file doesn't play as it is.
-    NoStreams,
-    /// The player asked for the file as it is.
-    AskedDirect,
-    /// The player asked for a stream.
-    AskedStream,
-    /// A quality below the copy was chosen.
-    Quality,
-    /// Automatic lowered the quality for the connection.
-    LoweredNetwork,
-    /// Automatic lowered the quality for the device, which fell behind.
-    LoweredDevice,
-    /// Automatic started below the Original at what this network carried
-    /// last time (its memory), away from home, and hasn't stepped since.
-    StartedNetwork,
-    /// The subtitles are pictures the device doesn't show: they're drawn
-    /// into the video.
-    SubtitlePictures,
-    /// The device shows neither the subtitles' format nor WebVTT: they're
-    /// drawn into the video.
-    SubtitleFormat,
-    /// The subtitles chosen can't be shown here (the transcoder can't
-    /// draw them in, or the file plays as it is): it plays without.
-    SubtitlesLeftOut,
-    /// The copy asked for is offline or out of reach: another plays.
-    CopyUnreachable,
-}
-
-impl Reason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Container => "container",
-            Self::VideoCodec => "video_codec",
-            Self::VideoProfile => "video_profile",
-            Self::VideoSize => "video_size",
-            Self::FrameRate => "frame_rate",
-            Self::BitDepth => "bit_depth",
-            Self::VideoLevel => "video_level",
-            Self::VideoBitrate => "video_bitrate",
-            Self::DynamicRange => "dynamic_range",
-            Self::AudioCodec => "audio_codec",
-            Self::AudioTrack => "audio_track",
-            Self::NotProbed => "not_probed",
-            Self::SeveralParts => "several_parts",
-            Self::NoStreams => "no_streams",
-            Self::AskedDirect => "asked_direct",
-            Self::AskedStream => "asked_stream",
-            Self::Quality => "quality",
-            Self::LoweredNetwork => "lowered_network",
-            Self::StartedNetwork => "started_network",
-            Self::LoweredDevice => "lowered_device",
-            Self::SubtitlePictures => "subtitle_pictures",
-            Self::SubtitleFormat => "subtitle_format",
-            Self::SubtitlesLeftOut => "subtitles_left_out",
-            Self::CopyUnreachable => "copy_unreachable",
-        }
-    }
 }
 
 /// What the transcoder can do that the decision depends on.
@@ -353,8 +272,9 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     if !range_ok {
         reasons.push(Reason::DynamicRange);
     }
-    if !audio_plays {
-        reasons.push(Reason::AudioCodec);
+    if let Some(audio) = audio.filter(|_| !audio_plays) {
+        let decoded = profile.decodes(&audio.codec);
+        reasons.push(if decoded { Reason::AudioChannels } else { Reason::AudioCodec });
     }
     if !track_ok {
         reasons.push(Reason::AudioTrack);
@@ -1747,7 +1667,7 @@ mod tests {
         assert_eq!(decided(&aac(2), "mkv", &roku(false)).unwrap().method, Method::Direct);
         let converted = |profile: &DeviceProfile| {
             let d = decided(&aac(6), "mkv", profile).unwrap();
-            assert_eq!((d.method, d.reasons.as_slice()), (Method::Audio, &[Reason::AudioCodec][..]));
+            assert_eq!((d.method, d.reasons.as_slice()), (Method::Audio, &[Reason::AudioChannels][..]));
             let stream = d.stream.unwrap();
             assert_eq!(stream.video.map(|v| v.mode), Some(VideoMode::Copy));
             let a = stream.audio.unwrap();
@@ -1783,7 +1703,7 @@ mod tests {
         let eac3 = media(vec![video("h264", 1920, 1080), audio(1, "eac3", 6, "eng")]);
         assert_eq!(decided(&eac3, "mkv", &tv).unwrap().method, Method::Direct);
         tv.audio_passthrough = vec![];
-        assert_eq!(decided(&eac3, "mkv", &tv).unwrap().reasons, [Reason::AudioCodec]);
+        assert_eq!(decided(&eac3, "mkv", &tv).unwrap().reasons, [Reason::AudioChannels]);
         // Players that don't say, or say more, play it as before.
         let mut unsaid = roku(false);
         unsaid.audio_decode_channels.clear();
@@ -1791,7 +1711,10 @@ mod tests {
         let mut more = roku(false);
         more.audio_decode_channels = [("aac".to_owned(), 6)].into();
         assert_eq!(decided(&aac(6), "mkv", &more).unwrap().method, Method::Direct);
-        assert_eq!(decided(&aac(8), "mkv", &more).unwrap().reasons, [Reason::AudioCodec]);
+        assert_eq!(decided(&aac(8), "mkv", &more).unwrap().reasons, [Reason::AudioChannels]);
+        // A codec it doesn't decode at all is the reason, whatever its channels.
+        let dts = media(vec![video("h264", 1920, 1080), audio(1, "dts", 6, "eng")]);
+        assert_eq!(decided(&dts, "mkv", &more).unwrap().reasons, [Reason::AudioCodec]);
     }
 
     /// What 5.1 DTS in Matroska is converted to on `profile`, the video
