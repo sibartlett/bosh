@@ -45305,7 +45305,7 @@
               "string",
               "null"
             ],
-            "description": "As a collection's."
+            "description": "As a collection's: `catalog.playlists.tooManyEntries` when it had no\nroom for all."
           },
           "title": {
             "type": "string"
@@ -45313,6 +45313,7 @@
           "works": {
             "type": "integer",
             "format": "int64",
+            "description": "As a collection's.",
             "minimum": 0
           }
         }
@@ -49696,6 +49697,7 @@
         "required": [
           "item",
           "retried",
+          "still_failed",
           "again"
         ],
         "properties": {
@@ -49731,6 +49733,10 @@
           "retried": {
             "type": "boolean",
             "description": "It's being tried again, or was since. One asked for that was done\nsince, or gone, isn't."
+          },
+          "still_failed": {
+            "type": "boolean",
+            "description": "It still waits on its failure, so trying again tries it: not one done\nsince, or gone, or of a kind that doesn't try items again."
           },
           "title": {
             "type": [

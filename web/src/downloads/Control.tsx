@@ -16,7 +16,7 @@ import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
-import { announce, AskFirst, cx, Icon, Menu, Problem } from "../ui";
+import { announce, AskFirst, cx, Icon, Menu, Problem, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
@@ -234,13 +234,27 @@ function useTargets(devices: AccountDevice[] | undefined, skip: string[] = []) {
   );
 }
 
+/** What's picked in the chooser: null where nothing is, so what's suggested or usual shows. */
+interface Picks {
+  device: string | null;
+  size: Size | null;
+  /** The languages, each copy's own usual ones where it has none of them; "" is off. */
+  audio: string | null;
+  subtitles: string | null;
+  /** The original's copy, once what's picked there needs it (`leaveOriginal`): it makes every size. */
+  stay: string | null;
+}
+const nothingPicked: Picks = { device: null, size: null, audio: null, subtitles: null, stay: null };
+
 /**
  * A control's menu: open or not, and whether the chooser stands in for its
  * list: opened with nothing asked for yet, or Download to another device
  * chosen. It stays while the download it sends comes into the list, for
- * the ask that may follow.
+ * the ask that may follow. What's picked in it is kept until the menu
+ * shuts, so Back to the list loses nothing. `Gone` is what a row's trash
+ * can asks about.
  */
-function useControlMenu() {
+function useControlMenu<Gone>() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const isOpen = useRef(false);
@@ -250,7 +264,7 @@ function useControlMenu() {
   const [choosing, setChoosing] = useState(false);
   // A device being renamed, or downloads being removed, from its row: the menu closes for the dialog.
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
-  const [removing, setRemoving] = useState<Kept[] | null>(null);
+  const [removing, setRemoving] = useState<Gone | null>(null);
   // Focus goes back to the menu's button once the dialog has gone: while it's open, all else is inert.
   const back = useRef(false);
   useEffect(() => {
@@ -259,9 +273,20 @@ function useControlMenu() {
     trigger.current?.focus();
   }, [renaming, removing]);
   const toAnother = useCallback(() => setChoosing(true), []);
+  const [picks, setPicks] = useState(nothingPicked);
+  const pick = (some: Partial<Picks>) => setPicks((now) => ({ ...now, ...some }));
+  // The list is shown again from the chooser: focus goes to what opened it.
+  const [returned, setReturned] = useState(false);
   const shut = () => {
     setOpen(false);
     setChoosing(false);
+    setReturned(false);
+    setPicks(nothingPicked);
+  };
+  /** Closed from inside it: focus goes back to its button, unless it was shut before what it did ended. */
+  const close = () => {
+    if (isOpen.current) trigger.current?.focus();
+    shut();
   };
   return {
     trigger,
@@ -274,9 +299,9 @@ function useControlMenu() {
       setRenaming(device);
     },
     removing,
-    remove: (kept: Kept[]) => {
+    remove: (gone: Gone) => {
       shut();
-      setRemoving(kept);
+      setRemoving(gone);
     },
     /** The dialog shut: focus goes back to the menu's button. */
     dialogDone: () => {
@@ -291,11 +316,16 @@ function useControlMenu() {
       setChoosing(empty);
     },
     toAnother,
-    /** Closed from inside it: focus goes back to its button, unless it was shut before what it did ended. */
-    close: () => {
-      if (isOpen.current) trigger.current?.focus();
-      shut();
+    picks,
+    pick,
+    returned,
+    /** Back in the chooser: to the list, or closed where all it had has gone since. */
+    back: (listed: boolean) => {
+      if (!listed) return close();
+      setChoosing(false);
+      setReturned(true);
     },
+    close,
   };
 }
 
@@ -306,12 +336,17 @@ interface Subject {
   title: string;
   /** The show, for an episode or a season. */
   show?: string;
+  /** An episode's "S5 E1" and "Bad Dates", as its title has them. */
+  episode?: { code: string; name: string };
   season?: number;
   works: string[];
   durationMs: number;
   /** The work whose copies offer the sizes and tracks. */
   detail: string;
 }
+
+/** What its own name is, said alone: "Tenet", "Bad Dates", "Season 5". */
+const nameOf = (subject: Subject) => subject.episode?.name ?? subject.title;
 
 /** An episode's length, in ms; 0 where it isn't known. */
 const msOf = (e: EpisodeInfo | undefined) => e?.duration_ms ?? e?.runtime_ms ?? 0;
@@ -377,6 +412,7 @@ export function EpisodeDownload(props: { show: string; season: number; episode: 
     kind: "episode",
     title: `${props.code} · ${episode.title}`,
     show: props.show,
+    episode: { code: props.code, name: episode.title },
     works: [episode.id],
     durationMs: episode.duration_ms ?? episode.runtime_ms ?? 0,
     detail: episode.id,
@@ -466,26 +502,29 @@ const isLive = (share: SeasonShare) => share.downloads.length > 0;
 /**
  * What a season's control says, this device first, as a title's: its own
  * share ("3 of 6 downloaded"); else one other device's ("3 of 6 on iPad",
- * "On iPad"), or how many; else Download season 5, though some failed.
+ * "On iPad"), or how many; else Download failed, where all asked for did;
+ * else Download season 5.
  */
 export function seasonWords(every: SeasonShare[], count: number, number: number, devices: AccountDevice[] | undefined) {
   const shares = every.filter(isLive);
   // This device's share wherever the server lists it, else the one other device's.
   const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
+  const none = { all: false, failed: false, coming: 0 };
   if (!shares.length)
-    return {
-      text: t("downloads:season.download", { number }),
-      icon: { icon: "download", ring: null },
-      all: false,
-      coming: 0,
-    } as const;
+    return every.length
+      ? ({ ...none, text: t("downloads:state.failed"), icon: { icon: "alert", ring: null }, failed: true } as const)
+      : ({
+          ...none,
+          text: t("downloads:season.download", { number }),
+          icon: { icon: "download", ring: null },
+        } as const);
   if (!first) {
     const on = shares.every((x) => x.done === count);
     return {
+      ...none,
       text: t(on ? "downloads:state.onDevices" : "downloads:state.forDevices", { count: shares.length }),
       icon: { icon: on ? "downloaded" : "device", ring: null },
       all: on,
-      coming: 0,
     } as const;
   }
   const all = first.done === count;
@@ -497,7 +536,7 @@ export function seasonWords(every: SeasonShare[], count: number, number: number,
   const icon: Pick<Words, "icon" | "ring"> = all
     ? { icon: "downloaded", ring: null }
     : { icon: null, ring: { pct: Math.round((first.done / count) * 100), arrow: true } };
-  return { text, icon, all, coming: first.coming };
+  return { ...none, text, icon, all, coming: first.coming };
 }
 
 /** A season's: beside Mark as watched, saying how much of it is here. */
@@ -505,7 +544,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
   const { t } = useTranslation("downloads");
   const access = useAccess();
   const { list, devices, here } = useDownloads(access.shows);
-  const menu = useControlMenu();
+  const menu = useControlMenu<Kept[]>();
   const eps = downloadable(props.episodes);
   if (!access.shows || props.season === 0 || !eps.length) return null;
   const shares = seasonShares(eps, list, here, access.here);
@@ -519,25 +558,25 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
     durationMs: eps.reduce((sum, e) => sum + (e.duration_ms ?? e.runtime_ms ?? 0), 0),
     detail: eps[0]!.id,
   };
+  // Named with its season, which only Download season 5 says itself.
+  const label = shares.length
+    ? `${said.text}${said.coming ? t("season.comingToo", { count: said.coming }) : ""}: ${t("season.name", { number: props.season })}`
+    : said.text;
   return (
     <div className="dl-group">
       <button
         ref={menu.trigger}
         type="button"
-        className={cx("sheet-secondary dl-control dl-season", said.all && "is-on_device")}
+        className={cx("sheet-secondary dl-control dl-season", said.all && "is-on_device", said.failed && "is-failed")}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
-        aria-label={
-          shares.some(isLive)
-            ? `${said.text}${said.coming ? t("season.comingToo", { count: said.coming }) : ""}: ${t("season.name", { number: props.season })}`
-            : said.text
-        }
+        aria-label={label}
         onClick={() => menu.toggle(!shares.length)}
       >
         <DownloadIcon words={said.icon} />
         <span>{said.text}</span>
       </button>
-      <Menu label={said.text} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
+      <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
           (shares.length && !menu.choosing ? (
             <SeasonStatus
@@ -547,6 +586,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               devices={devices}
               here={here}
               onClose={menu.close}
+              returned={menu.returned}
               onAnother={menu.toAnother}
               onRename={menu.rename}
               onRemove={menu.remove}
@@ -556,6 +596,9 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               subject={subject}
               devices={devices}
               here={here}
+              picks={menu.picks}
+              onPick={menu.pick}
+              onBack={() => menu.back(shares.length > 0)}
               skip={shares.map((x) => x.device)}
               failed={goneOf(list, subject.works, here)}
               onShown={menu.toAnother}
@@ -591,7 +634,7 @@ function ControlMenu(props: {
 }) {
   const { t } = useTranslation("downloads");
   const { subject, of } = props;
-  const menu = useControlMenu();
+  const menu = useControlMenu<Seen>();
   const said = controlWords(of, props.devices, props.here.free);
   const w = said?.words ?? null;
   const named = subject.kind === "episode" ? `${subject.show} ${subject.title}` : subject.title;
@@ -625,14 +668,19 @@ function ControlMenu(props: {
               devices={props.devices}
               here={props.here}
               onClose={menu.close}
+              returned={menu.returned}
               onAnother={menu.toAnother}
               onRename={menu.rename}
+              onRemove={menu.remove}
             />
           ) : (
             <Chooser
               subject={subject}
               devices={props.devices}
               here={props.here}
+              picks={menu.picks}
+              onPick={menu.pick}
+              onBack={() => menu.back(of.length > 0)}
               skip={of.map((s) => s.download.device)}
               onShown={menu.toAnother}
               onClose={menu.close}
@@ -640,16 +688,19 @@ function ControlMenu(props: {
           ))}
       </Menu>
       {menu.renaming && <RenameDevice device={menu.renaming} devices={props.devices} onDone={menu.dialogDone} />}
+      {menu.removing && (
+        <RemoveFromAsk subject={subject} seen={menu.removing} devices={props.devices} onDone={menu.dialogDone} />
+      )}
     </>
   );
 }
 
 /** Download to another device: a secondary button under a rule, apart from the devices' rows, opening the chooser. */
-function Another({ onClick }: { onClick: () => void }) {
+function Another({ onClick, button }: { onClick: () => void; button: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation("downloads");
   return (
     <div className="dl-another">
-      <button type="button" className="dl-later" onClick={onClick}>
+      <button ref={button} type="button" className="dl-later" onClick={onClick}>
         <Icon name="download" />
         {t("another")}
       </button>
@@ -657,10 +708,11 @@ function Another({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** The top of a menu: its heading, and on phones the way out. */
+/** The top of a menu: Back where it was opened from the menu's list, its heading, and on phones the way out. */
 function MenuTop({
   id,
   children,
+  back,
   onClose,
   done,
   first,
@@ -668,6 +720,7 @@ function MenuTop({
 }: {
   id: string;
   children: ReactNode;
+  back?: { go: () => void; disabled: boolean } | null;
   onClose?: () => void;
   done?: boolean;
   /** Focus starts on the heading, not on a row's trash can a second press would act on. */
@@ -677,7 +730,19 @@ function MenuTop({
   const { t } = useTranslation("downloads");
   return (
     <div className="menu-top">
-      <h2 id={id} ref={heading} {...(first && { tabIndex: -1, "data-autofocus": true })}>
+      {back && (
+        <button
+          type="button"
+          className="dl-x dl-back"
+          aria-label={t("back")}
+          title={t("back")}
+          disabled={back.disabled}
+          onClick={back.go}
+        >
+          <Icon name="left" />
+        </button>
+      )}
+      <h2 id={id} ref={heading} {...((first || back) && { tabIndex: -1 })} {...(first && { "data-autofocus": true })}>
         {children}
       </h2>
       {onClose && (
@@ -716,6 +781,9 @@ const trackName = (language: string | null | undefined, title: string | null | u
 /** The usual subtitles, in the menu, where they have no language of the copy's to be picked by. */
 const USUAL = "usual";
 
+/** What Escape does while a choice is being sent. */
+const wait = () => {};
+
 /** Choosing a download: the size, who it's for, audio and subtitles, then Download. */
 function Chooser(props: {
   subject: Subject;
@@ -725,6 +793,11 @@ function Chooser(props: {
   skip?: string[];
   /** The profile's failed downloads of a season's episodes, and those cleared here by the browser, on any device: those on the one chosen go once it's asked for again. */
   failed?: Download[];
+  /** What's picked, kept by the menu while its list is shown. */
+  picks: Picks;
+  onPick: (some: Partial<Picks>) => void;
+  /** Back to the menu's list, where it was opened from it. */
+  onBack: () => void;
   /** Shown: the menu keeps it, as what it sends comes into the list (for the ask that may follow). */
   onShown?: () => void;
   onClose: () => void;
@@ -750,11 +823,17 @@ function Chooser(props: {
   const form = useRef<HTMLFormElement>(null);
   const [fromList] = useState(() => (props.skip ?? []).length > 0);
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
+  // The title has it until then, as the list's does, not Back, which a second press would act on.
   const loaded = !detail.isPending;
+  const top = useRef<HTMLHeadingElement>(null);
+  const some = targets.length > 0;
   useEffect(() => {
-    if (fromList && loaded) form.current?.querySelector<HTMLElement>("input:checked")?.focus();
-  }, [fromList, loaded]);
-  const [pickedDevice, setDevice] = useState<string | null>(null);
+    const now = document.activeElement;
+    if (!fromList || (now !== document.body && now !== top.current)) return;
+    ((loaded && form.current?.querySelector<HTMLElement>("input:checked")) || top.current)?.focus();
+  }, [fromList, loaded, some]);
+  const { device: pickedDevice, size: pickedSize, audio: pickedAudio, subtitles: pickedSubs, stay } = props.picks;
+  const pick = props.onPick;
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
   const mainName = useMainName();
@@ -766,9 +845,8 @@ function Chooser(props: {
   const sizes: { size: Size; copy?: string; kbps: number }[] = detail.data?.downloads.length
     ? detail.data.downloads
     : sizesFor(first?.width, first?.height).map((size) => ({ size, copy: first?.id, kbps: rungKbps(size) }));
-  // The original's copy, once what's picked there needs it (`leaveOriginal`): it makes every size, and is named in the
-  // ask. Kept to from then on, so the languages listed stay whichever is picked next.
-  const [stay, setStay] = useState<string | null>(null);
+  // The original's copy, once what's picked there needs it, is named in the ask. Kept to from then on, so the
+  // languages listed stay whichever is picked next.
   const stayed = copies.find((c) => c.id === stay) ?? null;
   const copyFor = (size: Size) =>
     stayed ?? copies.find((c) => c.id === sizes.find((x) => x.size === size)?.copy) ?? null;
@@ -786,10 +864,6 @@ function Chooser(props: {
     durationMs: subject.durationMs,
     name: otherName,
   });
-  const [pickedSize, setPicked] = useState<Size | null>(null);
-  // The languages picked: each copy's own usual ones where it has none of them.
-  const [pickedAudio, setAudio] = useState<string | null>(null);
-  const [pickedSubs, setSubs] = useState<string | null>(null);
   const subsOn = (copy: CopyInfo | null) => pickedSubs && spokenAs(pickedSubs, copy?.download_subtitles ?? []);
   const audioOn = (copy: CopyInfo | null) => pickedAudio && spokenAs(pickedAudio, copy?.audio_tracks ?? []);
   // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
@@ -842,14 +916,11 @@ function Chooser(props: {
       return !language || spokenAs(language, copy?.download_subtitles ?? []) !== null;
     };
     const both = (size: Size) => speaks(size) && shows(size);
-    if (rungs.every(both)) setPicked(null);
+    if (rungs.every(both)) pick({ size: null });
     else if (subject.works.length > 1) {
       const nearest = [suggested, ...rungs];
-      setPicked(nearest.find(both) ?? nearest.find(speaks) ?? nearest.find(shows) ?? null);
-    } else {
-      setStay(best.id);
-      setPicked(null);
-    }
+      pick({ size: nearest.find(both) ?? nearest.find(speaks) ?? nearest.find(shows) ?? null });
+    } else pick({ stay: best.id, size: null });
   };
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -894,7 +965,7 @@ function Chooser(props: {
         subject.kind === "season"
           ? t("queued.episodes", { count, device: whom })
           : t("queued.one", {
-              title: subject.kind === "episode" ? subject.title.split(" · ").pop() : subject.title,
+              title: nameOf(subject),
               device: whom,
             });
       // The first download to this device asks, here, whether to be told when downloads are ready.
@@ -933,6 +1004,9 @@ function Chooser(props: {
       setBusy(false);
     }
   };
+
+  // While it's sent, Escape waits as Back does: what comes of it is said here.
+  useStepBack(busy ? wait : fromList && asking === null ? props.onBack : null);
 
   if (asking)
     return (
@@ -973,7 +1047,13 @@ function Chooser(props: {
         : t("menu.episode");
   const head = (
     <>
-      <MenuTop id={heading} onClose={props.onClose} done={!targets.length}>
+      <MenuTop
+        id={heading}
+        heading={top}
+        back={fromList ? { go: props.onBack, disabled: busy } : null}
+        onClose={props.onClose}
+        done={!targets.length}
+      >
         {title}
       </MenuTop>
       {subject.kind !== "film" && (
@@ -1033,12 +1113,10 @@ function Chooser(props: {
                 name="dl-size"
                 value={size}
                 checked={chosen === size}
-                onChange={() => {
-                  setPicked(size);
-                  // Picks this size's copy hadn't are gone, as shown, rather than back with another size.
-                  if (audio === null) setAudio(null);
-                  if (subs === null) setSubs(null);
-                }}
+                // Picks this size's copy hadn't are gone, as shown, rather than back with another size.
+                onChange={() =>
+                  pick({ size, ...(audio === null && { audio: null }), ...(subs === null && { subtitles: null }) })
+                }
               />
               <span className="dl-opt-mark">
                 <Icon name="check" />
@@ -1069,7 +1147,7 @@ function Chooser(props: {
             t("for"),
             device,
             targets.map((d) => ({ value: d.id, label: d.name })),
-            setDevice,
+            (device) => pick({ device }),
           )
         )}
         {why && (
@@ -1103,7 +1181,7 @@ function Chooser(props: {
               ? audios.map((a) => ({ value: a.language!, label: trackName(a.language, a.title) }))
               : [{ value: "", label: t("usualAudio") }],
             (language) => {
-              setAudio(language);
+              pick({ audio: language });
               leaveOriginal(subs, language);
             },
           )}
@@ -1120,7 +1198,7 @@ function Chooser(props: {
               ...(usualSubs && !usualNamed ? [{ value: USUAL, label: usualName! }] : []),
             ],
             (value) => {
-              setSubs(value === USUAL ? null : value);
+              pick({ subtitles: value === USUAL ? null : value });
               leaveOriginal(value, audio);
             },
           )}
@@ -1220,6 +1298,8 @@ function StatusFrame(props: {
   taken: string[];
   devices: AccountDevice[] | undefined;
   onClose: () => void;
+  /** Shown again by Back in the chooser: focus goes to what opened it. */
+  returned: boolean;
   onAnother: () => void;
   onRename: (device: AccountDevice) => void;
   /** The rows, told which devices it could be asked for again on now, and Rename where the profile may. */
@@ -1230,13 +1310,18 @@ function StatusFrame(props: {
   const onRename = useRenaming(props.onRename);
   // A row's button goes with what it was for: some of a season asked for again, say.
   const { heading: top, ...focus } = useHeadingFocus();
+  const another = useRef<HTMLButtonElement>(null);
+  const { returned } = props;
+  useEffect(() => {
+    if (returned) (another.current ?? top.current)?.focus();
+  }, [returned, top]);
   return (
     <div role="group" aria-labelledby={heading} {...focus}>
       <MenuTop id={heading} heading={top} onClose={props.onClose} done first>
         {menuTitle(props.title, props.live, props.devices)}
       </MenuTop>
       {props.children({ askable: (device) => targets.some((x) => x.id === device), onRename })}
-      {targets.some((x) => !props.taken.includes(x.id)) && <Another onClick={props.onAnother} />}
+      {targets.some((x) => !props.taken.includes(x.id)) && <Another button={another} onClick={props.onAnother} />}
       <SeeAll onClose={props.onClose} />
     </div>
   );
@@ -1249,8 +1334,11 @@ function Status(props: {
   devices: AccountDevice[] | undefined;
   here: Here;
   onClose: () => void;
+  returned: boolean;
   onAnother: () => void;
   onRename: (device: AccountDevice) => void;
+  /** Asks before another device's copy goes, the menu closing for it. */
+  onRemove: (seen: Seen) => void;
 }) {
   const { subject } = props;
   return (
@@ -1273,10 +1361,21 @@ function Status(props: {
             askable={row.askable(s.download.device)}
             onClose={props.onClose}
             onRename={row.onRename}
+            onRemove={props.onRemove}
           />
         ))
       }
     </StatusFrame>
+  );
+}
+
+/** What went wrong, in a failed download's line, behind the alert icon. */
+export function Went({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <Icon name="alert" className="dl-went" />
+      {children}
+    </>
   );
 }
 
@@ -1290,7 +1389,7 @@ function Row(props: {
   device: string;
   mine: boolean;
   devices: AccountDevice[] | undefined;
-  /** The state, for its look: a failed one's line in `danger`. */
+  /** The state, for its look: a failed one's line in `danger`, behind the alert icon. */
   state?: string;
   line: ReactNode;
   bar?: ReactNode;
@@ -1318,7 +1417,7 @@ function Row(props: {
           <h3 id={named} className="dl-where-name">
             {props.mine ? t("entry.here") : (d?.name ?? t("entry.another"))}
           </h3>
-          <p className="dl-where-line">{props.line}</p>
+          <p className="dl-where-line">{props.state === "failed" ? <Went>{props.line}</Went> : props.line}</p>
           {twin && (
             <p className="dl-where-twin">
               <span id={told}>{twin}</span>
@@ -1433,14 +1532,15 @@ function Entry(props: {
   askable: boolean;
   onClose: () => void;
   onRename?: (device: AccountDevice) => void;
+  onRemove: (seen: Seen) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { seen: s } = props;
   const d = s.download;
   const w = wordsOf(s, props.devices, props.here.free);
   const { problem, busy, act } = useAct(props.onClose);
-  const cancel = () => cancelDownload(d);
-  const title = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
+  const cancel = () => endDownload(d);
+  const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   // This device's state in full; another's as Other devices says it, with its quality while it's on its way.
@@ -1457,12 +1557,9 @@ function Entry(props: {
         label={t("end.removeFrom", { title, device })}
         busy={busy}
         onClick={() =>
-          void act(
-            s.mine && s.kept ? () => removeHere(s.kept!, true) : cancel,
-            s.mine
-              ? t("said.removed", { title })
-              : t("said.removedFrom", { title, device: shortName(d.device, props.devices) }),
-          )
+          s.mine
+            ? void act(s.kept ? () => removeHere(s.kept!, true) : cancel, t("said.removed", { title }))
+            : props.onRemove(s)
         }
       />,
     );
@@ -1520,6 +1617,7 @@ function SeasonStatus(props: {
   devices: AccountDevice[] | undefined;
   here: Here;
   onClose: () => void;
+  returned: boolean;
   onAnother: () => void;
   onRename: (device: AccountDevice) => void;
   /** Asks before this device's kept ones go, the menu closing for it. */
@@ -1547,6 +1645,12 @@ function SeasonStatus(props: {
     </StatusFrame>
   );
 }
+
+/** Ends a download, one gone already (cleared or removed in another tab) as well. */
+const endDownload = (d: Download) =>
+  cancelDownload(d).catch((error: unknown) => {
+    if (!(error instanceof Failure && error.status === 404)) throw error;
+  });
 
 /** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
@@ -1630,11 +1734,6 @@ function SeasonEntry(props: {
   const each = useMutation({ mutationKey, networkMode: "always", mutationFn: eachFailed });
   const underWay = useIsMutating({ mutationKey }) > 0;
   const busy = acting || underWay;
-  // One gone already, cleared in another tab, is cleared.
-  const clear = (d: Download) =>
-    cancelDownload(d).catch((error: unknown) => {
-      if (!(error instanceof Failure && error.status === 404)) throw error;
-    });
   const named = {
     title: subject.title,
     device: share.mine ? t("menu.thisDevice") : longName(share.device, props.devices),
@@ -1681,7 +1780,7 @@ function SeasonEntry(props: {
               askable={props.askable}
               busy={busy}
               onAgain={() => void act(() => each.mutateAsync(askAgain), t("said.again", { title: subject.title }))}
-              onClear={() => void act(() => each.mutateAsync(clear), t("said.cleared", { title: subject.title }))}
+              onClear={() => void act(() => each.mutateAsync(endDownload), t("said.cleared", { title: subject.title }))}
             />
           ) : (
             canRemove && (
@@ -1720,6 +1819,45 @@ function SeasonEntry(props: {
         onRename={props.onRename}
       />
     </>
+  );
+}
+
+/**
+ * Removing a title's copy from another device asks first: its file goes
+ * once Bosh opens there, and nothing here brings it back.
+ */
+function RemoveFromAsk(props: {
+  subject: Subject;
+  seen: Seen;
+  devices: AccountDevice[] | undefined;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation("downloads");
+  const { subject, devices } = props;
+  const d = props.seen.download;
+  const { problem, busy, act } = useAct(props.onDone);
+  return (
+    <AskFirst
+      title={t("remove.titleFrom", {
+        what: subject.episode ? `${subject.show} ${subject.episode.code}` : subject.title,
+        device: longName(d.device, devices),
+      })}
+      confirm={t("remove.it")}
+      kind="danger-fill"
+      busy={busy ? t("remove.removing") : false}
+      error={problem}
+      onCancel={props.onDone}
+      onConfirm={() =>
+        void act(
+          () => endDownload(d),
+          t("said.removedFrom", { title: nameOf(subject), device: shortName(d.device, devices) }),
+        )
+      }
+    >
+      <p>
+        {t("remove.goesFrom", { device: plainName(d.device, devices) })} {t("remove.again", { count: 1 })}
+      </p>
+    </AskFirst>
   );
 }
 

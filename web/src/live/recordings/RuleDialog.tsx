@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { asError } from "../../settings/common";
 import { librariesQuery } from "../../shell";
-import { DiscardQuestion, Icon, Problem, showModal, Spinner, useBackOut, useModal } from "../../ui";
+import { BareButton, DiscardQuestion, Icon, Problem, showModal, Spinner, useBackOut, useModal } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -249,15 +249,14 @@ export function RuleDialog(props: {
       <form className="lv-rule" onSubmit={submit} noValidate>
         <div className="lv-rule-head">
           <h2 id={`${id}-title`}>{isNew ? t("rule.titleNew") : t("rule.title")}</h2>
-          <button
-            type="button"
+          <BareButton
             className="lv-dlg-x on-paper"
             aria-label={t("program.close")}
             disabled={busy}
             onClick={out.backOut}
           >
             <Icon name="close" className="lv-icon" />
-          </button>
+          </BareButton>
         </div>
         <p className="lv-rule-what">
           {isNew && (
@@ -414,25 +413,25 @@ export function RuleDialog(props: {
         <div className="lv-rule-foot">
           {!isNew &&
             (stopping ? (
-              <button
-                type="button"
+              <BareButton
                 className="lv-btn danger lv-rule-stop"
                 disabled={stop.isPending}
                 onClick={() => stop.mutate()}
               >
                 {stop.isPending ? <Spinner /> : null}
                 {t("rule.stopYes")}
-              </button>
+              </BareButton>
             ) : (
-              <button type="button" className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
+              // The same button to React, which keeps focus as it asks.
+              <BareButton className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
                 {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
-              </button>
+              </BareButton>
             ))}
           <span className="lv-grow" />
-          <button type="button" className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
+          <BareButton className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
-          </button>
-          <button
+          </BareButton>
+          <BareButton
             type="submit"
             className="lv-btn primary"
             disabled={!library || save.isPending}
@@ -440,7 +439,7 @@ export function RuleDialog(props: {
           >
             {save.isPending ? <Spinner /> : null}
             {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
-          </button>
+          </BareButton>
         </div>
       </form>
       <DiscardQuestion open={out.asking} onKeep={out.keep} onDiscard={out.discard} />

@@ -41,6 +41,10 @@
 //   ?dl=season-failed
 //                   two of Slow Horses season 5 failed on the iPad (the
 //                   iPhone on an iPad), with nothing else of it there
+//   ?dl=refused     Tenet failed here and on another device, each one's Try
+//                   again refused by the server: why shows in the
+//                   failure's place on Downloads, and under the row in the
+//                   menu once pressed
 //   ?subs=unknown   the usual subtitles are pictures with no language named
 (() => {
   const esc = escapeText;
@@ -69,6 +73,7 @@
     clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7.5V12l3 2",
     alert: "M12 3.8L2.8 19.5h18.4z M12 9.8v4.6M12 17v.1",
     again: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
+    back: "M14.5 6l-6 6 6 6",
     phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2",
     // On a device: the phone with a check, never the plain check Watched uses.
     kept: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
@@ -305,6 +310,8 @@
       .seasons.find((s) => s.number === season)
       .episodes.find((e) => e[0] === n);
   const TENET = "film-1538251548";
+  // The server's answer to a Try again it refuses.
+  const TOO_MANY = "You have as many downloads waiting as you may. Remove one, or wait for one to reach its device.";
   const tenetState = {
     queued: { state: "queued" },
     converting: { state: "converting", pct: 42, left: "about 12 min" },
@@ -370,6 +377,15 @@
         { device: "ipad" },
       );
     }
+    if (dlParam === "refused")
+      ["here", "ipad"].forEach((device) =>
+        add(
+          TENET,
+          "1080p",
+          { state: "failed", reason: "The server couldn’t convert it.", refused: TOO_MANY },
+          { device },
+        ),
+      );
     if (dlParam === "away")
       add(TENET, "1080p", { state: "on_device" }, { device: here() === "mac" ? "iphone" : "mac" });
     add("show-slow-horses/5/1", "720p", { state: "on_device" });
@@ -426,7 +442,7 @@
         add(
           `show-slow-horses/5/${n}`,
           "720p",
-          { state: "failed", reason: "It couldn’t be converted." },
+          { state: "failed", reason: "The server couldn’t convert it." },
           { device: here() === "ipad" ? "iphone" : "ipad" },
         ),
       );
@@ -636,8 +652,12 @@
     const keys = eps.map((e) => `${showObj.id}/${number}/${e[0]}`);
     if (!keys.length) return "";
     const key = `${showObj.id}/${number}`;
-    const all_ = shares(key).filter((x) => !x.failed);
+    const every = shares(key);
+    const all_ = every.filter((x) => !x.failed);
     const name = `season ${number}`;
+    // All asked for failed: said as a title's is.
+    if (every.length && !all_.length)
+      return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>Download failed</span></button>`;
     if (!all_.length)
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download ${name}">${ic("download")}<span>Download ${name}</span></button>`;
     // This device's share where it has one; else one other device's, or how many.
@@ -773,8 +793,12 @@
   function chooser(key) {
     const s = subject(key);
     const list = targets();
+    // Opened from the menu's list, Back returns to it, and so does Escape.
+    const back = skipping.length
+      ? `<button type="button" class="dl-x dl-back" data-dl-back aria-label="Back" title="Back">${ic("back")}</button>`
+      : "";
     // With nowhere to send it, there's nothing to cancel.
-    const head = `<div class="menu-top"><h2 id="dl-menu-title">Download ${s.kind === "film" ? esc(s.title) : s.kind === "season" ? `season ${s.season}` : "episode"}</h2><button type="button" class="menu-done" data-dl-close>${list.length ? "Cancel" : "Done"}</button></div>
+    const head = `<div class="menu-top">${back}<h2 id="dl-menu-title">Download ${s.kind === "film" ? esc(s.title) : s.kind === "season" ? `season ${s.season}` : "episode"}</h2><button type="button" class="menu-done" data-dl-close>${list.length ? "Cancel" : "Done"}</button></div>
       ${s.kind !== "film" ? `<p class="dl-subject">${esc(s.show)}${s.kind === "episode" ? ` · ${esc(s.title)}` : ""}</p>` : ""}
       ${refusal ? `<p class="dl-refused">${ic("alert")}<span>${refusal}</span></p>` : ""}`;
     // Nowhere this profile may download from here: why, and where it can.
@@ -855,8 +879,10 @@
     const note = twin
       ? `<p class="dl-where-twin"><span id="${id}-t">${esc(twin[0].toUpperCase() + twin.slice(1))}</span>${rename}</p>`
       : "";
-    return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
+    return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${state === "failed" ? went(line) : line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
   };
+  // What went wrong, in a failed one's line, behind the alert icon.
+  const went = (line) => `${ic("alert", "dl-icon dl-went")}${line}`;
   // One download in a title's menu: its device's row, where it is, and what can be done.
   function entry(d) {
     const w = words(d);
@@ -886,7 +912,13 @@
           : d.state === "failed"
             ? esc(elsewhereWords(d))
             : `${esc(elsewhereWords(d))} · ${d.quality}`;
-    return whereRow(target(d), mine, { state: d.state, line, bar, end: end.join("") });
+    return whereRow(target(d), mine, {
+      state: d.state,
+      line,
+      bar,
+      end: end.join(""),
+      under: d.tried ? `<p class="dl-refused">${ic("alert")}<span>${d.refused}</span></p>` : "",
+    });
   }
   // A title's menu once it has downloads: a row for each, this device's first, then Download to another device.
   function status(key, label) {
@@ -951,6 +983,11 @@
     return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
   }
+  // The menu's list, for the control that opened it.
+  const listOf = (key) =>
+    key.split("/").length === 2
+      ? seasonStatus(key)
+      : status(key, trigger.getAttribute("aria-label").replace(/^(.*?): /, ""));
   function openMenu(btn, mode) {
     const key = btn.dataset.dlOpen;
     trigger = btn;
@@ -959,11 +996,10 @@
     const parts = key.split("/");
     const isSeason = parts.length === 2;
     const any = isSeason ? shares(key).length : entries(key).length;
-    const label = btn.getAttribute("aria-label").replace(/^(.*?): /, "");
     choice = null;
     refusal = "";
     skipping = [];
-    m.innerHTML = mode === "choose" || !any ? chooser(key) : isSeason ? seasonStatus(key) : status(key, label);
+    m.innerHTML = mode === "choose" || !any ? chooser(key) : listOf(key);
     m.dataset.key = key;
     m.showPopover();
     place();
@@ -976,6 +1012,27 @@
       m.querySelector("[data-dl-close]")
     )?.focus();
   }
+  // From the chooser back to the menu's list, focus on what opened it.
+  function backToList() {
+    const m = menu();
+    const key = m.dataset.key;
+    skipping = [];
+    refusal = "";
+    m.innerHTML = listOf(key);
+    place();
+    m.querySelector("[data-dl-another]")?.focus();
+  }
+  // Escape, and a TV's Back, go back a step first, before they'd close the menu.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !document.querySelector("#dl-menu:popover-open [data-dl-back]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      backToList();
+    },
+    true,
+  );
   document.addEventListener("click", (e) => {
     const open = e.target.closest("[data-dl-open]");
     if (open) {
@@ -990,6 +1047,12 @@
     if (remove) {
       const d = byId(remove.dataset.dlRemove);
       const key = d.key;
+      // Another device's, from a title's menu: asked first, as its file goes there.
+      if (remove.closest("#dl-menu") && d.state === "on_device" && !forHere(d)) {
+        menu().hidePopover();
+        askRemoveFrom(d);
+        return;
+      }
       // Offline, a removed download can't come back until Bosh is reachable: ask first.
       if (offline && d.state === "on_device") {
         askRemove(key);
@@ -1026,6 +1089,18 @@
     if (again) {
       const d = byId(again.dataset.dlAgain);
       if (!askable(d)) return;
+      if (dlParam === "refused") {
+        // Refused: it stays as it was, and why is said, and shows: in its row on Downloads, under it in the menu.
+        say(TOO_MANY);
+        const m = again.closest("#dl-menu");
+        if (!m) return;
+        d.refused = TOO_MANY;
+        d.tried = true;
+        m.innerHTML = listOf(d.key);
+        place();
+        m.querySelector(`[data-dl-again="${d.id}"]`).focus();
+        return;
+      }
       Object.assign(d, { state: "queued", pct: null, reason: null });
       menu().hidePopover();
       redraw(`${fullName(d)} is queued again.`, d.key);
@@ -1045,11 +1120,16 @@
       redraw(`${subject(key).title} ${retry ? "is queued again" : "cleared"}.`, key);
       return;
     }
+    if (e.target.closest("[data-dl-back]")) {
+      backToList();
+      return;
+    }
     const anotherRow = e.target.closest("[data-dl-another]");
     if (anotherRow) {
       const m = menu();
       const key = m.dataset.key;
-      // The usual chooser, in the menu's place, without the devices it's on or coming to.
+      // The usual chooser, in the menu's place, without the devices it's on or coming to. What was picked before Back
+      // is still picked.
       skipping = key.split("/").length === 2 ? shares(key).map((x) => x.device) : entries(key).map(target);
       m.innerHTML = chooser(key);
       place();
@@ -1187,6 +1267,21 @@
       false,
     );
   }
+  // Another device's copy, from a title's menu.
+  function askRemoveFrom(d) {
+    window.boshAdmin.openDialog(
+      `<h2 id="adm-dialog-title">Remove ${esc(fullName(d))} from ${esc(longName(target(d)))}?</h2><div class="dialog-lede"><p>The file on ${esc(plainOf(target(d)))} goes the next time Bosh opens there. It can be downloaded again while Bosh is reachable.</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-confirm-from="${d.id}">Remove</button></div>`,
+      false,
+    );
+  }
+  document.addEventListener("click", (e) => {
+    const from = e.target.closest("[data-dl-confirm-from]");
+    if (!from) return;
+    const d = byId(from.dataset.dlConfirmFrom);
+    downloads.splice(downloads.indexOf(d), 1);
+    from.closest("dialog").close();
+    setTimeout(() => redraw(`${fullName(d)} goes from ${shortName(target(d))} the next time Bosh opens there.`, d.key));
+  });
   document.addEventListener("click", (e) => {
     const yes = e.target.closest("[data-dl-confirm]");
     if (!yes) return;
@@ -1243,6 +1338,12 @@
   // "Remove Heat from this device", "Cancel Heat for iPad".
   const removeButton = (d, label, where = "") =>
     `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label} ${esc(whoseName(d))}${esc(where)}" title="${label}">${ic(d.state === "on_device" ? "trash" : "close")}</button>`;
+
+  // A failed one's Try again: the profile's own, where it could be asked for now.
+  const againButton = (d, where = "") =>
+    offline || !own(d) || !askable(d)
+      ? ""
+      : `<button type="button" class="btn secondary small" data-dl-again="${d.id}"${where ? ` aria-label="Try again: ${esc(fullName(d))}${esc(where)}"` : ""}>Try again</button>`;
 
   /* ---------- Installing, and where this device can't keep downloads ---------- */
   // The app icon, as it will sit on the Home Screen or in the Dock.
@@ -1449,10 +1550,10 @@
                 })
               : row(d, {
                   withShow: true,
-                  state: esc(elsewhereWords(d)),
+                  state: d.state === "failed" ? went(esc(d.refused || d.reason)) : esc(elsewhereWords(d)),
                   end:
                     d.state === "failed"
-                      ? removeButton(d, "Clear")
+                      ? againButton(d, ` for ${longName(g.id)}`) + removeButton(d, "Clear")
                       : removeButton(d, under ? "Cancel" : "Remove", where(d)),
                 });
           })
@@ -1717,11 +1818,9 @@
                   withShow: true,
                   // Asking again is the profile's own: another's can only be cleared.
                   opens: !offline && own(d),
-                  state: esc(d.reason),
-                  end:
-                    offline || !own(d) || !askable(d)
-                      ? removeButton(d, "Clear")
-                      : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">Try again</button>${removeButton(d, "Clear")}`,
+                  // Why it failed; or, its Try again refused, why that was.
+                  state: went(esc(d.refused || d.reason)),
+                  end: againButton(d) + removeButton(d, "Clear"),
                 }),
               )
               .join("")}</ul>`
@@ -1884,6 +1983,8 @@
       link("?dl=unkept#downloads", "Downloads: browser may remove them"),
       link("?dl=empty#downloads", "Downloads: none yet"),
       link("?dl=cleared#downloads", "Downloads: one cleared before iPad came for it"),
+      link("?dl=refused#downloads", "Downloads: Try again refused"),
+      link("?dl=refused#downloads/other", "Downloads: Try again refused, other devices"),
       link("?install=prompt#downloads", "Not installed: Chrome or Edge (a tip)"),
       link("?install=android#downloads", "Not installed: Android (a tip, at phone width)"),
       link("?install=mac-safari#downloads", "Not installed: Safari on a Mac (a tip)"),

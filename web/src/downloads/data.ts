@@ -389,8 +389,8 @@ export function whereElse(
 }
 
 /** Why a download failed, in a sentence, from the server's reason. */
-export function whyFailed(error: string | null | undefined): string {
-  switch (error) {
+export function whyFailed(d: Pick<Download, "error" | "collected">): string {
+  switch (d.error) {
     case "conversion":
       return t("downloads:failed.conversion");
     case "gave_up":
@@ -402,7 +402,8 @@ export function whyFailed(error: string | null | undefined): string {
     case "not_allowed":
       return t("downloads:failed.notAllowed");
     case "device":
-      return t("downloads:failed.device");
+      // Its device says no more than that, but only of a file it had and can't find, or of one that never came whole.
+      return t(d.collected != null ? "downloads:failed.lost" : "downloads:failed.damaged");
     default:
       return t("downloads:failed.other");
   }

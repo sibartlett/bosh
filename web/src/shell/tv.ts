@@ -614,7 +614,7 @@ function onKey(e: KeyboardEvent) {
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
   const escape = () =>
     (here ?? document.body).dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", { key: "Escape", repeat: e.repeat, bubbles: true, cancelable: true }),
     );
   const player = openPlayer();
   if (player && !here?.closest(".tv-select")) {

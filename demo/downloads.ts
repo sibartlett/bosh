@@ -123,7 +123,7 @@ export function createDownloads(
     made(ids.owner, "coffee-run", IPHONE, "on_device", { collected: startedAt - 30 * hour }),
     made(ids.owner, "llama-drama", IPHONE, "collecting", { fetched_bytes: 72_000_000, bytes: 205_000_000 }),
     made(ids.owner, "sprite-fright", IPHONE, "ready", { ready: startedAt - 3 * hour }),
-    made(ids.owner, "sintel", IPAD, "converting", { progress: 0.42, size: "1080p" }),
+    made(ids.owner, "sintel", IPAD, "converting", { progress: 0.42, left_ms: 5_800, size: "1080p" }),
     made(ids.owner, "tears-of-steel", IPAD, "queued", { size: "1080p" }),
     made(ids.owner, "charge", IPAD, "failed", { error: "gave_up" }),
     made(ids.owner, "spring", OLD_IPHONE, "waiting"),
@@ -152,9 +152,11 @@ export function createDownloads(
       if (elapsed < READY) {
         d.state = "converting";
         d.progress = (elapsed - CONVERTS) / (READY - CONVERTS);
+        d.left_ms = READY - elapsed;
         continue;
       }
       d.progress = null;
+      d.left_ms = null;
       d.ready = start + READY;
       d.bytes ??= 180_000_000;
       if (elapsed < COLLECTS) d.state = "ready";
@@ -372,7 +374,7 @@ export function createDownloads(
               ready: h.download.ready ? new Date(h.download.ready).toISOString() : null,
               bytes: h.download.bytes ?? null,
               progress: h.download.progress ?? null,
-              left_ms: null,
+              left_ms: h.download.left_ms ?? null,
               picture: work?.backdrop ?? work?.poster ?? null,
               fetched_bytes: h.download.fetched_bytes ?? null,
               profile: { id: h.profile, name: profile?.name ?? "", picture: profile?.picture ?? null },

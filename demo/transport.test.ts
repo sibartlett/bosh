@@ -1478,7 +1478,10 @@ test("a sample device collects a download while a cancelled one leaves Activity"
       [20000, "collecting"],
     ] as const) {
       setSystemTime(new Date(start + ms));
-      expect((await item(first.id)).state).toBe(state);
+      const shown = await item(first.id);
+      expect(shown.state).toBe(state);
+      // How long its conversion has left, only while it converts.
+      expect(shown.left_ms).toBe(state === "converting" ? 7000 : null);
     }
     setSystemTime(new Date(start + 27000));
     expect(await item(first.id)).toBeUndefined();

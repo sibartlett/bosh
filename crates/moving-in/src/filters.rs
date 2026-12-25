@@ -496,7 +496,7 @@ fn condition(
                             return Err(not_kept(
                                 part,
                                 "tag_unknown",
-                                format!("The collection “{name}” Plex's filter names isn't here"),
+                                format!("The collection “{name}” Plex's filter names isn't here, or is a smart one"),
                             ));
                         }
                     }

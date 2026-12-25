@@ -1093,6 +1093,21 @@ listed, so its works follow the library:
   ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles out. A
   rule names no region. Subtitle languages count the subtitle files beside a
   video as well as the tracks in it.
+- **What a title's files are** (resolution, HDR, edition, duration, audio
+  and subtitle languages) is read from the copies in the collection's own
+  library: a 4K copy in another library doesn't make a film 4K in this one.
+  A playlist has no library of its own, so it reads the copies in every
+  library the profile sees. Only copies the profile sees count, either way,
+  and a show's are its episodes' (but for edition and duration, which are a
+  title's own). A title with no files there is in neither
+  answer: "is not 4K", "HDR is no" and "audio language is not French" leave
+  it out as "is" does, as there's nothing to judge. Duration falls back to
+  TMDB's for a title with no files, or a show. Sorting by duration goes by
+  the longest copy the profile sees in any library.
+- **Released in the last…** counts titles that are out: a release date up to
+  and including today. "Isn't in the last…" counts those that came out before
+  then. A title still to come, or with no date, is in neither. One whose year
+  alone is known counts as released on January 1 of it.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a
@@ -1123,6 +1138,15 @@ listed, so its works follow the library:
   collection whose rule finds more than 1,000 titles is refused; a
   playlist keeps the first 5,000. One whose rule this version can't read
   is refused, as it would be left with nothing.
+- **A list a smart one is made from** stays a list. A *collection*
+  condition reads only collections chosen by hand, so making one smart would
+  leave every smart collection and playlist that names it empty. It's
+  refused, naming the smart collections and the asker's own playlists that
+  use it; other people's playlists are private, so they're only counted. A
+  rule naming a smart collection, or the collection it's for, is refused
+  too. Both are checked as the change is saved, so two made at the same
+  moment can't get past them. A move from Plex leaves such a collection a
+  list and carries on ([moving-in.md](moving-in.md#smart-collections-and-playlists)).
 - **A rule this version can't read** (a newer one wrote it, and the server
   went back) is kept as it was written, through any other change to its
   collection or playlist, until it's given a new one or a server that can

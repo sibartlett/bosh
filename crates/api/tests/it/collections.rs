@@ -655,6 +655,41 @@ async fn playlists_are_their_profiles_own() {
     assert_eq!(s.ok("sam", Method::GET, "/api/v1/playlists", None).await["items"], json!([]));
 }
 
+/// A list that a smart collection or playlist is made from is refused as it's
+/// made smart, in words that name what the asker may see: another person's
+/// playlist is private, so it's only said to be there.
+#[tokio::test]
+async fn a_list_in_use_isnt_made_smart_and_nobodys_playlist_is_told() {
+    let s = server().await;
+    let (library, heat) = (s.library().await, s.work("Heat").await);
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let made = s.send("owner", Method::POST, &uri, Some(json!({ "title": "Favorites", "works": [heat] }))).await;
+    let id = json(made).await["id"].as_str().unwrap().to_owned();
+    let named = json!({ "version": 1, "kind": "movie",
+        "match": { "all": [ { "field": "collection", "op": "is", "values": [id] } ] } });
+    let made = s.send("owner", Method::POST, &uri, Some(json!({ "title": "Best", "rule": named }))).await;
+    assert_eq!(made.status(), StatusCode::CREATED);
+    let secret = json!({ "title": "Surprise party", "rule": named });
+    let made = s.send("sam", Method::POST, "/api/v1/playlists", Some(secret)).await;
+    assert_eq!(made.status(), StatusCode::CREATED);
+
+    let collection = format!("/api/v1/collections/{id}");
+    let rule = json!({ "version": 1, "kind": "movie",
+        "match": { "all": [ { "field": "title", "op": "contains", "values": ["a"] } ] } });
+    let refused = s.send("owner", Method::PATCH, &collection, Some(json!({ "title": "Now", "rule": rule }))).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let refused = json(refused).await;
+    assert!(!refused.to_string().contains("Surprise party"), "{refused}");
+    assert_eq!(
+        refused["message"],
+        "A smart rule can't use a smart collection, and this one is used by “Best” and someone else's playlist. \
+         Make a new smart collection instead."
+    );
+    assert_eq!((&refused["details"]["condition"], &refused["details"]["part"]), (&json!([]), &json!("rule")));
+    let kept = s.ok("owner", Method::GET, &collection, None).await;
+    assert_eq!((&kept["title"], &kept["count"]), (&json!("Favorites"), &json!(1)), "nothing of it changed");
+}
+
 /// A smart collection or playlist whose rule this version can't read (a
 /// newer version wrote it) is shown as a smart one that can't be read, and
 /// making it a list is refused in words that say what to do. Nothing else

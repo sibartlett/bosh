@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -509,6 +510,11 @@ impl Handler for Unreadable {
         Box::pin(std::future::ready(Ok(item == uuid::Uuid::from_u128(1))))
     }
 
+    fn still_failed<'a>(&'a self, items: &'a [uuid::Uuid]) -> BoxFuture<'a, Result<HashSet<uuid::Uuid>, String>> {
+        let one = items.iter().copied().filter(|&item| item == uuid::Uuid::from_u128(1)).collect();
+        Box::pin(std::future::ready(Ok(one)))
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             for item in [1, 2] {
@@ -533,7 +539,10 @@ async fn a_failed_item_is_marked_tried_again_only_if_it_was() {
         items.iter().map(|i| i.retried).collect::<Vec<_>>()
     };
 
-    assert_eq!(jobs.retry_items(run, Some(uuid::Uuid::from_u128(2))).await.unwrap(), Some(0));
+    let (one, two) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+    assert_eq!(jobs.still_failed("test.unreadable", &[one, two]).await.unwrap(), HashSet::from([one]));
+    assert!(jobs.still_failed("test.other", &[one]).await.unwrap().is_empty(), "a kind that can't try them again");
+    assert_eq!(jobs.retry_items(run, Some(two)).await.unwrap(), Some(0));
     assert_eq!(marked().await, [false, false], "done or gone since: not tried");
     assert_eq!(jobs.retry_items(run, None).await.unwrap(), Some(1));
     assert_eq!(marked().await, [true, false]);

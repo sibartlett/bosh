@@ -1616,10 +1616,10 @@ body.has-mini main {
 .p-card a.p-link {
   display: inline;
 }
-.p-button:disabled {
+.p-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: default;
 }
-.p-button:disabled:hover {
+.p-button:is(:disabled, [aria-disabled="true"]):hover {
   background: transparent;
 }

@@ -70,10 +70,6 @@
 .lv-dlg-body [role="alert"] {
   margin-top: 12px;
 }
-.lv-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 .lv-btn .spinner,
 .lv-btn svg.animate-spin {
   width: 18px;
@@ -584,7 +580,7 @@
   background: var(--color-raised);
   border-color: var(--color-ink-soft);
 }
-.lv-fix:disabled {
+.lv-fix:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: default;
 }
@@ -788,7 +784,7 @@
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
-.lv-recrow:disabled {
+.lv-recrow:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: default;
 }

@@ -1997,6 +1997,8 @@
       };
       draft.was = madeOf(draft);
       if (item?.unreadable && flagged(parts, "list")) Object.assign(draft, { smart: false, notAList: true });
+      // A list another rule names, refused as it was saved with a rule of its own.
+      if (flagged(parts, "in-use")) Object.assign(draft, { smart: true, inUse: true });
       if (flagged(parts, "check")) {
         // the server's check, failed: a name it can't find
         draft.rule.where.items.push(C("director", "is", ["Chris Nolan"]));
@@ -2082,6 +2084,11 @@
     const builder = building
       ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
       <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}${waiting.length ? " so far" : ""} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
+      ${
+        d.inUse
+          ? `<div class="notice problem" role="alert">${A.svg("alert")}<div><p><strong>A smart rule can't use a smart collection, and this one is used by “Festive and Unwatched” and someone else's playlist. Make a new smart collection instead.</strong></p></div></div>`
+          : ""
+      }
       <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(
         LISTS,
       )
@@ -2316,6 +2323,7 @@
     if (t.name === "cl-kind") {
       d.smart = t.value === "smart";
       d.notAList = false;
+      d.inUse = false;
       redrawEditor(`[name=cl-kind][value=${t.value}]`);
       return;
     }
@@ -3450,6 +3458,7 @@
   <a href="${go("cl=unreadable", "#playlists/quiet-nights")}">A rule the server can’t read: a playlist</a>
   <a href="${go("cl=unreadable", "#collection/calm-evenings/edit")}">A rule the server can’t read: the editor</a>
   <a href="${go("cl=unreadable", "#collection/calm-evenings/edit/list")}">A rule the server can’t read: making it a list, refused</a>
+  <a href="${go("", "#collection/holiday-favorites/edit/in-use")}">A list another rule uses: making it smart, refused</a>
   <a href="${go("art=poster", "#collection/oscar-nights")}">Choose artwork: Poster</a>
   <a href="${go("art=chosen", "#collection/oscar-nights")}">Choose artwork: a film’s poster chosen</a>
   <a href="${go("art=backdrop", "#collection/oscar-nights")}">Choose artwork: Backdrop</a>

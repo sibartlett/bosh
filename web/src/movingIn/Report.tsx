@@ -122,7 +122,7 @@ function ReportDetails() {
           </a>
         ))}
       </nav>
-      <CareProblems care={r.care} />
+      <CareProblems care={r.care} people={r.people} />
       <People report={r} />
       <Libraries report={r} />
       <Collections report={r} />

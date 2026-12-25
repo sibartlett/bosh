@@ -8,6 +8,8 @@
 //! (overview.md#work-and-the-scheduler): a file that changed meanwhile
 //! keeps no probe of what it was, and is probed again.
 
+use std::collections::HashSet;
+
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -434,6 +436,22 @@ impl Catalog {
         .await?;
         tx.commit().await?;
         Ok(location)
+    }
+
+    /// Of `files`, those [`Catalog::forget_probe_failure`] would have probed
+    /// again.
+    pub async fn still_unprobed(&self, files: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let files = crate::ids_json(files);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM files
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1))
+                   AND probe_error_code IS NOT NULL AND missing_since IS NULL"#,
+            files
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// A file couldn't be probed now (gone, a share asleep, the transcoder

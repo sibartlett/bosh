@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use crate::collections::{FOUND_AGAIN_AT_MOST, Tx};
+use crate::collections::{FOUND_AGAIN_AT_MOST, Tx, names_lists};
 use crate::rules::{RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
@@ -188,6 +188,9 @@ impl Catalog {
         if row.same > 0 {
             return Err(invalid("title", "catalog.playlists.titleTaken"));
         }
+        if let Some(rule) = rule {
+            names_lists(tx, rule, None).await?;
+        }
         let id = self.context.new_id();
         let rule_json = rule.map(|r| r.to_json().to_string());
         let seq = crate::next_seq(tx).await?;
@@ -262,6 +265,7 @@ impl Catalog {
         }
         match rule {
             Some(Some(rule)) => {
+                names_lists(&mut tx, rule, None).await?;
                 let rule = rule.to_json().to_string();
                 sqlx::query!("UPDATE playlists SET rule = ?2 WHERE id = ?1", id, rule).execute(&mut *tx).await?;
                 sqlx::query!("DELETE FROM playlist_entries WHERE playlist_id = ?1", id).execute(&mut *tx).await?;

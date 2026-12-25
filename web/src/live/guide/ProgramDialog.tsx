@@ -10,10 +10,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { duration } from "../../format";
 import { locale } from "../../i18n";
+import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { AskFirst, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
+import { AskFirst, BareButton, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
@@ -73,6 +74,12 @@ export function ProgramDialog(props: {
   }, [stopping, stillRecording, recording.unrecord]);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
+  // Record and Don't record go once they're done: what takes their place has
+  // the focus they had, when it can be pressed.
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!busy && lost()) first.current?.focus({ preventScroll: true });
+  }, [!!mark, !!stopping, busy]);
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
   const record = (kind: "program" | "series") => {
     if (kind === "series") {
@@ -182,39 +189,39 @@ export function ProgramDialog(props: {
           )}
           {canRecord && !mark && (
             <>
-              <button
-                type="button"
+              <BareButton
+                ref={first}
                 className={on ? "lv-btn secondary" : "lv-btn primary"}
                 disabled={busy}
                 onClick={() => record("program")}
               >
                 {recording.record.isPending ? <Spinner /> : <Icon name="record" className="lv-icon" />}
                 {recording.movie ? t("program.recordMovie") : t("program.record")}
-              </button>
+              </BareButton>
               {!recording.movie && (
-                <button type="button" className="lv-btn secondary" disabled={busy} onClick={() => record("series")}>
+                <BareButton className="lv-btn secondary" disabled={busy} onClick={() => record("series")}>
                   <Icon name="series" className="lv-icon" />
                   {t("program.recordSeries")}
-                </button>
+                </BareButton>
               )}
             </>
           )}
           {props.records && !past && mark && (
             <>
               {rule && (
-                <button
-                  type="button"
+                <BareButton
+                  ref={first}
                   className="lv-btn secondary"
                   disabled={busy}
                   onClick={() => props.onRule(rule, rule.kind === "movie" ? "movie" : "program")}
                 >
                   <Icon name="pencil" className="lv-icon" />
                   {recording.series ? t("program.changeRule") : t("program.options")}
-                </button>
+                </BareButton>
               )}
               {mark.state === "recording" ? (
-                <button
-                  type="button"
+                <BareButton
+                  ref={rule ? undefined : first}
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() => {
@@ -223,10 +230,10 @@ export function ProgramDialog(props: {
                   }}
                 >
                   {t("rec.stop")}
-                </button>
+                </BareButton>
               ) : (
-                <button
-                  type="button"
+                <BareButton
+                  ref={rule ? undefined : first}
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() =>
@@ -237,7 +244,7 @@ export function ProgramDialog(props: {
                 >
                   {recording.unrecord.isPending && <Spinner />}
                   {recording.series ? t("program.skip") : t("program.dontRecord")}
-                </button>
+                </BareButton>
               )}
             </>
           )}

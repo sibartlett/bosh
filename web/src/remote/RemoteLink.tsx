@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
 import type { Opened } from "../player/store";
+import { playUnpressed } from "../player/unpressed";
 import { onSwitchedElsewhere, profileTakenUp, takeUp } from "../askedAs";
 import { askWho, meQuery, nowWatching } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
@@ -74,7 +75,7 @@ export function RemoteLink() {
           // place of the list's before, though none follow.
           ...(command.then ? { then: command.then } : {}),
         };
-        go.current(`/play/${command.work}`, { state: opened });
+        playUnpressed(command.work, opened, () => void go.current(`/play/${command.work}`, { state: opened }));
       },
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
       onProfile: () => switchedElsewhere(client),

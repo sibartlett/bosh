@@ -32,6 +32,7 @@
     play: "M8 5.5v13l10-6.5z",
     file: "M6 3h8l4 4v14H6z M14 3v4h4",
     tv: "M3 7h18v13H3z M8 2l4 5 4-5",
+    movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
     library: "M4 4h4v16H4z M10 4h4v16h-4z M16.5 4.5l3.5-1 3 15.5-3.5 1z",
   };
   const live = document.createElement("div");
@@ -405,6 +406,12 @@
     return mock.admin
       ? `<section class="empty-state welcome">${draw(paths.library, "")}<h1>Nothing to watch yet</h1><p>Add a library to start: a kind, such as Movies or Shows, and the folders it's in. Bosh scans them, fetches posters and details, and what it finds shows up here.</p><a href="#settings/libraries/new">Add a library</a></section>`
       : `<section class="empty-state welcome">${draw(paths.library, "")}<h1>Nothing to watch yet</h1><p>This server has no libraries yet. When its owner adds one, what's in it shows up here.</p></section>`;
+  }
+
+  // Everything on Home watched, and its other rows taken off, though the libraries have titles: ?home=watched.
+  const watchedHome = () => new URLSearchParams(location.search).get("home") === "watched";
+  function allWatchedHome() {
+    return `<section class="empty-state welcome">${draw(paths.movie, "")}<h1>You've watched everything here</h1>${mock.admin ? '<a href="#settings/libraries/new">Add a library</a>' : ""}</section>`;
   }
 
   // ---- The first scan ----
@@ -859,6 +866,10 @@
       view.className = "home is-empty";
       view.innerHTML = emptyHome();
     }
+    if (watchedHome() && (!route || route === "home")) {
+      view.className = "home is-empty";
+      view.innerHTML = allWatchedHome();
+    }
     if (scan) {
       const libraryId = accessibleLibraries.find((l) => l.id === route)?.id;
       if (!route || route === "home") {
@@ -913,6 +924,7 @@
     [withQuery("tmdb", "off", "#settings/libraries/match"), "Needs a match, a movie waiting for a metadata provider"],
     [withQuery("still", "none", "#home"), "Continue Watching, a show without a still"],
     [withQuery("refused", "1", "#home"), "Continue Watching, a title that couldn't be taken off"],
+    [withQuery("home", "watched", "#home"), "Home, with everything watched"],
     ["#title/film-6830390267", "An unavailable movie"],
     [withQuery("missing", "1", "#title/film-6830390267"), "An unavailable movie, its files missing"],
   ];

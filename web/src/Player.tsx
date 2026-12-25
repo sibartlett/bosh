@@ -50,7 +50,16 @@ import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyl
 import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import {
+  closePlayer,
+  forgetSession,
+  notePlaying,
+  notePosition,
+  noteSession,
+  openAddress,
+  type Opened,
+} from "./player/store";
+import { playUnpressed } from "./player/unpressed";
 import {
   browserCodes,
   obey,
@@ -88,7 +97,7 @@ import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
-import { matches, usePageTitle } from "./ui";
+import { BareButton, matches, usePageTitle } from "./ui";
 import { giveBack } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
@@ -956,16 +965,16 @@ export function PlayerPage(props: {
   const streamEntry = (entry: Entry, autoplayed: boolean) => {
     if (!decision) return;
     if (!autoplayed) touched.current = true;
-    navigate(`/play/${entry.work}`, {
-      replace: true,
-      state: {
-        title: entryLabel(entry),
-        resume: true,
-        replaces: decision.session,
-        entry: entry.id,
-        ...(autoplayed ? { autoplayed: true } : {}),
-      } satisfies Opened,
-    });
+    const next: Opened = {
+      title: entryLabel(entry),
+      resume: true,
+      replaces: decision.session,
+      entry: entry.id,
+      ...(autoplayed ? { autoplayed: true } : {}),
+    };
+    const whole = () => void navigate(`/play/${entry.work}`, { replace: true, state: next });
+    if (autoplayed) playUnpressed(entry.work, next, whole);
+    else whole();
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
   // This browser, as the server names a device that added to a queue (the name given it, else
@@ -1310,6 +1319,11 @@ export function PlayerPage(props: {
   }, [mini]);
 
   // ---- The system's media controls (the Media Session API) ----
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
   const seekToRef = useRef(seekTo);
   seekToRef.current = seekTo;
@@ -1319,7 +1333,15 @@ export function PlayerPage(props: {
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
     // Small, it opens whole over a page that may ask before it's left.
-    nexttrack: () => !blocked && coming && leaveThen(() => playEntry(coming.entry)),
+    // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
+    nexttrack: () =>
+      !blocked &&
+      coming &&
+      leaveThen(() => {
+        const other = gone.current ? openAddress("film") : null;
+        if (other) void navigate(other);
+        else playEntry(coming.entry);
+      }),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useEffect(() => {
@@ -1863,9 +1885,8 @@ export function PlayerPage(props: {
                     <span>{modeWords(plays)}</span>
                   </button>
                 )}
-                <button
+                <BareButton
                   ref={tracksButton}
-                  type="button"
                   className="p-button"
                   aria-label={t("player:panels.tracks")}
                   title={t("player:panels.tracks")}
@@ -1875,10 +1896,9 @@ export function PlayerPage(props: {
                   onClick={() => togglePanel("tracks")}
                 >
                   <PIcon name="subtitles" />
-                </button>
-                <button
+                </BareButton>
+                <BareButton
                   ref={settingsButton}
-                  type="button"
                   className="p-button"
                   aria-label={t("player:ui.settingsLabel")}
                   title={t("player:panels.settings")}
@@ -1888,10 +1908,9 @@ export function PlayerPage(props: {
                   onClick={() => togglePanel("settings")}
                 >
                   <PIcon name="gear" />
-                </button>
-                <button
+                </BareButton>
+                <BareButton
                   ref={queueButton}
-                  type="button"
                   className="p-button p-qbtn"
                   aria-label={upCount ? t("queue:buttonCount", { count: upCount }) : t("queue:button")}
                   title={t("player:ui.withKey", { what: t("queue:button"), key: "Q" })}
@@ -1906,7 +1925,7 @@ export function PlayerPage(props: {
                       {upCount}
                     </span>
                   )}
-                </button>
+                </BareButton>
                 {pipOffered && (
                   <button
                     type="button"

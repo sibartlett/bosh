@@ -174,7 +174,7 @@
     color: var(--color-muted);
     opacity: 1;
   }
-  button:not(:disabled) {
+  button:not(:disabled, [aria-disabled="true"]) {
     cursor: pointer;
   }
   /* A drawn icon's size, unless it says its own. */

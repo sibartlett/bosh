@@ -13,7 +13,7 @@
 //! or in a copy of it alone. Files with the same fingerprint and size share
 //! one set.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
@@ -742,8 +742,9 @@ impl Catalog {
     /// fingerprint, so they're made again, and keeps that it's being tried
     /// until they're made or fail again ([`Catalog::retrying_previews`]):
     /// the failure's first time and reason stay, however often it's tried.
-    /// Whether it had failed: not so of a file only in copies in several
-    /// files, as [`Catalog::failed_previews`] doesn't list it.
+    /// Whether it had failed: not so of a file that's gone, or only in
+    /// copies in several files, as [`Catalog::failed_previews`] doesn't list
+    /// it.
     pub async fn forget_preview_failure(&self, file: Uuid) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -753,7 +754,7 @@ impl Catalog {
              SELECT p.fingerprint, p.size, ?1, p.made, p.error_code, coalesce(p.error, ''), ?2,
                     p.made, p.error_code, coalesce(p.error, '')
              FROM previews p JOIN files f ON f.fingerprint = p.fingerprint AND f.size = p.size
-             WHERE f.id = ?1 AND p.error_code IS NOT NULL
+             WHERE f.id = ?1 AND f.missing_since IS NULL AND p.error_code IS NOT NULL
                  AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
                      FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1
              ON CONFLICT (fingerprint, size) DO UPDATE SET
@@ -771,7 +772,7 @@ impl Catalog {
         .await?;
         let done = sqlx::query!(
             "DELETE FROM previews WHERE error_code IS NOT NULL AND (fingerprint, size) IN
-                 (SELECT f.fingerprint, f.size FROM files f WHERE f.id = ?1 AND f.fingerprint IS NOT NULL
+                 (SELECT f.fingerprint, f.size FROM files f WHERE f.id = ?1 AND f.missing_since IS NULL AND f.fingerprint IS NOT NULL
                       AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
                           FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1)",
             file
@@ -780,6 +781,24 @@ impl Catalog {
         .await?;
         tx.commit().await?;
         Ok(done.rows_affected() > 0)
+    }
+
+    /// Of `files`, those [`Catalog::forget_preview_failure`] would have made
+    /// again.
+    pub async fn still_without_previews(&self, files: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let files = crate::ids_json(files);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT f.id AS "id!: Uuid" FROM files f
+                   JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size
+               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1)) AND f.missing_since IS NULL AND p.error_code IS NOT NULL
+                   AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                       FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1"#,
+            files
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// Try again for `file` (its own, asked at `asked_by` or before) came

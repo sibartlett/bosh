@@ -527,7 +527,8 @@ States common to everything interactive: **hover** darkens or tints;
 **focus** shows the ring ([Focus](#focus-and-keyboard)); **pressed** is
 `aria-pressed` or `aria-checked`, drawn as the chosen state; **disabled**
 uses `aria-disabled` and stays focusable where the person needs to learn
-why (an unavailable work's Play), else `disabled`; **loading** shows a
+why (an unavailable work's Play), and while it has focus, until focus
+leaves it; else `disabled`; **loading** shows a
 spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 
 ### Poster
@@ -573,8 +574,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`?refused#home`), then recent arrivals,
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
-  are left out. With no row left as every title is watched, it says "You've
-  watched everything here".
+  are left out. With no row left as every title is watched, or every one
+  that plays now, it says "You've watched everything here" (`?home=watched#home`).
 - **Because you watched Primetime** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
@@ -1432,6 +1433,11 @@ has the room it needs and a phone gets the whole screen. Its title at
   `problem` notice under the choice, in place of its line, in the server's
   words, with the same button, which has focus
   (`?cl=unreadable#collection/calm-evenings/edit/list`).
+- **A list another rule uses** can't be made smart, as that rule would find
+  nothing: Save is refused with a `problem` notice at the head of The rule, in the
+  server's words, naming the smart collections and your own playlists that
+  use it and only counting other people's
+  (`#collection/holiday-favorites/edit/in-use`).
 - **The rule**, under a rule (`line`), headed at `subheading`:
   - *It lists*: the kind (Movies; Shows, Seasons or Episodes in a show
     library; any kind for a playlist).
@@ -1482,7 +1488,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
   `danger` and Cancel, which has focus and stays. Closing or reloading the
-  tab asks as the browser does.
+  tab asks as the browser does. Autoplay's next title and Play from another
+  device ask nothing: they start in the small player, over the page as it is.
 - **Errors**: Save checks first: a missing name on its field; a condition
   with nothing chosen on its row ("Choose a genre, or remove this
   condition."), focus on the first. Then the server checks the rule; what
@@ -2720,12 +2727,22 @@ Downloads**, its states by `?dl=…`).
     ("Mac · Bosh app"), never with a twin note in it.
   - **Its state**, the `muted` line under it (`text-sm`): this device's in
     full ("Downloaded · 720p · 21.6 MB", "Downloading · 1.2 GB of 3.4 GB",
-    "Converting on the server · 42%", "Needs 3.4 GB, and this device has
-    1.1 GB free. Remove a download to make room."), another's as Other
+    "Converting on the server · 42% · about 12 min", "Needs 3.4 GB, and
+    this device has 1.1 GB free. Remove a download to make room."),
+    another's as Other
     devices says it, with its quality while it's on its way ("Converting
-    42% · 1080p", "Ready · it comes when Bosh opens there · 720p",
-    "Downloaded · 720p · 3.1 GB"); a failed one's reason in `danger`. A
-    thin bar under the row where it moves.
+    42% · about 12 min · 1080p", "Ready · it comes when Bosh opens there ·
+    720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
+    `danger`, behind the alert icon. A thin bar under the row where it
+    moves.
+  - **How long converting has left**, wherever its percentage has a line
+    of its own (here, both Downloads tabs, Activity's queue): "about 12
+    min", "under a minute" below one, "about 2 hr" from 90 minutes, and
+    nothing until the server knows. The control and the bar's name leave
+    it out, so nothing said aloud changes as it does.
+  - **Why it failed** is only what's known: the server's reason, or "The
+    file arrived damaged." and "The device no longer has the file." for
+    the two things a device reports.
   - **Two devices of one name**: a second `muted` line, "Opened 23
     minutes ago" ("2nd, opened this minute" where the times match too),
     and a small `primary-strong` **Rename** beside it for a profile that
@@ -2740,6 +2757,12 @@ Downloads**, its states by `?dl=…`).
     "Remove Tenet from this device", "Remove Tenet from Mac · Bosh app
     (opened 3 weeks ago)", "Cancel Tenet for iPhone · Bosh app", "Clear
     Tenet for iPad · Bosh app", "Try again: Tenet for iPad · Bosh app".
+  - **Removing another device's copy asks first**, the menu closing for
+    the dialog: "Remove Tenet from iPad · Bosh app?" (an episode as "Slow
+    Horses S5 E1"), "The file on iPad goes the next time Bosh opens there.
+    It can be downloaded again while Bosh is reachable.", Cancel and a
+    filled danger **Remove**. This device's own goes at once, as do × and
+    what it cancels or clears.
   - **No Play**: the menu doesn't play. The page's own Play does, and
     online it streams like the menu's Play did (both open the player);
     offline, the Downloads page is the whole app and its rows play.
@@ -2751,7 +2774,11 @@ Downloads**, its states by `?dl=…`).
   one's device is left out too: it has Try again). Where no such device
   is left, the button isn't there. Permissions are as for Download: this
   device only where it keeps the profile's downloads, others only with
-  sending on.
+  sending on. Opened from here the chooser has **Back**, a round icon
+  button before its title (36px, 44px to a finger): it, Escape and a TV's
+  Back return to the rows with focus on Download to another device, and
+  what was picked stays picked until the menu closes. Cancel, on phones,
+  closes the menu.
 - **See all downloads**, a `primary-strong` link under a rule at the foot
   of every Download menu (a film's, a season's, an episode's, choosing or
   under way), opens the Downloads page, wherever there is one (a TV and
@@ -2763,6 +2790,8 @@ Downloads**, its states by `?dl=…`).
   other device, "3 of 6 on iPad" with the ring, "On iPad" with the phone
   and check once all are; on several, "On 2 devices" (the phone and
   check) only once each has all of it, else "For 2 devices" (the phone).
+  Where every one asked for failed, "Download failed" with the alert icon,
+  as a title's.
   Its menu is a row for each device's share, this device's first, as a
   title's, titled the same way ("Season 5 · on 2 devices" only once each
   has all of it, else "… for 2 devices"): "3 of 6 episodes downloaded ·
@@ -2773,8 +2802,8 @@ Downloads**, its states by `?dl=…`).
   with the download icon right under the line, "720p · about 2.1 GB"
   `muted` beside it; for this device, the trash can at the row's end
   ("Remove season 5 from this device", asked first). A device where every
-  one asked for failed has a row too: "2 failed" in `danger`, no
-  bar, and at the row's end **Try again**, for each of them, and ×, as a
+  one asked for failed has a row too: "2 failed" in `danger` behind the
+  alert icon, no bar, and at the row's end **Try again**, for each of them, and ×, as a
   title's failed one has (`?dl=season-failed`); Download the other 4, for
   the episodes that didn't fail there, stays under the line. Then
   **Download to another device**, as a title's,
@@ -2895,11 +2924,13 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   as Robin). Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
 - **Failed**, kept 30 days: the still in gray, the reason in the row in
-  `danger`, then **Try again** (secondary, small) and ×; another
+  `danger` behind the alert icon, then **Try again** (secondary, small)
+  and ×; another
   profile's, in Everyone, × alone, as asking again is its own. On Other
   devices, **Try again** stays in the row while the profile can still
   send to that device. It keeps the destination and quality. Refused,
-  the server's reason takes the failure's place in the row.
+  the server's reason takes the failure's place in the row, drawn the
+  same (`?dl=refused`).
 - **Remove downloads once watched**: a switch in the storage panel,
   under Notify me, off unless turned on (`?watched=remove`), for a
   profile that manages. It's this device's, kept by the server with the
@@ -2928,7 +2959,7 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   whose: "That frees 21 GB: 6 of yours, 2 of Alex’s and 1 of Robin’s."
   In Mine, on a device holding other profiles' downloads too, the foot
   says **Remove all of yours from this device**.
-  One row's trash can doesn't ask while Bosh is
+  One row's trash can on this page doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
 - **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
@@ -3004,7 +3035,8 @@ or iPad), so each device's line says so.
   12 min" and "Downloading 35%" with the thin bar,
   "Ready · it comes when Bosh opens there", "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
-  a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
+  a failure's reason in `danger` behind the alert icon. Episodes name
+  their show. × at the end cancels one under
   way or clears one failed ("Clear Heat"); the trash can removes one that's there (the
   device does it when it next checks in); each named with the device
   ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"), and
@@ -3016,9 +3048,8 @@ or iPad), so each device's line says so.
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
-  canceled can only be asked for again. Elsewhere (a title's Download
-  menu) Cancel and Remove act at once, as on any device. Nothing else:
-  asking again is Download on the title.
+  canceled can only be asked for again. A title's Download menu closes
+  once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:
   where this device can't keep any, the panel stays and one `muted` line
   replaces the list, "Simon's server
@@ -3091,12 +3122,13 @@ apart.
 saving on its own. **Space for converted downloads**, a number and its
 unit side by side (a select, GB or TB; decimal, so 1 TB is 1,000 GB),
 16rem together, 50 GB until changed; the hint: "Converted downloads wait
-in the data folder until their devices collect them. When it's full, the
-oldest are cleared and made again when asked." Under it, what's in use,
+in the data folder for up to 7 days. Once collected, they stay for up to
+30, ready for another device. When it's full, those already collected go
+first, then the oldest. They're made again when asked." Under it, what's in use,
 tabular ("**12.4 GB** in use now."), and **See the queue in Activity**.
 Set below what's in use, that line turns `caution` with the alert icon:
-"12.4 GB is in use now, so the oldest ready downloads are cleared within
-the hour." It's kept in whole gigabytes, as the server keeps it (a TB
+"12.4 GB is in use now, so some are cleared within the hour, those
+already collected first." It's kept in whole gigabytes, as the server keeps it (a TB
 figure takes three decimals, rounded to the GB). Changing the unit shows
 the same space in it and saves nothing. Out of range, the field's error:
 "Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
@@ -4557,7 +4589,7 @@ in the three chart steps, a provider a step, its limit in the legend.
 Activity → Tasks (`index.html#activity/tasks`): one list with a row for
 each kind of work the server does, so the owner reads what each is doing,
 not how the queue holds it. The mock's **Activity** group has a **Tasks**
-switch for each state below (or `?tasks=quiet`, `yield`, `paused`,
+switch for each state below (or `?tasks=quiet`, `yield`, `paused`, `one`,
 `failed`, `idle`, `notranscoder` in the address; `?kind=previews` opens
 Past runs on a kind; `?moving=running` adds a move from Plex).
 
@@ -4845,7 +4877,10 @@ every state below.
   over**), or a `sunken` one with a `caution` alert ("Moved in, but for a
   few things"); **Each person** as cards ("412 watched, 23 in progress,
   18 ratings, 4 playlists"), one left out or incomplete edged in `caution`
-  with why and what to do; **What didn't come over** with links into the
+  with why and what to do; a line for each collection or playlist Plex
+  wouldn't give the titles of, or that was too full for all of them, naming
+  whose each playlist is ("Alex's playlist Everything is full, so some of
+  its titles from Plex were left out. A playlist holds up to 5,000."); **What didn't come over** with links into the
   report; **Still using Plex?** with what moving in again brings and keeps;
   **Undo the move…** (danger, quiet), whose question says the backup's time
   and that everything since is replaced, then goes to Backups' restore.
@@ -4854,7 +4889,8 @@ every state below.
   undoes today's catch-up and everything done here since; what came over
   on November 23 stays") and restores the catch-up's own backup; the
   whole move is undone from Backups.
-- **The report** (`…/report`, kept a week): a jump line, then People (each
+- **The report** (`…/report`, kept a week): a jump line, the same lines for
+  collections and playlists, then People (each
   card with its limits and what couldn't be kept), Libraries (a table of
   titles found and not found, then a fold of the titles not found with
   why and what to do, and Copy the list), Collections and playlists (with
@@ -6554,8 +6590,9 @@ What the mockup uses, and the rules for the client:
   one. OK ticks a checkbox and chooses a radio; radios one above
   another are left with Left and Right, as any control is.
   A sideways move never lands on a part of the page out of sight.
-  A control that disables itself while its change saves takes focus
-  back once it can, or its neighbor does. Closing a dialog returns
+  A button that goes off (while its change saves, or as its row reaches the
+  end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
+  Load earlier lines, to the nearest line it brought. Closing a dialog returns
   focus to what opened it. Nothing scrolled out of a list's or a
   shelf's view is a target from outside it.
   Up from a card reaches a button in its corner

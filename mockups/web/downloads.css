@@ -114,9 +114,18 @@
   padding: 0 4px 4px;
 }
 .dl-menu .menu-top h2 {
+  min-width: 0;
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
+}
+/* Back to the menu's list, in the chooser opened from it. */
+.dl-menu .menu-top .dl-back + h2 {
+  margin-inline-end: auto;
+}
+.more-menu.dl-menu .dl-back {
+  margin-block: -4px;
+  margin-inline-start: -8px;
 }
 .dl-subject {
   margin: 0 4px 8px;
@@ -339,6 +348,17 @@
 .dl-where.is-failed .dl-where-line {
   color: var(--color-danger);
 }
+/* What went wrong, in a failed download's line: the alert icon before its words. */
+.dl-icon.dl-went,
+.more-menu .dl-icon.dl-went {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  margin-inline-end: 5px;
+  vertical-align: -0.2em;
+  color: inherit;
+}
 /* Where two devices share a name: when this one last opened Bosh, and Rename. */
 .dl-where-twin {
   display: flex;
@@ -367,7 +387,7 @@
   gap: 4px;
   margin-right: -4px;
 }
-.more-menu .dl-where-end .dl-x {
+.more-menu :is(.dl-where-end .dl-x, .dl-back) {
   display: grid;
   place-items: center;
   width: 36px;
@@ -376,7 +396,7 @@
   border-radius: var(--radius-full);
   color: var(--color-ink-soft);
 }
-.more-menu .dl-where-end .dl-x:hover {
+.more-menu :is(.dl-where-end .dl-x, .dl-back):hover {
   color: var(--color-ink);
 }
 .more-menu .dl-where-end .dl-small-button {
@@ -422,7 +442,7 @@
   color: var(--color-muted);
 }
 @media (pointer: coarse) {
-  .more-menu .dl-where-end .dl-x {
+  .more-menu :is(.dl-where-end .dl-x, .dl-back) {
     width: 44px;
     height: 44px;
   }

@@ -277,6 +277,10 @@
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
 }
 
+.empty-state.welcome h1 + a {
+  margin-top: 16px;
+}
+
 /* Home's status strip: one slim line for a move from Plex, with the scan it
    waits on as its progress. The first scan's own block (.getting-ready,
    below) starts from this and lays itself out. Never both, and one action

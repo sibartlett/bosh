@@ -354,7 +354,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
         </span>
       </div>
       <details>
-        <summary>{t("tasks.table.show")}</summary>
+        <summary className="tap-room">{t("tasks.table.show")}</summary>
         <div className="tbl-wrap">
           <table>
             <thead>

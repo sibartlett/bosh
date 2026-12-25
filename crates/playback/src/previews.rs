@@ -1355,6 +1355,10 @@ impl Handler for Previews {
         Box::pin(async move { self.try_again(jobs, item).await.map_err(|err| err.to_string()) })
     }
 
+    fn still_failed<'a>(&'a self, items: &'a [Uuid]) -> BoxFuture<'a, Result<HashSet<Uuid>, String>> {
+        Box::pin(async move { self.catalog.still_without_previews(items).await.map_err(|err| err.to_string()) })
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Some(subject) = Subject::parse(&job.subject) else {
