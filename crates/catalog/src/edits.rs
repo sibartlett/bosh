@@ -28,6 +28,10 @@ pub struct FieldValue {
     /// Where it came from: `owner`, `local`, `embedded`, `provider` or
     /// `generated`.
     pub source: String,
+    /// The country (ISO 3166-1) an age rating is for, where it's known. One
+    /// the owner typed is for the server's, which it's read by, unless it's
+    /// the rating the work had, written another way.
+    pub country: Option<String>,
     /// What an edit replaced, for the owner's.
     pub replaced: Option<Replaced>,
 }
@@ -37,6 +41,8 @@ pub struct FieldValue {
 pub struct Replaced {
     pub value: Value,
     pub source: String,
+    /// The country an age rating was for, where it's known.
+    pub country: Option<String>,
     /// When the edit was made, in milliseconds since 1970.
     pub on: Option<i64>,
 }
@@ -622,7 +628,8 @@ async fn fields_of(
     work: Uuid,
 ) -> Result<Option<Vec<FieldValue>>, CatalogError> {
     let Some(row) = sqlx::query!(
-        "SELECT title, sort_title, original_title, date, content_rating, tagline, summary, field_sources, details, origin
+        "SELECT title, sort_title, original_title, date, content_rating, rating_country, tagline, summary,
+                field_sources, details, origin
          FROM works WHERE id = ?1",
         work
     )
@@ -648,6 +655,10 @@ async fn fields_of(
         Some(Value::String(typed)) if sources.get("sort_title").and_then(Value::as_str) == Some("owner") => typed,
         _ => row.sort_title,
     };
+    let servers =
+        sqlx::query_scalar!("SELECT country FROM catalog_defaults WHERE id = 1").fetch_one(&mut **read).await?;
+    let known = |country: Option<&str>| country.filter(|c| !c.is_empty()).map(str::to_owned);
+    let rating_country = known(row.rating_country.as_deref());
     // A field not named is the provider's once matched, and made by the
     // server before.
     let unnamed = if row.origin == "provider" { "provider" } else { "generated" };
@@ -672,10 +683,17 @@ async fn fields_of(
                         |entry| Replaced {
                             value: entry.get("value").cloned().unwrap_or(Value::Null),
                             source: entry.get("source").and_then(Value::as_str).unwrap_or("provider").to_owned(),
+                            country: known(entry.get("country").and_then(Value::as_str)),
                             on: entry.get("on").and_then(Value::as_i64),
                         },
                     );
-                FieldValue { field, value, source, replaced }
+                let country = match field {
+                    "content_rating" if !value.is_null() => {
+                        rating_country.clone().or_else(|| (source == "owner").then(|| servers.clone()))
+                    }
+                    _ => None,
+                };
+                FieldValue { field, value, source, country, replaced }
             })
             .collect(),
     ))

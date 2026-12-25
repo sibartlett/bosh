@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               WHERE w.origin = 'provider' AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))\n                 AND (EXISTS (SELECT 1 FROM copy_parts cp JOIN files f ON f.id = cp.file_id\n                              JOIN locations o ON o.id = f.location_id\n                              WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1))\n                      OR EXISTS (SELECT 1 FROM library_works lw\n                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0\n                                   AND (?1 IS NULL OR lw.library_id = ?1)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e517b7ff8f9dbf11bdb43cfcb098917b9cfabcbb6adc8686c02aa97fdec857f8"
+}

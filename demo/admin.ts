@@ -1,7 +1,7 @@
 import type { components, paths } from "../web/src/schema";
 import type { activity } from "./activity";
 import { casting, devices } from "./devices";
-import { libraries, ownerId, serverName, zone } from "./household";
+import { libraries, ownerId, SERVER_COUNTRY, serverName, zone } from "./household";
 import { movies } from "./catalog";
 import { episodes, showTitle } from "./series";
 import { day, hour, noItems, relativeTime } from "./clock";
@@ -109,7 +109,7 @@ export function serverRead(
     "/api/v1/server/settings": {
       sign_in_art: false,
       name: serverName,
-      country: "CA",
+      country: SERVER_COUNTRY,
       language: "en",
       time_zone: zone,
       host_time_zone: zone,
@@ -475,7 +475,7 @@ export function serverRead(
       } satisfies Schema["ScanStatus"];
     return {
       ...info,
-      country: "CA",
+      country: SERVER_COUNTRY,
       language: "en",
       country_follows: true,
       language_follows: true,

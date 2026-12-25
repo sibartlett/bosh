@@ -101,3 +101,13 @@ export function countryName(code: string): string {
     return code;
   }
 }
+
+/** A country's name in the language shown; null for none given, or one the browser can't name. */
+export function knownCountry(code: string | null | undefined): string | null {
+  if (!code || code.toUpperCase() === UNKNOWN_REGION) return null;
+  const name = countryName(code);
+  return name.toUpperCase() === code.toUpperCase() ? null : name;
+}
+
+/** The code that names no country, which browsers call "Unknown Region". */
+const UNKNOWN_REGION = "ZZ";

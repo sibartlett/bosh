@@ -98,6 +98,37 @@ static TVDB_ID: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\[{(]tvdb(?:id)?[-=
 /// The catalog's, which also ranks shows sharing a folder.
 pub use catalog::season_folder;
 
+/// What an episode at `path` in the location at `root` is called, as
+/// [`parse_episode`] says: where neither a folder of its own nor its name
+/// says which show it is, the location is the show, and names it.
+pub fn parse_episode_in(root: &str, path: &str, max_year: i32) -> EpisodeName {
+    let mut name = parse_episode(path, max_year);
+    if name.show.is_empty() && name.show_folder.is_empty() {
+        let location = location_name(root, max_year);
+        (name.show, name.year) = (location.title, name.year.or(location.year));
+        if (name.tmdb_id, name.tvdb_id, &name.imdb_id) == (None, None, &None) {
+            (name.tmdb_id, name.tvdb_id, name.imdb_id) = (location.tmdb_id, location.tvdb_id, location.imdb_id);
+        }
+    }
+    name
+}
+
+/// What the folder of a location that is a show says of it.
+pub(crate) struct LocationName {
+    pub title: String,
+    pub year: Option<i32>,
+    pub tmdb_id: Option<i64>,
+    pub tvdb_id: Option<i64>,
+    pub imdb_id: Option<String>,
+}
+
+pub(crate) fn location_name(root: &str, max_year: i32) -> LocationName {
+    let folder = root.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
+    let (title, year) = title_and_year(folder, max_year);
+    let (tmdb_id, imdb_id) = extract_ids(folder);
+    LocationName { title, year, tmdb_id, tvdb_id: tvdb_of(folder), imdb_id }
+}
+
 /// What an episode at `path` (from its location's root) is called. Years
 /// after `max_year` are taken for part of a title.
 pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
@@ -600,6 +631,19 @@ mod tests {
     fn season_and_episode_written_as_words() {
         let name = episode("Show/Show Season 2 Episode 5.mkv");
         assert_eq!((name.season, name.episodes.as_slice(), name.absolute), (Some(2), [5].as_slice(), false));
+    }
+
+    #[test]
+    fn a_location_that_is_the_show_names_it() {
+        let root = "/media/Severance (2022) {tmdb-95396} {tvdb-371980}/";
+        let name = parse_episode_in(root, "Season 1/S01E02.mkv", 2028);
+        assert_eq!((name.show.as_str(), name.year), ("Severance", Some(2022)));
+        assert_eq!((name.tmdb_id, name.tvdb_id, name.imdb_id), (Some(95396), Some(371980), None));
+        // A name of its own, in its folder or its file, is the show's.
+        for path in ["Kestrel/Season 1/S01E02.mkv", "Season 1/Kestrel S01E02.mkv"] {
+            let name = parse_episode_in(root, path, 2028);
+            assert_eq!((name.show.as_str(), name.year, name.tmdb_id), ("Kestrel", None, None), "{path}");
+        }
     }
 
     #[test]

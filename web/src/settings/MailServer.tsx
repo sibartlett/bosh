@@ -54,6 +54,9 @@ const messages = {
   "smtp.exists": "mail.reload",
   "smtp.unavailable": "mail.reload",
   secrets_unreadable: "mail.reload",
+  // Why Bosh can't start the connection itself, whatever it connects to.
+  not_readable: "connections.reasons.not_readable",
+  integration_missing: "connections.reasons.integration_missing",
 } as const;
 
 /**
@@ -63,10 +66,11 @@ const messages = {
  */
 function useWords() {
   const { t } = useTranslation("settings");
-  return (reason?: string | null) =>
-    !reason
-      ? t("connections.triesAgain")
-      : t(Object.hasOwn(messages, reason) ? messages[reason as keyof typeof messages] : "mail.failed");
+  return (reason?: string | null) => {
+    if (!reason) return t("connections.triesAgain");
+    if (!Object.hasOwn(messages, reason)) return t("mail.failed");
+    return t(messages[reason as keyof typeof messages], { name: t("mail.named") });
+  };
 }
 
 function Failure({ error, reason }: { error?: Error; reason?: string | null }) {

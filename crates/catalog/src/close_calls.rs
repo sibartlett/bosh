@@ -12,10 +12,11 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::attention::first_file;
 use crate::labels::{Moves, labels_follow};
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
 use crate::scanned::availability;
-use crate::{Catalog, CatalogError, Metadata, Written};
+use crate::{Catalog, CatalogError, Metadata, Written, ids_json};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -34,7 +35,7 @@ pub struct Closed {
     pub year: Option<i64>,
     pub library: Uuid,
     pub library_name: String,
-    /// The copy's first file (for a show, its first copy's): the
+    /// The copy's first file (for a show, its episodes' first copy's): the
     /// location's root and the file's path in it; `None` for one without
     /// files now.
     pub root: Option<String>,
@@ -71,7 +72,7 @@ impl Catalog {
     /// The close calls a page at a time, by keyset (api.md#listings): at
     /// most `limit` after `after` (a call's time matched and id). A copy's
     /// is in the library of its first file there, a show's in its library
-    /// first by name.
+    /// first by name, of those with a file of it.
     pub async fn close_calls_after(
         &self,
         library: Option<Uuid>,
@@ -92,7 +93,8 @@ impl Catalog {
                     JOIN locations o ON o.id = f.location_id
                     WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),
                    (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id
-                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
+                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0
+                      AND (?1 IS NULL OR lw.library_id = ?1)
                     ORDER BY x.name, x.id LIMIT 1))
                WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))
                  AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
@@ -112,7 +114,8 @@ impl Catalog {
                               JOIN locations o ON o.id = f.location_id
                               WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1))
                       OR EXISTS (SELECT 1 FROM library_works lw
-                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)))"#,
+                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0
+                                   AND (?1 IS NULL OR lw.library_id = ?1)))"#,
             library
         )
         .fetch_one(&mut *read)
@@ -126,17 +129,23 @@ impl Catalog {
             else {
                 continue;
             };
-            let file = sqlx::query!(
-                r#"SELECT l.root, f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id
-                   JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                   WHERE (c.id = ?1 OR (?1 IS NULL AND c.work_id = ?2)) AND l.library_id = ?3
-                   ORDER BY c.added, c.id, p.position LIMIT 1"#,
-                row.copy,
-                row.work,
-                row.library
-            )
-            .fetch_optional(&mut *read)
-            .await?;
+            // A movie's is its copy's; a show's, matched whole, its first.
+            let file = match row.copy {
+                Some(copy) => sqlx::query!(
+                    r#"SELECT l.root, f.path FROM copy_parts p
+                       JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                       WHERE p.copy_id = ?1 AND l.library_id = ?2 ORDER BY p.position LIMIT 1"#,
+                    copy,
+                    row.library
+                )
+                .fetch_optional(&mut *read)
+                .await?
+                .map(|f| (f.root, f.path)),
+                None => {
+                    first_file(&mut *read, row.work, Some(&ids_json(&[row.library]))).await?.map(|f| (f.root, f.path))
+                }
+            };
+            let (root, path) = file.unzip();
             items.push(Closed {
                 id: row.id,
                 work: row.work,
@@ -145,8 +154,8 @@ impl Catalog {
                 year: row.year,
                 library: row.library,
                 library_name: row.library_name,
-                root: file.as_ref().map(|f| f.root.clone()),
-                path: file.map(|f| f.path),
+                root,
+                path,
                 decided: row.decided,
                 provider: row.provider,
                 call: CloseCall {

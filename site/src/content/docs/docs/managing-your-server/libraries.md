@@ -33,8 +33,9 @@ shows **Working**, [check a movie](/docs/integrations/tmdb/#check-a-movie).
 
 ## Correct a match
 
-For a movie Bosh couldn’t identify, go to **Settings → Libraries →
-Needs a match**. If Bosh picked the wrong movie, open the movie’s
+For a movie or show Bosh couldn’t identify, go to **Settings → Libraries →
+Needs a match**. A show is listed once, by its folder, and your choice
+covers all its episodes. If Bosh picked the wrong title, open its
 menu and choose **Fix the match**.
 
 1. Compare titles and release years. For example, you might have the
@@ -54,3 +55,4 @@ menu and choose **Fix the match**.
 
 If the match is right and you just want to change the summary, choose
 **Edit details** from the movie’s menu, make your changes and choose **Save**.
+A rating shows the country it’s for. One you type is for your server’s country.

@@ -4,15 +4,9 @@
 use super::following::{MEMBER, hide_third_episode, household};
 use super::*;
 
-/// Adds an episode of a show no provider has, at `path`.
+/// Adds the first episode of a show no provider has, at `path`.
 async fn unmatched(s: &Server, title: &str, path: &str, n: u8) -> Uuid {
-    let (mut part, mut guess) = Server::episode_file(title, 1, &[1], n);
-    part.file.path = path.into();
-    let name = scan::episodes::parse_episode(path, 2027);
-    let episode = guess.episode.as_mut().unwrap();
-    (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
-    s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
-    s.work("show", title).await
+    unmatched_file(s, title, path, &[1], n).await
 }
 
 #[tokio::test]
@@ -95,4 +89,36 @@ async fn a_guest_star_has_the_episodes_the_profile_sees() {
     assert_eq!(titles().await, ["In Perpetuity", "Half Loop"]);
     hide_third_episode(&s).await;
     assert_eq!(titles().await, ["Half Loop"]);
+}
+
+/// The country an age rating is for goes with it: the provider's as it gave
+/// it, and the server's for one typed, which is what it's read by.
+#[tokio::test]
+async fn a_rating_to_edit_says_the_country_its_for() {
+    let s = server().await;
+    let fields = format!("/api/v1/works/{}/fields", s.work("show", "Severance").await);
+    let rating = |answer: &Value| {
+        let all = answer["fields"].as_array().unwrap();
+        assert!(all.iter().all(|f| f["field"] == "content_rating" || f.get("country").is_none()), "{answer}");
+        all.iter().find(|f| f["field"] == "content_rating").unwrap().clone()
+    };
+    let given = rating(&s.get(&fields).await);
+    assert_eq!((&given["value"], &given["country"]), (&json!("TV-MA"), &json!("US")));
+
+    s.catalog.set_defaults(None, Some("GB")).await.unwrap();
+    let edited = async |to: Value| {
+        rating(&json(s.send(Method::PATCH, &fields, Some(json!({ "set": { "content_rating": to } }))).await).await)
+    };
+    let typed = edited(json!("15")).await;
+    assert_eq!((&typed["source"], &typed["country"]), (&json!("owner"), &json!("GB")));
+    assert_eq!((&typed["replaced"]["value"], &typed["replaced"]["country"]), (&json!("TV-MA"), &json!("US")));
+    // None typed is for no country, and one whose country isn't known says none.
+    assert_eq!(edited(Value::Null).await.get("country"), None);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET rating_country = NULL, content_rating = 'M', field_sources = '{}'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(rating(&s.get(&fields).await).get("country"), None);
 }

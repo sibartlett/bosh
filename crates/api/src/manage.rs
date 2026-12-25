@@ -156,7 +156,7 @@ impl CandidateInfo {
     }
 
     /// One kept for a work waiting in Needs a match, or for a close call.
-    pub(crate) fn kept(provider: &str, c: MatchCandidate) -> Self {
+    pub(crate) fn kept(provider: &str, show: bool, c: MatchCandidate) -> Self {
         let years_off = c.reasons.iter().find_map(|r| match r.kind.as_str() {
             "year_same" => Some(0),
             "year_one_off" | "year_off" => r.years_off.and_then(|y| u32::try_from(y).ok()),
@@ -177,7 +177,7 @@ impl CandidateInfo {
                 })
                 .collect(),
             id: c.id,
-            kind: "movie".into(),
+            kind: if show { "show" } else { "movie" }.into(),
             title: c.title,
             original_title: None,
             year: c.year.and_then(|y| i32::try_from(y).ok()),
@@ -508,17 +508,8 @@ pub(crate) async fn match_by_hand(
     // The works named alike beside it, still waiting.
     let mut alike_works = Vec::new();
     if alike {
-        match state.catalog.waiting_work(work).await {
-            Ok(Some(waiting)) => {
-                for other in waiting.alike {
-                    match state.catalog.waiting_work(other).await {
-                        Ok(Some(other)) => alike_works.push((other.work.id, other.work.revision)),
-                        Ok(None) => {}
-                        Err(err) => return Err(Box::new(internal(&err))),
-                    }
-                }
-            }
-            Ok(None) => {}
+        match state.catalog.waiting_alike(work).await {
+            Ok(works) => alike_works = works,
             Err(err) => return Err(Box::new(internal(&err))),
         }
     }
@@ -651,6 +642,11 @@ pub(crate) struct FieldInfo {
     /// `owner` for an edit, else where the value came from: `local`,
     /// `embedded`, `provider` or `generated`.
     source: String,
+    /// The country a `content_rating` is for (ISO 3166-1), where it's known:
+    /// for an edit, the server's, or the one its value had already where
+    /// the rating is the same.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     /// For an edit, the value it replaced.
     #[serde(skip_serializing_if = "Option::is_none")]
     replaced: Option<ReplacedInfo>,
@@ -662,6 +658,9 @@ pub(crate) struct ReplacedInfo {
     #[schema(value_type = Object)]
     value: serde_json::Value,
     source: String,
+    /// The country a `content_rating` was for, where it's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     /// When the edit was made, in milliseconds since 1970.
     #[serde(skip_serializing_if = "Option::is_none")]
     on: Option<i64>,
@@ -676,7 +675,13 @@ fn work_fields(fields: Vec<FieldValue>, provider: Option<String>) -> WorkFields 
                 field: f.field.to_owned(),
                 value: f.value,
                 source: f.source,
-                replaced: f.replaced.map(|r| ReplacedInfo { value: r.value, source: r.source, on: r.on }),
+                country: f.country,
+                replaced: f.replaced.map(|r| ReplacedInfo {
+                    value: r.value,
+                    source: r.source,
+                    country: r.country,
+                    on: r.on,
+                }),
             })
             .collect(),
     }

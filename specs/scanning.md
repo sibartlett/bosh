@@ -753,17 +753,19 @@ a show's metadata again when its library's language changes.
 
 ## Needs a match
 
-Administrators see the copies waiting (Settings → Libraries → Needs a
-match), each with its path, what was parsed, and the best candidates with
-their posters, years and why they scored as they did:
+Administrators see the movies and shows waiting (Settings → Libraries →
+Needs a match), each with its path, what was parsed, and the best
+candidates with their posters, years and why they scored as they did. A
+show waits whole: it's one row, named by its folder, however many of its
+episodes' files there are:
 
 - **Choose** a candidate, **search** again with another title or year, or
   **enter an id**.
 - **Mark as the owner's own**: a home video, a concert, anything no
   provider has, which then takes its name from the path and the owner's
   edits ([catalog.md](catalog.md#where-values-come-from)).
-- A choice applies to the copy's folder where its other files are alike
-  (the rest of a show's episodes).
+- A choice applies to the copy's folder where its other files are alike;
+  a show's is all its episodes'.
 - Copies waiting are browsable, marked, and play like any other.
 - **Close calls** are listed quietly under the works waiting ("Matched,
   worth a look"), not counted in the tab's badge: each match taken
@@ -772,7 +774,7 @@ their posters, years and why they scored as they did:
   by the title alone, how far off its year is, and that it was the only
   one with the title or the nearest year), the candidate taken and the
   runners-up. A movie's are kept per copy, for the copies it matched,
-  each listed with its own file: one that went into a work matched
+  each listed with its own file (a show's, with its folder): one that went into a work matched
   already (by an id it shares) is kept and listed too, while the work's
   other copies' match stays settled. A show is matched whole, so its
   close call is the show's (and one that went into a show matched
@@ -818,7 +820,7 @@ their posters, years and why they scored as they did:
   looked up, and it's tried at the next run once the budget's back-off
   allows.
 
-Built for movies. The list and Mark as the owner's own are Needs a
+The list and Mark as the owner's own are Needs a
 match's own (`crates/api`, `needs_match.rs`); searching, entering an id,
 choosing and the candidates' posters are shared with a work page's Fix the
 match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
@@ -826,11 +828,18 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
 `metadata::fix` and the catalog's one write of a match chosen by hand
 (`write_metadata`, or `rematch_show` for a show with its seasons):
 
-- The list is the works waiting, newest first, at most 100, each with its
-  first file's path, what `scan::names` reads from that file's name, its
-  library, when the provider was last asked, how many other works waiting
-  in the same folder share its folded title and year, and the candidates
-  the last attempt kept. Each candidate keeps its poster's address and why
+- The list is the works waiting with a file in the library, newest first,
+  a page at a time, and its total counts those alone: one kept there for a
+  request, its files gone, is neither. Each has its kind, its first file's
+  path, what `scan::names` reads from that file's name, its library,
+  when the provider was last asked, how many other works waiting in the
+  same folder share its folded title and year, and the candidates the
+  last attempt kept. A show has its folder's path (the location's,
+  where the location is the show; its first file's, where that alone says
+  which show it is) and what `scan::episodes` reads of the
+  show from it, how many files its episodes have in that library, and none
+  named alike: a choice, or Mark as the owner's own, is of the whole show.
+  Each candidate keeps its poster's address and why
   it scored as it did: the title the same, partly or different, the year
   the same, one off, so many off or unknown, or looked up by its id.
 - A candidate's poster is served by Bosh by its name alone
@@ -891,9 +900,7 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   it), while its episodes' files still move between episodes as their
   names say. A season or an episode isn't matched
   alone.
-- Not yet: Undo after a choice; Needs a match's list and its close calls
-  are still shaped for movies (a waiting show is listed by an episode's
-  file).
+- Not yet: Undo after a choice.
 
 ## Providers
 

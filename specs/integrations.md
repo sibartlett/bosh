@@ -79,8 +79,8 @@ pub trait Integration: Send + Sync + 'static {
     /// Its settings as JSON Schema, with secrets marked. Each `title` and
     /// `description` is a key of the server's catalogs, never words: the
     /// API words them in the request's language as it serves the schema
-    /// (`GET /integrations`, `settings_schema`), and the web app draws the
-    /// connection's form from that.
+    /// (`GET /integrations`, `settings_schema`). The web app writes each
+    /// integration's form itself rather than drawing it from this.
     fn config_schema(&self) -> schemars::Schema;
     /// Checks the settings and connects, without saving: also the "Test"
     /// button. The answer says what was found ("1,240 channels, 3
@@ -306,8 +306,12 @@ pub enum Health {
   client words them in the language it shows, as it does the facts an
   open finds (`tmdb.key` with `which`): clients decide by these keys (a
   key refused is said beside the key's field), so they're codes, as a
-  remote control's are ([api.md](api.md#languages)). A key a client
-  doesn't know yet it shows by its error's `message`, or as offline alone.
+  remote control's are ([api.md](api.md#languages)). The web app words those
+  any connection can give (`cant_connect`, `not_answering`,
+  `secrets_unreadable`…) for any of them, saying what to do, where an
+  integration hasn't words of its own for one. A key a client
+  doesn't know yet it shows by its error's `message`, or as offline alone,
+  never as it is.
 - The server checks health on a schedule and when calls fail, and sends a
   change on the event stream. A connection that couldn't open is tried
   again at each check, and one waiting after a "slow down" shows as

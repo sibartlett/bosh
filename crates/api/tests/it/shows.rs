@@ -27,6 +27,19 @@ use crate::Served;
 
 mod facts;
 mod following;
+mod waiting;
+
+/// Adds the file at `path`, holding episodes `numbers` of season 1 of a
+/// show no provider has, with its folders read from the path as a scan does.
+async fn unmatched_file(s: &Server, title: &str, path: &str, numbers: &[i64], n: u8) -> Uuid {
+    let (mut part, mut guess) = Server::episode_file(title, 1, numbers, n);
+    part.file.path = path.into();
+    let name = scan::episodes::parse_episode(path, 2027);
+    let episode = guess.episode.as_mut().unwrap();
+    (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
+    s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+    s.work("show", title).await
+}
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };

@@ -10,6 +10,7 @@ import { api, call } from "../api";
 import type { components } from "../schema";
 import { i18n, t } from "../i18n";
 import { refreshRequests } from "../requests/data";
+import { connectionReason } from "./connectionReasons";
 import { asError, callWithReason, reasonOf } from "./common";
 import tmdbLogo from "./tmdb.svg";
 
@@ -22,9 +23,9 @@ export const KEY = "api_key";
  * Why TMDB didn't take a key, or isn't working, from the reason the server
  * gives (`tmdb.key_refused`, `cant_connect`): in words from
  * `settings:tmdb.reasons`, as reasons are codes the client words
- * (specs/integrations.md#health); a reason not known here, nothing.
+ * (specs/integrations.md#health); one with none there, nothing.
  */
-export function tmdbReason(reason: string): string | undefined {
+export function ownReason(reason: string): string | undefined {
   const key = `settings:tmdb.reasons.${reason}`;
   // Only a reason's own words ("tmdb" alone is the group of TMDB's), in
   // the language shown or the one it falls back to.
@@ -61,7 +62,7 @@ export function tmdbOf(
 export function notKept(error: unknown): { ofKey?: string; other?: Error } {
   if (error == null) return {};
   const reason = reasonOf(error);
-  const words = reason && tmdbReason(reason);
+  const words = reason && (ownReason(reason) ?? connectionReason(reason, t("settings:connections.tmdb")));
   if (reason?.startsWith("tmdb.")) return { ofKey: words ?? asError(error).message };
   return { other: words ? new Error(words) : asError(error) };
 }

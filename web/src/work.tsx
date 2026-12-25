@@ -47,7 +47,6 @@ import {
   andList,
   audioLabel,
   count,
-  date,
   decimal,
   duration,
   isHdr,
@@ -61,7 +60,7 @@ import {
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Announcer, useSay } from "./settings/common";
-import { i18n, locale, t } from "./i18n";
+import { locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
 import { FromTheStart, PlayButton, whyNot } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
@@ -75,7 +74,6 @@ import {
   announce,
   BareButton,
   Button,
-  controlClass,
   Dialog,
   DialogCancel,
   DialogFoot,
@@ -108,14 +106,13 @@ import { drawnLogo, TitleBox } from "./titleLogo";
 import { useMe } from "./requests/data";
 import { awaitedKey } from "./queries";
 import { useRetryPreviews } from "./retryPreviews";
-import { fieldLabel, fieldSaid, valueOf, valueText } from "./workFields";
+import { EditDialog } from "./editDetails";
+import { sourceName } from "./workFields";
 export { useMe };
 import { useFilmRequest } from "./requests/WorkRequest";
 import "./work.css";
 
 type Candidate = components["schemas"]["CandidateInfo"];
-type WorkFields = components["schemas"]["WorkFields"];
-type FieldInfo = components["schemas"]["FieldInfo"];
 type ArtworkKind = components["schemas"]["ArtworkKind"];
 
 export function WorkPage() {
@@ -1276,13 +1273,6 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
 
 /* ---- More ---- */
 
-/** Where a value or a picture came from, in words. */
-function sourceName(source: string, provider?: string | null): string {
-  if (source === "provider") return providerName(provider);
-  const key = `work:sources.${source}`;
-  return i18n.exists(key) ? t(key as `work:sources.${"local" | "embedded" | "generated" | "owner"}`) : source;
-}
-
 /** The work as a mark left it: watched or not, and its place, resumed or held. */
 function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
   // Its places weren't read back: what's shown stays until it's asked again.
@@ -1608,7 +1598,7 @@ export function WorkManageDialog({
           ) : local ? (
             t("fix.local")
           ) : (
-            t("fix.none")
+            t(work.kind === "show" ? "fix.noneShow" : "fix.none")
           )
         }
         actions={<Button onClick={onClose}>{t("fix.cancel")}</Button>}
@@ -1753,7 +1743,7 @@ function FixBody({
                       {c.year != null && <span>{c.year}</span>}
                     </h3>
                     <p className="cand-meta">
-                      {t("fix.meta", { provider: providerName(c.provider), id: c.id })}
+                      {t(show ? "fix.metaShow" : "fix.meta", { provider: providerName(c.provider), id: c.id })}
                       {c.original_title && c.original_title !== c.title && ` · ${c.original_title}`}
                     </p>
                     <p className="cand-score">
@@ -1842,7 +1832,7 @@ function FixBody({
                 autoComplete="off"
                 spellCheck={false}
                 className="grow"
-                hint={t("fix.idHint")}
+                hint={t(show ? "fix.idHintShow" : "fix.idHint")}
                 error={asked === "id" ? idError : undefined}
               />
               <Button type="submit" busy={match.isPending && asked === "id" ? t("fix.lookingUp") : false}>
@@ -1853,269 +1843,6 @@ function FixBody({
         )}
       </div>
     </>
-  );
-}
-
-/** "Nov 24, 2026", from milliseconds since 1970. */
-function shortDay(ms: number): string {
-  return date(ms, { dateStyle: "medium" });
-}
-
-/** What Save does to a field: nothing, back to the value it replaced, or a value of the owner's. */
-type FieldChange = null | { revert: true } | { set: unknown };
-
-/** What `text` in the field asks for, against what's saved. */
-function changeOf(info: FieldInfo, text: string): FieldChange {
-  const shown = valueText(info.value);
-  const value = valueOf(info.field, text);
-  if (valueText(value) === shown) return null;
-  // Back to the value the edit replaced: Use TMDB's, or typed out again.
-  if (info.source === "owner" && info.replaced && valueText(value) === valueText(info.replaced.value))
-    return { revert: true };
-  return { set: value };
-}
-
-/**
- * Edit details: a draft of the work's fields, written all at once on
- * Save (DESIGN.md#saving-in-a-dialog). A field changed becomes the owner's
- * and stays through refreshes; the value an edit replaced is kept, and its
- * Use TMDB's puts it back in the form, to go back on Save.
- */
-function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
-  const { t } = useTranslation("work");
-  const client = useQueryClient();
-  const key = ["fields", work.id];
-  const fields = useQuery({
-    queryKey: key,
-    queryFn: () => call(api.GET("/api/v1/works/{id}/fields", { params: { path: { id: work.id } } })),
-    staleTime: 0,
-  });
-  // What's typed in each field, where it differs from what's saved.
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const form = useRef<HTMLFormElement>(null);
-  const loaded = fields.data;
-  const textOf = (info: FieldInfo) => draft[info.field] ?? valueText(info.value);
-  const changes = (loaded?.fields ?? [])
-    .map((info) => [info, changeOf(info, textOf(info))] as const)
-    .filter((pair): pair is readonly [FieldInfo, NonNullable<FieldChange>] => pair[1] !== null);
-  const provider = loaded?.provider;
-  const save = useMutation({
-    // What's sent is fixed when Save is pressed; the fields are read-only while it saves.
-    mutationFn: (sent: typeof changes) => {
-      const set: Record<string, unknown> = {};
-      const revert: string[] = [];
-      for (const [info, change] of sent) {
-        if ("revert" in change) revert.push(info.field);
-        else set[info.field] = change.set;
-      }
-      // Every field in one request, written all or none.
-      return call(
-        api.PATCH("/api/v1/works/{id}/fields", {
-          params: { path: { id: work.id } },
-          body: { set, revert } as components["schemas"]["FieldsChange"],
-        }),
-      );
-    },
-    onSuccess: (answer: WorkFields, sent) => {
-      client.setQueryData(key, answer);
-      // Its page, and every card that shows it, with its new title.
-      void refreshWatchState(client, work.id);
-      const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
-      const named = andList(sent.map(([info]) => fieldSaid(info.field, work.kind)));
-      onClose();
-      announce(t("edit.savedFields", { title, fields: named }));
-    },
-    onError: (error) => {
-      if (error instanceof Failure && Object.keys(error.fields).length > 0) setErrors(error.fields);
-    },
-  });
-  const press = () => {
-    if (changes.length === 0 || save.isPending || !loaded) return;
-    // Checked first: a work keeps a title.
-    const title = loaded.fields.find((f) => f.field === "title");
-    if (title && !textOf(title).trim()) {
-      const from = title.replaced?.source === "provider" ? providerName(provider) : null;
-      setErrors({ title: from ? t("edit.needsTitleFrom", { provider: from }) : t("edit.needsTitle") });
-      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
-    save.reset();
-    save.mutate(changes);
-  };
-  const type = (field: string, text: string) => {
-    setDraft((now) => ({ ...now, [field]: text }));
-    setErrors(({ [field]: _, ...rest }) => rest);
-  };
-  const keepMine = (info: FieldInfo) => {
-    setDraft(({ [info.field]: _, ...rest }) => rest);
-    setErrors(({ [info.field]: _, ...rest }) => rest);
-  };
-  const otherProblem = save.error && !(save.error instanceof Failure && Object.keys(save.error.fields).length > 0);
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={t("edit.title")}
-      className="adm-dialog wide"
-      description={t("edit.description")}
-      closeButton
-      editor={{
-        dirty: changes.length > 0,
-        saving: save.isPending,
-        discard: t("edit.discard", { title: work.title }),
-      }}
-    >
-      {fields.error && !loaded ? (
-        <Problem error={fields.error} retry={() => void fields.refetch()} />
-      ) : !loaded ? (
-        <Spinner />
-      ) : (
-        <form
-          ref={form}
-          className="meta-form"
-          noValidate
-          onSubmit={(event) => event.preventDefault()}
-          onKeyDown={(event) => {
-            // Enter in a one-line field is Save, unless it's a TV's OK that starts or ends a date (`defaultPrevented`).
-            const taken = event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
-            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || taken) return;
-            event.preventDefault();
-            press();
-          }}
-        >
-          {loaded.fields.map((info) => (
-            <FieldRow
-              // A value the server answered with starts the field afresh.
-              key={`${info.field}:${JSON.stringify(info.value)}:${info.source}`}
-              info={info}
-              label={fieldLabel(info.field, work.kind)}
-              provider={provider}
-              text={textOf(info)}
-              change={changeOf(info, textOf(info))}
-              error={errors[info.field]}
-              saving={save.isPending}
-              onType={(text) => type(info.field, text)}
-              onUseReplaced={() => info.replaced && type(info.field, valueText(info.replaced.value))}
-              onKeepMine={() => keepMine(info)}
-            />
-          ))}
-        </form>
-      )}
-      {otherProblem && <Problem error={save.error} />}
-      <DialogFoot sticky>
-        <DialogCancel>{t("cancel")}</DialogCancel>
-        <DialogSave type="button" busy={save.isPending && t("saving")} onClick={press}>
-          {t("save")}
-        </DialogSave>
-      </DialogFoot>
-    </Dialog>
-  );
-}
-
-function FieldRow(props: {
-  info: FieldInfo;
-  label: string;
-  provider?: string | null;
-  text: string;
-  change: FieldChange;
-  error?: string;
-  saving: boolean;
-  onType: (text: string) => void;
-  onUseReplaced: () => void;
-  onKeepMine: () => void;
-}) {
-  const { info, provider } = props;
-  const { t } = useTranslation("work");
-  const id = useId();
-  const replaced = info.replaced;
-  const from = replaced ? sourceName(replaced.source, provider) : null;
-  const goingBack = props.change !== null && "revert" in props.change;
-  // Focus follows what it pressed, which goes: to Keep mine, else the field.
-  const focusAfter = (selector: string) =>
-    requestAnimationFrame(() =>
-      (document.querySelector<HTMLElement>(`[id="${id}-source"] ${selector}`) ?? document.getElementById(id))?.focus(),
-    );
-  const control = {
-    id,
-    value: props.text,
-    "aria-describedby": `${props.error ? `${id}-error ` : ""}${id}-source`,
-    "aria-invalid": props.error ? (true as const) : undefined,
-    className: controlClass,
-    readOnly: props.saving,
-    onChange: (event: { target: { value: string } }) => props.onType(event.target.value),
-  };
-  const useWord =
-    replaced?.source === "provider" ? t("edit.useProvider", { provider: providerName(provider) }) : t("edit.goBack");
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
-        {props.label}
-      </label>
-      {info.field === "summary" ? (
-        <textarea {...control} rows={5} dir="auto" />
-      ) : (
-        <input {...control} type={info.field === "date" ? "date" : "text"} dir="auto" />
-      )}
-      {props.error && (
-        <span id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="mt-px size-4" />
-          {props.error}
-        </span>
-      )}
-      <p id={`${id}-source`} className={info.source === "owner" && !goingBack ? "source is-override" : "source"}>
-        {info.source === "owner" && goingBack && replaced && from ? (
-          <>
-            <span>
-              {replaced.source === "provider"
-                ? t("edit.goesBackProvider", {
-                    provider: providerName(provider),
-                    value: valueText(replaced.value) || t("edit.nothing"),
-                  })
-                : t("edit.goesBack", { from, value: valueText(replaced.value) || t("edit.nothing") })}
-            </span>
-            <Button
-              kind="quiet"
-              disabled={props.saving}
-              onClick={() => {
-                props.onKeepMine();
-                focusAfter("[data-use-replaced]");
-              }}
-              data-keep-mine
-            >
-              {t("edit.keepMine")}
-            </Button>
-          </>
-        ) : info.source === "owner" ? (
-          <>
-            <Icon name="pencil" />
-            <span>
-              {replaced?.on ? t("edit.yourEditOn", { day: shortDay(replaced.on) }) : t("edit.yourEdit")}
-              {replaced &&
-                from &&
-                ` ${t("edit.replaced", { from, value: valueText(replaced.value) || t("edit.nothing") })}`}
-            </span>
-            {replaced && (
-              <Button
-                kind="quiet"
-                disabled={props.saving}
-                data-use-replaced
-                onClick={() => {
-                  props.onUseReplaced();
-                  focusAfter("[data-keep-mine]");
-                }}
-              >
-                {useWord}
-              </Button>
-            )}
-          </>
-        ) : (
-          <span>
-            {valueText(info.value) ? t("edit.from", { source: sourceName(info.source, provider) }) : t("edit.notSet")}
-          </span>
-        )}
-      </p>
-    </div>
   );
 }
 

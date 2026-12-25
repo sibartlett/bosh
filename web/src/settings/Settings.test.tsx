@@ -959,7 +959,7 @@ test("a country nothing follows is just said, and library names keep their case"
   expect(screen.queryByText("Looking up again in the background")).toBeNull();
   refetch = [{ what: "ratings", libraries: ["l3"] }];
   await userEvent.selectOptions(country, "IE");
-  expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
+  expect(await screen.findByText(/^iTunes now follows the United Kingdom/)).toBeTruthy();
 });
 
 test("the creation form follows the server's scan capabilities", async () => {
@@ -1372,8 +1372,62 @@ test("Connections says when the mail server or a notification service isn't work
   expect(within(mail).getByText(/didn’t answer in time/)).toBeTruthy();
   const services = screen.getByRole("region", { name: "Notifications" });
   expect(within(services).getByText("ntfy isn’t working.")).toBeTruthy();
-  expect(within(services).getByText(/couldn’t find the address for ntfy/)).toBeTruthy();
+  expect(within(services).getByText(/couldn't find the address for ntfy/)).toBeTruthy();
   expect(within(services).queryByText("Discord isn’t working.")).toBeNull();
+});
+
+test("Connections words why any connection isn't working, never as a code", async () => {
+  let reason: string | undefined;
+  const offline = (integration: string) => ({
+    id: integration,
+    integration,
+    config: {},
+    secrets_set: ["api_key"],
+    secret_endings: {},
+    health: { state: "offline", ...(reason ? { reason } : {}) },
+  });
+  signedIn({
+    "GET /api/v1/integrations": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "smtp", built_in: [] },
+          { id: "tmdb", built_in: [] },
+        ],
+      },
+    }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: ["tmdb", "smtp", "ntfy", "discord"].map(offline) },
+    }),
+  });
+  const again = "Bosh tries again by itself.";
+  for (const [given, said, retried] of [
+    ["cant_connect", "This server can't reach ntfy, or it's having trouble.", true],
+    ["not_answering", "ntfy took too long to answer.", true],
+    ["address_not_found", "The address saved for ntfy can't be used.", false],
+    ["secrets_unreadable", "Bosh can't read the key or password it saved for ntfy. Enter it again.", false],
+    ["not_readable", "Bosh couldn't read the settings it saved for ntfy.", false],
+    ["integration_missing", "This version of Bosh can't use ntfy.", false],
+    ["a_newer_reason", again, true],
+    [undefined, again, true],
+  ] as const) {
+    reason = given;
+    start("/settings/connections");
+    const services = await screen.findByRole("region", { name: "Notifications" });
+    const notice = within(services).getByText("ntfy isn’t working.").parentElement!;
+    expect(notice.textContent).toContain(said);
+    expect(notice.textContent.includes(again)).toBe(retried);
+    // TMDB and the mail server have words for each too.
+    const page = document.body.textContent ?? "";
+    if (given) expect(page).not.toContain(given);
+    if (given === "integration_missing") {
+      expect(page).toContain("This version of Bosh can't use TMDB.");
+      expect(page).toContain("This version of Bosh can't use the mail server.");
+    }
+    if (given === "secrets_unreadable") expect(page).toContain("the key or password it saved for TMDB");
+    cleanup();
+  }
 });
 
 test("a mail server the environment sets can be tested, not replaced or disconnected", async () => {

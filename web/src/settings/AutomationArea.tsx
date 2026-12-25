@@ -34,6 +34,7 @@ import {
   useSent,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
+import { connectionReason } from "./connectionReasons";
 import { FAILING, isService, type Service } from "./tasks";
 import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
@@ -96,6 +97,8 @@ export function useReasonWords() {
       "fulfiller.quality_profile_gone",
       "fulfiller.errors",
     ];
+    const shared = connectionReason(said.key, name);
+    if (!known.includes(said.key) && shared) return shared;
     const key = known.includes(said.key) ? said.key : "other";
     return t(`automation.reasons.${key.replace("fulfiller.", "") as "other"}`, {
       ...said.values,

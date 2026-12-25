@@ -1,4 +1,4 @@
-use api::testing::needs_match::{path_in, whole_path};
+use api::testing::needs_match::{path_in, show_path, whole_path};
 
 #[test]
 fn a_files_whole_path_is_its_root_and_its_path() {
@@ -23,4 +23,11 @@ fn a_whole_path_on_windows_is_written_as_windows_writes_it() {
         assert_eq!(path_in(root, "Heat (1995)/Heat.mkv"), r"Heat (1995)\Heat.mkv", "{root}");
     }
     assert_eq!(whole_path(r"D:\", "Heat.mkv"), r"D:\Heat.mkv");
+}
+
+#[test]
+fn a_shows_path_is_its_folder_or_its_location() {
+    assert_eq!(show_path("/media/Shows", "Kestrel (2021)"), "/media/Shows/Kestrel (2021)");
+    assert_eq!(show_path("/media/Kestrel", ""), "/media/Kestrel");
+    assert_eq!(show_path(r"D:\Shows", "Kestrel"), r"D:\Shows\Kestrel");
 }

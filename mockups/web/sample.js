@@ -154,7 +154,7 @@ const serverSample = {
   ],
   // Works whose only copies are on the offline location: unavailable.
   unavailable: ["film-6830390267", "film-6824669312"],
-  // Copies waiting in Needs a match. Each is browsable in its library under
+  // Movies and shows waiting in Needs a match. Each is browsable in its library under
   // the title parsed from its path, marked as waiting, and plays.
   needsMatch: [
     {
@@ -172,9 +172,10 @@ const serverSample = {
     {
       id: "nm-severance",
       library: "shows",
-      path: "/volume1/media/TV/Severence/Season 1/Severence.S01E01.mkv",
-      parsed: { title: "Severence", season: 1, episode: 1 },
-      alike: 9,
+      // A show waits whole: its folder, and its episodes' files.
+      path: "/volume1/media/TV/Severence",
+      parsed: { title: "Severence" },
+      files: 10,
     },
   ],
   // Works found and grouped but not yet fetched: a title from the path, no

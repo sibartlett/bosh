@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id!: Uuid\", c.copy_id AS \"copy?: Uuid\", w.id AS \"work!: Uuid\", w.title, w.year,\n                      l.id AS \"library!: Uuid\", l.name AS library_name, c.decided, c.provider, c.settled, c.chosen,\n                      c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               JOIN libraries l ON l.id = coalesce(\n                   (SELECT o.library_id FROM copy_parts cp JOIN files f ON f.id = cp.file_id\n                    JOIN locations o ON o.id = f.location_id\n                    WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),\n                   (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id\n                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)\n                    ORDER BY x.name, x.id LIMIT 1))\n               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))\n                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))\n               ORDER BY c.decided DESC, c.id DESC LIMIT ?4",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.copy_id AS \"copy?: Uuid\", w.id AS \"work!: Uuid\", w.title, w.year,\n                      l.id AS \"library!: Uuid\", l.name AS library_name, c.decided, c.provider, c.settled, c.chosen,\n                      c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c LEFT JOIN copies p ON p.id = c.copy_id\n               JOIN works w ON w.id = coalesce(p.work_id, c.work_id)\n               JOIN libraries l ON l.id = coalesce(\n                   (SELECT o.library_id FROM copy_parts cp JOIN files f ON f.id = cp.file_id\n                    JOIN locations o ON o.id = f.location_id\n                    WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),\n                   (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id\n                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0\n                      AND (?1 IS NULL OR lw.library_id = ?1)\n                    ORDER BY x.name, x.id LIMIT 1))\n               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))\n                 AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))\n               ORDER BY c.decided DESC, c.id DESC LIMIT ?4",
   "describe": {
     "columns": [
       {
@@ -166,5 +166,5 @@
       false
     ]
   },
-  "hash": "00cd8e287ef2fe028e24b32771f553ecd5af6a01912475e51faac90e3d5e3ff4"
+  "hash": "6ca6966448866e7ead404e75ae703542ed75a6fa5537d6d5c137dcc016d43782"
 }

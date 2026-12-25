@@ -11507,7 +11507,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The copies waiting for a match, in every library or one, newest first,\na page at a time.",
+        "summary": "The movies and shows waiting for a match, in every library or one, newest first,\na page at a time.",
         "operationId": "list_needs_match",
         "parameters": [
           {
@@ -34940,7 +34940,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ParsedName",
-                "description": "What that file's name says."
+                "description": "What that file's name, or that folder's, says."
               },
               {
                 "type": "null"
@@ -34952,7 +34952,7 @@
               "string",
               "null"
             ],
-            "description": "The copy's first file (a show's first), by its whole path, when it\nhas one."
+            "description": "The copy's first file, by its whole path, or a show's folder, when it\nhas a file."
           },
           "runners_up": {
             "type": "array",
@@ -38081,6 +38081,13 @@
           "source"
         ],
         "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The country a `content_rating` is for (ISO 3166-1), where it's known:\nfor an edit, the server's, or the one its value had already where\nthe rating is the same."
+          },
           "field": {
             "type": "string",
             "description": "`title`, `sort_title`, `original_title`, `date`, `content_rating`,\n`genres`, `tagline` or `summary`."
@@ -43631,6 +43638,14 @@
             "format": "int64",
             "description": "An id the name gave: TMDB's, then IMDb's."
           },
+          "tvdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "TheTVDB's, a show's alone."
+          },
           "year": {
             "type": [
               "integer",
@@ -48982,6 +48997,13 @@
           "source"
         ],
         "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The country a `content_rating` was for, where it's known."
+          },
           "on": {
             "type": [
               "integer",
@@ -54591,9 +54613,10 @@
       },
       "WaitingInfo": {
         "type": "object",
-        "description": "A work waiting for a match.",
+        "description": "A work waiting for a match: a movie, or a show, whole.",
         "required": [
           "id",
+          "kind",
           "library",
           "title",
           "path",
@@ -54606,7 +54629,7 @@
         "properties": {
           "alike": {
             "type": "integer",
-            "description": "How many other works waiting are in the same folder, named alike: a\nchoice can be theirs too.",
+            "description": "How many other movies waiting are in the same folder, named alike: a\nchoice can be theirs too. None for a show.",
             "minimum": 0
           },
           "candidates": {
@@ -54619,23 +54642,27 @@
           "files": {
             "type": "integer",
             "format": "int64",
-            "description": "How many files its copies have."
+            "description": "How many files its copies in that library have; a show's, its\nepisodes'."
           },
           "id": {
             "type": "string",
             "format": "uuid",
             "description": "The work's id: it's in its library meanwhile, titled as its files'\nnames say, and plays like any other."
           },
+          "kind": {
+            "type": "string",
+            "description": "`movie` or `show`. More may come."
+          },
           "library": {
             "$ref": "#/components/schemas/LibraryName"
           },
           "parsed": {
             "$ref": "#/components/schemas/ParsedName",
-            "description": "What that file's name says."
+            "description": "What that file's name, or that folder's, says."
           },
           "path": {
             "type": "string",
-            "description": "Its first file, by its whole path."
+            "description": "Its first file, by its whole path; a show's folder, where it has one."
           },
           "title": {
             "type": "string",

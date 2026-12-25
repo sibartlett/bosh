@@ -1429,7 +1429,11 @@ What it shows and in what order comes with the work from the server:
 /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
-  genres."). A show's date is called First aired, as on its page. An empty
+  genres."). A show's date is called First aired, as on its page. Under a
+  rating is the country it's for ("From TMDB, for the United States"), in
+  the browser's own name for it, where it's known: one typed here is for
+  the server's country (unless it's the rating there already, written another way), and the rating it replaced says its own where
+  that's another. An empty
   title, or a value the server refuses, is said by its field and nothing
   is saved. Enter in a one-line field is Save (not
   while composing text); while it saves, the fields are read-only. A
@@ -2414,9 +2418,9 @@ proxy to trust, every minute, and the DNS notice's, every 30 seconds,
 never open it. The
 profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
-its forms are drawn from the server's schemas where it has them (a
-connection's settings from its integration's schema;
-[integrations.md](integrations.md#the-traits)). The areas are listed in
+draws its own forms: a connection's too, each integration's written for it
+rather than made from its schema
+([integrations.md](integrations.md#the-traits)). The areas are listed in
 four groups: Media (Libraries, Moving in, Playback, Live TV, and
 Automation once a Radarr or Sonarr connection exists, or while the first
 is added from Connections), People (Users), This server (Server, Network,
@@ -2541,7 +2545,8 @@ See [notifier settings](notifications.md#the-notifier-role).
   scan and files, and, offline, since when, with Check again and Forget
   for files gone for good, which asks first; a folder holding its missing
   files says how many, with Forget for those alone. Needs a match lists each
-  work waiting with its path, what was read from it, and the candidate
+  movie or show waiting with its path (a show's folder, one row for all its
+  episodes), what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
   where the work was. A work to be looked up again (its library changed

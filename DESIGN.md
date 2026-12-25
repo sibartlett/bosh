@@ -5087,6 +5087,11 @@ title and year, kind, id and runtime, a score bar, and the reasons it
 scored as it did (ticks and dashes), with **Choose**; then search again,
 enter an id, or Mark as your own.
 
+In Needs a match a movie's row has its file's path and a show's its
+folder's, once for all its episodes, with the show's icon and how many
+files it has. "Also match" is a movie's alone: a show's choice is the
+whole show's.
+
 ### Live TV
 
 `index.html#live` (the guide), `#live/day-2`, `#live/channels`,
@@ -6617,7 +6622,9 @@ a provider, a recording rule) changes nothing until its Save
   field's own **Use TMDB's** (Edit details' way back to the value a field
   replaced) only change the form: Use TMDB's fills the field and its line
   reads "TMDB's: “Action, Thriller, Science Fiction”. It goes back on Save.",
-  with **Keep mine** to undo it. A field changed since the dialog opened
+  with **Keep mine** to undo it. A rating's line says its country too:
+  "From TMDB, for the United States", nothing where it isn't known, and
+  the replaced rating's only where it's another. A field changed since the dialog opened
   says nothing extra; its value is the change.
 - **Save is disabled until something changes** (`aria-disabled`, still
   focusable, so the foot doesn't shift under a remote's focus), and again

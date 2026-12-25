@@ -134,7 +134,7 @@ pub mod manage {
 }
 
 pub mod needs_match {
-    pub use crate::needs_match::{path_in, whole_path};
+    pub use crate::needs_match::{path_in, show_path, whole_path};
 }
 
 pub mod notices {

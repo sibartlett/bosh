@@ -23,6 +23,9 @@ const profilePictures = demoUrl("avatars/");
 
 type AgeLimit = Schema["AgeLimit"];
 
+/** The sample server's country, which a rating without one is for. */
+export const SERVER_COUNTRY = "CA";
+
 const ratingAge = (country: string, rating: string) =>
   ratingSystems.items.find((system) => system.country === country)?.ratings.find((item) => item.rating === rating)?.age;
 
@@ -167,7 +170,7 @@ export function createHousehold(
       },
       // Each profile starts with sample downloads.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
-      server: { owner: household[0]!.name, country: "CA", home: true },
+      server: { owner: household[0]!.name, country: SERVER_COUNTRY, home: true },
     };
   }
 
