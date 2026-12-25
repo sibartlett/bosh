@@ -913,6 +913,113 @@ async fn a_second_list_shuffled_takes_the_first_ones_place() {
     assert_eq!(next(&queue), [heat, ronin]);
 }
 
+/// Play on a list in its own order takes the place of what a shuffled one
+/// left, and keeps what was added by hand; a film or a show's episode
+/// played on its own leaves both (#482, decision 171).
+#[tokio::test]
+async fn play_on_a_list_takes_a_shuffled_ones_place() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let list = playlist(&s, &[alien, brazil, fargo]).await;
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 0 } });
+    let played = async |work, more| s.play(work, more).await["session"].as_str().unwrap().to_owned();
+    let session = played(heat, json!({})).await;
+    s.add(&session, &[ronin], "last").await;
+    s.add(&session, &[fargo, brazil], "then").await;
+
+    let session = played(alien, json!({})).await;
+    assert_eq!(next(&s.queue(&session).await), [ronin, fargo, brazil], "a film alone");
+    // The same list once more at another quality is still the shuffled one.
+    let session = played(alien, json!({ "replaces": session })).await;
+    assert_eq!(next(&s.queue(&session).await), [ronin, fargo, brazil], "another quality");
+
+    let session = played(alien, from.clone()).await;
+    let queue = s.queue(&session).await;
+    assert_eq!(next(&queue), [ronin]);
+    assert_eq!(queue["source"]["title"], "Mine");
+
+    // So it does from a device whose playback has ended: only what's kept is said.
+    s.add(&session, &[fargo, brazil], "then").await;
+    s.report(&session, 1000, json!({ "state": "stopped" })).await;
+    let again = s.play(alien, from).await;
+    assert_eq!(again["queue_kept"], 1, "{again}");
+}
+
+/// Undo after another list was played: the older list's titles stay out,
+/// and what was added by hand comes back (#482).
+#[tokio::test]
+async fn a_lists_titles_arent_put_back_once_another_list_was_played() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let at = format!("/api/v1/playback/{session}/queue");
+    s.add(&session, &[ronin], "last").await;
+    let before = json(s.add(&session, &[brazil, fargo], "then").await).await["version"].clone();
+    s.send(Method::DELETE, &at, None).await;
+    let back = |works: &[Uuid], lists: &[usize]| {
+        let body = json!({ "works": works, "at": "last", "from_list": lists, "version": before });
+        s.send(Method::POST, &at, Some(body))
+    };
+    // Nothing played since: back as they were.
+    let queue = json(back(&[ronin, brazil], &[1]).await).await;
+    assert_eq!(next(&queue), [ronin, brazil]);
+
+    s.add(&session, &[heat], "then").await;
+    let refused = back(&[brazil, fargo], &[0, 1]).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    let refused = json(refused).await;
+    assert_eq!(refused["code"], "conflict");
+    assert_eq!(next(&refused["details"]["queue"]), [ronin, heat]);
+    let mixed = json(back(&[brazil, alien], &[0]).await).await;
+    assert_eq!(next(&mixed), [ronin, heat, alien], "what was added by hand alone");
+}
+
+/// A change sent just as another stream took the session's place (a
+/// quality, Automatic's step) is made to the queue where it is now (#482).
+#[tokio::test]
+async fn a_change_sent_as_the_stream_changes_goes_to_the_one_that_took_over() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let first = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let second = s.play(alien, json!({ "replaces": first })).await["session"].as_str().unwrap().to_owned();
+    let third = s.play(alien, json!({ "replaces": second })).await["session"].as_str().unwrap().to_owned();
+    for (session, work, at) in [(&first, brazil, "last"), (&second, fargo, "next"), (&first, heat, "last")] {
+        let added = s.add(session, &[work], at).await;
+        assert_eq!(added.status(), StatusCode::OK, "{at}");
+        assert_eq!(json(added).await["session"], third.as_str());
+    }
+    let queue = s.queue(&third).await;
+    assert_eq!(next(&queue), [fargo, brazil, heat]);
+    let uri = format!("/api/v1/playback/{first}/queue/{}", entry(&queue, 0));
+    let removed = s.send(Method::DELETE, &uri, None).await;
+    assert_eq!(removed.status(), StatusCode::OK);
+    assert_eq!(next(&json(removed).await), [brazil, heat]);
+
+    // Reading it says it's gone from there, and no one else's reach it.
+    let old = format!("/api/v1/playback/{first}/queue");
+    assert_eq!(s.send(Method::GET, &old, None).await.status(), StatusCode::NOT_FOUND);
+    s.as_viewer(LEE);
+    assert_eq!(s.add(&first, &[brazil], "last").await.status(), StatusCode::NOT_FOUND);
+    s.as_viewer(SAM);
+
+    // With another title playing too; but the rest of a list, which
+    // follows the title it began with, is the new session's to be sent.
+    assert_eq!(s.add(&second, &[fargo], "then").await.status(), StatusCode::NOT_FOUND);
+    let film = s.play(ronin, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(s.add(&third, &[fargo], "then").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.add(&third, &[alien], "last").await.status(), StatusCode::OK);
+    assert_eq!(next(&s.queue(&film).await), [brazil, heat, alien]);
+    // Saved as a playlist, it's found there too.
+    let saved = s.send(Method::POST, &format!("/api/v1/playback/{third}/queue/playlist"), None).await;
+    assert_eq!(saved.status(), StatusCode::CREATED);
+
+    // Moved to another device, it's there.
+    let there = json!({ "device": Uuid::from_u128(11), "queue_from": film });
+    let moved = s.play(ronin, there).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(s.add(&film, &[fargo], "last").await.status(), StatusCode::OK);
+    assert_eq!(next(&s.queue(&moved).await), [brazil, heat, alien, fargo]);
+}
+
 /// A browser that shuffles a list sends what follows with `then`: the title
 /// playing, first in the new order too, leaves its old list, and one that
 /// can't be queued (gone, or still to air) is left out alone.

@@ -24,7 +24,7 @@ const targets = devices.map((device, index): Target => ({
 export interface DeviceQueues {
   /** A title plays on `device`: its queue carries on there, with what the command brings. */
   play(device: string, command: PlayCommand): Schema["QueueInfo"];
-  /** The title of `session` plays on, and `then`, the rest of a list it starts, follows it. */
+  /** The title of `session` plays on, and `then`, the rest of a list it starts (perhaps nothing), follows it. */
   follow(session: string, then: string[]): Schema["QueueInfo"];
   /** The title of `session` stopped: its queue waits for the device's next one. */
   ended(session: string): void;
@@ -80,7 +80,7 @@ export function startDevices(assets: Assets): LiveCasting {
         // A list that starts with the title playing there plays it on, as on a Bosh server, unless more was chosen.
         const { then, start_ms, copy, audio, subtitles, queue_from } = command;
         const chosen = start_ms || copy || typeof audio === "number" || subtitles !== undefined || queue_from;
-        if (then?.length && !chosen && target.queue && target.state.work === work.id) {
+        if (then && !chosen && target.queue && target.state.work === work.id) {
           const queue = queues?.follow(target.queue.session, then) ?? null;
           update(id, { state: { ...target.state, playing: "playing" }, queue });
           return;

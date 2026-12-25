@@ -794,6 +794,40 @@ async fn stop_while_the_device_starts_a_channel_gives_the_cast_up_and_closes_its
 }
 
 #[tokio::test]
+async fn a_channel_cast_stops_as_its_casters_account_goes_and_anothers_stays() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (theirs, mut sent, _say) = s.device().await;
+    let (mine, mut sent_mine, _say_mine) = s.device().await;
+    // Accounts and profiles as saved: Sam's, and none of Alex's.
+    let mut tx = s.casting.inner.db.write().await.unwrap();
+    for sql in [
+        "INSERT INTO accounts (id, name, created) SELECT ?1, 'Sam', 0 WHERE ?2 = ?2",
+        "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?2, ?1, 'Sam', 1, 1, 0)",
+    ] {
+        sqlx::query(sql).bind(SAM.account).bind(SAM.profile).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (home_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_home(changes);
+    s.cast(&sam(), &mine, seven).await.unwrap();
+    s.cast(&alex(), &theirs, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    next(&mut sent_mine, "LOAD").await;
+    home_changed.send_replace(());
+    next(&mut sent, "STOP").await;
+    s.casts_become(1).await;
+    assert!(s.tuning.sessions_of(ALEX.profile).is_empty());
+    // Both were looked at at once: Sam's was let be.
+    assert_eq!(s.tuning.sessions_of(SAM.profile).len(), 1);
+    never_sent(&mut sent_mine, "STOP");
+    // Nothing of either holds the connection once Sam's stops too.
+    s.stop(&sam(), &mine).await.unwrap();
+    s.nothing_left("Seven").await;
+}
+
+#[tokio::test]
 async fn stop_while_a_channel_is_tuned_gives_the_cast_up_and_the_device_never_hears_of_it() {
     let s = setup().await;
     s.provider("Antenna", &["Seven"], 1).await;

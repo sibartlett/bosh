@@ -1226,7 +1226,9 @@ all see and change the same one.
   or not. Started from the show on none of its episodes, it goes on
   from the show's place. Starting the session again from
   something else (Play on another page) changes the source and keeps Up
-  next, so a queue built by hand isn't lost to one Play. An extra or a
+  next, so a queue built by hand isn't lost to one Play. Only Play on a
+  playlist or a collection takes out what a list shuffled before it left
+  there, as another shuffle would. An extra or a
   trailer changes neither: nothing plays after it on its own, and the next
   title from the queue, or the title it interrupted played again, goes on
   with the same show or list.
@@ -1320,7 +1322,7 @@ plays):
 
 ```
 GET    /api/v1/playback/{session}/queue                  → Queue
-POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then", from_list?: number[] } → Queue   // from_list: the places in works, from 0, of those Undo puts back as a list's
+POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then", from_list?: number[], version?: number } → Queue   // from_list: the places in works, from 0, of those Undo puts back as a list's, taken out of the queue at `version`
 POST   /api/v1/playback/{session}/queue/shuffle          → Queue
 POST   /api/v1/playback/{session}/queue/{entry}/move     { after: Id | null } → Queue   // null: first
 DELETE /api/v1/playback/{session}/queue/{entry}          → Queue
@@ -1345,6 +1347,15 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 //          from_list?: true }   // a list's, not added by hand
 ```
 
+- A change sent to a session another took over from (another quality, a
+  step of Automatic, a move, the next title) is made to the queue that one
+  has now, and the answer's `session` says which. The titles sent to follow
+  a list's first one (`then`) aren't, as another title may play there:
+  they answer `not_found`, as reading the queue does.
+- Undo (`from_list` with `version`) leaves out a list's titles once another
+  list has been played since, as that one took their place. What was added
+  by hand goes back all the same. With nothing to put back, it answers
+  `conflict` with the queue as it is.
 - A play request takes `entry` with `replaces`: the entry leaves Up next
   and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)). It
   names its source with `from` (a session started from a collection's or
@@ -1366,19 +1377,22 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   title was playing already: the list it was played from doesn't come back
   after. It also takes the place of what's left of the last list played so,
   wherever its entries were moved, so shuffling twice queues each title
-  once. What was added by hand stays, in its order, before the new titles.
+  once, and so does Play on a playlist or a collection in its own order,
+  which leaves nothing of a shuffled one behind. Play on a show or on a film
+  alone leaves both. What was added by hand stays, in its order, before the
+  new titles.
   An entry is still its list's after a reload, in a queue picked up from
   earlier, on a player it moved to, and once taken out and put back by
   Undo. What can't be queued is left out and the rest go in, and Up next
   takes as many as it has room for. The web client adds them with
-  `at: "then"`, once the title plays; sent as the stream changes (another
-  quality, say), they go to the stream that takes over. When the title is
+  `at: "then"`, once the title plays; refused as the stream changes
+  (another quality, say), it sends them again to the one that takes over. When the title is
   the one its player or its cast device plays now, for the same profile, it
   plays on where it is, paused or not, and only what follows changes. It
   starts again where a place, a copy or tracks were chosen, or where
   something else was starting on the device. A play sent to another player
-  doesn't carry an empty `then`: that player, playing the title from a list
-  already, keeps the list.
+  carries an empty `then` where nothing follows, so the list before goes
+  there too; left out, the title isn't played from such a list.
 - A report's answer names what plays next from the credits (else 30
   seconds before the end, never later): `next: { entry, from_source,
   autoplay, count_s, still_watching }`, with `autoplay` false where the
@@ -2089,7 +2103,8 @@ as recommended with phase 1b2 (2026-11-27):
   Up next is built there and Home Assistant's queue commands were refused
   until then.
 - **Play keeps Up next**: a new Play changes what plays and the source,
-  and keeps what was added by hand (as Spotify does), rather than
+  and keeps what was added by hand (as Spotify does), but not what a list
+  shuffled before left there when it plays another list, rather than
   replacing the whole queue (as Plex does): one Play
   shouldn't lose a queue built by hand; Clear is one tap.
 - **Still watching?** after three titles in a row played on their own.

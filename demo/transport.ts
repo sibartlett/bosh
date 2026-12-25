@@ -184,6 +184,8 @@ export function createTransport(
   const sessions = new Map<string, DemoQueue>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
   const deviceSessions = new Map<string, string>();
+  // The session that took each one's queue over: a change still on its way to the one before goes to it.
+  const wentTo = new Map<string, string>();
   // When each title cast to a device stopped there.
   const castEnded = new Map<string, number>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
@@ -265,6 +267,9 @@ export function createTransport(
     const again = !body.from && earlier?.now?.work === body.work;
     let source = previous || again ? earlier!.source : sourceOf(body.from, body.work);
     let next = earlier?.next ?? [];
+    // Another list played takes the place of what the one before put in.
+    const list = !body.entry && !!body.from && body.from.kind !== "show";
+    if (list) next = next.filter((entry) => !entry.from_list);
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
     if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
     else if (source && body.entry) {
@@ -279,8 +284,11 @@ export function createTransport(
       now: entry(body.work),
       next: [...next],
       source,
-      version: earlier?.version ?? 0,
+      version: (earlier?.version ?? 0) + 1,
+      listed: earlier?.listed,
     };
+    if (list) queue.listed = queue.version;
+    if (earlier) wentTo.set(earlier.session, session);
     return { queue, kept: (pickedUp && next.length) || undefined };
   }
   channelCasting?.connect({
@@ -290,7 +298,7 @@ export function createTransport(
       // What moved here from this browser's player is no longer there.
       const moved = sessions.get(queue_from ?? "");
       if (moved) Object.assign(moved, { next: [], source: null });
-      if (then?.length) follow(queue, then, queueEntry);
+      if (then) follow(queue, then, queueEntry);
       sessions.set(session, queue);
       deviceSessions.set(device, session);
       return queueInfo(queue);
@@ -298,7 +306,6 @@ export function createTransport(
     follow(session, then) {
       const queue = sessionQueue(session)!;
       follow(queue, then, queueEntry);
-      queue.version++;
       return queueInfo(queue);
     },
     ended: (session) => void castEnded.set(session, Date.now()),
@@ -487,7 +494,10 @@ export function createTransport(
         if (answer) return answer;
       }
       if (queue) {
-        const session = queue[1]!;
+        let session = queue[1]!;
+        // What follows a list's first title goes only to the session it plays in.
+        if (body.at === "then" && wentTo.has(session)) return missing();
+        if (method !== "GET") while (wentTo.has(session)) session = wentTo.get(session)!;
         const found =
           sessionQueue(session) ??
           (session === "demo-activity-session" && data.filmById("llama-drama")
@@ -619,6 +629,7 @@ export function createTransport(
       channelCasting?.clear();
       plays.stopAll();
       sessions.clear();
+      wentTo.clear();
       live.clear();
       undo.clear();
       // A new session: its autoplay run and its pages' choices start again.

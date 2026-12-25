@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
-import { forNow, inTurn, SWITCHED } from "../askedAs";
+import { forNow, inTurn } from "../askedAs";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
@@ -52,8 +52,12 @@ class PartlyUndone extends Error {
   }
 }
 
-/** Whether a change was refused as the queue had changed, not as the session had switched profile. */
-const changed = (error: unknown) => error instanceof Failure && error.status === 409 && error.code !== SWITCHED;
+/** Whether a change was refused as the queue had changed, not as it's full or the session had switched profile. */
+const changed = (error: unknown) => error instanceof Failure && error.code === "conflict";
+
+/** Whether a change was refused for now, and made nothing: the queue's full, or too many changes were sent at once. */
+const refusedForNow = (error: unknown) =>
+  error instanceof Failure && (error.code === "queue_full" || error.status === 429);
 
 /** An entry's still, the other picture failing that, else the empty frame. */
 function Art({ entry }: { entry: Entry }) {
@@ -164,7 +168,27 @@ export function QueueView(props: {
   const shown = inDragOrder(entries, drag, (entry) => entry.id);
 
   const remove = (entry: Entry, index: number) => {
+    const { version } = queue;
     const before = entries[index - 1]?.id ?? null;
+    // Back where it was: added again, then put after the one it followed. Refused for now, Undo stays.
+    const undo = (): Promise<Queue> => {
+      let added: Queue;
+      return inTurn([
+        async () => {
+          try {
+            added = await change.putBack(session, [entry], version);
+          } catch (error) {
+            throw refusedForNow(error) ? new PartlyUndone(error, undo) : error;
+          }
+        },
+        async () => {
+          const again = added.next.filter((e) => e.work === entry.work).at(-1);
+          if (!again) return added;
+          const after = before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
+          return after === undefined ? added : change.move(session, again.id, after);
+        },
+      ]);
+    };
     void run(
       () => change.remove(session, entry.id),
       (answer) => {
@@ -172,20 +196,7 @@ export function QueueView(props: {
         focusNext.current = next ? `[data-entry="${next.id}"] .q-main` : `#${id}-next`;
         setNote({
           text: t("removed", { title: entry.kind === "episode" ? episodeLine(entry) : entry.title }),
-          // Back where it was: added again, then put after the one it followed.
-          undo: () => {
-            let added: Queue;
-            return inTurn([
-              async () => void (added = await change.putBack(session, [entry])),
-              async () => {
-                const again = added.next.filter((e) => e.work === entry.work).at(-1);
-                if (!again) return added;
-                const after =
-                  before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
-                return after === undefined ? added : change.move(session, again.id, after);
-              },
-            ]);
-          },
+          undo,
         });
       },
     );
@@ -203,27 +214,42 @@ export function QueueView(props: {
       },
     );
   };
-  /** Adds `taken` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
-  const addBack = async (taken: Entry[]): Promise<Queue> => {
+  /**
+   * Adds `taken`, taken out at `version`, back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for
+   * the rest. Refused as another list took their list's place, only what was added by hand goes on.
+   */
+  const addBack = async (taken: Entry[], version: number): Promise<Queue> => {
     let answer: Queue | null = null;
+    let tooLate: unknown = null;
     let sent = 0;
+    let left = taken;
     const add = forNow(change.putBack);
     const step = async () => {
+      if (!left.length) return;
       if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-      answer = await add(session, taken.slice(sent * ADD_AT_ONCE, (sent + 1) * ADD_AT_ONCE));
+      const after = left.slice(ADD_AT_ONCE);
+      try {
+        answer = await add(session, left.slice(0, ADD_AT_ONCE), version);
+        left = after;
+      } catch (error) {
+        if (!changed(error)) throw error;
+        tooLate = error;
+        left = after.filter((entry) => !entry.from_list);
+      }
       sent += 1;
     };
     try {
       await inTurn(Array.from({ length: Math.ceil(taken.length / ADD_AT_ONCE) }, () => step));
     } catch (error) {
       if (answer) keep(answer);
-      const rest = taken.slice(sent * ADD_AT_ONCE);
-      throw new PartlyUndone(error, () => addBack(rest));
+      const rest = left;
+      throw new PartlyUndone(error, () => addBack(rest, version));
     }
+    if (!answer && tooLate) throw tooLate;
     return answer ?? client.getQueryData<Queue>(queueKey(session)) ?? queue;
   };
   const clear = () => {
-    const was = entries;
+    const { next: was, version } = queue;
     void run(
       () => change.clear(session),
       () => {
@@ -231,7 +257,7 @@ export function QueueView(props: {
         setNote({
           text: t("cleared"),
           // Added back as they were, at most ADD_AT_ONCE a request, as the server takes them.
-          undo: () => addBack(was),
+          undo: () => addBack(was, version),
         });
       },
     );

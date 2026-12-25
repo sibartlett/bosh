@@ -1189,6 +1189,7 @@ impl Accounts {
         sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();
+        self.home_changed();
         Ok(())
     }
 

@@ -34,10 +34,18 @@ export const change = {
   /** Play next (`next`) or Add to queue (`last`). */
   add: (session: string, works: string[], where: At) =>
     call(api.POST("/api/v1/playback/{session}/queue", { ...at(session), body: { works, at: where } })),
-  /** Puts `entries` taken out before back last (Undo), a list's as the list's again. */
-  putBack: (session: string, entries: Entry[]) => {
+  /**
+   * Puts `entries` taken out before, while the queue was at `version`, back
+   * last (Undo): a list's as the list's again, unless another list has been
+   * played since, which took its place.
+   */
+  putBack: (session: string, entries: Entry[], version: number) => {
     const lists = entries.flatMap((entry, place) => (entry.from_list ? [place] : []));
-    const body = { works: entries.map((e) => e.work), at: "last" as const, ...(lists.length && { from_list: lists }) };
+    const body = {
+      works: entries.map((e) => e.work),
+      at: "last" as const,
+      ...(lists.length && { from_list: lists, version }),
+    };
     return call(api.POST("/api/v1/playback/{session}/queue", { ...at(session), body }));
   },
   /**

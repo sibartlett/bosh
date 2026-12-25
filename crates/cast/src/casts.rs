@@ -92,7 +92,7 @@ pub(crate) struct Noted {
     casting: Casting,
     /// Numbered in the order they're asked for.
     pub id: u64,
-    /// Cancelled by its caster's Stop.
+    /// Cancelled by its caster's Stop, or as its caster's account goes.
     pub given_up: CancellationToken,
 }
 
@@ -149,8 +149,9 @@ pub struct Cast {
     /// Up next.
     pub from: Option<playback::SourceRef>,
     /// The titles that follow it, put in Up next once it plays: a list
-    /// shuffled, say.
-    pub then: Vec<Uuid>,
+    /// shuffled, say, with none where it has one title. `None`: it isn't
+    /// played from such a list.
+    pub then: Option<Vec<Uuid>>,
 }
 
 /// A cast that plays.
@@ -197,7 +198,8 @@ pub(crate) struct Live {
     pub subtitles_left_out: bool,
     pub commands: mpsc::Sender<Control>,
     /// Stops the device: casting turned off, a Stop that gives up what its
-    /// caster starts there too, or a cast that needs its place.
+    /// caster starts there too, a cast that needs its place, or its
+    /// caster's account disabled or gone.
     pub stop: CancellationToken,
     /// The household's profiles that may see the work: the device menu
     /// shows it to them only.
@@ -568,8 +570,8 @@ impl Casting {
             cast_id,
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
-        if !cast.then.is_empty()
-            && let Err(err) = self.follow(played.session, &device, &cast.then).await
+        if let Some(then) = &cast.then
+            && let Err(err) = self.follow(played.session, &device, then).await
         {
             tracing::debug!("titles after the one cast aren't queued: {err}");
         }
@@ -598,16 +600,14 @@ impl Casting {
             || cast.audio.is_some()
             || cast.subtitles != SubtitlesAsked::Unasked
             || cast.queue_from.is_some();
-        if cast.then.is_empty() || chosen {
-            return Ok(false);
-        }
+        let Some(then) = cast.then.as_ref().filter(|_| !chosen) else { return Ok(false) };
         let playing = self.title_on(&cast.device, caster.profile).and_then(|session| {
             let state = self.state();
             let live = state.sessions.get(&session).filter(|live| live.work == cast.work)?;
             (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), live.commands.clone()))
         });
         let Some((session, device, commands)) = playing else { return Ok(false) };
-        match self.follow(session, &device, &cast.then).await {
+        match self.follow(session, &device, then).await {
             Ok(()) => {}
             // It ended meanwhile.
             Err(QueueError::NotFound | QueueError::Gone) => return Ok(false),
@@ -871,15 +871,34 @@ impl Casting {
 /// asked for: the casts that `which` takes, by their number as they were
 /// asked for and whether they're a channel's.
 fn give_up(state: &State, key: &str, profile: Uuid, which: impl Fn(u64, bool) -> bool) {
+    give_up_where(state, |on, by, asked, channel| on == key && by == profile && which(asked, channel));
+}
+
+/// Gives up what the profiles of `gone` have on every device, playing or
+/// still asked for.
+pub(crate) fn give_up_all(state: &State, gone: &HashSet<Uuid>) {
+    give_up_where(state, |_, by, _, _| gone.contains(&by));
+}
+
+/// The profiles with a cast that plays or is still asked for.
+pub(crate) fn casters(state: &State) -> HashSet<Uuid> {
+    let playing = state.sessions.values().map(|live| live.caster.profile);
+    playing.chain(state.asked_for.values().map(|asked| asked.profile)).collect()
+}
+
+/// Gives up the casts, playing or still asked for, that `which` takes, by
+/// their device's key, their caster's profile, their number as they were
+/// asked for and whether they're a channel's.
+fn give_up_where(state: &State, which: impl Fn(&str, Uuid, u64, bool) -> bool) {
     // What plays first, so it's stopped before its change is over, not told
     // that its change failed.
     for live in state.sessions.values() {
-        if live.device.key() == key && live.caster.profile == profile && which(live.asked, live.channel.is_some()) {
+        if which(&live.device.key(), live.caster.profile, live.asked, live.channel.is_some()) {
             live.stop.cancel();
         }
     }
     for (id, asked) in &state.asked_for {
-        if asked.key == key && asked.profile == profile && which(*id, asked.channel) {
+        if which(&asked.key, asked.profile, *id, asked.channel) {
             asked.given_up.cancel();
         }
     }
