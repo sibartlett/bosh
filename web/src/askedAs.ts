@@ -230,6 +230,7 @@ const UNASKED: [method: string, path: keyof paths][] = [
   ["POST", "/api/v1/network/address/home-check/{nonce}"],
   ["POST", "/api/v1/network/address/away-check/told"],
   ["POST", "/api/v1/rules/count"],
+  ["POST", "/api/v1/connections/fulfiller/test"],
   ["POST", "/api/v1/quick-connect/lookup"],
   ["POST", "/api/v1/account/passkeys/challenge"],
   // Made as setting two-step up shows them.

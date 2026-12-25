@@ -1229,6 +1229,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(connections::integrations))
         .routes(routes!(automation::get_webhook, automation::renew_webhook))
         .routes(routes!(automation::choices))
+        .routes(routes!(automation::test))
         .routes(routes!(automation::receive))
         .routes(routes!(requests::list, requests::request))
         .routes(routes!(requests::remove))

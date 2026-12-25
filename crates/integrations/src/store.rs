@@ -98,8 +98,6 @@ pub enum StoreError {
     Integration,
     #[error("there's no such connection")]
     NotFound,
-    #[error("the connection was saved since")]
-    SavedSince,
     #[error("the server's environment sets the {0} connection")]
     Configured(String),
     #[error(transparent)]
@@ -259,34 +257,12 @@ impl Store {
         roles: &[Role],
         settings: Value,
     ) -> Result<ConnectionInfo, StoreError> {
-        self.write(id, integration, name, roles, settings, self.context.now_ms()).await
-    }
-
-    /// Puts a connection back as `before`, after a change that didn't open:
-    /// nobody saved it since, so when it was last saved is as before too.
-    pub(crate) async fn put_back(
-        &self,
-        integration: &dyn Integration,
-        before: &ConnectionInfo,
-        settings: Value,
-    ) -> Result<ConnectionInfo, StoreError> {
-        self.write(before.id, integration, &before.name, &before.roles, settings, before.updated).await
-    }
-
-    async fn write(
-        &self,
-        id: Uuid,
-        integration: &dyn Integration,
-        name: &str,
-        roles: &[Role],
-        settings: Value,
-        updated: i64,
-    ) -> Result<ConnectionInfo, StoreError> {
         self.refuse_configured(integration.id())?;
         let name = check_name(name)?;
         let roles = check_roles(integration, roles)?;
         let schema = integration.config_schema();
         let split = settings::split(&schema, settings)?;
+        let now = self.context.now_ms();
         let (roles_json, config_json) = (json(&roles), json(split.config.as_map()));
 
         let mut tx = self.db.write().await?;
@@ -318,7 +294,7 @@ impl Store {
             name,
             roles_json,
             config_json,
-            updated
+            now
         )
         .execute(&mut *tx)
         .await?;
@@ -424,24 +400,10 @@ impl Store {
 
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
-        self.delete_as_saved(id, None).await
-    }
-
-    /// Removes a connection as `delete` does, though not one saved at
-    /// another time than `updated`, where that's given.
-    pub async fn delete_as_saved(&self, id: Uuid, updated: Option<i64>) -> Result<bool, StoreError> {
         if let Some(configured) = self.configured_by_id(id) {
             return Err(StoreError::Configured(configured.info.integration.clone()));
         }
         let mut tx = self.db.write().await?;
-        if let Some(updated) = updated {
-            let saved = sqlx::query_scalar!("SELECT updated FROM connections WHERE id = ?1", id)
-                .fetch_optional(&mut *tx)
-                .await?;
-            if saved.is_some_and(|saved| saved != updated) {
-                return Err(StoreError::SavedSince);
-            }
-        }
         sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1", id).execute(&mut *tx).await?;
         let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;

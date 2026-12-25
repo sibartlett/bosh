@@ -472,13 +472,10 @@ async fn a_change_that_doesnt_open_is_put_back() {
         .unwrap();
     s.connections.open(info.id).await.unwrap();
     let open = s.connections.get(info.id).unwrap();
-    // The clock must have moved on for a save to show.
-    tokio::time::sleep(Duration::from_millis(5)).await;
     let changed = s.connections.change(info.id, None, json!({ "region": "nowhere", "token": "second-token" })).await;
     assert!(matches!(changed, Err(OpenFailed::Open(_))), "{changed:?}");
     let kept = s.connections.store().get(info.id).await.unwrap().unwrap();
     assert_eq!(kept.config["region"], "eu");
-    assert_eq!(kept.updated, info.updated, "put back, it wasn't saved since");
     assert!(Arc::ptr_eq(&s.connections.get(info.id).unwrap(), &open), "what was open stays open");
     assert_eq!(s.connections.health().get(info.id), Some(Health::Online));
 

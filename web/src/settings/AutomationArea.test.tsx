@@ -1,7 +1,7 @@
-// Adding Radarr or Sonarr as the profile is switched partway
-// (specs/web.md#two-tabs-one-session): what Test kept is never added,
-// removed or given libraries as the next profile.
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+// Adding Radarr or Sonarr (specs/web.md#administration): Test keeps nothing,
+// Add makes the connection and gives it the libraries, and a switch of
+// profile partway adds and gives it nothing as the next one.
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp } from "../askedAs";
@@ -20,22 +20,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const TEST = "POST /api/v1/connections";
-const ADD = "PATCH /api/v1/connections/c1";
+const TEST = "POST /api/v1/connections/fulfiller/test";
+const ADD = "POST /api/v1/connections";
+const CHANGE = "PATCH /api/v1/connections/c1";
 const REMOVE = "DELETE /api/v1/connections/c1";
 const TARGET = "PUT /api/v1/libraries/l1/import-target";
+const BROKE = { status: 500, body: { code: "internal", message: "It broke." } };
 
-type Kept = { id: string; name: string; config: object; updated: number };
+type Kept = { id: string; name: string; config: object };
 
 /** The server both tabs share: the connections it keeps, and where Movies' requests go. */
 function household(routes: Record<string, Route> = {}) {
   const kept = new Map<string, Kept>();
   let target: { connection: string } | null = null;
-  let now = 1_000;
-  const save = (id: string, name: string, settings: object) => {
-    const config = { ...kept.get(id)?.config, ...settings };
-    kept.set(id, { id, name, config, updated: ++now });
-    return { connection: view(kept.get(id)!), facts: found };
+  const save = (name: string, settings: object) => {
+    kept.set("c1", { id: "c1", name, config: { ...kept.get("c1")?.config, ...settings } });
+    return { connection: view(kept.get("c1")!), facts: found };
   };
   const view = (c: Kept) => ({
     ...c,
@@ -47,33 +47,37 @@ function household(routes: Record<string, Route> = {}) {
   const found = [
     { key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } },
     { key: "fulfiller.root_folder", values: { path: "/movies" } },
+    { key: "fulfiller.quality_profile", values: { name: "HD" } },
   ];
+  const choices = {
+    root_folders: [
+      { path: "/movies", accessible: true },
+      { path: "/more", accessible: true },
+    ],
+    quality_profiles: [
+      { id: 1, name: "Any" },
+      { id: 4, name: "HD" },
+    ],
+  };
+  const saved =
+    (status: number): Route =>
+    (body) => {
+      const { name, settings } = body as { name: string; settings: object };
+      return { status, body: save(name, settings) };
+    };
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [...kept.values()].map(view) } }),
-    [TEST]: (body) => {
-      const { name, settings } = body as { name: string; settings: object };
-      return { status: 201, body: save("c1", name, settings) };
-    },
-    [ADD]: (body) => {
-      const { name, settings } = body as { name: string; settings: object };
-      return { status: 200, body: save("c1", name, settings) };
-    },
-    [REMOVE]: (_, url) => {
-      const updated = url.searchParams.get("updated");
-      const has = kept.get("c1");
-      if (!has) return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
-      if (updated && (Number(updated) !== has.updated || target?.connection === "c1"))
-        return { status: 409, body: { code: "conflict", message: "The connection couldn't be changed." } };
+    [TEST]: () => ({ status: 200, body: { facts: found, choices } }),
+    [ADD]: saved(201),
+    [CHANGE]: saved(200),
+    [REMOVE]: () => {
       kept.delete("c1");
       return { status: 204 };
     },
-    "GET /api/v1/connections/c1/fulfiller": () => ({
-      status: 200,
-      body: { root_folders: [{ path: "/movies", accessible: true }], quality_profiles: [{ id: 4, name: "HD" }] },
-    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({ status: 200, body: choices }),
     "GET /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { import_target: target } }),
     [TARGET]: (body) => {
       target = body as { connection: string };
@@ -81,12 +85,7 @@ function household(routes: Record<string, Route> = {}) {
     },
     ...routes,
   });
-  return {
-    ...twoTabs(),
-    kept,
-    aim: (connection: string) => void (target = { connection }),
-    save,
-  };
+  return { ...twoTabs(), kept, aimed: () => target?.connection };
 }
 
 /** Radarr's address and key typed on its page, ready to test. */
@@ -105,29 +104,72 @@ async function tested() {
 }
 const nowOn = (who: typeof me) => screen.findByRole("button", { name: `User menu for ${who.profile.name}` });
 
-test("switched in another tab once Test kept it, it's said and nothing's done as the next profile", async () => {
-  const { done, refused, switchTo } = household();
-  const client = await tested();
-  await switchTo(alex, client);
-  await settled(client);
-  expect(await screen.findByText(DROPPED)).toBeTruthy();
-  expect(done).toEqual([`Sam: ${TEST}`]);
-  expect(refused).toEqual([]);
+test("Test keeps nothing, and Add keeps what was tested and picked, asked for once", async () => {
+  const { aimed, done, kept } = household();
+  await tested();
+  expect(kept.size).toBe(0);
+  // What it chose for itself, from what Test found.
+  expect(screen.getByLabelText<HTMLSelectElement>("Quality").value).toBe("4");
+  await userEvent.selectOptions(screen.getByLabelText("Root folder"), "/more");
+  await press("Add Radarr");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(done).toEqual([`Sam: ${TEST}`, `Sam: ${ADD}`, `Sam: ${TARGET}`]);
+  expect(kept.get("c1")).toEqual({
+    id: "c1",
+    name: "Radarr",
+    config: { address: "http://radarr:7878", api_key: "0123456789abcdef", root_folder: "/more" },
+  });
+  expect(aimed()).toBe("c1");
 });
 
-test("switched as Test asks, what it kept is said not to be saved", async () => {
-  const { done, switchAfter } = household();
-  const client = await typed();
-  switchAfter(TEST, client);
-  await press("Test");
-  await nowOn(kid);
+test("tested and left, nothing is there and nothing's sent", async () => {
+  const { done, kept } = household();
+  const client = await tested();
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
   await settled(client);
-  expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done).toEqual([`Sam: ${TEST}`]);
+  expect(kept.size).toBe(0);
+});
+
+test("left as Test asks, what it answers does nothing", async () => {
+  const asking = held();
+  const { done, kept } = household({ [TEST]: asking.route });
+  const client = await typed();
+  await press("Test");
+  await asking.sent();
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  await asking.answer({ status: 200, body: { facts: [], choices: { root_folders: [], quality_profiles: [] } } });
+  await settled(client);
+  expect(done).toEqual([`Sam: ${TEST}`]);
+  expect(kept.size).toBe(0);
+  expect(screen.getByText("Where requests go")).toBeTruthy();
+});
+
+test("switched in another tab once tested, or as Test asks, nothing was lost and nothing's said", async () => {
+  for (const asking of [false, true]) {
+    const { kept, switchAfter, switchTo } = household();
+    let client;
+    if (asking) {
+      client = await typed();
+      switchAfter(TEST, client);
+      await press("Test");
+    } else {
+      client = await tested();
+      await switchTo(alex, client);
+    }
+    await nowOn(asking ? kid : alex);
+    await settled(client);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+    expect(kept.size).toBe(0);
+    cleanup();
+    forgetTakenUp();
+  }
 });
 
 test("switched between adding it and giving it the libraries, says so and gives it none", async () => {
-  const { done, kept, switchAfter } = household();
+  const { aimed, done, kept, switchAfter } = household();
   const client = await tested();
   switchAfter(ADD, client);
   await press("Add Radarr");
@@ -136,113 +178,11 @@ test("switched between adding it and giving it the libraries, says so and gives 
   expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done).toEqual([`Sam: ${TEST}`, `Sam: ${ADD}`]);
   expect(kept.size).toBe(1);
-});
-
-test("switched as it's added, though the answer came after, leaves it to whoever has it", async () => {
-  const { kept, switchAfter, switchTo } = household();
-  const client = await tested();
-  switchAfter(ADD, client);
-  await press("Add Radarr");
-  await nowOn(kid);
-  await settled(client);
-  await switchTo(me, client);
-  start("/settings/automation");
-  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-  expect(kept.size).toBe(1);
-});
-
-/** Radarr tested, never added, as another tab switched to Kid: then Automation opened as whoever `who` is. */
-async function leftBehind(who: typeof me, meanwhile: (server: ReturnType<typeof household>) => void = () => {}) {
-  const server = household();
-  const client = await tested();
-  await server.switchTo(kid, client);
-  await settled(client);
-  cleanup();
-  meanwhile(server);
-  // Opened again later.
-  forgetTakenUp();
-  server.session.who = who;
-  const opened = start("/settings/automation");
-  await screen.findByText("Where requests go");
-  await settled(opened.client);
-  return server;
-}
-
-test("what Test kept goes when the profile that tested it opens Automation again", async () => {
-  const { done, kept } = await leftBehind(me);
-  await waitFor(() => expect(kept.size).toBe(0));
-  expect(done).toEqual([`Sam: ${TEST}`, `Sam: ${REMOVE}`]);
-  expect(localStorage.getItem("bosh-tested")).toBeNull();
-  await waitFor(() => expect(screen.queryByRole("link", { name: "Edit Radarr" })).toBeNull());
-});
-
-test("not when another administrator does", async () => {
-  const { done, kept } = await leftBehind(alex);
-  expect(done).toEqual([`Sam: ${TEST}`]);
-  expect(kept.size).toBe(1);
-  expect(localStorage.getItem("bosh-tested")).toContain("c1");
-});
-
-test("nor once someone saved it as it was, or sends a library's requests to it", async () => {
-  for (const use of [
-    (server: ReturnType<typeof household>) => void server.save("c1", "Radarr", {}),
-    (server: ReturnType<typeof household>) => server.aim("c1"),
-  ]) {
-    const { kept } = await leftBehind(me, use);
-    await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-    expect(kept.size).toBe(1);
-    cleanup();
-    forgetTakenUp();
-  }
-});
-
-test("left as this tab hasn't heard of the switch, what Test kept goes later, and nothing's said of it", async () => {
-  const { done, kept, refused, session, switchBefore } = household();
-  const client = await tested();
-  switchBefore(REMOVE);
-  await press("Cancel");
-  await nowOn(kid);
-  await settled(client);
-  expect(refused).toEqual([REMOVE]);
-  expect(screen.queryByText(DROPPED)).toBeNull();
-  expect(kept.size).toBe(1);
-  cleanup();
-  forgetTakenUp();
-  session.who = me;
-  start("/settings/automation");
-  await waitFor(() => expect(kept.size).toBe(0));
-  expect(done).toEqual([`Sam: ${TEST}`, `Sam: ${REMOVE}`]);
-});
-
-test("closed with a Test kept, it's remembered until the server says it's gone", async () => {
-  const { kept } = household();
-  await tested();
-  fireEvent(window, new PageTransitionEvent("pagehide"));
-  // The page may go before the answer.
-  expect(localStorage.getItem("bosh-tested")).toContain("c1");
-  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-  expect(kept.size).toBe(0);
-});
-
-test("one that can't be removed doesn't hold back the rest", async () => {
-  localStorage.setItem(
-    "bosh-tested",
-    JSON.stringify(["c0", "c1"].map((id) => ({ by: me.profile.id, id, updated: 1_001 }))),
-  );
-  const { kept, save } = household({
-    "DELETE /api/v1/connections/c0": () => ({ status: 500, body: { code: "internal", message: "It broke." } }),
-  });
-  save("c1", "Radarr", {});
-  start("/settings/automation");
-  await waitFor(() => expect(kept.size).toBe(0));
-  await waitFor(() => expect(localStorage.getItem("bosh-tested")).not.toContain("c1"));
-  expect(localStorage.getItem("bosh-tested")).toContain("c0");
+  expect(aimed()).toBeUndefined();
 });
 
 test("Cancel once it's added, but couldn't be given the libraries, removes it", async () => {
-  const { kept } = household({
-    [TARGET]: () => ({ status: 500, body: { code: "internal", message: "It broke." } }),
-  });
+  const { kept } = household({ [TARGET]: () => BROKE });
   await tested();
   await press("Add Radarr");
   expect(await screen.findByText("It broke.")).toBeTruthy();
@@ -252,33 +192,34 @@ test("Cancel once it's added, but couldn't be given the libraries, removes it", 
   expect(await screen.findByText("Where requests go")).toBeTruthy();
 });
 
-test("left as a second Test asks, it goes at once, and stays gone once that answers", async () => {
-  const second = held();
-  const { kept, save } = household({ [ADD]: second.route });
+test("Add again once it's added, but couldn't be given the libraries, gives it them and adds no other", async () => {
+  let broken = true;
+  const { done } = household({
+    [TARGET]: () => (broken ? BROKE : { status: 200, body: { import_target: { connection: "c1" } } }),
+  });
   await tested();
-  await userEvent.type(screen.getByLabelText("Address"), "/radarr");
-  await press("Test");
-  await second.sent();
-  // Saved to be tried, so no longer as the first Test left it.
-  const changed = save("c1", "Radarr", {});
-  await press("Cancel");
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  broken = false;
+  await press("Add Radarr");
   expect(await screen.findByText("Where requests go")).toBeTruthy();
-  await waitFor(() => expect(kept.size).toBe(0));
-  await second.answer({ status: 200, body: changed });
-  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-  expect(kept.size).toBe(0);
+  expect(done.filter((d) => d.endsWith(ADD))).toHaveLength(1);
 });
 
-test("what isn't whole in what's remembered is let be", async () => {
-  const by = me.profile.id;
-  localStorage.setItem(
-    "bosh-tested",
-    JSON.stringify([null, "c1", { by, id: "c1" }, { by, id: { c1: "1" }, updated: 1 }, { by, id: "c0", updated: 1 }]),
-  );
-  const { done, kept, save } = household();
-  save("c1", "Radarr", {});
-  start("/settings/automation");
-  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-  expect(done).toEqual(["Sam: DELETE /api/v1/connections/c0"]);
-  expect(kept.size).toBe(1);
+test("added though the answer was lost, Add asks by the same name, for the server to refuse", async () => {
+  const names: string[] = [];
+  const { kept } = household({
+    [ADD]: (body) => {
+      const { name } = body as { name: string };
+      names.push(name);
+      kept.set("c1", { id: "c1", name, config: {} });
+      return BROKE;
+    },
+  });
+  const client = await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await settled(client);
+  await press("Add Radarr");
+  await waitFor(() => expect(names).toEqual(["Radarr", "Radarr"]));
 });

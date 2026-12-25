@@ -439,7 +439,7 @@ impl Connections {
                     (Some(now), Some(was)) => Arc::ptr_eq(&now, was),
                     (now, was) => now.is_none() && was.is_none(),
                 };
-                match store.put_back(integration.as_ref(), &before, old.into()).await {
+                match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
                     // Gone, or what was open with them still is: nothing to
                     // open again.
                     Ok(_) if matches!(err, OpenFailed::NotFound) || (was_open.is_some() && as_before(self.get(id))) => {
@@ -579,6 +579,19 @@ impl Connections {
         saved: Option<Uuid>,
         settings: serde_json::Value,
     ) -> Result<Summary, OpenFailed> {
+        let (summary, ()) = self.test_reading(integration, saved, settings, |_| std::future::ready(())).await?;
+        Ok(summary)
+    }
+
+    /// [`Connections::test`], with what `read` finds in the connection
+    /// while it's open.
+    pub async fn test_reading<F: Future>(
+        &self,
+        integration: &str,
+        saved: Option<Uuid>,
+        settings: serde_json::Value,
+        read: impl FnOnce(Arc<dyn Connection>) -> F,
+    ) -> Result<(Summary, F::Output), OpenFailed> {
         let Some(integration) = self.inner.registry.get(integration).cloned() else {
             return Err(OpenFailed::UnknownIntegration(integration.to_owned()));
         };
@@ -612,14 +625,17 @@ impl Connections {
             .map_err(StoreError::Settings)?;
         let id = self.inner.context.new_id();
         let info = ConnectionInfo::unsaved(id, integration.id(), integration.roles().to_vec());
-        let (live, summary) = self
-            .connect_with(id, (info, Config::new(config), Secrets::new(secrets)))
-            .await
-            .map_err(|failed| failed.0)?;
-        live.connection.close().await;
+        let tested = match self.connect_with(id, (info, Config::new(config), Secrets::new(secrets))).await {
+            Ok((live, summary)) => {
+                let found = read(live.connection.clone()).await;
+                live.connection.close().await;
+                Ok((summary, found))
+            }
+            Err(failed) => Err(failed.0),
+        };
         // Its cache, made for a connection that's never saved, goes with it.
         let _ = tokio::fs::remove_dir_all(self.inner.cache.join(id.to_string())).await;
-        Ok(summary)
+        tested
     }
 
     /// Saves a connection for each integration whose key this build

@@ -33,6 +33,13 @@ const because = (reason: string, reason_values = {}): Answer => ({
   body: { code: "invalid", message: "The connection didn't open.", details: { reason, reason_values } },
 });
 
+/** Testing a Radarr that isn't added yet, and what one that answers says. */
+const TEST_RADARR = "POST /api/v1/connections/fulfiller/test";
+const radarrAnswered = {
+  facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
+  choices: { root_folders: [], quality_profiles: [] },
+};
+
 beforeEach(openForms);
 afterEach(closeForms);
 
@@ -308,11 +315,14 @@ const forms: {
     form: "automation",
     route: "POST /api/v1/connections",
     path: "/settings/automation/new/radarr",
+    has: { [TEST_RADARR]: ok(radarrAnswered) },
     fill: async () => {
       await type("Address", "http://radarr:7878");
       await type("API key", "0123456789abcdef");
+      await press("Test");
+      await screen.findByText(/5\.14 answered/);
     },
-    send: "Test",
+    send: "Add Radarr",
     field: "name",
     control: () => screen.getByLabelText("Name"),
   },
@@ -910,7 +920,7 @@ describe("adding a tuner while Bosh looks for them", () => {
 describe("why an automation service didn't answer marks the field it's about", () => {
   const adding = async () => {
     const it = held();
-    signedIn({ "POST /api/v1/connections": it.route });
+    signedIn({ [TEST_RADARR]: it.route });
     const { client } = start("/settings/automation/new/radarr");
     await type("Address", "http://radarr:7878");
     await type("API key", "0123456789abcdef");
@@ -1034,12 +1044,11 @@ describe("why an automation service didn't answer marks the field it's about", (
     ["the address", "Address"],
   ])("%s typed while a Test that succeeds asks is kept, and isn't said to have answered", async (_, label) => {
     const it = held();
-    signedIn({ "POST /api/v1/connections": it.route, "PATCH /api/v1/connections/r1": it.route });
+    signedIn({ [TEST_RADARR]: it.route });
     const { client } = start("/settings/automation/new/radarr");
     await type("Address", "http://radarr:7878");
     await type("API key", "0123456789abcdef");
-    const facts = [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }];
-    const answered = { status: 200, body: { connection: radarr, facts } };
+    const answered = { status: 200, body: radarrAnswered };
     await press("Test");
     await it.sent();
     await type(label, "1");
@@ -1049,12 +1058,12 @@ describe("why an automation service didn't answer marks the field it's about", (
     expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe(typed);
     expect(screen.queryByText(/answered/)).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add Radarr" }).disabled).toBe(true);
-    // Tested as it is now, it is; and a key that's kept needn't stay.
+    // Tested as it is now, it is; and its key stays, for Add to send.
     await press("Test");
     await it.answer(answered);
     await settled(client);
     expect(screen.getByText(/5\.14 answered/)).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("API key").value).toMatch(/^0123456789abcdef/);
   });
 
   test("a name changed while it's asked isn't the one refused", async () => {

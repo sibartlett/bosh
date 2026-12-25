@@ -233,28 +233,6 @@ async fn code(response: Response) -> (StatusCode, Value) {
     (status, body["code"].clone())
 }
 
-/// So a connection only tested goes, and never one somebody saved or uses.
-#[tokio::test]
-async fn a_connection_is_removed_only_as_it_was_saved_where_asked() {
-    let s = server().await;
-    let id = s.ready().await;
-    let at = format!("/api/v1/connections/{id}");
-    // The clock must have moved on for a save to show.
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    let saved = json(s.send(Method::PATCH, &at, Some(json!({ "settings": {} }))).await).await;
-    let updated = saved["connection"]["updated"].as_i64().unwrap();
-    let remove =
-        async |updated: String| s.send(Method::DELETE, &format!("{at}?updated={updated}"), None).await.status();
-    assert_eq!(remove("then".into()).await, StatusCode::BAD_REQUEST);
-    assert_eq!(remove((updated - 1).to_string()).await, StatusCode::CONFLICT, "saved since");
-    assert_eq!(remove(updated.to_string()).await, StatusCode::CONFLICT, "a library sends its requests to it");
-
-    let target = format!("/api/v1/libraries/{FILMS}/import-target");
-    assert!(s.send(Method::DELETE, &target, None).await.status().is_success());
-    assert_eq!(remove(updated.to_string()).await, StatusCode::NO_CONTENT);
-    assert_eq!(remove(updated.to_string()).await, StatusCode::NOT_FOUND);
-}
-
 #[tokio::test]
 async fn an_administrator_sets_where_a_librarys_requests_go() {
     let s = server().await;
