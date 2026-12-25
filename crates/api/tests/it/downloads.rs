@@ -904,6 +904,9 @@ async fn a_download_from_before_what_was_asked_was_kept_is_asked_for_again_as_it
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     // With nothing kept of what it was asked with, as the update leaves it.
     let (_, old) = download_left(&s, 1, "540p", "failed").await;
+    let coming = format!("/api/v1/conversions/{old}?coming=true");
+    let stays = s.send("sam", Method::DELETE, &coming, None, None).await;
+    assert_eq!(stays.status(), StatusCode::CONFLICT, "no longer on its way");
     let answer = again(&s, "sam", &old.to_string(), SAMS_PHONE).await;
     assert_eq!(answer.status(), StatusCode::CREATED);
     let made = json(answer).await["downloads"][0].clone();

@@ -78,6 +78,9 @@ impl Handler for Converter {
                 return Err(JobError::give_up("the subject isn't a file's id"));
             };
             let done = self.0.convert(&job, file).await;
+            if let Err(err) = self.0.turn_over(file).await {
+                tracing::warn!(%file, "a waiting converted download's video can't be forgotten: {err}");
+            }
             // The next of each person's turn, whatever came of this one.
             if let Err(err) = self.0.after(file).await {
                 tracing::warn!(%file, "the next converted downloads can't be queued: {err}");
@@ -681,13 +684,27 @@ impl Downloads {
         Ok(())
     }
 
-    /// The conversion gave way, or must start again: it's queued, and which
-    /// video it copies is looked at again.
+    /// Its turn is over: still queued (it waits for room, or its copy's file
+    /// can't be read now), which video it copies is looked at again at the
+    /// next ([`Downloads::original_for`]), so what this one found keeps no
+    /// device from it.
+    async fn turn_over(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files SET video = NULL WHERE id = ?1 AND state = 'queued' AND video IS NOT NULL",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The conversion gave way, or must start again: it's queued.
     async fn queued_again(&self, file: Uuid) -> Result<(), db::DbError> {
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL, video = NULL
-             WHERE id = ?1 AND state = 'converting'",
+            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL WHERE id = ?1 AND state = 'converting'",
             file
         )
         .execute(&mut *tx)

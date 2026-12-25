@@ -1779,7 +1779,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
     (`download_files.video`), and a device is never given one it can't play.
   - **Kept**: a device that stops saying so keeps the downloads it has.
   - **Private**: what a device plays is in no answer, not even its own
-    account's; only the sizes offered follow from it.
+    account's. The sizes offered follow from it, and so does the size of a
+    download made at Original, where downloads are listed already.
 - **Its log lines**: as a conversion starts, the transcoder says what it
   makes and with what, as a job's line does ("conversion started: video
   copy h264→h264 1920x1080→1920x1080, audio truehd→aac 2ch", or, made

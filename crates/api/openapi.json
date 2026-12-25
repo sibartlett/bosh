@@ -8765,7 +8765,7 @@
           {
             "name": "coming",
             "in": "query",
-            "description": "Only while it's still on its way to its device: one there already\nstays. Any, unless said.",
+            "description": "Only while it's still on its way to its device: one there already,\nor that failed, stays. Any, unless said.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -8775,6 +8775,16 @@
         "responses": {
           "204": {
             "description": "Cancelled"
+          },
+          "400": {
+            "description": "The query isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
             "description": "Not signed in",
@@ -8797,7 +8807,7 @@
             }
           },
           "409": {
-            "description": "With `coming`, it's on its device already: it stays",
+            "description": "With `coming`, it's on its device already or it failed: it stays",
             "content": {
               "application/json": {
                 "schema": {

@@ -110,8 +110,12 @@ test("a number changed twice while the first is being saved ends as it was last 
   await waitFor(() => expect(answers).toHaveLength(2));
   await of.findByRole("button", { name: /^Use the defaults/ });
   await type("20");
+  // Written again as it's sent: the answer for 5 doesn't show in it, nor is saved by leaving it.
+  await user.type(space, "{Backspace}0");
   answers[1]!();
   await waitFor(() => expect(answers).toHaveLength(3));
+  expect(space.value).toBe("20");
+  await user.tab();
   answers[2]!();
   await waitFor(() => expect(of.queryByRole("button", { name: /^Use the defaults/ })).toBeTruthy());
   expect(changes()).toEqual([{ low_disk_gb: 20 }, { low_disk_gb: 5 }, { low_disk_gb: 20 }]);

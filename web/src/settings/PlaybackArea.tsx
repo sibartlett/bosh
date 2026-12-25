@@ -405,8 +405,11 @@ function WholeNumber(props: {
   const [sending, setSending] = useState<number | null>(null);
   const sent = useRef(0);
   const { value } = props;
+  // An earlier one's answer doesn't show while a later is on its way.
+  const shown = useRef(value);
+  if (sending === null) shown.current = value;
   const latest = sending ?? value;
-  const [text, setText] = useEdited(writtenNumber(value), writtenNumber(latest));
+  const [text, setText] = useEdited(writtenNumber(shown.current), writtenNumber(latest));
   const [wrong, setWrong] = useState(false);
   const commit = () => {
     const next = typedNumber(text);

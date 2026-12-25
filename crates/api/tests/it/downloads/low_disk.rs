@@ -10,12 +10,12 @@ async fn change(s: &Server, body: Value) -> (StatusCode, Value) {
 }
 
 /// A disk of `total` with `free` left, in GB.
-fn disk(free: u64, total: u64) -> playback::downloads::DiskSpace {
+pub(super) fn disk(free: u64, total: u64) -> playback::downloads::DiskSpace {
     Arc::new(move |_: &std::path::Path| Some((free * 1_000_000_000, total * 1_000_000_000)))
 }
 
 /// Whether the conversion of `download` is held for room, else made.
-async fn waits(s: &Server, download: &str) -> bool {
+pub(super) async fn waits(s: &Server, download: &str) -> bool {
     for _ in 0..2_000 {
         let held: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM jobs j JOIN downloads d ON d.id = ?1

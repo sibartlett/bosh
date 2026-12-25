@@ -10,7 +10,7 @@ impl Downloads {
     /// Cancels one of `profile`'s downloads, or with `manage` any of
     /// `account`'s; one on a device is removed from it at its next check-in,
     /// listed as `removing` until then, one that failed there included.
-    /// With `coming`, only one that isn't there yet: another is let be
+    /// With `coming`, only one still on its way there: another is let be
     /// ([`DownloadError::NotNow`]).
     pub async fn cancel(
         &self,
@@ -43,7 +43,8 @@ impl Downloads {
             Some(State::Failed) => row.remove,
             _ => false,
         };
-        if there && coming {
+        let failed = State::of(&row.state) == Some(State::Failed);
+        if coming && (there || failed) {
             return Err(DownloadError::NotNow);
         }
         if there && row.live {

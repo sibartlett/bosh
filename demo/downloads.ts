@@ -245,13 +245,13 @@ export function createDownloads(
 
   /**
    * Cancels a download as `viewer`: its own, or any it manages. One on a sample device goes as that next opens Bosh.
-   * Whether there was one, or with `coming`, that it's there already: it stays.
+   * Whether there was one, or with `coming`, that it isn't on its way any more: it stays.
    */
-  function cancel(viewer: string, id: string, coming: boolean): boolean | "there" {
+  function cancel(viewer: string, id: string, coming: boolean): boolean | "stays" {
     const at = held.findIndex((h) => h.download.id === id && (h.profile === viewer || manages(viewer)));
     const h = held[at];
     if (!h) return false;
-    if (coming && h.download.state === "on_device") return "there";
+    if (coming && ["on_device", "failed"].includes(h.download.state)) return "stays";
     if (h.download.state === "on_device" && COLLECTING.includes(h.download.device)) {
       h.download.removing = true;
       h.goes ??= Date.now() + REMOVED;
@@ -328,7 +328,7 @@ export function createDownloads(
     const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
     if (method === "DELETE" && conversion) {
       const canceled = cancel(viewer, conversion[1]!, url.searchParams.get("coming") === "true");
-      if (canceled === "there") return refuse(409, "conflict", "That can't change now.");
+      if (canceled === "stays") return refuse(409, "conflict", "That can't change now.");
       return canceled ? empty() : refuse(404, "not_found", "There's nothing here.");
     }
     if (method === "GET" && path === "/api/v1/devices") {

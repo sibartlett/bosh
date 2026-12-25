@@ -193,11 +193,24 @@ async fn a_device_never_joins_the_hevc_whose_turn_has_come_whatever_the_copy_is_
     film_becomes_hevc(&s).await;
     says(&s, SAMS_PHONE, &PLAYS_HEVC).await;
     s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
-    original_cut_short(&s).await;
+    download_left(&s, 1, "original", "queued").await;
     // Its video looked at and its subtitles being read, it isn't converting yet.
     s.execute("UPDATE download_files SET video = 'hevc10' WHERE state = 'queued'").await;
     film_becomes_h264(&s).await;
     assert_eq!(s.ask_size_for(SAMS_LAPTOP, "original").await["size"], "1080p");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_original_waiting_for_room_is_joined_by_a_device_that_plays_what_the_copy_is_now() {
+    let s = server().await;
+    film_becomes_hevc(&s).await;
+    says(&s, SAMS_PHONE, &PLAYS_HEVC).await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    s.downloads.set_disk_space(low_disk::disk(2, 1_000));
+    let phones = s.ask_size("original").await;
+    assert!(low_disk::waits(&s, &phones).await);
+    film_becomes_h264(&s).await;
+    assert_eq!(s.ask_size_for(SAMS_LAPTOP, "original").await["size"], "original");
 }
 
 #[tokio::test(flavor = "multi_thread")]

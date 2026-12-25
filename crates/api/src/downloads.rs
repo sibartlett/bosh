@@ -604,8 +604,8 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct Coming {
-    /// Only while it's still on its way to its device: one there already
-    /// stays. Any, unless said.
+    /// Only while it's still on its way to its device: one there already,
+    /// or that failed, stays. Any, unless said.
     #[serde(default)]
     coming: bool,
 }
@@ -621,9 +621,10 @@ pub(crate) struct Coming {
     params(("id" = Uuid, Path, description = "The download's id"), Coming),
     responses(
         (status = 204, description = "Cancelled"),
+        (status = 400, description = "The query isn't a request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such download of the profile's", body = ApiError),
-        (status = 409, description = "With `coming`, it's on its device already: it stays", body = ApiError),
+        (status = 409, description = "With `coming`, it's on its device already or it failed: it stays", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
