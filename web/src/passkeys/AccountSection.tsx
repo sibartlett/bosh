@@ -236,7 +236,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             <Spinner />
             {t("passkeys.waitingBrowser")}
           </p>
-          <DialogFoot cancel={t("cancel")}></DialogFoot>
+          <DialogFoot cancel={t("cancel")} />
         </>
       ) : stage.kind === "none" ? (
         <>
@@ -440,11 +440,11 @@ function NameForm(props: {
         }}
       />
       {add.error && !marked && <Problem error={asError(add.error)} />}
-      <div className="flex justify-end">
+      <DialogFoot>
         <Button type="submit" kind="primary" busy={add.isPending && t("passkeys.saving")}>
           {t("passkeys.save")}
         </Button>
-      </div>
+      </DialogFoot>
     </form>
   );
 }
@@ -506,7 +506,7 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
           }}
         />
         {rename.error && !marked && <Problem error={asError(rename.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={rename.isPending && t("passkeys.saving")}>{t("passkeys.save")}</DialogSave>
         </DialogFoot>
       </form>

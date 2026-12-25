@@ -418,7 +418,7 @@ function ChangeTarget({ library, choices, onClose }: { library: Library; choices
         )}
         {save.error && <Notice tone="problem" alert title={save.error.message} />}
       </form>
-      <DialogFoot sticky cancel={t("automation.cancel")}>
+      <DialogFoot cancel={t("automation.cancel")}>
         {/* With where they go now not known, any choice can be saved, no requests too. */}
         <DialogSave
           form={formId}

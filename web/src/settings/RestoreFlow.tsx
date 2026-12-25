@@ -171,7 +171,7 @@ function Ask(props: {
       {!facts && check.error && (
         <>
           <CheckFailed error={check.error} />
-          <DialogFoot cancel={t("cancel")}></DialogFoot>
+          <DialogFoot cancel={t("cancel")} />
         </>
       )}
       {facts && !withoutKeys && (
@@ -180,7 +180,6 @@ function Ask(props: {
           error={props.error}
           passphrase={props.passphrase}
           setPassphrase={props.setPassphrase}
-          onCancel={props.onCancel}
           onWithoutKeys={() => setWithoutKeys(true)}
           onRestore={(answer) => props.onRestore(facts, answer)}
         />
@@ -257,7 +256,6 @@ function Question(props: {
   error: unknown;
   passphrase: string;
   setPassphrase: (passphrase: string) => void;
-  onCancel: () => void;
   onWithoutKeys: () => void;
   onRestore: (answer: Answer) => void;
 }) {

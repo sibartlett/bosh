@@ -970,7 +970,7 @@ function Naming({ save }: { save: (name: string) => Promise<string | undefined> 
         }}
       >
         <Field label="Name" name="name" defaultValue="Den" error={error} />
-        <DialogFoot sticky cancel="Cancel">
+        <DialogFoot cancel="Cancel">
           <DialogSave busy={saving && "Saving…"}>Save</DialogSave>
         </DialogFoot>
       </form>

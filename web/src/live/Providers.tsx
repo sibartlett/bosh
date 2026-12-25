@@ -462,27 +462,32 @@ function EditProvider({
   const client = useQueryClient();
   const say = useSay();
   const [name, setName] = useState(p.name);
-  const [own, setOwn] = useState(p.connection_limit === null || p.connection_limit === undefined);
+  // The provider's own limit. An M3U playlist doesn't say how many it allows: it's always set here.
+  const [own, setOwn] = useState(p.integration !== "m3u" && p.connection_limit == null);
   const [limit, setLimit] = useState(p.connection_limit ?? 2);
   const [reserve, setReserve] = useState(p.reserve);
   const [hours, setHours] = useState(p.refresh_hours);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState(false);
   // What it opened with, to tell a change; a refetch under it isn't one.
-  const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
-  // An M3U playlist doesn't say how many it allows: its limit is always set here.
-  const byHand = p.integration === "m3u" || !own;
-  // Shown one that isn't set yet, Save sets it.
-  const unset = p.integration === "m3u" && opened.own;
+  // The limits as they're saved: 0 is the provider's own.
+  const [opened] = useState(() => ({
+    name,
+    limit: own ? 0 : limit,
+    reserve,
+    hours,
+    // A playlist's is shown before it's set: Save sets it.
+    unset: !own && p.connection_limit == null,
+  }));
   // At least one connection left for anyone; the provider's own limit isn't
   // known here, so only the server's bound holds then.
-  const most = byHand ? limit : 1001;
+  const most = own ? 1001 : limit;
   const kept = Math.min(reserve, Math.max(0, most - 1));
-  // As it's saved: 0 is the provider's own limit.
-  const limitSet = byHand ? limit : 0;
-  const limitChanged = limitSet !== (opened.own && !unset ? 0 : opened.limit);
-  const setsLimit = unset || limitChanged;
-  const limitsChanged = limitChanged || reserve !== opened.reserve || hours !== opened.hours;
+  const limitSet = own ? 0 : limit;
+  const limitChanged = limitSet !== opened.limit;
+  const setsLimit = limitChanged || opened.unset;
+  const reserveChanged = reserve !== opened.reserve && kept !== opened.reserve;
+  const limitsChanged = limitChanged || reserveChanged || hours !== opened.hours;
   const save = useMutation({
     mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim()));
@@ -504,14 +509,14 @@ function EditProvider({
             body: {
               connection_limit: setsLimit ? limitSet : undefined,
               // Held under a limit it's saved with, as it's shown.
-              reserve: (setsLimit ? kept : reserve) !== opened.reserve ? kept : undefined,
+              reserve: reserveChanged || (setsLimit && kept !== opened.reserve) ? kept : undefined,
               refresh_hours: hours !== opened.hours ? hours : undefined,
             },
           }),
         );
       const connects = name.trim() !== opened.name || Object.keys(typed).length > 0;
       // Not sent as they were after the rest: dropped, there'd be nothing of the change left to lose.
-      return inTurn([...(connects ? [connection] : []), ...(setsLimit || limitsChanged ? [limits] : [])]);
+      return inTurn([...(connects ? [connection] : []), ...(opened.unset || limitsChanged ? [limits] : [])]);
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: liveKey });
@@ -595,7 +600,7 @@ function EditProvider({
             </span>
           </label>
         )}
-        {byHand && (
+        {!own && (
           <NumberStepper
             label={t("providers.form.limit")}
             value={limit}
@@ -635,12 +640,8 @@ function EditProvider({
           </select>
         </div>
         {save.error != null && <OpenProblem error={save.error} />}
-        <DialogFoot
-          sticky
-          cancel={t("cancel")}
-          remove={{ label: t("providers.remove"), onClick: () => setRemoving(true) }}
-        >
-          <DialogSave ready={dirty || unset} busy={save.isPending && t("saving")}>
+        <DialogFoot cancel={t("cancel")} remove={{ label: t("providers.remove"), onClick: () => setRemoving(true) }}>
+          <DialogSave ready={dirty || opened.unset} busy={save.isPending && t("saving")}>
             {t("save")}
           </DialogSave>
         </DialogFoot>

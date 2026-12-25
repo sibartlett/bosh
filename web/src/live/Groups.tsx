@@ -402,7 +402,7 @@ function RenameGroup({ group, called, onClose }: { group: GroupEdit; called: str
           autoFocus
         />
         {change.error != null && <Problem error={asError(change.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={change.isPending && t("saving")}>{t("groups.rename")}</DialogSave>
         </DialogFoot>
       </form>

@@ -563,7 +563,7 @@ function NewPassword({
           onChange={(event) => setPassword(event.target.value)}
         />
         {set.error && !aboutFields(set.error) && <Problem error={asError(set.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           {/* It opens with one made up, which can be set as it is. */}
           <DialogSave ready busy={set.isPending && t("password.setting")}>
             {t("password.confirm")}

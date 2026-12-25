@@ -1990,7 +1990,7 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
         </>
       )}
       {save.error && <Problem error={save.error} />}
-      <DialogFoot sticky cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")}>
         <DialogSave type="button" busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
           {t("save")}
         </DialogSave>

@@ -121,7 +121,7 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
           />
         </div>
         {save.error && !fieldError(save.error, "pin") && <Problem error={asError(save.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={save.isPending && t("pin.saving")}>{t("pin.save")}</DialogSave>
         </DialogFoot>
       </form>

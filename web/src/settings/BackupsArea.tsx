@@ -747,7 +747,7 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
           />
         </form>
         {set.error != null && !serverSaid && <Problem error={asError(set.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave form={formId} busy={set.isPending && t("passphrase.setting")}>
             {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
           </DialogSave>

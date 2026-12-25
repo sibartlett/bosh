@@ -1254,7 +1254,7 @@ function RaiseDialog(props: {
           {level === "trace" && <p className="text-sm text-ink-soft">{t("logs.raise.traceHint")}</p>}
         </fieldset>
       </form>
-      <DialogFoot sticky cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")}>
         <Button kind="primary" type="submit" form="lg-raise-form">
           {t("logs.raise.submit", { time: until })}
         </Button>

@@ -170,7 +170,7 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
         </form>
       )}
       {otherProblem && <Problem error={save.error} />}
-      <DialogFoot sticky cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")}>
         <DialogSave type="button" busy={save.isPending && t("saving")} onClick={press}>
           {t("save")}
         </DialogSave>

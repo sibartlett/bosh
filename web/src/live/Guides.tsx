@@ -304,7 +304,7 @@ function AddGuide({ sd, onClose, onXmltv }: { sd?: Connection; onClose: () => vo
           <small className="text-sm text-ink-soft">{sd ? t("guides.sdAdded") : t("guides.sdLine")}</small>
         </button>
       </div>
-      <DialogFoot cancel={t("cancel")}></DialogFoot>
+      <DialogFoot cancel={t("cancel")} />
     </Dialog>
   );
 }
@@ -463,7 +463,6 @@ function XmltvDialog({
         )}
         {save.error != null && !fieldError(save.error, "settings") && <OpenProblem error={save.error} />}
         <DialogFoot
-          sticky
           cancel={t("cancel")}
           remove={guide ? { label: t("guides.remove"), onClick: () => setRemoving(true) } : undefined}
         >

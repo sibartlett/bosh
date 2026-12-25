@@ -145,7 +145,7 @@ export function Destination({ view, shared = false }: { view: Service; shared?: 
               </Field>
             )}
             {result}
-            <DialogFoot sticky cancel={t("notify.cancel")}>
+            <DialogFoot cancel={t("notify.cancel")}>
               {!shared && (
                 <Button kind="secondary" disabled={!destination || send.isPending} onClick={() => send.mutate("test")}>
                   {t("notify.test")}

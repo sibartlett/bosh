@@ -54,12 +54,7 @@ export function AskFirst(props: {
           {props.children}
         </div>
         {props.error != null && <Problem error={asError(props.error)} />}
-        <DialogFoot
-          cancel={props.over ? t("ask.close") : t("ask.cancel")}
-          cancelRef={cancel}
-          onCancel={close}
-          waits={!!props.busy}
-        >
+        <DialogFoot cancel={props.over ? t("ask.close") : t("ask.cancel")} cancelRef={cancel} waits={!!props.busy}>
           {!props.over && (
             <Button
               kind={props.preferred ? "secondary" : (props.kind ?? "danger-fill")}

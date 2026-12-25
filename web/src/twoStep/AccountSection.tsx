@@ -219,7 +219,6 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           : doing === "codes"
             ? t("twoStep.newCodesTitle")
             : t("twoStep.turnOffTitle");
-  const cancel = t("cancel");
   const appStage = (shown: NewApp) => (
     <>
       <p className="text-base text-ink-soft">{t("twoStep.scan")}</p>
@@ -227,7 +226,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
         app={shown}
         submit={t("twoStep.check")}
         codeHint={doing === "move" && !info.stopped ? t("twoStep.oldStops") : undefined}
-        cancel={cancel}
+        cancel={t("cancel")}
         onSet={(answer) => {
           changed();
           if (answer.recovery_codes) setCodes(answer.recovery_codes);
@@ -269,7 +268,6 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           doing={doing}
           appWorks={!info.stopped && info.app_added != null}
           passkeys={props.passkeys}
-          cancel={cancel}
           onProved={(answer) => {
             if (doing === "move" || doing === "add") setApp(answer as NewApp);
             else if (doing === "codes") {
@@ -286,7 +284,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
       ) : fresh.error ? (
         <>
           <Problem error={asError(fresh.error)} retry={fresh.again} />
-          <DialogFoot cancel={cancel}></DialogFoot>
+          <DialogFoot cancel={t("cancel")} />
         </>
       ) : fresh.app ? (
         appStage(fresh.app)
@@ -329,7 +327,6 @@ function Prove(props: {
   appWorks: boolean;
   /** The account has passkeys that work, to use in place of a code. */
   passkeys: boolean;
-  cancel: string;
   onProved: (answer: unknown) => void;
 }) {
   const { t } = useTranslation(["account", "signin"]);
@@ -442,7 +439,7 @@ function Prove(props: {
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <DialogFoot cancel={props.cancel}>
+      <DialogFoot cancel={t("cancel")}>
         <Button
           type="submit"
           kind={props.doing === "off" ? "danger-fill" : "primary"}

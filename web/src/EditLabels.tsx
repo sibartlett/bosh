@@ -136,7 +136,7 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
           />
         </fieldset>
         {save.error && <Problem error={save.error} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave ready={changed && !error} busy={save.isPending && t("saving")}>
             {t("save")}
           </DialogSave>

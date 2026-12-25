@@ -8,7 +8,7 @@ import { Icon, type IconName } from "./Icon";
 import { useOff } from "./off";
 import { Spinner } from "./Spinner";
 
-export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "quiet-danger" | "danger" | "danger-fill";
+type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "quiet-danger" | "danger" | "danger-fill";
 
 const kinds: Record<ButtonKind, string> = {
   primary: "rounded-full bg-primary px-5 text-on-night hover:bg-primary-hover",

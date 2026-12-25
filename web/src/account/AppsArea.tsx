@@ -485,7 +485,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
           onChange={(event) => setName(event.target.value)}
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={make.isPending && t("apps.making")}>{t("apps.make")}</DialogSave>
         </DialogFoot>
       </form>

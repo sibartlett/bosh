@@ -856,7 +856,7 @@ function EditChannel(props: {
           </div>
         )}
         {save.error != null && <Problem error={asError(save.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={save.isPending && t("saving")}>{t("save")}</DialogSave>
         </DialogFoot>
       </form>

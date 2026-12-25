@@ -191,7 +191,7 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
           onChange={(event) => setName(event.target.value)}
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={add.isPending && t("addProfile.adding")}>{t("addProfile.confirm")}</DialogSave>
         </DialogFoot>
       </form>

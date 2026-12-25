@@ -78,7 +78,7 @@ export function RenameDevice(props: {
           </p>
         )}
         {problem && <Problem error={problem} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={busy ? t("device.saving") : false}>{t("device.save")}</DialogSave>
         </DialogFoot>
       </form>

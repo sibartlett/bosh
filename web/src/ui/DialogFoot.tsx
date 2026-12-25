@@ -6,14 +6,19 @@ import { Button } from "./Button";
 import { cx } from "./cx";
 import { useMediaQuery } from "./media";
 
-/** The dialog its foot is in: backing out of it, asking first if it has changes, and where its Save stands. */
-export const InDialog = createContext<{ backOut: () => void; dirty: boolean; saving: boolean } | null>(null);
+/** The dialog a foot is in: whether it edits, how to back out of it (asking first if it has changes) and where its Save stands. */
+export const InDialog = createContext<{
+  editing: boolean;
+  backOut: () => void;
+  dirty: boolean;
+  saving: boolean;
+} | null>(null);
 
 /**
  * The buttons at a dialog's end: Cancel, which backs out of it (asking
- * first if it has changes), then `children`, the main action last. A
- * `sticky` one, an editor's, stays in view while a tall dialog's body
- * scrolls, and on phones its buttons share the width.
+ * first if it has changes), then `children`, the main action last. An
+ * editor's stays in view while a tall dialog's body scrolls, and on phones
+ * its buttons share the width.
  */
 export function DialogFoot(props: {
   /** What backs out of it: Cancel, or Close where there's nothing to call off. None on one with only an OK. */
@@ -25,7 +30,6 @@ export function DialogFoot(props: {
   cancelRef?: Ref<HTMLButtonElement>;
   /** Removing what the dialog edits, at the foot's other end; on phones, under the rest. */
   remove?: { label: string; onClick: () => void };
-  sticky?: boolean;
   children?: ReactNode;
 }) {
   const dialog = use(InDialog);
@@ -44,7 +48,7 @@ export function DialogFoot(props: {
     <div
       className={cx(
         "flex flex-wrap items-center justify-end gap-3",
-        props.sticky &&
+        dialog?.editing &&
           "dialog-save sticky -bottom-6 z-[1] -mx-6 -mb-6 border-t border-line bg-raised px-6 pt-4 pb-6 max-[480px]:*:flex-1",
       )}
     >

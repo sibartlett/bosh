@@ -431,7 +431,7 @@ function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
       ? `${t("sso.down", { provider: way.name })} ${only ? t("sso.tryAgain") : t("sso.downWithPassword")}`
       : go.error.message
     : null;
-  const again = (
+  const again = !elsewhere && (
     <Button
       kind={only ? "primary" : "secondary"}
       icon="enter"
@@ -446,7 +446,7 @@ function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       {problem && !elsewhere && <Notice tone="problem" title={problem} alert />}
-      {elsewhere ? (
+      {elsewhere && (
         <p className="text-sm text-muted">
           <Trans
             t={t}
@@ -455,10 +455,8 @@ function ThroughProvider({ way, only }: { way: Way; only?: boolean }) {
             components={{ address: <span className="font-mono [overflow-wrap:anywhere]" /> }}
           />
         </p>
-      ) : (
-        !only && <div>{again}</div>
       )}
-      {only && <DialogFoot cancel={t("cancel")}>{!elsewhere && again}</DialogFoot>}
+      {only ? <DialogFoot cancel={t("cancel")}>{again}</DialogFoot> : again && <div>{again}</div>}
     </div>
   );
 }

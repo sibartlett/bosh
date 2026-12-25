@@ -133,7 +133,7 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
           onChange={(event) => setName(event.target.value)}
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
-        <DialogFoot sticky cancel={t("cancel")}>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={add.isPending && t("profiles.adding")}>{t("profiles.addConfirm")}</DialogSave>
         </DialogFoot>
       </form>

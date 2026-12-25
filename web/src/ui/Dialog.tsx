@@ -175,7 +175,7 @@ export function Dialog(props: {
       )}
     >
       {props.open && (
-        <InDialog value={{ backOut, dirty, saving }}>
+        <InDialog value={{ editing, backOut, dirty, saving }}>
           <div className="flex flex-col gap-4">
             {props.icon && (
               <span className="grid size-11 place-items-center rounded-md bg-tint-soft text-primary-soft">
@@ -208,10 +208,10 @@ export function Dialog(props: {
             )}
             {props.children}
           </div>
-          {editing && (
-            <DiscardQuestion open={out.asking} body={props.editor?.discard} onKeep={out.keep} onDiscard={out.discard} />
-          )}
         </InDialog>
+      )}
+      {props.open && editing && (
+        <DiscardQuestion open={out.asking} body={props.editor?.discard} onKeep={out.keep} onDiscard={out.discard} />
       )}
     </dialog>
   );

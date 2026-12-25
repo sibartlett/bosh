@@ -500,7 +500,7 @@ export function CollectionArtworkDialog({
         </>
       )}
       {save.error && <Problem error={save.error} />}
-      <DialogFoot sticky cancel={t("art.cancel")}>
+      <DialogFoot cancel={t("art.cancel")}>
         <DialogSave
           type="button"
           ready={dirty && adding === null}
