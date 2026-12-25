@@ -449,6 +449,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device. Wherever it's offered, the server asks for the same again
   (`POST /api/v1/conversions/{id}/again`): the destination, quality,
   audio and subtitles first asked for, whatever this device kept.
+  Refused, on this page, the server's reason (or that it can't be
+  reached) takes the place of why it failed, in its row on either tab,
+  and is announced once: until Try again is pressed again, or the row
+  changes or is cleared (decided by the owner, #492). Focus stays on Try
+  again. One that's gone goes from the list, and that is
+  only announced.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's

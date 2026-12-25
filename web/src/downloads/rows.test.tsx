@@ -3,7 +3,7 @@
 // kept here, away from home too.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { forgetTakenUp, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from "../askedAs";
@@ -134,22 +134,30 @@ test("one removed here that the server hasn't heard of isn't listed as coming", 
   expect(screen.queryByText("Ronin")).toBeNull();
 });
 
+/** This device's failed Ronin, listed while it's `there`, whose Try again answers as `again` does. */
+async function failedRow(again: Route, there: () => boolean = () => true) {
+  const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: there() ? [{ ...ronin, state: "failed", error: "conversion", removing: false }] : [],
+        others: [],
+      },
+    }),
+    "POST /api/v1/conversions/x4/again": again,
+  });
+  return screen.findByRole("button", { name: "Try again" });
+}
+
 test("a failed one's Try again can't be pressed twice: the second would ask for one that's gone", async () => {
-  const failed = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
   let answer = (): void => undefined;
   const answered = new Promise<void>((done) => (answer = done));
   const again = vi.fn(async () => {
     await answered;
     return { status: 201, body: { downloads: [] } };
   });
-  await rowPlays(true, {
-    "GET /api/v1/conversions": () => ({
-      status: 200,
-      body: { downloads: [{ ...failed, state: "failed", removing: false }], others: [] },
-    }),
-    "POST /api/v1/conversions/x4/again": again,
-  });
-  const retry = await screen.findByRole("button", { name: "Try again" });
+  const retry = await failedRow(again);
   await userEvent.dblClick(retry);
   expect(retry.getAttribute("aria-disabled")).toBe("true");
   // Focus stays on it, should it be refused.
@@ -157,4 +165,61 @@ test("a failed one's Try again can't be pressed twice: the second would ask for 
   answer();
   await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("false"));
   expect(again).toHaveBeenCalledTimes(1);
+});
+
+const full = { status: 429, body: { code: "limit_reached", message: "Too many are waiting." } };
+const said = () => document.getElementById("announce")!.textContent;
+
+test("why Try again was refused shows in the row, said once, until it's pressed again", async () => {
+  let answer = (): void => undefined;
+  const answers = [Promise.resolve(), new Promise<void>((done) => (answer = done))];
+  const retry = await failedRow(async () => {
+    await answers.shift();
+    return full;
+  });
+  const row = within(retry.closest("li")!);
+  const failure = row.getByText("The server couldn’t convert it.");
+  await userEvent.click(retry);
+  const why = await row.findByText("Too many are waiting.");
+  // In the failure's place, as it's drawn.
+  expect(why.className).toBe(failure.className);
+  expect(row.queryByText("The server couldn’t convert it.")).toBeNull();
+  // Said by the status region alone: the row's own words aren't live.
+  await waitFor(() => expect(said()).toBe("Too many are waiting."));
+  expect(why.closest("[role=status], [role=alert], [aria-live]")).toBeNull();
+  await userEvent.click(retry);
+  expect(row.queryByText("Too many are waiting.")).toBeNull();
+  expect(row.getByText("The server couldn’t convert it.")).toBeTruthy();
+  answer();
+  expect(await row.findByText("Too many are waiting.")).toBeTruthy();
+});
+
+test("a download gone as it's asked for again goes from the list, which is only said", async () => {
+  let there = true;
+  const retry = await failedRow(
+    () => {
+      there = false;
+      return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    },
+    () => there,
+  );
+  const row = retry.closest("li")!;
+  const shown: string[] = [];
+  const watch = new MutationObserver(() => shown.push(row.textContent));
+  watch.observe(row, { subtree: true, childList: true, characterData: true });
+  await userEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  watch.disconnect();
+  expect(shown.join()).not.toContain("nothing here");
+  await waitFor(() => expect(said()).toBe("There's nothing here."));
+});
+
+test("a download still listed after a refusal that found nothing says why in its row", async () => {
+  // Its film is gone, say.
+  const retry = await failedRow(() => ({
+    status: 404,
+    body: { code: "not_found", message: "There's nothing here." },
+  }));
+  await userEvent.click(retry);
+  expect(await within(retry.closest("li")!).findByText("There's nothing here.")).toBeTruthy();
 });

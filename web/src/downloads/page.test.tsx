@@ -134,6 +134,29 @@ test("retry asks the server again for a failed download, from this device", asyn
   );
 });
 
+test("why Try again was refused shows in another device's row until the row is cleared", async () => {
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [download("x4", IPAD, "Charge", "failed", { error: "conversion" })], others: [] },
+    }),
+    "POST /api/v1/conversions/x4/again": () => ({
+      status: 429,
+      body: { code: "limit_reached", message: "Too many are waiting." },
+    }),
+  });
+  start("/downloads");
+  await userEvent.click(await screen.findByRole("button", { name: /^Try again/ }));
+  const why = await screen.findByText("Too many are waiting.", { selector: "li *" });
+  // Focus stays on it, to press it again.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Try again/ }));
+  expect(why.className).toContain("is-failed");
+  expect(screen.queryByText("The server couldn’t convert it.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Clear Charge" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+  expect(screen.getByText("The server couldn’t convert it.")).toBeTruthy();
+});
+
 test("removing a device says whose downloads end and where a profile's chosen devices are left", async () => {
   const sent = signedIn(alexMe, { [`DELETE /api/v1/devices/${IPAD}`]: () => ({ status: 204 }) });
   start("/downloads");
