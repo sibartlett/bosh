@@ -481,22 +481,20 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   if (row.type === "night") {
     const { done, fails } = nightCounts(row.runs);
     const gave = row.runs.filter((r) => r.stopped_for === "playback").sort((a, b) => a.ended.localeCompare(b.ended));
-    const made =
+    const made = t(done ? "tasks.history.nightMade" : "tasks.history.nightNone");
+    const ran =
       gave.length === 0
-        ? t("tasks.history.nightMade")
+        ? made
         : gave.length === 1
-          ? t("tasks.history.nightGaveOnce", { time: timeOfDay(new Date(gave[0]!.ended), zone) })
-          : t("tasks.history.nightGave", { count: gave.length });
+          ? t("tasks.history.nightGaveOnce", { made, time: timeOfDay(new Date(gave[0]!.ended), zone) })
+          : t("tasks.history.nightGave", { made, count: gave.length });
     const failing = { count: fails, shown: count(fails) };
-    // A night that made none says only what failed, or how its last run ended (they're newest first).
-    const outcome =
-      done && fails
-        ? t("tasks.history.nightFails", { made, ...failing })
-        : done
-          ? made
-          : fails
-            ? t("tasks.fails.previews", failing)
-            : runWords(row.runs[0]!);
+    // One that made none says only what failed.
+    const outcome = !fails
+      ? ran
+      : done
+        ? t("tasks.history.nightFails", { made: ran, ...failing })
+        : t("tasks.fails.previews", failing);
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row" data-row={row.key} tabIndex={-1}>
@@ -506,7 +504,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           {done > 0 && <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>}
         </span>
         <span className={outClass(done > 0)}>
-          <Icon name={fails ? "alert" : "check"} className={fails ? "tk-caution" : undefined} />
+          <Icon name={fails ? "alert" : done ? "check" : "minus"} className={fails ? "tk-caution" : undefined} />
           <span>{outcome}</span>
         </span>
         {done > 0 && (

@@ -515,7 +515,7 @@ test("failures put an up-to-date kind under Needs attention, with Try them again
 });
 
 test("what went wrong trying failures again isn't said of the ones that fail after", async () => {
-  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  let answer = previews({ state: "done", to_go: 0, done: 7161, failed: 1 });
   signedIn({
     "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
@@ -544,7 +544,7 @@ const notTried = (reason: string, message: string) => ({
 });
 
 test("Try them again says and shows how many couldn't be tried and why, and goes only when some were", async () => {
-  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 4 });
+  let answer = previews({ state: "done", to_go: 0, done: 7158, failed: 4 });
   const retry = (file: string) => `POST /api/v1/libraries/background/previews/failed/${file}/retry` as const;
   let offline = true;
   signedIn({
@@ -643,7 +643,7 @@ test("failures being tried again say which it's on and how far, in place of Try 
           previews({
             state: "done",
             to_go: 0,
-            done: 7162,
+            done: 7159,
             failed: 1,
             retrying: [
               { file: "b", making: false, title: "Heat" },
@@ -757,7 +757,7 @@ test("what came of failures tried again is said once the last ends", async () =>
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, retrying })] },
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7161, retrying })] },
     }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
       status: 200,
@@ -878,16 +878,15 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   await waitFor(() => expect(asked).toContain("?kind=scan.location&failures=true"));
 });
 
+// The icons, as drawn.
+const ALERT = "M12 3 2.5 20h19z M12 10v4 M12 17h.01";
+const MINUS = "M5 12h14";
 test.each([
-  { did: { done: 0, failed: 2 }, says: "2 videos couldn't be made", caution: true },
-  { did: { done: 0, failed: 1 }, says: "1 video couldn't be made", caution: true },
-  { did: { done: 0, failed: 0, skipped: 3 }, says: "nothing new", caution: false },
-  {
-    did: { done: 0, skipped: 3, outcome: "stopped", stopped_for: "playback" },
-    says: "stopped partway",
-    caution: false,
-  },
-] as const)("Past runs: a night that made none doesn't say it made any: $says", async ({ did, says, caution }) => {
+  { did: { failed: 2 }, says: "2 videos couldn't be made", icon: ALERT },
+  { did: { failed: 1, outcome: "stopped", stopped_for: "playback" }, says: "1 video couldn't be made", icon: ALERT },
+  { did: { skipped: 3 }, says: "None made", icon: MINUS },
+  { did: { outcome: "stopped", stopped_for: "playback" }, says: /^None made, giving way once at \d/, icon: MINUS },
+] as const)("Past runs: a night that made none doesn't say it made any: $says", async ({ did, says, icon }) => {
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [run("playback.previews", did)] } }),
   });
@@ -897,7 +896,7 @@ test.each([
   expect(within(row).queryByText(/\d+ videos?$/)).toBeNull();
   expect(within(row).queryByText(/^Made/)).toBeNull();
   expect(within(row).queryByRole("button")).toBeNull();
-  expect(!!row.querySelector(".tk-caution")).toBe(caution);
+  expect(row.querySelector(".tk-out path")?.getAttribute("d")).toBe(icon);
 });
 
 test("History: checks that found nothing at a day's foot; a run's failed files open, and try again", async () => {
@@ -1472,7 +1471,7 @@ test("Trying one from its row, or finding it gone, takes it out of what the card
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, failed: 3 })] },
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7159, failed: 3 })] },
     }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
       status: 200,
@@ -1998,7 +1997,7 @@ test("Try them again goes to See which though its button went before every answe
 }, 15_000);
 
 test("Try them again leaves focus where it was moved to meanwhile", async () => {
-  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  let answer = previews({ state: "done", to_go: 0, done: 7161, failed: 1 });
   const busy = held();
   signedIn({
     "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
@@ -2277,7 +2276,7 @@ test("Try them again, stopped partway by another tab's switch of profile, says t
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, failed: 1 })] },
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7161, failed: 1 })] },
     }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
       status: 200,

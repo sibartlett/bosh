@@ -1777,29 +1777,37 @@ span.live.is-stale:before {
 .tv .sess-foot .btn:focus-visible {
   outline-offset: 2px;
 }
-/* At TV's type the last run goes under what it's doing, so each keeps to
-   one line. */
+/* Beside each other, in columns. */
 @supports (grid-template-columns: subgrid) {
   @container (min-width: 760.02px) {
+    /* Clear of the focus ring on the actions over them. */
+    .wl-acts:has(> :nth-child(3)) ~ .wl-fail {
+      margin-top: 6px;
+    }
+    /* At TV's type the last run goes under what it's doing, so each keeps
+       to one line. A name or actions that wrap stand beside both. */
     .tv .wl-list {
       grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr) fit-content(22rem);
     }
     .tv .wl-row {
       row-gap: 4px;
     }
+    .tv .wl-who {
+      grid-row: 1 / span 2;
+    }
     .tv .wl-last {
       grid-column: 2;
-    }
-    .tv .wl-last:empty {
-      display: none;
+      grid-row: 2;
     }
     .tv .wl-acts:not(:has(> :nth-child(3))) {
       grid-column: 3;
-      grid-row: 1;
+      grid-row: 1 / span 2;
     }
-    /* Clear of the ring on the actions over it. */
     .tv .wl-fail {
-      margin-top: 8px;
+      margin-top: 4px;
+    }
+    .tv .wl-acts:has(> :nth-child(3)) ~ .wl-fail {
+      margin-top: 12px;
     }
   }
 }

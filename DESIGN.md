@@ -4494,7 +4494,8 @@ fails, and someone starting to play.
   action at the right. A night's seek previews fold into one row ("132
   videos · Made, giving way once at 4:10 AM"; with some that couldn't be
   made, "Made. 2 couldn't be made"; with none made, just "2 videos
-  couldn't be made", and no count or Which) with **Which** opening the
+  couldn't be made", or "None made, giving way once at 4:10 AM" with a dash
+  if nothing failed, and no count or Which) with **Which** opening the
   first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
   with a remote; focus goes to the first that came); runs that found
   nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").

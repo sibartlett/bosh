@@ -627,7 +627,8 @@ export function useRetriesSaid(background: Background | null | undefined) {
 
 /**
  * A row: the kind with its state's icon | what it's doing now, with a thin bar when there's a
- * count | its last run | its actions. Its failures sit under it, across the last three.
+ * count | its last run | its actions, or under the rest with more than two. Its failures sit
+ * under it, across the last three.
  */
 export function TaskRow(props: {
   card: CardModel;
