@@ -178,7 +178,7 @@ pub mod remote {
 }
 
 pub mod requests {
-    pub use crate::requests::{going, who_asked};
+    pub use crate::requests::{going, seasons_waiting, who_asked};
 }
 
 pub mod scan_status {

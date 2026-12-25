@@ -345,6 +345,9 @@ pub struct WantListed {
     pub root_title: String,
     pub season: Option<i64>,
     pub number: Option<i64>,
+    /// Whether it airs after today, or has no date yet, as `Asked::asks_for`
+    /// tells what's still to come.
+    pub to_air: bool,
     pub library: Uuid,
     pub reason: String,
     pub state: String,
@@ -1341,17 +1344,20 @@ impl Catalog {
             return Ok(HashMap::new());
         }
         let ids = crate::ids_json(wants);
+        let today = self.context.today();
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", w.kind, w.root_id AS "root!: Uuid",
                       w.title, r.title AS "root_title!: String",
                       COALESCE(n.season, s."index") AS "season?: i64", COALESCE(n.number, w."index") AS "number?: f64",
+                      coalesce(w.date > ?2, 1) AS "to_air!: bool",
                       d.library_id AS "library!: Uuid", d.reason, d.state, d.note, d.progress, d.done_at,
                       d.since, d."until" AS "until?: i64", d.ended
                FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id
                LEFT JOIN episode_numbers n ON n.work_id = w.id AND n."order" = 'aired'
                LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'
                WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))"#,
-            ids
+            ids,
+            today
         )
         .fetch_all(self.db.read())
         .await?;
@@ -1370,6 +1376,7 @@ impl Catalog {
                     root_title: r.root_title,
                     season: r.season,
                     number,
+                    to_air: r.to_air,
                     library: r.library,
                     reason: r.reason,
                     state: r.state,

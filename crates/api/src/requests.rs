@@ -101,6 +101,9 @@ pub(crate) struct RequestView {
     /// many of them are here.
     wanted: u32,
     here: u32,
+    /// Whether it still waits for an episode of `seasons` that's out: with
+    /// `coming`, for a copy too, not only for what's still to air.
+    seasons_waiting: bool,
     /// Whether its profile has watched all it asked for: the film, or
     /// every episode of the seasons asked for. Never for a whole show or
     /// its coming episodes. A watched request leaves the profile's own
@@ -786,6 +789,7 @@ async fn views(
                 done_at: going.done_at,
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
                 here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
+                seasons_waiting: seasons_waiting(&row.asked, theirs),
                 watched: watched.contains(&(row.id, row.profile)),
                 watched_by: all.then_some(watched_by),
                 ready_at: (going.state == "available").then(|| theirs.iter().filter_map(|w| w.ended).max()).flatten(),
@@ -796,6 +800,14 @@ async fn views(
 
 fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
     (asked.episodes(), asked.seasons.iter().copied().collect())
+}
+
+/// Whether an episode of the seasons `asked` names that's out isn't here yet.
+pub fn seasons_waiting(asked: &Asked, wants: &[WantListed]) -> bool {
+    wants.iter().any(|w| {
+        let named = w.season.and_then(|n| u32::try_from(n).ok()).is_some_and(|n| asked.seasons.contains(&n));
+        named && !w.to_air && w.state != "met"
+    })
 }
 
 /// How a request is going, by its wants.

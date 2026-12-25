@@ -1158,9 +1158,17 @@ test.each([
   [
     "coming episodes' beside it",
     2,
-    { episodes: "coming", seasons: [2] },
+    { episodes: "coming", seasons: [2], seasons_waiting: true },
     me,
-    "As each one airs · Coming episodes and season 2 · Requested by you",
+    "Waiting for a copy · Coming episodes and season 2 · Requested by you",
+  ],
+  // Alex asked for some of it only, so what it covers isn't said to be Alex's.
+  [
+    "one others share, as an administrator sees it",
+    2,
+    { ...whole, by: ["p9", me.profile.id], names: ["Alex", me.profile.name] },
+    me,
+    "Waiting for a copy · Every season, with specials · Requested by you",
   ],
   // The tab names the season already.
   ["that season's alone", 2, { episodes: "seasons", seasons: [2] }, me, "Waiting for a copy · Requested by you"],
@@ -1180,6 +1188,56 @@ test.each([
   start(`/works/s1/season-${number}`);
   expect((await screen.findByText(/Requested by/)).textContent).toBe(line);
   expect(screen.getByRole("button", { name: /Remove request/ })).toBeTruthy();
+});
+
+test("the chosen season's tab comes back into view once the requests' words widen the tabs", async () => {
+  // jsdom lays nothing out: a tab is as wide as its words, in a row 100 wide.
+  const width = (el: Element) => (el.textContent ?? "").length * 10;
+  const tabs = (row: Element) => [...row.children];
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private then: () => void) {}
+      observe(el: Element) {
+        if (el.matches(".season-tabs")) resized = this.then;
+      }
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return tabs(this).reduce((all, tab) => all + width(tab), 0);
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (!this.matches(".season-tabs > *")) return new DOMRect(0, 0, 100, 40);
+    const row = this.parentElement!;
+    const before = tabs(row).slice(0, tabs(row).indexOf(this));
+    const left = before.reduce((all, tab) => all + width(tab), 0);
+    return new DOMRect(left - row.scrollLeft, 0, width(this), 40);
+  });
+  let answer = () => {};
+  const held = new Promise<void>((go) => (answer = go));
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [1, 2, 0].map((n) => season(n, { missing: 1 })) },
+    }),
+    "GET /api/v1/requests/options": () => ({ status: 200, body: requestOptions(true) }),
+    "GET /api/v1/requests": () => held.then(() => ({ status: 200, body: { requests: [showRequest(whole)] } })),
+  });
+  start("/works/s1/season-0");
+  const chosen = await screen.findByRole("tab", { name: "Specials" });
+  /** In the row's middle. */
+  const inView = () => {
+    const box = chosen.getBoundingClientRect();
+    return Math.abs(box.left + box.right - 100) <= 1;
+  };
+  expect(inView()).toBe(true);
+  answer();
+  await waitFor(() => expect(chosen.textContent).toBe("SpecialsRequested"));
+  resized();
+  expect(inView()).toBe(true);
 });
 
 /** A show whose follow choice and place in My List are kept, as the server keeps them. */

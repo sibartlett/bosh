@@ -2078,7 +2078,7 @@ version 1.
   state, with a bar while it downloads, who asked and Remove request; a
   missing season says how many episodes aren't here, with Request season
   N, and its tab is marked; once asked for, its tab shows the request's
-  state, who asked, what it covers when that's more than the season, and
+  state, who made it, what it covers when that's more than the season, and
   Remove request, which takes all of it; a box set's films that aren't here, a
   person's other work, More like this, My List and Home's My List row
   show cards that aren't here, each with Request and its state after.
@@ -2132,7 +2132,9 @@ version 1.
     highlighted. Four groups: couldn't get, on the way, ready to watch
     and **Following**, a request for a whole show or its coming
     episodes, which never finishes; it shows its state as the others do
-    (Requested, "As each one airs", On its way for an episode). Failed,
+    (Requested, "As each one airs", or "Waiting for a copy" while a season
+    asked for besides has something out that isn't here, On its way for an
+    episode). Failed,
     it's in couldn't get with the rest. Every group is newest first
     (ready to watch by when each arrived, the rest by when asked, a
     request asked again counting as new) and shows every request.

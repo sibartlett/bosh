@@ -168,6 +168,8 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
   const mayAgain = useMayAskAgain();
   if (!season || !shown) return null;
   const words = asked ? stateWords(asked, { admin: isAdmin(me) }) : null;
+  // Only who made it: others who share some of what it wants may not have asked for all it covers.
+  const who = asked && whoAsked(asked, me, [asked.profile]);
   return (
     <div className={cx("rq-season", words && `is-${words.tone}`)}>
       <Icon name={words?.icon ?? "request"} />
@@ -176,7 +178,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
           <p>
             <strong>{words?.head}</strong>
             <StateBar request={asked} label={words?.head ?? ""} />
-            <span>{[words?.sub, whatElseAsked(asked), whoAsked(asked, me)].filter(Boolean).join(" · ")}</span>
+            <span>{[words?.sub, whatElseAsked(asked), who].filter(Boolean).join(" · ")}</span>
           </p>
           {asked.state === "failed" && mayAgain && <AgainButton request={asked} title={show.title} />}
           <RemoveRequest request={asked} title={show.title} me={me} />
