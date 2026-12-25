@@ -27,6 +27,7 @@ const SEASON: Uuid = Uuid::from_u128(201);
 const EPISODE: Uuid = Uuid::from_u128(202);
 
 const MINUTE: i64 = 60_000;
+const NONE: [Uuid; 0] = [];
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -104,9 +105,13 @@ impl Fixture {
     }
 
     async fn found(&self, access: &Access, kind: &str, condition: Value) -> Vec<Uuid> {
+        self.found_in(access, kind, condition, RuleScope::Everywhere).await
+    }
+
+    async fn found_in(&self, access: &Access, kind: &str, condition: Value, scope: RuleScope) -> Vec<Uuid> {
         let rule = json!({ "version": 1, "kind": kind, "match": { "all": [condition] } });
         let rule = SmartRule::parse(&rule).unwrap();
-        let found = self.catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 100).await.unwrap();
+        let found = self.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 100).await.unwrap();
         found.items.into_iter().map(|w| w.id).collect()
     }
 }
@@ -188,6 +193,84 @@ async fn a_rule_reads_only_the_copies_a_profile_sees() {
     assert_eq!(f.found(&limited(), "movie", plain).await, [HEAT, RONIN]);
     let not = json!({ "field": "hdr", "op": "is", "values": [false] });
     assert_eq!(f.found(&limited(), "movie", not).await, [HEAT, RONIN]);
+}
+
+/// A library's rule reads the copies in it, not another library's of the
+/// same title that the profile sees too; a playlist's reads them all.
+#[tokio::test]
+async fn a_librarys_rule_reads_only_its_own_copies() {
+    let f = fixture().await;
+    let all = Access::everything();
+    let condition = |field: &str, op: &str, value: Value| json!({ "field": field, "op": op, "values": [value] });
+    // What Heat's and the episode's copies in the other library alone are,
+    // and what those in this one are.
+    for (there, here) in [
+        (condition("resolution", "is", json!("4k")), condition("resolution", "is_not", json!("4k"))),
+        (condition("hdr", "is", json!(true)), condition("hdr", "is", json!(false))),
+        (condition("audio_language", "is", json!("fra")), condition("audio_language", "is_not", json!("fra"))),
+        (condition("edition", "contains", json!("director")), condition("edition", "not_contains", json!("director"))),
+        (condition("duration", "at_least", json!(150)), condition("duration", "at_most", json!(149))),
+    ] {
+        let found = async |condition: &Value, scope| f.found_in(&all, "movie", condition.clone(), scope).await;
+        assert_eq!(found(&there, RuleScope::Library(SEEN)).await, NONE, "{there}");
+        assert_eq!(found(&here, RuleScope::Library(SEEN)).await, [HEAT, RONIN], "{here}");
+        assert_eq!(found(&there, RuleScope::Library(UNSEEN)).await, [HEAT], "{there}");
+        assert_eq!(found(&here, RuleScope::Library(UNSEEN)).await, NONE, "{here}");
+        assert_eq!(found(&there, RuleScope::Everywhere).await, [HEAT], "{there}");
+        assert_eq!(found(&here, RuleScope::Everywhere).await, [RONIN], "{here}");
+        // A show by its episodes' copies: it has no edition or length.
+        if !["edition", "duration"].contains(&there["field"].as_str().unwrap()) {
+            for (condition, library) in [(&there, UNSEEN), (&here, SEEN)] {
+                for looked in [SEEN, UNSEEN] {
+                    let found = f.found_in(&all, "show", condition.clone(), RuleScope::Library(looked)).await;
+                    assert_eq!(found == [SHOW], looked == library, "{condition} in {looked}");
+                }
+            }
+        }
+    }
+    // Subtitles, by a file beside the copy in the other library.
+    f.sql(
+        r#"UPDATE files SET sidecars = '[{"kind":"subtitle","path":"a.srt","language":"fr"}]'
+           WHERE id = x'0000000000000000000000000000012d'"#,
+    )
+    .await;
+    let french = condition("subtitle_language", "is", json!("fra"));
+    assert_eq!(f.found_in(&all, "movie", french.clone(), RuleScope::Library(SEEN)).await, NONE);
+    assert_eq!(f.found_in(&all, "movie", french, RuleScope::Library(UNSEEN)).await, [HEAT]);
+}
+
+/// A title with no files here isn't "not 4K": there's nothing to judge. One
+/// whose file is gone is the same; a condition about the title itself still
+/// finds both.
+#[tokio::test]
+async fn a_rule_on_what_copies_arent_leaves_out_titles_with_none() {
+    let f = fixture().await;
+    let nots = [
+        json!({ "field": "resolution", "op": "is_not", "values": ["4k"] }),
+        json!({ "field": "hdr", "op": "is", "values": [false] }),
+        json!({ "field": "audio_language", "op": "is_not", "values": ["fra"] }),
+        json!({ "field": "subtitle_language", "op": "is_not", "values": ["fra"] }),
+        json!({ "field": "edition", "op": "not_contains", "values": ["director"] }),
+    ];
+    // Ronin and the show have been asked for, their files not here yet.
+    f.sql(
+        "UPDATE library_works SET copies = 0, reachable = 0, added = NULL
+             WHERE work_id <> x'00000000000000000000000000000064';
+         DELETE FROM copies WHERE work_id <> x'00000000000000000000000000000064'",
+    )
+    .await;
+    for not in &nots {
+        for scope in [RuleScope::Library(SEEN), RuleScope::Everywhere] {
+            assert_eq!(f.found_in(&limited(), "movie", not.clone(), scope).await, [HEAT], "{not}");
+            assert_eq!(f.found_in(&limited(), "show", not.clone(), scope).await, NONE, "{not}");
+        }
+    }
+    let titled = json!({ "field": "title", "op": "not_contains", "values": ["zzz"] });
+    assert_eq!(f.found(&limited(), "movie", titled.clone()).await, [HEAT, RONIN]);
+    f.sql("UPDATE files SET missing_since = 1; UPDATE library_works SET copies = 0, reachable = 0").await;
+    for not in &nots {
+        assert_eq!(f.found(&limited(), "movie", not.clone()).await, NONE, "{not}");
+    }
 }
 
 /// However a file tags a language: by any of its codes, and with a region,
@@ -427,6 +510,22 @@ async fn a_shows_episodes_in_an_unseen_library_dont_give_it_their_release_dates(
     let recent = json!({ "field": "episode_released", "op": "after", "values": ["2026-01-01"] });
     assert_eq!(f.found(&Access::everything(), "show", recent.clone()).await, [SHOW]);
     assert!(f.found(&limited(), "show", recent).await.is_empty());
+}
+
+/// A show has an episode released lately once it's out, today's too, and
+/// not while it's still to come.
+#[tokio::test]
+async fn a_shows_episode_is_released_lately_once_its_out() {
+    let f = fixture().await;
+    later_episode(&f, SEEN).await;
+    // Today is 2026-11-18. The first episode came out in 2022.
+    for (later, found) in [("2026-11-19", false), ("2026-11-18", true), ("2026-10-19", true), ("2026-10-18", false)] {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET date = ?1 WHERE title = 'Later'").bind(later).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let lately = json!({ "field": "episode_released", "op": "in_last", "values": [30], "unit": "days" });
+        assert_eq!(f.found(&limited(), "show", lately).await == [SHOW], found, "{later}");
+    }
 }
 
 #[tokio::test]

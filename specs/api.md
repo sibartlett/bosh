@@ -1318,6 +1318,9 @@ none answers `404`, as a work it can't see does
   already isn't changed by it. A rule this version of the server can't
   read answers `422` `rule_unreadable`, and a collection's that finds more
   than 1,000 titles `422` `invalid`; nothing is saved.
+- **Making a list smart**: one a smart collection or playlist names answers
+  `422` with `details.part` `rule` and an empty `details.condition`, and a
+  message naming what uses it ([catalog.md](catalog.md#smart-rules)).
 - **A rule the server can't read**: `rule_unreadable` is true on a playlist,
   and in a collection's `made`, with no `rule`. It's still a smart one.
 - **Moving one**: `PUT /collections/{id}/works/{work}/position` and

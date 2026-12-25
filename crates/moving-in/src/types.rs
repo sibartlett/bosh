@@ -670,11 +670,13 @@ pub struct PlaylistBrought {
     pub title: String,
     pub playlist: Option<Uuid>,
     pub how: BroughtAs,
+    /// As a collection's.
     pub works: u64,
     pub not_found: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<NotKept>,
-    /// As a collection's.
+    /// As a collection's: `catalog.playlists.tooManyEntries` when it had no
+    /// room for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }

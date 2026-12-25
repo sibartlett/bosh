@@ -63,6 +63,9 @@ pub const RULE_SORTS: &[&str] = &[
 ];
 /// The fields only a rule listing shows has: about the show's episodes.
 pub const SHOW_FIELDS: &[&str] = &["episode_released"];
+/// The fields read from a title's copies alone: with none where the rule
+/// looks, there's nothing to judge, so "is not" leaves the title out too.
+const COPY_FIELDS: &[&str] = &["resolution", "hdr", "edition", "audio_language", "subtitle_language"];
 /// What `in_last` counts in.
 pub const UNITS: &[&str] = &["days", "weeks", "months", "years"];
 
@@ -223,7 +226,7 @@ pub struct RuleProblem {
 }
 
 impl RuleProblem {
-    fn at(condition: &[usize], part: &'static str, why: Text) -> Self {
+    pub(crate) fn at(condition: &[usize], part: &'static str, why: Text) -> Self {
         Self { condition: condition.to_vec(), part, why, suggestion: None }
     }
 }
@@ -255,6 +258,17 @@ pub struct Condition {
     pub op: String,
     pub values: Vec<Value>,
     pub unit: Option<String>,
+}
+
+impl Condition {
+    /// The collections it names, each once.
+    pub(crate) fn collections(&self) -> Vec<Uuid> {
+        if self.field != "collection" {
+            return Vec::new();
+        }
+        let ids = self.values.iter().filter_map(Value::as_str).filter_map(|v| Uuid::try_parse(v).ok());
+        ids.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    }
 }
 
 /// A rule, as read and checked by its shape (names are checked against
@@ -807,12 +821,7 @@ impl Catalog {
                     }
                 }
                 Values::Collection => {
-                    let ids: Vec<Uuid> = condition
-                        .values
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .filter_map(|v| Uuid::try_parse(v).ok())
-                        .collect();
+                    let ids = condition.collections();
                     let library = match scope {
                         RuleScope::Library(id) => Some(id),
                         RuleScope::Everywhere => None,
@@ -1189,6 +1198,9 @@ struct Evaluation<'a> {
     /// Every work of the kind in the scope, read once a condition says
     /// "not".
     universe: Option<HashSet<Uuid>>,
+    /// Those with a copy there that the profile sees, read once a condition
+    /// on copies says "not".
+    with_copies: Option<HashSet<Uuid>>,
     /// What each condition not about the person looking kept, when the
     /// rule is evaluated again without those that are.
     kept: Option<Vec<(Condition, Arc<HashSet<Uuid>>)>>,
@@ -1196,7 +1208,7 @@ struct Evaluation<'a> {
 
 impl<'a> Evaluation<'a> {
     fn new(catalog: &'a Catalog, access: &'a Access, profile: Uuid, kind: &'a str, scope: RuleScope) -> Self {
-        Self { catalog, kind, access, profile, scope, universe: None, kept: None }
+        Self { catalog, kind, access, profile, scope, universe: None, with_copies: None, kept: None }
     }
 
     /// The works that meet `rule`'s conditions; `None` for every work.
@@ -1270,6 +1282,46 @@ impl<'a> Evaluation<'a> {
         Ok(self.universe.get_or_insert_with(HashSet::new))
     }
 
+    /// The libraries the rule looks in that the profile sees, bound to a
+    /// query: where the copies it judges a title by are.
+    fn copies_in(&self) -> Option<String> {
+        self.access.and(&Access::new(self.scope.libraries(), Vec::new())).libraries_json()
+    }
+
+    /// The works of the kind with a copy there: a show by an episode of its
+    /// that the profile sees. A movie or an episode the profile's rules hide
+    /// is in it, as in [`Self::universe`]: the listing leaves it out.
+    async fn with_copies(&mut self) -> Result<&HashSet<Uuid>, CatalogError> {
+        if self.with_copies.is_none() {
+            let (libraries, rules) = (self.copies_in(), self.access.rules_json());
+            let ids = sqlx::query_scalar!(
+                r#"SELECT o.id AS "id!: Uuid" FROM works o
+                   WHERE o.kind = ?1
+                     AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = o.id AND v.copies > 0
+                                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                     AND (?3 IS NULL OR o.kind <> 'show' OR EXISTS (
+                         SELECT 1 FROM works w JOIN library_works v ON v.work_id = w.id AND v.copies > 0
+                         WHERE w.root_id = o.id AND w.kind = 'episode'
+                           AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+    AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))"#,
+                self.kind,
+                libraries,
+                rules
+            )
+            .fetch_all(self.catalog.db.read())
+            .await?;
+            self.with_copies = Some(ids.into_iter().collect());
+        }
+        Ok(self.with_copies.get_or_insert_with(HashSet::new))
+    }
+
     /// The works a condition keeps, read once when they're to be kept.
     async fn condition(&mut self, condition: &Condition) -> Result<Arc<HashSet<Uuid>>, CatalogError> {
         if let Some((_, works)) = self.kept.iter().flatten().find(|(c, _)| c == condition) {
@@ -1285,17 +1337,19 @@ impl<'a> Evaluation<'a> {
     }
 
     async fn read(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
-        let negated = matches!(condition.op.as_str(), "is_not" | "not_contains" | "not_in_last" | "not_set");
+        let negated = matches!(condition.op.as_str(), "is_not" | "not_contains" | "not_set")
+            || (condition.field == "hdr" && condition.values.first().and_then(Value::as_bool) == Some(false));
         let positive = self.positive(condition).await?;
         if !negated {
             return Ok(positive);
         }
-        let universe = self.universe().await?;
-        Ok(universe.difference(&positive).copied().collect())
+        let of_copies = COPY_FIELDS.contains(&condition.field.as_str());
+        let judged = if of_copies { self.with_copies().await? } else { self.universe().await? };
+        Ok(judged.difference(&positive).copied().collect())
     }
 
     /// The works meeting the condition as if it weren't negated: `is` for
-    /// `is_not`, and so on; for `added`'s `not_in_last`, those with no date too.
+    /// `is_not`, and so on.
     async fn positive(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
         let Some(spec) = spec(&condition.field) else { return Ok(HashSet::new()) };
         let strings: Vec<String> = condition.values.iter().filter_map(Value::as_str).map(str::to_owned).collect();
@@ -1356,7 +1410,7 @@ impl<'a> Evaluation<'a> {
             }
             Values::Choice(_) if spec.name == "resolution" => {
                 let values = serde_json::Value::from(strings).to_string();
-                let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+                let (libraries, rules) = (self.copies_in(), self.access.rules_json());
                 sqlx::query_scalar!(
                     r#"SELECT w.id AS "id!: Uuid" FROM works w
                        WHERE w.kind = ?1 AND EXISTS (
@@ -1390,9 +1444,8 @@ impl<'a> Evaluation<'a> {
                 .collect()
             }
             Values::Flag if spec.name == "hdr" => {
-                let hdr = condition.values.first().and_then(Value::as_bool).unwrap_or(true);
-                let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
-                let with: HashSet<Uuid> = sqlx::query_scalar!(
+                let (libraries, rules) = (self.copies_in(), self.access.rules_json());
+                sqlx::query_scalar!(
                     r#"SELECT w.id AS "id!: Uuid" FROM works w
                        WHERE w.kind = ?1 AND EXISTS (
                            SELECT 1 FROM works e JOIN visible_copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
@@ -1417,8 +1470,7 @@ impl<'a> Evaluation<'a> {
                 .fetch_all(db)
                 .await?
                 .into_iter()
-                .collect();
-                if hdr { with } else { self.universe().await?.difference(&with).copied().collect() }
+                .collect()
             }
             Values::Flag => {
                 // In My List: a movie or show itself, an episode by its show.
@@ -1438,7 +1490,7 @@ impl<'a> Evaluation<'a> {
             Values::Language => {
                 let track = if spec.name == "audio_language" { "audio" } else { "subtitle" };
                 let values = serde_json::Value::from(crate::language::every_code(&strings)).to_string();
-                let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+                let (libraries, rules) = (self.copies_in(), self.access.rules_json());
                 sqlx::query_scalar!(
                     r#"SELECT w.id AS "id!: Uuid" FROM works w
                        WHERE w.kind = ?1 AND EXISTS (
@@ -1534,7 +1586,11 @@ impl<'a> Evaluation<'a> {
                     _ => {
                         let n = condition.values.first().and_then(Value::as_i64).unwrap_or_default();
                         let back = days_back(n, condition.unit.as_deref().unwrap_or("days"));
-                        (Some(today - back), None)
+                        match condition.op.as_str() {
+                            "not_in_last" => (None, Some(today - back - 1)),
+                            // One still to come isn't out.
+                            _ => (Some(today - back), (spec.values == Values::Date).then_some(today)),
+                        }
                     }
                 };
                 if spec.values == Values::Date {
@@ -1556,11 +1612,10 @@ impl<'a> Evaluation<'a> {
                     // there.
                     let from = from.map(|d| zone.at(context::time::date_of(d), 0));
                     let to = to.map(|d| zone.at(context::time::date_of(d + 1), 0) - 1);
-                    // A work with no copy here (asked for, or its files gone)
-                    // hasn't arrived, so it isn't one added long ago: counted
-                    // here, for the negation to leave out. One never watched
-                    // is still one not watched lately.
-                    let undated = spec.name == "added" && condition.op == "not_in_last";
+                    // One never watched is one not watched lately. A work with
+                    // no copy here (asked for, or its files gone) hasn't
+                    // arrived, so it isn't one added long ago.
+                    let undated = spec.name == "last_watched" && condition.op == "not_in_last";
                     self.numbers(spec.name)
                         .await?
                         .into_iter()
@@ -1582,6 +1637,7 @@ impl<'a> Evaluation<'a> {
         // A show's episodes count only where the rule looks.
         let scope = self.scope.libraries().map(|l| ids_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+        let copies_in = self.copies_in();
         let today = self.catalog.context.today();
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
@@ -1667,9 +1723,9 @@ watch AS MATERIALIZED (
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL
-                                               AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                               AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                                                     JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                    AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?4)))))
+                                                    AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8)))))
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN
                             IFNULL((SELECT CASE WHEN ws.files > 0 AND ws.files_watched >= ws.files THEN 'watched'
                                                 WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL
@@ -1689,7 +1745,8 @@ watch AS MATERIALIZED (
             libraries,
             rules,
             today,
-            scope
+            scope,
+            copies_in
         )
         .fetch_all(db)
         .await?;
@@ -1704,6 +1761,7 @@ watch AS MATERIALIZED (
     async fn numbers(&self, field: &str) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+        let copies_in = self.copies_in();
         let today = self.catalog.context.today();
         let scope = self.scope.libraries().map(|l| ids_json(&l));
         let rows = sqlx::query!(
@@ -1773,9 +1831,9 @@ watch AS MATERIALIZED (
                         WHEN 'audience_rating' THEN w.audience_rating
                         WHEN 'audience_votes' THEN w.audience_votes
                         WHEN 'duration' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
-                                                                AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                                AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                                                                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                                     AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?4))))),
+                                                                     AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8))))),
                                                       w.runtime) / 60000.0
                         WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
                                              AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))
@@ -1801,7 +1859,8 @@ watch AS MATERIALIZED (
             libraries,
             rules,
             today,
-            scope
+            scope,
+            copies_in
         )
         .fetch_all(db)
         .await?;

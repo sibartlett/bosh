@@ -746,6 +746,13 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
             "match": { "all": [ { "field": field, "op": "is", "values": ["in_progress"] } ] },
             "sort": { "by": sort, "descending": true } }, "library": tv })
     };
+    let copies_rule = |kind: &str, library: Uuid| {
+        json!({ "rule": { "version": 1, "kind": kind,
+            "match": { "all": [ { "field": "resolution", "op": "is_not", "values": ["4k"] },
+                                { "field": "hdr", "op": "is", "values": [false] },
+                                { "field": "audio_language", "op": "is_not", "values": ["fra"] } ] } },
+            "library": library })
+    };
     vec![
         Call::get("Home", "/api/v1/home".into()),
         Call::get("Home (another profile)", "/api/v1/home".into()).by(1),
@@ -775,6 +782,16 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
             method: Method::POST,
             body: Some(shows_rule("watch_state", "times_watched")),
             ..Call::get("Shows in progress, times watched (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(copies_rule("movie", films)),
+            ..Call::get("Movies by what their files aren't (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(copies_rule("show", tv)),
+            ..Call::get("Shows by what their files aren't (rule)", "/api/v1/rules/count".into())
         },
         Call::get("Collection's works", format!("/api/v1/collections/{picks}/works")),
         Call::get("Movie details", format!("/api/v1/works/{movie}")),

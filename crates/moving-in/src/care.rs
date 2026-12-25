@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use catalog::{
     CatalogError, Collection, CollectionCare, CollectionKind, CollectionWritten, MarkersBrought as Markers,
-    NewCollection, RowPlace, RuleScope, SmartRule,
+    NewCollection, PlaylistWritten, RowPlace, RuleScope, SmartRule,
 };
 use integrations::Secret;
 use jobs::{JobCx, JobError};
@@ -386,6 +386,16 @@ fn left_out(outcome: &mut CollectionBrought, written: &CollectionWritten) {
     }
 }
 
+/// [`left_out`] for a playlist. A smart one may find more than it lists.
+fn playlist_left_out(outcome: &mut PlaylistBrought, written: &PlaylistWritten) {
+    outcome.works = outcome.works.saturating_sub((written.left_out + written.no_room) as u64);
+    outcome.not_found += written.left_out as u64;
+    outcome.works = outcome.works.min(catalog::ENTRIES_AT_MOST as u64);
+    if written.no_room > 0 {
+        outcome.problem = Some("catalog.playlists.tooManyEntries".to_owned());
+    }
+}
+
 impl MovingIn {
     /// What this same move made from Plex's `key` before it halted partway
     /// through the library or person, as it was then, and the rest of its
@@ -549,11 +559,13 @@ impl MovingIn {
         Ok(tags)
     }
 
-    /// A library's collections here, by their titles alike
+    /// A library's collections of chosen titles here, by their titles alike
     /// ([`catalog::alike`]): their ids, for a filter's `collection` conditions.
     async fn collections_by_title(&self, library: Uuid) -> Result<Collections, JobError> {
         let here = self.inner.catalog.library_collections(library).await.map_err(failed)?;
-        Ok(here.into_iter().map(|c| (catalog::alike(&c.title), c.id.simple().to_string())).collect())
+        // A rule can't name a smart one.
+        let lists = here.into_iter().filter(|c| c.kind == CollectionKind::Manual);
+        Ok(lists.map(|c| (catalog::alike(&c.title), c.id.simple().to_string())).collect())
     }
 
     // collections ---------------------------------------------------------------
@@ -902,8 +914,9 @@ impl MovingIn {
                     run.progress.care.artwork.unreadable += unreadable;
                     return Ok(outcome);
                 }
-                // Changed or deleted while Plex was asked, or the rule
-                // refused (its kind for this library): found again as it is.
+                // Changed or deleted while Plex was asked, one a smart
+                // collection or playlist names, or the rule refused (its kind
+                // for this library): found again as it is, a list still.
                 Ok(None) | Err(CatalogError::Rule(_)) => {}
                 Err(err) => return Err(err.into()),
             }
@@ -1237,7 +1250,6 @@ impl MovingIn {
         let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?;
         let unread = items.is_none();
         let (works, not_found) = self.works_of(found, &items.unwrap_or_default(), None, false).await?;
-        let works: Vec<Uuid> = works.into_iter().take(catalog::ENTRIES_AT_MOST).collect();
         outcome.works = works.len() as u64;
         outcome.not_found = not_found;
         let mut earlier = None;
@@ -1267,10 +1279,7 @@ impl MovingIn {
             let filled = async {
                 let mut tx = self.inner.store.db().write().await?;
                 match catalog.fill_moved_playlist(&mut tx, profile, earlier.id, &works).await? {
-                    Some(gone) => {
-                        outcome.works -= gone as u64;
-                        outcome.not_found += gone as u64;
-                    }
+                    Some(written) => playlist_left_out(&mut outcome, &written),
                     // Deleted here meanwhile: it stays so.
                     None => {
                         (outcome.playlist, outcome.how, outcome.problem) = (None, BroughtAs::RemovedHere, None);
@@ -1301,19 +1310,36 @@ impl MovingIn {
             outcome.problem = Some("plex_unreadable".to_owned());
             return Ok(outcome);
         }
-        // As one, so a move halted at any moment leaves none of it or all.
-        let made = async {
-            let mut tx = self.inner.store.db().write().await?;
-            let (id, gone) = catalog.make_moved_playlist(&mut tx, profile, &title, rule.as_ref(), &works).await?;
-            let mut outcome = outcome.clone();
-            outcome.playlist = Some(id);
-            outcome.works -= gone as u64;
-            outcome.not_found += gone as u64;
-            record_playlist(&mut tx, run, &key, profile, id, &outcome).await?;
-            tx.commit().await?;
-            Ok::<_, CatalogError>(outcome)
+        let made = loop {
+            // As one, so a move halted at any moment leaves none of it or all.
+            let made = async {
+                let mut tx = self.inner.store.db().write().await?;
+                let written = catalog.make_moved_playlist(&mut tx, profile, &title, rule.as_ref(), &works).await?;
+                let mut outcome = outcome.clone();
+                outcome.playlist = Some(written.id);
+                playlist_left_out(&mut outcome, &written);
+                record_playlist(&mut tx, run, &key, profile, written.id, &outcome).await?;
+                tx.commit().await?;
+                Ok::<_, CatalogError>(outcome)
+            };
+            match self.write(run, made).await? {
+                // A collection its rule names was made smart since the rule
+                // was worked out: it comes as Plex lists it, if it does.
+                Err(CatalogError::Rule(problem)) if rule.is_some() => {
+                    rule = None;
+                    outcome.not_kept.retain(|n| n.why != "order");
+                    outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
+                    outcome.how = BroughtAs::AsListed;
+                    if unread {
+                        outcome.how = BroughtAs::NotMade;
+                        outcome.problem = Some("plex_unreadable".to_owned());
+                        return Ok(outcome);
+                    }
+                }
+                made => break made,
+            }
         };
-        match self.write(run, made).await? {
+        match made {
             Ok(made) => Ok(made),
             Err(CatalogError::Invalid { why, .. }) => {
                 outcome.how = BroughtAs::NotMade;

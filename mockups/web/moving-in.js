@@ -804,6 +804,7 @@
         <a class="btn secondary" href="${at}/report">See everything that came over</a></div></div>
       <section class="pb-section" aria-labelledby="mv-ppl-h"><div class="pb-head"><h2 id="mv-ppl-h">Each person</h2></div>
         <ul class="mv-who-cards">${people.map((p) => personSum(p, { short: true })).join("")}</ul></section>
+      ${problems ? shortLists() : ""}
       ${
         problems
           ? `<section class="pb-section" aria-labelledby="mv-left-h"><div class="pb-head"><h2 id="mv-left-h">What didn't come over</h2></div>
@@ -827,6 +828,17 @@
         }</p>
         <div class="row-actions"><button type="button" class="btn danger" data-mv-undo="${again ? "b-1124m" : "b-1123m"}">${svg("mvUndo")}${again ? "Undo the catch-up…" : "Undo the move…"}</button></div></section>`;
   }
+
+  // Lists that came without all their titles, or not at all: a playlist with
+  // whose it is. On Done and at the top of the report.
+  const shortLists = () =>
+    `<ul class="mv-sum-list mv-todo">${[
+      "Bosh couldn't read the titles in Robin's playlist Evening from Plex. Move in again to retry.",
+      "Every Film is full, so some of its titles from Plex were left out. A collection holds up to 10,000.",
+      "Alex's playlist Everything is full, so some of its titles from Plex were left out. A playlist holds up to 5,000.",
+    ]
+      .map((line) => `<li class="is-look">${svg("mvStack", "mv-caution")}<span>${line}</span></li>`)
+      .join("")}</ul>`;
 
   // The report: a week, then gone. Per person, per library, collections,
   // matches and edits, recording rules, and how long each step took.
@@ -884,6 +896,7 @@
       ]
         .map(([id, n]) => `<button type="button" class="link-btn" data-mv-jump="mv-r-${id}">${n}</button>`)
         .join("")}</nav>
+      ${problems ? shortLists() : ""}
       <section class="pb-section mv-r" id="mv-r-people" aria-labelledby="mv-r-people-h"><h2 id="mv-r-people-h">People</h2>
         <ul class="mv-r-people">${people
           .map((p) => {

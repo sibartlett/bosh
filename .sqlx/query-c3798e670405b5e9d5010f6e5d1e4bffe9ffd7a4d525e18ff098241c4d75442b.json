@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM collections\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'manual' AND id IS NOT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c3798e670405b5e9d5010f6e5d1e4bffe9ffd7a4d525e18ff098241c4d75442b"
+}

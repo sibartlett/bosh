@@ -45293,7 +45293,7 @@
               "string",
               "null"
             ],
-            "description": "As a collection's."
+            "description": "As a collection's: `catalog.playlists.tooManyEntries` when it had no\nroom for all."
           },
           "title": {
             "type": "string"
@@ -45301,6 +45301,7 @@
           "works": {
             "type": "integer",
             "format": "int64",
+            "description": "As a collection's.",
             "minimum": 0
           }
         }

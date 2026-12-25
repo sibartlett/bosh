@@ -13,11 +13,12 @@
 use std::collections::{HashMap, HashSet};
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
+use i18n::Text;
 use serde_json::json;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
+use crate::rules::{RuleFound, RulePlace, RuleProblem, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
 /// How many of a page's collections are read at once: more gained little,
@@ -30,6 +31,11 @@ pub(crate) const ROWS_KEPT: usize = 256;
 /// How many times a smart list made manual finds its titles again, as some
 /// go each time: a scan could take titles away for minutes.
 pub(crate) const FOUND_AGAIN_AT_MOST: usize = 5;
+
+/// How many places the words refusing to make a list smart have for the
+/// collections and the profile's own playlists that use it: with more, the
+/// last of them counts the rest. Other people's are counted after.
+const USERS_NAMED: usize = 5;
 
 /// The library of the collection `id`, when it's a row: on Home or its
 /// library's home.
@@ -768,6 +774,7 @@ impl Catalog {
         }
         if let Some(rule) = &rule {
             kind_fits(&library_kind, rule)?;
+            names_lists(tx, rule, None).await?;
         }
         let id = self.context.new_id();
         let seq = next_seq(tx).await?;
@@ -901,7 +908,14 @@ impl Catalog {
             sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut *tx).await?;
         }
         match &change.rule {
-            Some(Some(rule)) => set_rule(&mut tx, id, before.library, rule).await?,
+            Some(Some(rule)) => {
+                if before.kind == CollectionKind::Manual
+                    && let Some(refused) = in_use(naming(&mut tx, id).await?, by)
+                {
+                    return Err(refused);
+                }
+                set_rule(&mut tx, id, before.library, rule).await?;
+            }
             Some(None) if before.kind == CollectionKind::Smart => {
                 // In the order they were found, unless another is asked for.
                 let sort = change.sort.as_deref().unwrap_or("custom");
@@ -1670,22 +1684,118 @@ pub(crate) async fn delete_collection(tx: &mut Tx, id: Uuid) -> Result<bool, Cat
 /// have.
 fn kind_fits(library_kind: &str, rule: &SmartRule) -> Result<(), CatalogError> {
     if top_kind(library_kind).is_some_and(|k| k != rule.kind && !(k == "show" && rule.kind == "episode")) {
-        return Err(CatalogError::Rule(Box::new(crate::rules::RuleProblem {
-            condition: Vec::new(),
-            part: "kind",
-            why: i18n::Text::new("catalog.rules.kindNotHere"),
-            suggestion: None,
-        })));
+        return Err(CatalogError::Rule(Box::new(RuleProblem::at(&[], "kind", Text::new("catalog.rules.kindNotHere")))));
     }
     Ok(())
 }
 
+/// Refuses a rule naming a collection that isn't a list as it's saved, or
+/// the one it's to be the rule of (`own`): it would find nothing. Checked
+/// again here, with the write held, as one [`Catalog::check_rule`] found a
+/// list may have been made smart since.
+pub(crate) async fn names_lists(tx: &mut Tx, rule: &SmartRule, own: Option<Uuid>) -> Result<(), CatalogError> {
+    for (at, condition) in rule.conditions() {
+        let named = condition.collections();
+        if named.is_empty() {
+            continue;
+        }
+        let ids = crate::ids_json(&named);
+        let lists = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM collections
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'manual' AND id IS NOT ?2"#,
+            ids,
+            own
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        if named.iter().any(|id| !lists.contains(id)) {
+            return Err(CatalogError::Rule(Box::new(RuleProblem::at(
+                &at,
+                "values",
+                Text::new("catalog.rules.noSuchCollection"),
+            ))));
+        }
+    }
+    Ok(())
+}
+
+/// A smart collection or playlist whose rule names a collection.
+struct Naming {
+    title: String,
+    /// The playlist's profile, for one.
+    profile: Option<Uuid>,
+}
+
+/// The smart collections, then playlists, whose rules name collection `id`,
+/// those this version can't read too.
+async fn naming(tx: &mut Tx, id: Uuid) -> Result<Vec<Naming>, CatalogError> {
+    let named = format!("%{}%", id.simple());
+    Ok(sqlx::query_as!(
+        Naming,
+        r#"SELECT title AS "title!: String", profile AS "profile: Uuid" FROM (
+               SELECT title, NULL AS profile FROM collections WHERE replace(rule, '-', '') LIKE ?1
+               UNION ALL
+               SELECT title, profile_id FROM playlists WHERE replace(rule, '-', '') LIKE ?1
+           ) ORDER BY profile IS NOT NULL, title COLLATE NOCASE"#,
+        named
+    )
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Whether a smart collection or playlist names collection `id`.
+pub(crate) async fn is_named(tx: &mut Tx, id: Uuid) -> Result<bool, CatalogError> {
+    Ok(!naming(tx, id).await?.is_empty())
+}
+
+/// The refusal to make a list that `naming` use smart, for profile `by`: it
+/// names the collections and its own playlists, and only counts other
+/// profiles', which nobody else sees. Nothing for one that none use.
+fn in_use(naming: Vec<Naming>, by: Uuid) -> Option<CatalogError> {
+    let (seen, others): (Vec<_>, Vec<_>) = naming.into_iter().partition(|n| n.profile.is_none_or(|p| p == by));
+    let mut users: Vec<Text> = seen
+        .into_iter()
+        .map(|n| match n.profile {
+            Some(_) => Text::new("catalog.collections.usedByPlaylist").with("name", n.title),
+            None => Text::new("catalog.collections.usedBy").with("name", n.title),
+        })
+        .collect();
+    if users.len() > USERS_NAMED {
+        let more = users.split_off(USERS_NAMED - 1).len();
+        users.push(Text::new("catalog.collections.usedByMore").count(more as u64));
+    }
+    if !others.is_empty() {
+        users.push(Text::new("catalog.collections.usedByOthers").count(others.len() as u64));
+    }
+    let why = Text::new("catalog.collections.inUse").with_words("users", listed(users)?);
+    Some(CatalogError::Rule(Box::new(RuleProblem::at(&[], "rule", why))))
+}
+
+/// `items` as a list: "a", "a and b", "a, b, and c". Nothing for none.
+fn listed(mut items: Vec<Text>) -> Option<Text> {
+    let last = items.pop()?;
+    let Some(before) = items.pop() else { return Some(last) };
+    if items.is_empty() {
+        return Some(Text::new("catalog.list.two").with_words("first", before).with_words("rest", last));
+    }
+    // Built from its end, the part languages word their own way.
+    let end = Text::new("catalog.list.end").with_words("first", before).with_words("rest", last);
+    let before = items.into_iter().rev();
+    Some(
+        before
+            .fold(end, |rest, item| Text::new("catalog.list.more").with_words("first", item).with_words("rest", rest)),
+    )
+}
+
 /// Gives collection `id`, of `library`, a rule, in place of its works.
-/// Refused when the rule finds what the library doesn't hold.
+/// Refused when the rule finds what the library doesn't hold or names what
+/// isn't a list. Whether anything names `id` is the caller's to check
+/// ([`naming`]): smart, it would leave that empty.
 pub(crate) async fn set_rule(tx: &mut Tx, id: Uuid, library: Uuid, rule: &SmartRule) -> Result<(), CatalogError> {
     let library_kind =
         sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", library).fetch_one(&mut **tx).await?;
     kind_fits(&library_kind, rule)?;
+    names_lists(tx, rule, Some(id)).await?;
     let rule = rule.to_json().to_string();
     sqlx::query!("UPDATE collections SET kind = 'smart', rule = ?2 WHERE id = ?1", id, rule).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM collection_works WHERE collection_id = ?1", id).execute(&mut **tx).await?;
