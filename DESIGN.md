@@ -1432,6 +1432,11 @@ has the room it needs and a phone gets the whole screen. Its title at
   `problem` notice under the choice, in place of its line, in the server's
   words, with the same button, which has focus
   (`?cl=unreadable#collection/calm-evenings/edit/list`).
+- **A list another rule uses** can't be made smart, as that rule would find
+  nothing: Save is refused with a `problem` notice at the head of The rule, in the
+  server's words, naming the smart collections and your own playlists that
+  use it and only counting other people's
+  (`#collection/holiday-favorites/edit/in-use`).
 - **The rule**, under a rule (`line`), headed at `subheading`:
   - *It lists*: the kind (Movies; Shows, Seasons or Episodes in a show
     library; any kind for a playlist).
@@ -4845,7 +4850,10 @@ every state below.
   over**), or a `sunken` one with a `caution` alert ("Moved in, but for a
   few things"); **Each person** as cards ("412 watched, 23 in progress,
   18 ratings, 4 playlists"), one left out or incomplete edged in `caution`
-  with why and what to do; **What didn't come over** with links into the
+  with why and what to do; a line for each collection or playlist Plex
+  wouldn't give the titles of, or that was too full for all of them, naming
+  whose each playlist is ("Alex's playlist Everything is full, so some of
+  its titles from Plex were left out. A playlist holds up to 5,000."); **What didn't come over** with links into the
   report; **Still using Plex?** with what moving in again brings and keeps;
   **Undo the move…** (danger, quiet), whose question says the backup's time
   and that everything since is replaced, then goes to Backups' restore.
@@ -4854,7 +4862,8 @@ every state below.
   undoes today's catch-up and everything done here since; what came over
   on November 23 stays") and restores the catch-up's own backup; the
   whole move is undone from Backups.
-- **The report** (`…/report`, kept a week): a jump line, then People (each
+- **The report** (`…/report`, kept a week): a jump line, the same lines for
+  collections and playlists, then People (each
   card with its limits and what couldn't be kept), Libraries (a table of
   titles found and not found, then a fold of the titles not found with
   why and what to do, and Copy the list), Collections and playlists (with

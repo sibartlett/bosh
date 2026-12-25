@@ -777,7 +777,17 @@ test("the report: its sections, and the titles not found with why and what to do
               not_kept: [{ part: "somethingNew", why: "order", words: "Plex sorts by somethingNew" }],
             },
           ],
-          playlists: [],
+          playlists: [
+            {
+              plex_key: "p1",
+              plex_user: "u-robin",
+              title: "Long",
+              how: "manual",
+              works: 5000,
+              not_found: 0,
+              problem: "catalog.playlists.tooManyEntries",
+            },
+          ],
           recording_rules: [],
           edits: { fields: 0, works: 0, labeled: 3, kept_here: 0, not_kept: { labels: 2 } },
           artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
@@ -807,6 +817,7 @@ test("the report: its sections, and the titles not found with why and what to do
   expect(within(rules).getByText("Plex wouldn't give its recording rules.")).toBeTruthy();
   expect(screen.getByText(/couldn't read some collections/)).toBeTruthy();
   expect(screen.getByText(/couldn't read some skip markers/)).toBeTruthy();
+  expect(screen.getByText(/^Robin's playlist Long is full/)).toBeTruthy();
   // Each person's plays, in a line of their own.
   expect(screen.getByText("950 plays in History. 4 more were of titles not found here.")).toBeTruthy();
   expect(screen.getByText("1 play in History.")).toBeTruthy();
@@ -1030,7 +1041,7 @@ test("Done says labels and pictures were lost, not that everything came", async 
   expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
 });
 
-test("Done and the report name the playlists Plex wouldn't give the titles of", async () => {
+test("Done names the playlists Plex wouldn't give the titles of", async () => {
   const done = progress({
     titles: { read: 1, found: 1, not_found: 0 },
     care: {
@@ -1047,9 +1058,42 @@ test("Done and the report name the playlists Plex wouldn't give the titles of", 
     }),
   });
   start("/settings/moving-in");
-  expect(await screen.findByText(/couldn't read the titles in Evening from Plex/)).toBeTruthy();
+  expect(await screen.findByText(/couldn't read the titles in Robin's playlist Evening from Plex/)).toBeTruthy();
   expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
   // Said once, not among those kept another way too.
+  expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
+});
+
+test("Done names full collections and playlists, and whose each playlist is", async () => {
+  const care = {
+    ...progress().care,
+    collections: [
+      { title: "Everything", how: "manual", problem: "catalog.collections.tooManyWorks", plex_key: "1", works: 10000 },
+    ],
+    playlists: ["u-sam", "u-robin", "u-gone"].map((plex_user) => ({
+      title: "Long",
+      how: "found_again",
+      problem: "catalog.playlists.tooManyEntries",
+      plex_user,
+      plex_key: `${plex_user}-2`,
+      works: 5000,
+    })),
+  };
+  const done = progress({ titles: { read: 1, found: 1, not_found: 0 }, care });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40), progress: done }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  const left = "is full, so some of its titles from Plex were left out.";
+  expect(await screen.findByText(`Everything ${left} A collection holds up to 10,000.`)).toBeTruthy();
+  expect(screen.getByText(`Sam's playlist Long ${left} A playlist holds up to 5,000.`)).toBeTruthy();
+  expect(screen.getByText(`Robin's playlist Long ${left} A playlist holds up to 5,000.`)).toBeTruthy();
+  // Someone the move no longer knows.
+  expect(screen.getByText(`Long ${left} A playlist holds up to 5,000.`)).toBeTruthy();
+  expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
   expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
 });
 

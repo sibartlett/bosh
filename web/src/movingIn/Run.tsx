@@ -174,7 +174,7 @@ export function Progress({ move, flash }: { move: MoveState; flash: ReactNode })
           );
         })}
       </ol>
-      <CareProblems care={run.progress.care} />
+      <CareProblems care={run.progress.care} people={run.progress.people} />
       {stopped && <UndoSection move={move} />}
       {asking && (
         <AskFirst
@@ -400,24 +400,51 @@ function personNow(person: PersonProgress): string {
 
 // When it ends -----------------------------------------------------------
 
-/** The collections and playlists Plex wouldn't give the titles of. */
-const unreadLists = (care: Pick<RunProgress["care"], "collections" | "playlists">) =>
-  [...care.collections, ...care.playlists].filter((c) => c.problem === "plex_unreadable");
+/** How many titles a collection, and a playlist, holds. */
+const COLLECTION_HOLDS = 10_000;
+const PLAYLIST_HOLDS = 5_000;
+
+type Lists = Pick<RunProgress["care"], "collections" | "playlists">;
+
+/** The collections and playlists Plex wouldn't give the titles of, or with no room for all of them. */
+const shortLists = (care: Lists) =>
+  [...care.collections, ...care.playlists].filter(
+    (c) =>
+      c.problem === "plex_unreadable" ||
+      c.problem === "catalog.collections.tooManyWorks" ||
+      c.problem === "catalog.playlists.tooManyEntries",
+  );
 
 /** Whether Plex's collection or playlist came as a list, or not at all, beside those CareProblems names. */
 export const cameOtherwise = (c: Pick<RunProgress["care"]["playlists"][number], "how" | "problem">) =>
   c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable");
 
-/** Problems shared by progress, the finished move and its report. */
-export function CareProblems({ care }: { care: Pick<RunProgress["care"], "problems" | "collections" | "playlists"> }) {
+/** Problems shared by progress, the finished move and its report. A playlist is named with whose it is, as
+ *  several people may have one of the same name. */
+export function CareProblems({
+  care,
+  people,
+}: {
+  care: Lists & Pick<RunProgress["care"], "problems">;
+  people: readonly { plex_user: string; name: string }[];
+}) {
   const { t } = useTranslation("movingIn");
-  const unread = unreadLists(care);
-  if (!unread.length && !care.problems?.length) return null;
+  const short = shortLists(care);
+  if (!short.length && !care.problems?.length) return null;
+  const line = (c: (typeof short)[number]) => {
+    const title = c.title;
+    const name = "plex_user" in c ? people.find((p) => p.plex_user === c.plex_user)?.name : undefined;
+    if (c.problem === "plex_unreadable")
+      return name ? t("report.cols.unreadableOf", { name, title }) : t("report.cols.unreadable", { title });
+    if (!("plex_user" in c)) return t("report.cols.full", { title, n: count(COLLECTION_HOLDS) });
+    const n = count(PLAYLIST_HOLDS);
+    return name ? t("report.cols.fullPlaylistOf", { name, title, n }) : t("report.cols.fullPlaylist", { title, n });
+  };
   return (
     <ul className="flex max-w-[52rem] flex-col gap-3">
-      {unread.map((c) => (
+      {short.map((c) => (
         <SumItem key={"plex_user" in c ? `${c.plex_user} ${c.plex_key}` : c.plex_key} icon="stack" caution>
-          {t("report.cols.unreadable", { title: c.title })}
+          {line(c)}
         </SumItem>
       ))}
       {care.problems?.map((code) => (
@@ -452,7 +479,7 @@ function problemsOf(progress: RunProgress) {
     waitingLive,
     labelsLost,
     picturesUnread,
-    care: unreadLists(care).length > 0 || Boolean(care.problems?.length),
+    care: shortLists(care).length > 0 || Boolean(care.problems?.length),
     other:
       libraries.length + asListedCount + rules.length + labelsLost + picturesUnread > 0 ||
       progress.titles.not_found > 0,
@@ -530,7 +557,7 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
           </ul>
         </section>
       )}
-      <CareProblems care={run.progress.care} />
+      <CareProblems care={run.progress.care} people={run.progress.people} />
       {problems.other && (
         <section aria-labelledby="mv-left" className="flex max-w-[52rem] flex-col gap-4 border-t border-line pt-6">
           <h2 id="mv-left" className="font-display text-subheading">
