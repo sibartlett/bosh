@@ -132,6 +132,10 @@ export function useMoving(props: {
   const asked = useRef<Moves | null>(null);
   // That session is known to have ended.
   const gone = useRef(false);
+  // Where the stream that played it failed: it has no place of its own any more.
+  const lostAt = useRef<number | null>(null);
+  // Waiting for a cast given up, to play here again.
+  const [waiting, setWaiting] = useState(false);
   // A stream made ready beside the one that moves failed meanwhile.
   const unready = useRef(false);
   // Whether it's to play here: as it was before the move, then as the person has it.
@@ -237,12 +241,15 @@ export function useMoving(props: {
     const what = asked.current;
     if (!what) return;
     wanted.current = true;
+    setWaiting(true);
     void letGo().then(() => {
+      setWaiting(false);
       // Moved again meanwhile, closed, paused, or played again already.
       if (!mounted.current || move.current || asked.current !== what || !wanted.current) return;
       asked.current = null;
       gone.current = false;
       unready.current = false;
+      lostAt.current = null;
       now.current.onAgain(at, what.session, what.copy);
     });
   };
@@ -272,7 +279,7 @@ export function useMoving(props: {
       wanted.current = true;
       if (gone.current) {
         video.pause();
-        again(handle.position());
+        again(lostAt.current ?? handle.position());
       } else if (unready.current) resume();
     };
     const paused = () => {
@@ -329,6 +336,11 @@ export function useMoving(props: {
         if (now.current.mini) now.current.onExpand();
         return;
       }
+      // Something else was asked of the device here since: that's what plays there now.
+      if (lastPlay(given.to.id) !== given.turn) {
+        wanted.current = false;
+        return show(null);
+      }
       // Stopped from a remote before it played: that's no failure, and it stays paused.
       if (stoppedFirst(why)) return stay(given, false);
       // No word from the server itself: it may start there yet.
@@ -345,12 +357,12 @@ export function useMoving(props: {
   const moveTo = (to: Target) => {
     const before = move.current;
     if (before?.to.id === to.id) return;
-    const what = before?.what ?? now.current.what();
-    if (!what) return;
+    const here = before?.what ?? now.current.what();
+    if (!here) return;
+    const what = { ...here, at: lostAt.current ?? here.at };
     // Another device chosen while it starts on one, or while it's asked for here again.
     const played = before?.played ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
     if (before) stopThere(before);
-    if (!before) unready.current = false;
     if (what.session !== asked.current?.session) gone.current = false;
     asked.current = what;
     const given: Move = { to, what, played };
@@ -433,7 +445,7 @@ export function useMoving(props: {
     play: () => {
       if (keepHere(true)) return true;
       if (!gone.current) return false;
-      again(now.current.handle?.position() ?? asked.current?.at ?? 0);
+      again(lostAt.current ?? now.current.handle?.position() ?? asked.current?.at ?? 0);
       return true;
     },
     /** The server took a report: a session a move asked for plays on, and ends later as any does. */
@@ -450,6 +462,7 @@ export function useMoving(props: {
       if (stopped) {
         asked.current = null;
         gone.current = false;
+        lostAt.current = null;
         if (given) {
           stopThere(given);
           show(null);
@@ -469,10 +482,13 @@ export function useMoving(props: {
      * it: whether that's as it moves, its session perhaps ended for that,
      * and seen to here once it stays.
      */
-    failing: (active: boolean) => {
+    failing: (active: boolean, at: number) => {
       if (move.current && active) gone.current = true;
       else if (move.current) unready.current = true;
+      if (active && gone.current) lostAt.current ??= move.current?.what.at ?? at;
       return !!move.current || (active && gone.current);
     },
+    /** It waits to play here again. */
+    waiting,
   };
 }

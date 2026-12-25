@@ -1489,7 +1489,7 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => cast.failing(active) || (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
               onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
               touched={touched}
@@ -1521,7 +1521,7 @@ export function PlayerPage(props: {
       {!mini && (
         <>
           <div className="p-scrim" aria-hidden="true" />
-          {media.waiting && !card && (
+          {(media.waiting || cast.waiting) && !card && (
             <div className="p-spinner" aria-hidden="true">
               <svg viewBox="0 0 48 48">
                 <circle cx="24" cy="24" r="20" />
@@ -2271,8 +2271,10 @@ function Playing(props: {
             const buffer = data.sourceBufferName ?? "";
             const track = buffer === "audio" || buffer === "video" ? buffer : said.track;
             const read = Math.max(readTo(), (data.frag?.start ?? 0) * 1000);
+            // Letting go of the element puts it back at 0.
+            const at = position();
             hls.destroy();
-            on.current.onFailed(position(), { decode, track, read });
+            on.current.onFailed(at, { decode, track, read });
           }
         });
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {

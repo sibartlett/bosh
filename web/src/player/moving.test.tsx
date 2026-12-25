@@ -24,6 +24,27 @@ import {
 import { closePlayer, forgetSession } from "./store";
 import { noteListening, streaming, video } from "./testing";
 
+// jsdom has no Media Source Extensions: hls.js's errors are raised by hand.
+// Let go, it puts the element back at 0, as hls.js does.
+const hlsErrors: ((event: string, data: unknown) => void)[] = [];
+vi.mock("hls.js", () => ({
+  default: class {
+    static Events = { ERROR: "hlsError" };
+    media: HTMLVideoElement | null = null;
+    on(event: string, handler: (event: string, data: unknown) => void) {
+      if (event === "hlsError") hlsErrors.push(handler);
+    }
+    loadSource() {}
+    attachMedia(media: HTMLVideoElement) {
+      this.media = media;
+      media.src = "blob:stream";
+    }
+    destroy() {
+      if (this.media) this.media.currentTime = 0;
+    }
+  },
+}));
+
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
 
@@ -496,6 +517,64 @@ test("the stream failing while a device starts isn't asked for again until it's 
   expect(plays().at(-1)).toMatchObject({ start_ms: 60_000, replaces: "s1" });
 });
 
+test("one paused whose stream failed for the move plays again from its place", async () => {
+  const { plays } = await playing(undefined, {
+    [CAST]: async () => {
+      // hls.js lets the element go, which puts it back at 0.
+      await act(async () => void video().dispatchEvent(new Event("error")));
+      video().currentTime = 0;
+      return REFUSED;
+    },
+  });
+  act(() => video().pause());
+  await choose(/^Kitchen TV/);
+  await screen.findByText("Can't play on Kitchen TV: No.");
+  await userEvent.click(screen.getAllByRole("button", { name: "Play" }).at(-1)!);
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+  expect(plays().at(-1)).toMatchObject({ start_ms: 60_000 });
+});
+
+test("one whose stream fails under hls.js as it moves, or later, is asked for from where it got to", async () => {
+  const answer = held();
+  hlsErrors.length = 0;
+  const stream = { ...decision, method: "transcode", url: "/api/v1/streams/k3y/main.m3u8", seekable: true };
+  const { plays, cast } = await playing(undefined, {
+    [CAST]: answer.route,
+    "POST /api/v1/play": () => ({ status: 200, body: stream }),
+  });
+  await vi.waitFor(() => expect(hlsErrors).toHaveLength(1));
+  const fails = () => act(async () => hlsErrors.at(-1)!("hlsError", { fatal: true, details: "fragLoadError" }));
+  video().currentTime = 2_700;
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  expect(cast()).toMatchObject([{ start_ms: 2_700_000 }]);
+  await fails();
+  await answer.answer(REFUSED);
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+  expect(plays().at(-1)).toMatchObject({ start_ms: 2_700_000 });
+  // The same with nothing moving.
+  await vi.waitFor(() => expect(hlsErrors).toHaveLength(2));
+  act(() => void video().dispatchEvent(new Event("playing")));
+  video().currentTime = 3_000;
+  await fails();
+  await vi.waitFor(() => expect(plays()).toHaveLength(3));
+  expect(plays().at(-1)).toMatchObject({ start_ms: 3_000_000 });
+});
+
+test("something else played on the device from here as it starts leaves the title paused, and Play going there", async () => {
+  const answer = held();
+  const { cast } = await playing(undefined, { [CAST]: answer.route });
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  act(() => void sendCommand("t-kitchen", { type: "play", work: "w2" }).catch(() => undefined));
+  await answer.answer(REFUSED);
+  expect(card()).toBeNull();
+  expect(paused).toBe(true);
+  expect(screen.queryByText(/^Can't play on/)).toBeNull();
+  expect(currentRemote().chosen?.id).toBe("t-kitchen");
+  expect(cast()).toHaveLength(1);
+});
+
 test("a pause from a remote while it waits to play here again leaves it paused", async () => {
   const answer = held();
   const { endsNow, plays, socket, commands } = await ending(undefined, { [CAST]: answer.route });
@@ -514,8 +593,8 @@ test("a pause from a remote while it waits to play here again leaves it paused",
 test("a move to another browser given up before it's told never starts there", async () => {
   const stop = held();
   const { commands, plays } = await playing(undefined, {
-    "POST /api/v1/playback/s1/report": (body, url) =>
-      (body as { state: string }).state === "stopped" ? stop.route(body, url) : { status: 200, body: {} },
+    "POST /api/v1/playback/s1/report": async (body, url) =>
+      (body as { state: string }).state === "stopped" ? await stop.route(body, url) : { status: 200, body: {} },
   });
   await choose(/^Laptop/);
   await stop.sent();
