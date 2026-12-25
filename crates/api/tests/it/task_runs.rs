@@ -353,11 +353,53 @@ async fn a_files_path_is_written_as_its_locations_system_writes_it() {
 
         let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(100 + n)), Some(&sam)).await;
         assert_eq!(run["items"][0]["path"], shown, "{run}");
+        assert_eq!(run["items"][0]["still_failed"], true, "{run}");
         let (_, failed) = call(&s, "/api/v1/libraries/background/previews/failed", Some(&sam)).await;
         let failed = failed["items"].as_array().unwrap();
         let failed = failed.iter().find(|f| f["file"] == json!(file)).unwrap();
         assert_eq!((&failed["root"], &failed["path"]), (&json!(root), &json!(shown)));
     }
+}
+
+/// A file put right since isn't offered to be tried again, however the page
+/// that lists it was opened: the server says so, not the page's memory.
+#[tokio::test]
+async fn an_item_done_since_or_gone_no_longer_waits_on_its_failure() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Films', 'movies', 0, 'en', 'US', 0, 0)",
+        "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?1, ?1, '/films', 0)",
+    ] {
+        sqlx::query(sql).bind(BACKLOG).execute(&mut *tx).await.unwrap();
+    }
+    // Films 1 and 2 are there, of which 2 was made since; 3 is gone.
+    for (n, code) in [(1_u128, Some("unreadable")), (2, None)] {
+        sqlx::query(
+            "INSERT INTO files (id, location_id, path, size, fingerprint, change_seq, added)
+             VALUES (?1, ?2, ?3, 1, ?1, 0, 0)",
+        )
+        .bind(Uuid::from_u128(n))
+        .bind(BACKLOG)
+        .bind(format!("{n}.mkv"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO previews (fingerprint, size, version, made, error_code) VALUES (?1, 1, 1, 0, ?2)")
+            .bind(Uuid::from_u128(n))
+            .bind(code)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    backlog_run(&s, 101, s.now(), &[(1, true), (2, true), (3, true)]).await;
+
+    let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(101)), Some(&sam)).await;
+    let still: Vec<_> = run["items"].as_array().unwrap().iter().map(|i| i["still_failed"].clone()).collect();
+    assert_eq!(still, [true, false, false], "{run}");
 }
 
 #[tokio::test]

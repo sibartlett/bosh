@@ -245,6 +245,13 @@ pub trait Handler: Send + Sync + 'static {
         let _ = (jobs, item);
         Box::pin(std::future::ready(Ok(false)))
     }
+
+    /// Of `items`, those still waiting on their failure, which
+    /// [`Handler::retry_item`] would try: not one done since, or gone.
+    fn still_failed<'a>(&'a self, items: &'a [Uuid]) -> BoxFuture<'a, Result<HashSet<Uuid>, String>> {
+        let _ = items;
+        Box::pin(std::future::ready(Ok(HashSet::new())))
+    }
 }
 
 /// What a running job is given.
@@ -1114,6 +1121,15 @@ impl Jobs {
     /// Whether `kind`'s items that failed can be tried again.
     pub fn retries_items(&self, kind: &str) -> bool {
         self.inner.handlers.get(kind).is_some_and(|h| h.retries_items())
+    }
+
+    /// Of `items`, which a run of `kind` couldn't do, those trying again
+    /// would try: none of a kind that can't.
+    pub async fn still_failed(&self, kind: &str, items: &[Uuid]) -> Result<HashSet<Uuid>, String> {
+        match self.inner.handlers.get(kind).filter(|h| h.retries_items() && !items.is_empty()) {
+            Some(handler) => handler.still_failed(items).await,
+            None => Ok(HashSet::new()),
+        }
     }
 
     /// Tries a run's items that failed again, at once: `item`, or every

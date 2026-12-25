@@ -589,6 +589,9 @@ pub(crate) struct RunItemView {
     /// It's being tried again, or was since. One asked for that was done
     /// since, or gone, isn't.
     retried: bool,
+    /// It still waits on its failure, so trying again tries it: not one done
+    /// since, or gone, or of a kind that doesn't try items again.
+    still_failed: bool,
     /// For seek previews: a later run of the same job named it again the
     /// same night, so it's one of its run's `done_again` or `failed_again`.
     again: bool,
@@ -651,6 +654,14 @@ pub(crate) async fn items(
     };
     let subjects = Subjects::read(&state).await;
     let retries = state.jobs.retries_items(&run.kind);
+    let failed: Vec<Uuid> = items.iter().filter(|i| i.error.is_some()).map(|i| i.id).collect();
+    let still_failed = match state.jobs.still_failed(&run.kind, &failed).await {
+        Ok(still_failed) => still_failed,
+        Err(err) => {
+            tracing::error!(run = %id, "Tasks can't tell which of a run's items can be tried again: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+        }
+    };
     let items = items
         .into_iter()
         .map(|i| {
@@ -660,6 +671,7 @@ pub(crate) async fn items(
                 title: file.and_then(|f| f.title.clone()),
                 library: file.map(|f| f.library.clone()),
                 path: file.map(|f| path_in(&f.root, &f.path)),
+                still_failed: i.error.is_some() && still_failed.contains(&i.id),
                 error: i.error,
                 retried: i.retried,
                 again: again.items.contains(&i.id),

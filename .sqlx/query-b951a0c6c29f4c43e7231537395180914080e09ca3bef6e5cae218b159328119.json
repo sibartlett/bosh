@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM files\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))\n                   AND probe_error_code IS NOT NULL AND missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b951a0c6c29f4c43e7231537395180914080e09ca3bef6e5cae218b159328119"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\" FROM files f\n                   JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size\n               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.error_code IS NOT NULL\n                   AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))\n                       FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6b316c19016240b247633b0f74c83b9ed90a7793cceb843104e6db2a2559acfe"
+}

@@ -13,7 +13,7 @@
 //! or in a copy of it alone. Files with the same fingerprint and size share
 //! one set.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
@@ -780,6 +780,24 @@ impl Catalog {
         .await?;
         tx.commit().await?;
         Ok(done.rows_affected() > 0)
+    }
+
+    /// Of `files`, those [`Catalog::forget_preview_failure`] would have made
+    /// again.
+    pub async fn still_without_previews(&self, files: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let files = crate::ids_json(files);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT f.id AS "id!: Uuid" FROM files f
+                   JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size
+               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.error_code IS NOT NULL
+                   AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                       FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1"#,
+            files
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// Try again for `file` (its own, asked at `asked_by` or before) came
