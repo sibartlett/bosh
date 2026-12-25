@@ -1883,7 +1883,8 @@ mock's **Requests (RQ1, RQ9, RQ12)** group links every state below, sets Dune:
 Part Two's request to each state, and has See it as Alex (may request,
 sees only their own requests), Kids (limited) and Simon. `?rq=off` is a
 server with no Radarr or Sonarr, `?rq=radarr` one with only Radarr,
-`?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one with no
+`?rq=trouble` one whose Radarr can't be reached, `?rq=failing` one whose
+Radarr is busy or failing, `?rq=empty` one with no
 requests; `?lists=none` TMDB's lists not fetched yet, `?lists=thin` only
 one row with a line's worth, `?lists=done` every title on them here or
 requested, `?lists=slow` a See all still loading, `?tmdb=off` no TMDB
@@ -1919,6 +1920,10 @@ request sees its Request.
     to put it in, the control isn't drawn at all; the title keeps its
     "Not here". An administrator sees **Add Sonarr** in its place, to
     Automation's form.
+  - *Radarr or Sonarr can't take it*: nothing is requested, and what's said
+    names it for whoever asked, without its address: "Radarr can't be
+    reached. Try again later.", or, busy or failing, "Radarr answered, but
+    it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
   one airs" for coming episodes, otherwise "Waiting for a copy"), Looking
@@ -6483,7 +6488,8 @@ until the underlying work is resolved. Omit it entirely for other profiles
 and when there is nothing to do. Each row links to the relevant screen.
 Group unmatched copies and file problems by kind. Keep separate rows for
 offline locations, connection failures, blocked moves and other people's
-failed requests. Use the existing `danger` and `caution` icons with a short
+failed requests. A Radarr or Sonarr that answers but is busy or failing "is
+having trouble", as in [Automation](#requests), never offline. Use the existing `danger` and `caution` icons with a short
 explanation. “Couldn't get Past Lives” names who asked and when and opens
 Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-proxies).
 

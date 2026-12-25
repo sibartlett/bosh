@@ -12,6 +12,7 @@ use automation_api::{Add, Fulfiller, FulfillerError, Kind, Part, Title, TitleId,
 use catalog::{
     Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable, WantProgress,
 };
+use integrations::Health;
 use uuid::Uuid;
 
 use crate::titles::Prior;
@@ -62,9 +63,10 @@ pub enum RequestError {
     /// Nothing to get, or the profile already asked.
     #[error("already here")]
     AlreadyHere,
-    /// Radarr or Sonarr can't be reached: nothing was done.
-    #[error("{name} can't be reached")]
-    ConnectionDown { connection: Uuid, name: String },
+    /// Radarr or Sonarr can't be reached, or answers that it's busy or
+    /// failing (`failing`): nothing was done.
+    #[error("{name} can't be used now")]
+    ConnectionDown { connection: Uuid, name: String, failing: bool },
     #[error(transparent)]
     Failed(#[from] AutomationError),
 }
@@ -354,16 +356,22 @@ impl Automation {
     async fn fulfiller(&self, connection: Uuid) -> Result<Arc<dyn Fulfiller>, RequestError> {
         match self.open_fulfiller(connection) {
             Some(fulfiller) => Ok(fulfiller),
-            None => Err(self.down(connection).await),
+            None => {
+                let failing = matches!(
+                    self.inner.connections.health().get(connection),
+                    Some(Health::Offline { reason, .. }) if reason.key == automation_api::FAILING
+                );
+                Err(self.down(connection, failing).await)
+            }
         }
     }
 
-    pub(crate) async fn down(&self, connection: Uuid) -> RequestError {
+    async fn down(&self, connection: Uuid, failing: bool) -> RequestError {
         let name = match self.inner.connections.store().get(connection).await {
             Ok(Some(info)) => info.name,
             _ => String::new(),
         };
-        RequestError::ConnectionDown { connection, name }
+        RequestError::ConnectionDown { connection, name, failing }
     }
 
     /// A fulfiller's answer, its refusal as a request's.
@@ -379,7 +387,7 @@ impl Automation {
         match err {
             FulfillerError::Refused | FulfillerError::Unavailable(_) | FulfillerError::Failing(_) => {
                 tracing::info!(%connection, "a request can't reach its fulfiller: {err}");
-                self.down(connection).await
+                self.down(connection, matches!(err, FulfillerError::Failing(_))).await
             }
             FulfillerError::NotFound => RequestError::Invalid { field: "work", why: "requests.invalid.notFoundThere" },
             FulfillerError::Rejected(said) => {

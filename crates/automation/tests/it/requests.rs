@@ -116,6 +116,33 @@ async fn a_service_that_s_down_refuses_and_changes_nothing() {
     assert_eq!(setup.want_of(HEAT).await.by, vec![SAM]);
 }
 
+/// Busy or failing, it answers: that's told from a service nothing answers
+/// at, whether its connection was open or it kept it from opening.
+#[tokio::test]
+async fn a_service_that_s_busy_or_failing_is_told_from_one_that_s_away() {
+    let setup = movies().await;
+    let made = setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    for open in [true, false] {
+        for (status, busy) in [(503, true), (500, true), (502, false), (401, false)] {
+            setup.fake.set_failing(status);
+            if !open {
+                setup.connections.open(setup.connection).await.unwrap_err();
+                assert!(setup.connections.get(setup.connection).is_none());
+            }
+            let asked = setup.automation.request(&asker(ALEX), &ask(HEAT)).await.map(|_| ());
+            let removed = setup.automation.remove_request(SAM, false, made.request).await.map(|_| ());
+            for refused in [asked, removed] {
+                match refused {
+                    Err(RequestError::ConnectionDown { failing, .. }) => {
+                        assert_eq!(failing, busy, "{status}, open: {open}");
+                    }
+                    other => panic!("{status}, open: {open}: {other:?}"),
+                }
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_library_without_an_import_target_takes_no_requests() {
     let setup = movies().await;

@@ -1,7 +1,7 @@
 import { useFolders } from "../folders";
 import { needsMatchQuery } from "../waiting";
 import { moveQuery } from "../movingIn/data";
-import { connectionsQuery, problemsQuery } from "../settings/tasks";
+import { connectionsQuery, FAILING, isService, problemsQuery } from "../settings/tasks";
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useLocation } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, workQuery, type Me } from "../api";
@@ -47,6 +47,8 @@ function useTasks(me: Me) {
   const connections = useQuery({ ...connectionsQuery, enabled: admin });
   const move = useQuery({ ...moveQuery, enabled: admin });
   const moving = known(move)?.state;
+  // Not signed in, or not to an account that doesn't own the move's server.
+  const theirs = !known(move)?.wrong_account;
   const matches = useQuery({ ...needsMatchQuery, enabled: admin });
   const waiting = known(matches)?.total;
   const files = useInfiniteQuery({ ...problemsQuery, enabled: admin });
@@ -59,7 +61,18 @@ function useTasks(me: Me) {
     ...(known(connections)?.items ?? [])
       // With no reason it was the server's DNS, back now: it waits for its own next try.
       .filter((c) => c.health?.state === "offline" && c.health.reason && c.health.reason !== "dns_down")
-      .map((c) => ({ id: c.id, to: "/settings/connections", title: t("nt.connection"), detail: c.name })),
+      .map((c) => ({
+        id: c.id,
+        // Radarr and Sonarr are in Automation, which says what's wrong.
+        to: isService(c.integration) ? "/settings/automation" : "/settings/connections",
+        // Radarr or Sonarr, answering that it's busy or failing: said as Automation does.
+        ...(c.health?.reason === FAILING && isService(c.integration)
+          ? {
+              title: t("nt.failing", { name: c.name }),
+              detail: t(`nt.failingWait.${c.integration}`),
+            }
+          : { title: t("nt.connection"), detail: c.name }),
+      })),
     ...(waiting ? [{ to: "/settings/libraries/match", title: t("nt.match"), detail: count(waiting) }] : []),
     ...(problems ? [{ to: "/settings/libraries/problems", title: t("nt.problems"), detail: count(problems) }] : []),
     ...(moving === "needs_sign_in" || moving === "waiting_for_plex"
@@ -67,7 +80,7 @@ function useTasks(me: Me) {
           {
             to: "/settings/moving-in",
             title: t("nt.move"),
-            detail: t(moving === "needs_sign_in" ? "nt.signIn" : "nt.wait"),
+            detail: t(moving === "waiting_for_plex" ? "nt.wait" : theirs ? "nt.signIn" : "nt.signInOwner"),
           },
         ]
       : []),

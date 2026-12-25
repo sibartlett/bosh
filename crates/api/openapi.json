@@ -24657,7 +24657,7 @@
             }
           },
           "503": {
-            "description": "`connection_down`: Radarr or Sonarr can't be reached, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked",
+            "description": "`connection_down`: Radarr or Sonarr can't be reached, or is busy or failing, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked",
             "content": {
               "application/json": {
                 "schema": {
@@ -24831,7 +24831,7 @@
             }
           },
           "503": {
-            "description": "`connection_down`: Radarr or Sonarr can't be reached, so nothing changed",
+            "description": "`connection_down`: Radarr or Sonarr can't be reached, or is busy or failing, so nothing changed",
             "content": {
               "application/json": {
                 "schema": {
