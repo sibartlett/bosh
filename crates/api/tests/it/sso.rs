@@ -85,6 +85,7 @@ fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedIdentity {
 
 pub(crate) struct Setup {
     pub(crate) dir: tempfile::TempDir,
+    pub(crate) db: db::Db,
     pub(crate) api: Served,
     pub(crate) accounts: Accounts,
     pub(crate) fake: Arc<Fake>,
@@ -108,12 +109,12 @@ pub(crate) async fn setup() -> Setup {
         context.clone(),
         db.clone(),
         accounts.clone(),
-        catalog::Catalog::new(context, db),
+        catalog::Catalog::new(context, db.clone()),
         connections,
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Setup { dir, api: api.into(), accounts, fake }
+    Setup { dir, db, api: api.into(), accounts, fake }
 }
 
 /// A request as the web client at the saved address sends it.
@@ -185,7 +186,11 @@ impl Setup {
     /// Starts `purpose` through the provider and comes back: the callback's
     /// answer.
     pub(crate) async fn through_provider(&self, provider: &Value, purpose: &str, session: Option<&str>) -> Response {
-        let body = json!({ "provider": provider["id"], "purpose": purpose });
+        self.through_provider_with(json!({ "provider": provider["id"], "purpose": purpose }), session).await
+    }
+
+    /// Starts through the provider with `body` and comes back.
+    pub(crate) async fn through_provider_with(&self, body: Value, session: Option<&str>) -> Response {
         let session: Vec<&str> = session.into_iter().collect();
         let started = send(&self.api, Method::POST, "/api/v1/auth/sso/start", &session, Some(body)).await;
         assert_eq!(started.status(), StatusCode::OK);

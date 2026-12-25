@@ -516,6 +516,17 @@ Without a track asked for, the server chooses, as Pley does:
   never for the file's flags. The WebVTT comes as the transcoder reads it: an answer
   with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
   again.
+- **Cut short**: subtitles in the file whose reading a disk or share stops part
+  way (a bad sector, a share that dropped) show as far as they were read. The
+  file is read again a minute later, then half an hour later at the soonest,
+  when they are asked for. The third time, they are kept as far as they go, as
+  seek previews are ([scanning.md](scanning.md#seek-previews)), so that a bad
+  sector isn't read at every play. They are read for once more after a week, or
+  as soon as the file changes or could be read to its end for other subtitles,
+  and those kept show meanwhile. Where the file can't be read at all then, it is
+  tried again half an hour later. This holds for text, pictures, text burned in
+  and subtitle files beside the copy; a download takes none that were cut short
+  ([Converted downloads](#converted-downloads)).
 - A session sends any of its copy's text tracks beside its stream when
   asked, not only the one that shows, so a player that
   lists them switches without a new session; a copy of several parts
@@ -793,7 +804,8 @@ them:
   (stopped from a remote, a limit, the profile's sign-in ended).
 - **Progress** comes from reports: the resume point and watched state are
   the catalog's ([catalog.md](catalog.md#peoples-data)), written at most
-  every 10 seconds and on stop.
+  every 10 seconds and on stop. Sessions of one viewing count it as watched
+  once between them, whichever reaches the end.
 - **Ends** on stop, when the device starts another, when it's stopped from
   a remote or by an administrator (with an optional message of 200
   characters at most, which the report's `stop` carries and the player
@@ -1118,7 +1130,8 @@ by the same decision, with these differences:
 
 - **Resume and watched**: the catalog's rules
   ([catalog.md](catalog.md#peoples-data)): watched at 90 % or past the
-  credits marker; a resume point after the first minute, until watched, and a rewatch's after that.
+  credits marker, once for each viewing; a resume point after the first
+  minute, until watched, and a rewatch's after that.
   For a copy of several parts, positions are in the whole copy: stopped
   ten minutes into its second part, it resumes there, on any player.
 - **Markers**: intro and credits, from chapters where they're named, from

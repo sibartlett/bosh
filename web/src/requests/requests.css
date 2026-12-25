@@ -719,7 +719,6 @@ html.tv .rq-menu {
   margin: auto;
   width: min(440px, calc(100vw - 48px));
   height: fit-content;
-  max-height: calc(100dvh - 48px);
 }
 @media (pointer: coarse) {
   .rq-form-actions > *,

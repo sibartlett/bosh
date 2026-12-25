@@ -10262,7 +10262,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "A run's items: what it did, file by file (the videos it made seek\npreviews for, the files it read), and what it couldn't do, with why.",
+        "summary": "A run's items, a page at a time: what it did, file by file (the videos\nit made seek previews for, the files it read), and what it couldn't do,\nwith why.",
         "operationId": "list_job_run_items",
         "parameters": [
           {
@@ -10274,15 +10274,53 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "failed",
+            "in": "query",
+            "description": "Only those that failed (`true`), or only those done that no later\nrun named `again` (`false`); all of them without it.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many a page has: 1 to 200, 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Where the page before this one ended: its `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Its items",
+            "description": "A page of its items",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunItemsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit`, `after` or the query can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -10326,7 +10364,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "Tries a run's items that failed again, at once: one, or every one not\nyet tried again. What comes of it shows in the kind's next run.",
+        "summary": "Tries a run's items that failed again, at once: one, or every one not\nyet tried again. What comes of it shows in the kind's next run. Those\nthat can't be tried now are counted by why, and stay as they were.",
         "operationId": "retry_job_run_items",
         "parameters": [
           {
@@ -10352,7 +10390,7 @@
         ],
         "responses": {
           "202": {
-            "description": "Trying again",
+            "description": "Trying again those that can be, which may be none",
             "content": {
               "application/json": {
                 "schema": {
@@ -10942,7 +10980,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Try again: a file the kind couldn't be done for is done again at once,\nahead of the backlog. Its failure stays listed, being tried, until it's\nmade or fails again, which it then says.",
+        "summary": "Try again: a file the kind couldn't be done for is done again at once,\nahead of the backlog. Its failure stays listed, being tried, until it's\nmade or fails again, which it then says. One that can't be tried now is\nrefused with why, its failure left as it was.",
         "operationId": "retry_background_failure",
         "parameters": [
           {
@@ -10990,7 +11028,17 @@
             }
           },
           "404": {
-            "description": "There's no such kind, or the file isn't among those it couldn't do",
+            "description": "There's no such kind, or the file isn't among those it couldn't do: it's gone, or was done since",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It can't be tried now: `details.reason` is a `NotTriedReason`",
             "content": {
               "application/json": {
                 "schema": {
@@ -33868,6 +33916,15 @@
               "parts": 0
             }
           },
+          "matches": {
+            "$ref": "#/components/schemas/MatchCounts",
+            "description": "Plex's matches, with matches and edits.",
+            "default": {
+              "changed": 0,
+              "kept_here": 0,
+              "matched": 0
+            }
+          },
           "playlists": {
             "type": "array",
             "items": {
@@ -41469,6 +41526,41 @@
           "credits"
         ]
       },
+      "MatchCounts": {
+        "type": "object",
+        "description": "What became of the matches Plex had (moving-in.md#matches): its movies\nand shows found here by their files, each counted once.",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, what this move changed the match of here.",
+            "default": 0,
+            "minimum": 0
+          },
+          "kept_here": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Matched otherwise by someone here, who's kept to.",
+            "default": 0,
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Matched here as on Plex, or to be once a provider's added.",
+            "default": 0,
+            "minimum": 0
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchesNotKept"
+            },
+            "description": "Those whose match here isn't Plex's, by why.",
+            "default": []
+          }
+        }
+      },
       "MatchRequest": {
         "type": "object",
         "description": "Which work a work is, by a provider's id.",
@@ -41513,6 +41605,34 @@
             "type": "string",
             "format": "uuid",
             "description": "The work it is now: the same one, or the work it was merged into,\nwhich already was the one chosen."
+          }
+        }
+      },
+      "MatchesNotKept": {
+        "type": "object",
+        "description": "Matches of Plex's that weren't kept, for one reason.",
+        "required": [
+          "why",
+          "count",
+          "titles"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are.",
+            "minimum": 0
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their titles, by title, the first of them when there are many."
+          },
+          "why": {
+            "type": "string",
+            "description": "As a code: `unknown` (TMDB doesn't know it), `apart` (kept apart\nhere from the title that has it), `together` (Plex has several titles\nthat are one here) or `not_asked` (TMDB couldn't be asked)."
           }
         }
       },
@@ -42501,6 +42621,36 @@
           "words": {
             "type": "string",
             "description": "The same, in plain words."
+          }
+        }
+      },
+      "NotTriedReason": {
+        "type": "string",
+        "description": "Why an item wasn't tried again.",
+        "enum": [
+          "settled",
+          "no_transcoder",
+          "offline",
+          "off",
+          "unread"
+        ]
+      },
+      "NotTriedView": {
+        "type": "object",
+        "description": "Items that weren't tried again for one reason.",
+        "required": [
+          "reason",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many.",
+            "minimum": 0
+          },
+          "reason": {
+            "$ref": "#/components/schemas/NotTriedReason"
           }
         }
       },
@@ -46369,6 +46519,11 @@
                 "had_own": 0,
                 "parts": 0
               },
+              "matches": {
+                "changed": 0,
+                "kept_here": 0,
+                "matched": 0
+              },
               "playlists": [],
               "recording_rules": []
             }
@@ -49286,11 +49441,19 @@
       },
       "RetriedView": {
         "type": "object",
-        "description": "How many items are tried again.",
+        "description": "How many items are tried again, and how many aren't.",
         "required": [
-          "retried"
+          "retried",
+          "not_tried"
         ],
         "properties": {
+          "not_tried": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotTriedView"
+            },
+            "description": "Those that aren't, by why; empty when all are."
+          },
           "retried": {
             "type": "integer",
             "format": "int64",
@@ -49793,7 +49956,7 @@
           },
           "still_failed": {
             "type": "boolean",
-            "description": "It still waits on its failure, so trying again tries it: not one done\nsince, or gone, or of a kind that doesn't try items again."
+            "description": "It still waits on its failure, so trying again tries it if it can be\nnow: not one done since, or gone, or of a kind that doesn't try items\nagain."
           },
           "title": {
             "type": [
@@ -49806,10 +49969,11 @@
       },
       "RunItemsView": {
         "type": "object",
-        "description": "A run's items.",
+        "description": "A page of a run's items.",
         "required": [
           "run",
           "retries",
+          "to_try",
           "items"
         ],
         "properties": {
@@ -49818,7 +49982,14 @@
             "items": {
               "$ref": "#/components/schemas/RunItemView"
             },
-            "description": "In the order the run named them: 500 of those done and 500 of\nthose that failed at most. Empty for a kind that names none."
+            "description": "In the order the run named them: 10,000 of those done and 500 of\nthose that failed are kept. Empty for a kind that names none."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the next page starts, as its `after`; not there at the end."
           },
           "retries": {
             "type": "boolean",
@@ -49826,6 +49997,12 @@
           },
           "run": {
             "$ref": "#/components/schemas/RunView"
+          },
+          "to_try": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the whole run's items are left to try again: those\n`still_failed` and not `retried`. Some may not be possible to try\nnow, as `POST /jobs/runs/{id}/retry` then says.",
+            "minimum": 0
           }
         }
       },

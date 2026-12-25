@@ -5,19 +5,20 @@
 // Options (the rule dialog). Once it records, the panel says when, with
 // Recording options (or Change the rule) and Don't record.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { movedOnFrom } from "../../askedAs";
 import { meQuery } from "../../signin/session";
-import { useOverPlayer } from "../../player/over";
-import { announce, AskFirst, BareButton, Problem } from "../../ui";
+import { focusPlayerIfLost, useOverPlayer } from "../../player/over";
+import { announce, BareButton, Problem } from "../../ui";
 import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
-import { markWords, useRecords, type Recording } from "./data";
+import { markWords, useRecords } from "./data";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
+import { StopQuestion } from "./StopQuestion";
 import { useRecording } from "./useRecording";
 import { isAdmin } from "../../api";
 import "../guide/guide.css";
@@ -64,17 +65,14 @@ export function PlayerRecord(props: {
   const who = useRecorder();
   // Here, not in Record: that goes between programs, with the player still there.
   const over = useOverPlayer();
-  const [questioned, setQuestioned] = useState(false);
   const { onAsking } = props;
-  const asking = over[0] !== null || questioned;
+  const asking = over[0] !== null;
   useEffect(() => {
     onAsking(asking);
     return () => onAsking(false);
   }, [asking, onAsking]);
   if (!props.channel || !props.program || !who.records) return null;
-  return (
-    <Record {...props} onAsking={setQuestioned} channel={props.channel} program={props.program} who={who} over={over} />
-  );
+  return <Record {...props} channel={props.channel} program={props.program} who={who} over={over} />;
 }
 
 function Record(props: {
@@ -82,28 +80,20 @@ function Record(props: {
   program: ProgramView;
   open: boolean;
   onOpen: (open: boolean) => void;
-  /** A question is open. */
-  onAsking: (asking: boolean) => void;
   who: { profile: string; admin: boolean };
   over: ReturnType<typeof useOverPlayer>;
 }) {
   const { t } = useTranslation(["live", "player"]);
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
-  // The rule dialog is drawn over the player, not in it: another device's Play may take the player away.
-  const [ruling, setRuling] = props.over;
+  // The rule dialog and the question before a stop are drawn over the player, not in it: the program on now ends,
+  // and another device's Play may take the player away.
+  const [over, setOver] = props.over;
   const [said, setSaid] = useState("");
-  // The recording a Stop question is about: the program on now moves on.
-  const [stopping, setStopping] = useState<Recording | null>(null);
+  const wrap = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const { onAsking } = props;
-  const questioned = !!stopping;
-  const asking = ruling !== null || questioned;
-  useEffect(() => {
-    onAsking(questioned);
-    return () => onAsking(false);
-  }, [questioned, onAsking]);
+  const asking = over !== null;
   const { mark } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const elapsed = Math.floor((Date.now() - program.start) / 60000);
@@ -124,33 +114,35 @@ function Record(props: {
       button.current?.focus({ preventScroll: true });
     wasShown.current = shown;
   }, [props.open, asking]);
-  // A question about a recording that's stopped recording (it ended, or was stopped elsewhere) goes.
-  const stillRecording = !!stopping && recording.recordingNow(stopping.id);
-  useEffect(() => {
-    if (stopping && !stillRecording && !recording.unrecord.isPending) {
-      recording.unrecord.reset();
-      setStopping(null);
-    }
-  }, [stopping, stillRecording, recording.unrecord]);
+  // Gone between programs, or as the player goes small, its panel is closed: it doesn't come back by itself.
+  // Focus that was in it goes to the player's own controls.
+  const { onOpen } = props;
+  useLayoutEffect(() => {
+    const element = wrap.current;
+    return () => {
+      onOpen(false);
+      if (element?.contains(document.activeElement)) focusPlayerIfLost();
+    };
+  }, [onOpen]);
   const close = () => props.onOpen(false);
   const openRule = (opening: RuleOpening) => {
     close();
-    setRuling(
+    setOver(
       <RuleDialog
         opening={opening}
         me={props.who}
-        onClose={() => setRuling(null)}
+        onClose={() => setOver(null)}
         onDone={(words) => {
           // Saved as another tab switched profile: what's here is the next one's.
           if (movedOnFrom(props.who.profile)) return;
-          setRuling(null);
+          setOver(null);
           announce(words);
         }}
       />,
     );
   };
   return (
-    <span className="lv-recwrap">
+    <span ref={wrap} className="lv-recwrap">
       <button
         ref={button}
         type="button"
@@ -192,7 +184,15 @@ function Record(props: {
                   else {
                     close();
                     recording.unrecord.reset();
-                    setStopping(mark);
+                    setOver(
+                      <StopQuestion
+                        recording={mark}
+                        onClose={() => setOver(null)}
+                        onStopped={(words) => {
+                          if (!movedOnFrom(props.who.profile)) announce(words);
+                        }}
+                      />,
+                    );
                   }
                 }}
               >
@@ -268,28 +268,6 @@ function Record(props: {
       <span className="sr-only" role="status">
         {said}
       </span>
-      {stopping && (
-        <AskFirst
-          title={t("rec.stopTitle", { title: stopping.title })}
-          confirm={t("rec.stopYes")}
-          busy={recording.unrecord.isPending && t("rec.stopping")}
-          error={recording.unrecord.error}
-          onConfirm={() =>
-            recording.unrecord.mutate(stopping, {
-              onSuccess: () => {
-                setStopping(null);
-                setSaid(t("rec.stopped", { title: stopping.title }));
-              },
-            })
-          }
-          onCancel={() => {
-            recording.unrecord.reset();
-            setStopping(null);
-          }}
-        >
-          <p>{t("rec.stopLine")}</p>
-        </AskFirst>
-      )}
     </span>
   );
 }

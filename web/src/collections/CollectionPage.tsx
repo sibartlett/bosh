@@ -10,9 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, isAdmin, type Me, type WorkInfo } from "../api";
-import { SearchBack } from "../SearchBack";
-import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
-import { wideWidths } from "../pictures";
+import { GridSkeleton, PosterGrid } from "../browse";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import {
@@ -24,11 +22,8 @@ import {
   MenuButton,
   pagesItems,
   Problem,
-  Skeleton,
   Stale,
-  UndoNote,
   usePageTitle,
-  NamesIn,
 } from "../ui";
 import {
   allCollectionWorks,
@@ -44,11 +39,12 @@ import {
   type Collection,
   type CollectionSort,
 } from "./data";
-import { CollectionCover, worksWord } from "./covers";
+import { CollectionCover, worksWord, yearSpan } from "./covers";
+import { ListHead, ListHeadSkeleton, QuietBox, RuleBox } from "./ListHead";
 import { useCollectionManage, type CollectionNote } from "./manage";
 import { OrderedList } from "./OrderedList";
 import { onTv } from "../shell/tv";
-import { usePlayList } from "./playing";
+import { anyPlays, usePlayList, useStarts } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
@@ -69,10 +65,10 @@ function facts(
 ): string[] {
   const out = [worksWord(libraryKind, collection.count)];
   const years = (works ?? []).map((w) => w.year).filter((y): y is number => typeof y === "number");
-  if (all && years.length > 1) {
-    const first = Math.min(...years);
-    const last = Math.max(...years);
-    if (first !== last) out.push(`${first}–${last}`);
+  if (all && years.length > 0) {
+    const [first, last] = [Math.min(...years), Math.max(...years)];
+    // One year is all of them only when none is without one.
+    if (first !== last || years.length === works?.length) out.push(yearSpan(first, last));
   }
   return out;
 }
@@ -91,8 +87,6 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const [sort, setSort] = useState<CollectionSort>("custom");
   const [ordering, setOrdering] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void; arrange?: string } | null>(null);
-  // A backdrop that didn't load: the plain head instead.
-  const [failed, setFailed] = useState<string>();
   const { say, live } = useSay();
   const works = useInfiniteQuery({
     // A page's `next` is good for its own order only: each order is its own list.
@@ -100,18 +94,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     enabled: !!collection,
   });
   const player = usePlayList();
+  const starts = useStarts(setNote, t("page.nothingToPlay"));
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
     // A page that fails stops it: the notice above the list asks once more.
     if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError)
       void works.fetchNextPage();
   }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
-  // On a TV, Play has focus first (DESIGN.md#states).
-  const playRef = useRef<HTMLButtonElement>(null);
-  const shown = !!collection && !!works.data;
-  useEffect(() => {
-    if (shown && onTv()) playRef.current?.focus();
-  }, [shown]);
   const items = pagesItems(works.data, (work) => work.id);
   const total = works.data?.pages[0]?.total;
   const loadedAll = !!works.data && !works.hasNextPage;
@@ -125,15 +114,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   if (!collection)
     return (
       <div className="cl-page" aria-busy="true">
-        <Skeleton className="title-bone" />
-        <div className="cl-head">
-          <Skeleton className="cover" />
-          <div>
-            <Skeleton className="title-bone" />
-            <Skeleton className="line-bone" />
-            <Skeleton className="line-bone" />
-          </div>
-        </div>
+        <ListHeadSkeleton />
         <GridSkeleton />
       </div>
     );
@@ -142,24 +123,15 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const unreadable = !!collection.made?.rule_unreadable;
   const sorts = COLLECTION_SORTS;
-  const playAt = async (at: number, list = items) => {
-    setNote(null);
-    try {
-      if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
-        setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+  const playAt = (at: number) =>
+    starts(async (read) => {
+      const from = (list: WorkInfo[]) =>
+        player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort);
+      // With nothing to play in what's loaded, the rest may have something.
+      return (await from(items)) || (!loadedAll && from(await read(allCollectionWorks(id, sort))));
+    });
   // Shuffle takes the whole collection, not only what's loaded.
-  const shuffle = async () => {
-    try {
-      const every = loadedAll ? items : await allCollectionWorks(id);
-      if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+  const shuffle = () => starts(async (read) => player.shuffle(loadedAll ? items : await read(allCollectionWorks(id))));
   // Change the order moves works in the order the collection is listed in.
   // One a tool keeps sorted (by title, say) takes that order as its own at
   // the first move, on the server: starting changes nothing anyone sees.
@@ -169,66 +141,27 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   };
   const empty = works.data && items.length === 0;
   const name = collection.title;
-  const backdrop = collection.backdrop && collection.backdrop.address !== failed ? collection.backdrop : null;
   return (
     <div className="cl-page">
       {live}
-      {backdrop ? (
-        <div className="film-banner cl-banner">
-          <Picture
-            key={backdrop.address}
-            src={backdrop.address}
-            width={backdrop.width}
-            height={backdrop.height}
-            widths={wideWidths}
-            sizes="100vw"
-            eager
-            onError={() => setFailed(backdrop.address)}
-          />
-          <SearchBack art>
-            {library && (
-              <Link className="back on-art" to={`/libraries/${library.id}/collections`}>
-                <Icon name="left" />
-                {t("page.back", { name: library.name })}
-              </Link>
-            )}
-          </SearchBack>
-        </div>
-      ) : (
-        <SearchBack plainClass="cl-back">
-          {library && (
-            <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
-              <Icon name="left" />
-              {t("page.back", { name: library.name })}
-            </Link>
-          )}
-        </SearchBack>
-      )}
-      <Stale
-        className="cl-stale"
-        error={info.isRefetchError ? info.error : works.isRefetchError ? works.error : null}
-        retry={() => void (info.isRefetchError ? info.refetch() : works.refetch())}
-      />
-      <div className="cl-head">
-        <div className="cl-head-art">
-          <CollectionCover collection={collection} libraryKind={library?.kind} />
-        </div>
-        <div className="cl-head-text">
-          <h1>
-            <bdi>{name}</bdi>
-          </h1>
-          <p className="cl-facts">
-            {/* With no rule to put in words, its line says it's smart, as its card's does. */}
-            {unreadable
-              ? t("card.smart", { what: worksWord(library?.kind, collection.count) })
-              : facts(collection, items, library?.kind, loadedAll).join(" · ")}
-          </p>
-          {collection.summary && (
-            <p className="cl-summary" dir="auto">
-              {collection.summary}
-            </p>
-          )}
-          {admin ? (
+      <ListHead
+        back={library && { to: `/libraries/${library.id}/collections`, label: t("page.back", { name: library.name }) }}
+        backdrop={collection.backdrop}
+        stale={{
+          error: info.isRefetchError ? info.error : works.isRefetchError ? works.error : null,
+          retry: () => void (info.isRefetchError ? info.refetch() : works.refetch()),
+        }}
+        cover={<CollectionCover collection={collection} libraryKind={library?.kind} />}
+        name={name}
+        // With no rule to put in words, its line says it's smart, as its card's does.
+        facts={
+          unreadable
+            ? t("card.smart", { what: worksWord(library?.kind, collection.count) })
+            : facts(collection, items, library?.kind, loadedAll).join(" · ")
+        }
+        summary={collection.summary}
+        about={
+          admin ? (
             <SourceBox collection={collection} rule={rule} />
           ) : (
             collection.for_whoever_is_looking && (
@@ -237,51 +170,41 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 {t("page.forWhoever")}
               </p>
             )
-          )}
-          <div className="cl-actions">
-            <button
-              ref={playRef}
-              type="button"
-              className="cl-play"
-              aria-disabled={items.length === 0 || undefined}
-              onClick={() => items.length > 0 && void playAt(0)}
-            >
-              <PlayMark />
-              {t("page.play")}
-            </button>
-            <Button
-              kind="quiet"
-              icon="shuffle"
-              disabled={items.length < 2 && !works.hasNextPage}
-              onClick={() => void shuffle()}
-            >
-              {t("page.shuffle")}
-            </Button>
-            {admin && !onTv() && (
-              <CollectionMore
-                collection={collection}
-                libraryName={library?.name ?? ""}
-                ordering={ordering}
-                onOrder={startOrdering}
-                onNote={setNote}
-                onDeleted={() =>
-                  void navigate(library ? `/libraries/${library.id}/collections` : "/", {
-                    replace: true,
-                    state: { flash: t("page.deleted", { name }) },
-                  })
-                }
-              />
-            )}
-          </div>
-          <UndoNote className="cl-note" note={note}>
-            {note?.arrange && (
-              <Link className="link-button" to={note.arrange}>
-                {t("rows.arrangeShort")}
-              </Link>
-            )}
-          </UndoNote>
-        </div>
-      </div>
+          )
+        }
+        play={{
+          ready: works.hasNextPage || anyPlays(items),
+          loading: works.isPending,
+          start: works.data && (() => void playAt(0)),
+        }}
+        shuffle={{ ready: works.hasNextPage || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
+        actions={
+          admin &&
+          !onTv() && (
+            <CollectionMore
+              collection={collection}
+              libraryName={library?.name ?? ""}
+              ordering={ordering}
+              onOrder={startOrdering}
+              onNote={setNote}
+              onDeleted={() =>
+                void navigate(library ? `/libraries/${library.id}/collections` : "/", {
+                  replace: true,
+                  state: { flash: t("page.deleted", { name }) },
+                })
+              }
+            />
+          )
+        }
+        note={note}
+        noteLink={
+          note?.arrange && (
+            <Link className="link-button" to={note.arrange}>
+              {t("rows.arrangeShort")}
+            </Link>
+          )
+        }
+      />
       {works.error && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
       <UnreadableRuleArea shown={unreadable && !!empty} edit={`/collections/${id}/edit`} />
@@ -430,42 +353,11 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
   const words = rule ? ruleWords(rule) : null;
   return (
     <>
-      {rule && words && (
-        <div className="cl-source">
-          <Icon name="rule" />
-          <div className="cl-source-body">
-            <span className="cl-source-name">
-              {t("source.updatesItself")}
-              {collection.for_whoever_is_looking && (
-                <span className="cl-viewer">
-                  <Icon name="person" />
-                  {t("source.forEach")}
-                </span>
-              )}
-            </span>
-            <span className="cl-rule-lead">{words.lead}</span>
-            {words.lines.length > 0 && (
-              <ul className="cl-rule-list">
-                {words.lines.map((line, i) => (
-                  <li key={i}>
-                    <NamesIn text={line} names={words.named} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      )}
+      {words && <RuleBox words={words} forEach={collection.for_whoever_is_looking} />}
       {kept && (
-        <div className="cl-source">
-          <Icon name="refresh" />
-          <p>
-            <span className="cl-source-name">
-              {tool ? t("source.keptBy", { name: tool }) : t("source.keptByAnother")}
-            </span>
-            {t("source.keptHow")}
-          </p>
-        </div>
+        <QuietBox icon="refresh" name={tool ? t("source.keptBy", { name: tool }) : t("source.keptByAnother")}>
+          {t("source.keptHow")}
+        </QuietBox>
       )}
     </>
   );

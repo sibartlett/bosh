@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.rating_key, s.person, t.work_id AS \"work!: Uuid\", t.copy_id AS \"copy: Uuid\",\n                      s.views, s.last_viewed, s.position, s.rating\n               FROM moving_in_titles t CROSS JOIN moving_in_states s\n                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key\n               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL\n               ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2",
+  "query": "SELECT s.rating_key, s.person, t.work_id AS \"work!: Uuid\", t.copy_id AS \"copy: Uuid\",\n                      s.views, s.last_viewed, s.position, s.rating\n               FROM moving_in_titles t CROSS JOIN moving_in_states s\n                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key\n               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL\n                 AND (?3 = '[]' OR NOT EXISTS (SELECT 1 FROM works w\n                                               WHERE w.id = IFNULL((SELECT id FROM works WHERE id = t.work_id),\n                                                                   (SELECT work_id FROM copies WHERE id = t.copy_id))\n                                                 AND w.root_id IN (SELECT unhex(value) FROM json_each(?3))))\n               ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -93,7 +93,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "373b3cef72834f4e7b5c2966157ae7d1d419cc8f42a516fe447110ab0d498321"
+  "hash": "39ce529526d8bd0a531e510d9246bf4834f203e557e85d8413ba22c997b23030"
 }

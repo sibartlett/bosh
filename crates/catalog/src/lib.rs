@@ -34,6 +34,7 @@ mod local;
 mod markers;
 mod matched;
 mod moved_in;
+mod moved_matches;
 mod my_list;
 mod next_up;
 mod not_here;
@@ -59,6 +60,7 @@ mod shows;
 mod sql_copies;
 mod tmdb_lists;
 mod tracks;
+mod viewing;
 mod wants;
 mod watch_state;
 mod watched;
@@ -85,7 +87,7 @@ pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, R
 pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
     CollectionChange, CollectionKind, CollectionOrder, CollectionPlace, CollectionWorks, CollectionsAfter, MoveTo,
-    NewCollection, ROWS_AT_MOST, RowPlace, RowWork, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
+    NewCollection, ROWS_AT_MOST, RowPlace, RowWork, SUMMARY_AT_MOST, TITLE_AT_MOST, Tx, built_in_rule, built_in_title,
     merge_in_order,
 };
 pub use covers::{
@@ -109,6 +111,7 @@ pub use matched::{
     Written,
 };
 pub use moved_in::{CollectionCare, CollectionWritten, MARKER_KINDS, MarkersBrought, PlaylistWritten, in_order};
+pub use moved_matches::{MatchNow, MatchPut};
 pub use my_list::{ListChanged, MyListPage, RATING_LEAST, RATING_MOST};
 pub use next_up::{
     Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
@@ -171,6 +174,7 @@ pub use tmdb_lists::{
     RequestsRowKind, RequestsRowTitle, TMDB_LISTS_EVERY_MS, TmdbLists,
 };
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
+pub use viewing::Viewing;
 pub use wants::{NewWant, WANT_STATES, WantMade};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,

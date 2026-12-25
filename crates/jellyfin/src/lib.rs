@@ -34,6 +34,7 @@ mod play;
 mod profile;
 mod quick_connect;
 mod recordings;
+mod sessionless;
 mod sessions;
 mod shows;
 mod socket;

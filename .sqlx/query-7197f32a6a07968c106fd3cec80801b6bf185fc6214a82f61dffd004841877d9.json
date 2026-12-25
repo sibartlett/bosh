@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE job_run_items SET retried = 1\n         WHERE run_id = ?1 AND item IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7197f32a6a07968c106fd3cec80801b6bf185fc6214a82f61dffd004841877d9"
+}

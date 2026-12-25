@@ -26,6 +26,7 @@ mod dvr;
 pub mod fake;
 pub mod filters;
 mod find;
+mod matches;
 mod restrictions;
 mod run;
 mod store;
@@ -1771,6 +1772,7 @@ fn to_pick_up(stopped: store::Run, pins: Vec<(String, String)>) -> (String, Prog
     // it now.
     progress.backing_up = None;
     progress.waiting = None;
+    progress.matching_since = None;
     // Pictures Plex didn't give are looked for again.
     progress.pictures_again = progress.people.iter().any(|p| p.not_kept.iter().any(|n| n == "picture_unread"));
     for (plex_user, hash) in pins {

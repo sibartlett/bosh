@@ -3,6 +3,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { at, events, me, nextFrame, serve, settled, start, type Route } from "../testing";
 import { Icon, type IconName } from "../ui";
@@ -205,6 +206,24 @@ test("files with problems page in; a page that fails says so, and Show more asks
   expect(await within(list).findByText("/media/Movies/Ronin (1998)/Ronin.avi")).toBeTruthy();
   expect(screen.queryByText("The next page broke.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("a file read before the first answer of files with problems leaves the list", async () => {
+  const stream = events();
+  const first = held();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/problems": async (body, url) =>
+      (asked += 1) === 1 ? first.route(body, url) : { status: 200, body: { items: [], total: 0 } },
+  });
+  start("/settings/libraries/problems");
+  // The shell asks first. A page shown only after its answer would ask again by itself.
+  expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
+  await first.sent();
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  await first.answer({ status: 200, body: { items: [unreadable], total: 1 } });
+  expect(await screen.findByText("No files with problems")).toBeTruthy();
+  expect(asked).toBe(2);
 });
 
 const wish = {
@@ -954,6 +973,28 @@ test("an offline folder is checking while the server says its scan is queued, en
   expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
   queued = false;
   stream.send("scan_queued", { library: "l1", location: "f1", queued: false });
+  expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
+});
+
+test.each([
+  ["scan_finished", { library: "l1", location: "f1", scan: 1 }],
+  ["scan_queued", { library: "l1", location: "f1", queued: false }],
+  ["reset", {}],
+])("a check over before the folder is first read isn't left as checking: %s", async (event, data) => {
+  const stream = events();
+  const first = held();
+  const folder = (queued: boolean) => ({
+    status: 200,
+    body: detail({ reachable: false, offline_since: "2026-11-20T08:00:00Z", scan_queued: queued }),
+  });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1": async (body, url) => ((asked += 1) === 1 ? first.route(body, url) : folder(false)),
+  });
+  start("/settings/libraries");
+  await first.sent();
+  stream.send(event, data);
+  await first.answer(folder(true));
   expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
 });
 

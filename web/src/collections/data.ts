@@ -111,9 +111,9 @@ export function collectionWorks(id: string, sort: CollectionSort | null, after: 
   );
 }
 
-/** Every one of a collection's works, in its own order: for Shuffle. */
-export function allCollectionWorks(id: string) {
-  return whole((after) => collectionWorks(id, null, after, WHOLE_PAGE));
+/** Every one of a collection's works, in its own order or the one named. */
+export function allCollectionWorks(id: string, sort: CollectionSort | null = null) {
+  return whole((after) => collectionWorks(id, sort, after, WHOLE_PAGE));
 }
 
 export function workCollectionsQuery(work: string) {

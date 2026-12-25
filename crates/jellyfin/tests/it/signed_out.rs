@@ -1,10 +1,10 @@
 //! What a device plays ends when its sign-in does (accounts.md#what-ends-with-a-sign-in):
 //! a film sent as a file, a channel's raw stream, and both in a browser
-//! and in a Jellyfin app, however the sign-in ends: signed out, ended in
-//! Sessions or Apps and devices, signed out everywhere, a new password,
-//! its account disabled or deleted, its profile deleted. What others play
-//! goes on, and so does what a sign-in only renewed or moved to another
-//! profile plays.
+//! and in a Jellyfin app, however the sign-in ends: signed out, replaced by
+//! another in its browser, ended in Sessions or Apps and devices, signed
+//! out everywhere, a new password, its account disabled or deleted, its
+//! profile deleted. What others play goes on, and so does what a sign-in
+//! only renewed or moved to another profile plays.
 
 #![allow(clippy::unwrap_used)]
 
@@ -377,6 +377,8 @@ impl Server {
 #[derive(Debug, Clone, Copy)]
 enum Ends {
     SignsOut,
+    /// Someone else signs in in its browser.
+    Replaced,
     EndedInSessions,
     SignedOutEverywhere,
     NewPassword,
@@ -389,9 +391,17 @@ enum Ends {
 #[tokio::test]
 async fn what_a_browser_plays_ends_with_its_sign_in() {
     use Ends::*;
-    for way in
-        [SignsOut, EndedInSessions, SignedOutEverywhere, NewPassword, PasswordSet, Disabled, Deleted, ProfileDeleted]
-    {
+    for way in [
+        SignsOut,
+        Replaced,
+        EndedInSessions,
+        SignedOutEverywhere,
+        NewPassword,
+        PasswordSet,
+        Disabled,
+        Deleted,
+        ProfileDeleted,
+    ] {
         let s = server().await;
         let (sam, robin) = (s.viewer(&s.sam).await, s.viewer(&s.robin).await);
         // Another of the account's browsers, the one that ends it from there.
@@ -409,6 +419,11 @@ async fn what_a_browser_plays_ends_with_its_sign_in() {
             SignsOut => {
                 let out = s.web(Method::POST, "/api/v1/auth/sign-out", Some(&s.robin), None).await;
                 assert_eq!(out.status(), StatusCode::NO_CONTENT);
+            }
+            Replaced => {
+                let body = json!({ "name": "sam", "password": PASSWORD });
+                let signed_in = s.web(Method::POST, "/api/v1/auth/sign-in", Some(&s.robin), Some(body)).await;
+                assert_eq!(signed_in.status(), StatusCode::OK);
             }
             EndedInSessions => s.accounts.end_session(&elsewhere, s.account, robin.session).await.unwrap(),
             SignedOutEverywhere => s.accounts.sign_out_everywhere(&elsewhere, s.account).await.unwrap(),

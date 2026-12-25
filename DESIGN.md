@@ -562,7 +562,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
   "View collection" is on several shelves at once, so its name says whose
-  it is ("View collection Late Night").
+  it is ("View collection Late Night"). So do a library row's link on Home
+  ("All movies in Kids Movies") and Requests' See all ("See all Popular").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
@@ -1373,31 +1374,21 @@ but plainly a collection of films. Administrators also read what keeps it, under
 
 **A collection's page** (`#collection/late-night`):
 
-- **The backdrop**, when it has one: the one an administrator chose, else
+- **The top**, [as every list's page has it](#the-top-of-a-lists-page):
+  its backdrop, when it has one: the one an administrator chose, else
   its first work's (the first of its first eight with one, in the
   collection's own order whatever the grid's sort, as its cover is; each
-  viewer's own). It's a work's banner ([Hero and banner](#hero-and-banner)): 2.7:1
-  on a desk, the banner and the head sharing a width of at most 1120px,
-  narrowed on short windows so the banner takes at most 40 % of their
-  height; 16:9 on a phone; `radius-lg` on `forest`, with "← Movies’
-  collections" on its `night` pill at the top left. The cover overlaps
-  its foot by 32px (16px on a phone) with a `paper` edge, and the head
-  sits inset under it (`#collection/oscar-nights`). The grid below keeps
-  the page's width. Without one, or with **No backdrop** chosen, the
-  plain back link every other page uses, and the head under it
-  (`#collection/animation`).
-- "← Movies’ collections", then the head: the cover (`clamp(112px, 15vw,
-  200px)`, `shadow-md`) beside the name at `title`, then a facts line
-  (how many, the years they span, how long they run, tabular), the
-  summary (`lg`, 60ch), and the actions: **Play** (filled, `primary`)
+  viewer's own), with "← Movies’ collections" on it
+  (`#collection/oscar-nights`). Without one, or with **No backdrop**
+  chosen, the plain back link (`#collection/animation`).
+- Its facts are how many, the years they span and how long they run. **Play**
   plays them in the page's order and the queue names the collection
   ("Next in Late Night", [The queue](#the-queue)); **Shuffle** (quiet);
   **More** for administrators. Then the grid, with a Sort above it (the
   collection's own order first: "Collection order", or "The rule’s order"
   for a smart one; Release date, Title, Date added) and the count.
-- **What only administrators read**, in a quiet box (`sunken` with a
-  `line` edge, `sm`, the icon in `primary-soft`) under the summary, its
-  first words bold:
+- **What only administrators read**, in the quiet box under the
+  summary:
   - *Updates itself*, and where any part is the viewer's own, a
     `tint-soft` pill **Different for each person** with a person icon
     beside it; then the rule in words as a lead and a short list, one
@@ -1561,15 +1552,43 @@ playlist** at the head. Empty: "No playlists yet", what a playlist is
 ("yours alone: films and episodes in the order you choose"), how to add,
 and New playlist.
 
-**A playlist's page** (`#playlists/sunday`): the square cover in the
-collection's place, the name, "Your playlist · 5 titles · 7 h 8 min",
-Play, Shuffle and More (Rename, Make it update itself, Delete the
-playlist). Then its entries as the ordered list, films and episodes
-mixed: an episode as its still and "Slow Horses · S5 E5", a film as its
-poster in the still's width and "2026 · Action & Adventure"; a show as
-its poster and how many seasons, playing on from the profile's next
-episode. A smart playlist's entries are numbered rows without Move or
-Remove, its rule in words above them.
+**A playlist's page** (`#playlists/sunday`): [the same top](#the-top-of-a-lists-page)
+with a square cover and never a backdrop or a summary: the name, "Your
+playlist · 5 titles · 7 h 8 min", Play, Shuffle and More (Rename, Make it
+update itself, Delete the playlist). Then its entries as the ordered list,
+films and episodes mixed: an episode as its still and "Slow Horses · S5
+E5", a film as its poster in the still's width and "2026 · Action &
+Adventure"; a show as its poster and how many seasons, playing on from the
+profile's next episode. A smart playlist's entries are numbered rows
+without Move or Remove, its rule in words in the quiet box above them.
+
+#### The top of a list's page
+
+A collection's, a playlist's and a [box set's](#box-sets) page start with the
+same top section (`ListHead`, and `boshListHead` in the mockup). From the top:
+
+- **Out of date**, when the page couldn't be refreshed: the `trouble`
+  notice, above everything else.
+- **The way back**: the plain back link every page uses or, with a
+  backdrop, on its `night` pill at the banner's top left. The banner is
+  the page's width, 2.7:1 and at most 44 % of the window's height; 16:9
+  on a phone; `radius-lg` (`radius-md` on a phone) on `forest`. A picture
+  that doesn't load leaves the plain back link.
+- **The head**: the cover (`clamp(112px, 15vw, 200px)`, `shadow-md`)
+  beside the name at `title`, a facts line (tabular) and the summary
+  (`lg`, 60ch). Under a banner it sits inset, the cover over the banner's
+  foot by 40px (28px on a phone) with a `paper` edge.
+- **The quiet box**: `sunken` with a `line` edge, `sm`, the icon in
+  `primary-soft`, its first words bold: a rule in words, what keeps the
+  list, or that it's hidden.
+- **The actions**: **Play** (filled, `primary`), then the page's own,
+  quiet. With nothing to play, Play is dimmed and pressing it says why.
+  What an action did is said in a line under them.
+
+On a TV or with a controller, the page starts on Play once its list has
+loaded, or on the way back when there's nothing to play. Someone who has
+already moved stays where they are. **Loading** is the same shape in
+skeletons, the way back included.
 
 #### Choosing a collection's artwork
 
@@ -1728,8 +1747,8 @@ limits later hide drops out of the list and its count.
 
 #### States
 
-- **Loading**: skeletons in the page's shape: the cover, the title's lines
-  and the grid (`?cl=loading#collection/late-night`); a grid for the tab;
+- **Loading**: [the top's skeleton](#the-top-of-a-lists-page) and the grid's
+  (`?cl=loading#collection/late-night`); a grid for the tab;
   rows for Playlists.
 - **Out of date**: the `trouble` notice above the page ("This page
   couldn’t be brought up to date.", the server's words, Retry;
@@ -1808,20 +1827,15 @@ they're gathered here.", and Browse Movies (`?bs=none`).
 ([Collections and playlists](#collections-and-playlists)) without what
 people make.
 
-- **The banner**: its backdrop (the one an administrator chose, else the
-  set's own from TMDB, else its first film's here), as a title page's
-  ([Hero and banner](#hero-and-banner)): 2.7:1 on a desk (at most 44 % of
-  the window's height), 16:9 on a phone, `radius-lg` on `forest`, with
-  "← Movies’ box sets" on its `night` pill at the top left. The cover
-  overlaps its foot by 40px (28px on a phone) with a `paper` edge, and
-  the head sits inset under it. With None chosen, it's the plain back
-  link every other page uses, and the head starts under it.
-  (`#box-set/toy-story` has no TMDB poster or backdrop: its cover is the
-  automatic one, its banner its film's backdrop.)
-- The head: the cover, the name at `title`,
-  the facts line ("2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
-  span, the running time of those here), TMDB's summary, and the actions:
-  **Play** starts at the first film here the person hasn't watched, and
+- **The top**, [as every list's page has it](#the-top-of-a-lists-page):
+  its backdrop (the one an administrator chose, else the set's own from
+  TMDB, else its first film's here), with "← Movies’ box sets" on it.
+  With None chosen, the plain back link. (`#box-set/toy-story` has no TMDB
+  poster or backdrop: its cover is the automatic one, its banner its
+  film's backdrop.)
+- Its facts are "2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
+  span, the running time of those here. The summary is TMDB's. **Play**
+  starts at the first film here the person hasn't watched, and
   names it, by its own title without the series' name, once they've
   watched one before it ("Play Catching Fire"), the queue going on
   through the rest in order; **Edit** (quiet, a pencil) for
@@ -2267,7 +2281,9 @@ that all 27 fit.
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)).
+  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
+  height set by the screen is said in `--dvh`, which leaves the zoom out.
 
 ### Form fields and errors
 
@@ -2563,13 +2579,14 @@ adds a test there. The mockup simulates verification and delivery locally.
   with their boxes below each kind, up to three across. Changes save in
   place. Downloads' switch controls just its Push box and can also turn
   on this browser's subscription.
-- **Timing**. Quiet hours start off. Turning them on reveals From and
-  Until in the profile's time zone. The list keeps filling. Held messages
-  go together at the end. Administrators can change the daily summary
+- **Timing**. **Pause notifications every day** starts off (never "Quiet
+  hours", which are the server's, in Settings). Turning it on reveals
+  From and Until in the profile's time zone. The list keeps filling. Held
+  messages go together at the end. Administrators can change the daily summary
   time (09:00 initially) for scan problems and invitations used.
 - **Server** follows Timing for administrators' main profiles. Backup
   failures and low disk space stay ticked in Bosh. After two days they
-  also pass through quiet hours. Both, playback failures and unhealthy
+  also come during the pause. Both, playback failures and unhealthy
   connections start on for verified email too.
 - **Follow** stays in More on a show and on its card (on TV open the
   show). Watching in the last 60 days or adding to My List follows it.
@@ -3192,9 +3209,9 @@ device, and what's converted for it."
 everywhere (an iPhone never does), so the server nudges the device that
 downloads wait for. It sends one when downloads are ready and the device
 hasn't checked in, or when a collection stalled; grouped per device, at
-most one a device every few hours, none in quiet hours, only to that
-device, and none once it checks in. Tapping it opens Bosh at Downloads,
-which collects.
+most one a device every few hours, none while notifications are paused,
+only to that device, and none once it checks in. Tapping it opens Bosh at
+Downloads, which collects.
 
 - **The ask** (`?dl=ask#title/…`): at a person's first download to this
   device, the menu stays open after Download and asks instead of
@@ -4349,8 +4366,9 @@ administrator who isn't the owner, who sees fewer sessions), a stop that
 fails, and someone starting to play.
 
 - **The head**: "Activity" at `heading` size (it's a tool, like
-  Settings' areas), a line on what it holds, and **Live** at the right, a
-  small `accent` dot breathing slowly (still with reduced motion; gray and
+  Settings' areas), with no line under it (the tabs say what it holds),
+  and **Live** at the right, a small `accent` dot breathing slowly
+  (still with reduced motion; gray and
   "Updated at 10:41 PM" once updates stop). Under it the tabs, as a
   library's sections: Now playing with its count, Tasks, Downloads with
   its count, Dashboard, History.
@@ -4415,8 +4433,9 @@ fails, and someone starting to play.
   with a `primary` check ("Read 2 new files", "418 MB, checked"), and an
   action at the right. A night's seek previews fold into one row ("132
   videos · Made, giving way once at 4:10 AM") with **Which** opening the
-  videos; runs that found nothing (scans, ordering) fold into a `muted`
-  line at each day's foot ("And 118 checks that found nothing new.").
+  first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
+  with a remote; focus goes to the first that came); runs that found
+  nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").
   Failures never fold: the title, its path in `mono` `text-xs` under it,
   the reason in plain words with a `caution` alert, and **Try again**,
   which gives way in the row to how it's going, with a spinner: "Trying
@@ -4749,7 +4768,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     `ink-soft`: "Trying 3 videos again" and under it which it's on and
     how far ("The X-Files S07E12 · "X-Cops": 38 %", or "next in line"),
     with See which. Those made leave the count; those that fail the same
-    way stay, and a polite line says how many.
+    way stay, and a polite line says how many. Any that couldn't be tried
+    are counted with why, `ink` `text-sm` at the box's foot: "2 couldn't
+    be tried: their folders are offline." With none tried, Try them again
+    stays, focus on it.
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
@@ -4782,7 +4804,9 @@ Settings keeps only settings; how the work goes is Activity → Tasks's.
   From and To selects over all 24 hours once chosen.
 - **Settings → Libraries** has one `ink-soft` line under its tabs, a clock
   (a check once all are made): "Seek previews: 941 of 7,162 made, about 47
-  nights to go." with **See Tasks**. The section at its foot is gone.
+  nights to go." with **See Tasks** (with one video, "Seek previews: the
+  one video has them."; with failures left, "7,160 of 7,162 made. 2 videos
+  couldn't be made."). The section at its foot is gone.
 - **A library's own kinds**: its Edit page
   (`index.html#settings/libraries/library`) gets **Background work**
   after the form, before Remove this library: a line on what it is ("What
@@ -5195,7 +5219,8 @@ library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
-to. The foot stays in view while the choices scroll: **Stop recording
+to. The foot stays in view while the choices scroll, and on a TV the
+head too: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the
@@ -5272,7 +5297,13 @@ Family".
   of its progress) and next, the channel playing marked **Watching**.
 - **Record** is the player's panel with three rows: This program (from
   now, since what aired is in the buffer only), The series, Options (the
-  rule dialog).
+  rule dialog). While it records, **Stop** asks first ("Stop recording
+  Silo?"). The question is about the recording, not the program on now, so
+  it stays until it's answered. If the recording ends meanwhile it says "This
+  recording has already ended, so there's nothing to stop.", with only
+  Close. A program's detail asks the same way, for as long as it's open.
+  Between programs Record and its panel go, and the panel stays closed when
+  the next one starts.
 - **Cards over the picture** (the `p-card`), each with the channel's
   logo and words for what happened:
   - **Switching to another feed…** with the spinner ("Northwind IPTV
@@ -6616,12 +6647,14 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
-- **Clear of a phone's bars**: what focus goes to stops clear of whatever
-  is drawn over the page, with its ring: the top bar and the server's
-  under it, the bottom bar, the small player and what a page holds in
-  place itself, such as Save for a collection or Logs' filters. So it is
-  whether Tab takes focus there or a closed dialog gives it back. A dialog
-  closed by touch moves nothing, as no ring shows.
+- **Clear of the bars**: at every width, what focus goes to stops clear of
+  whatever is drawn over the page, with its ring: the top bar and the
+  server's under it, a phone's bottom bar, the small player and what a page
+  holds in place itself, such as Save for a collection or Logs' filters. So
+  it is whether Tab takes focus there or a closed dialog gives it back, to a
+  keyboard or a controller. What's clicked or tapped stays under the
+  pointer, in a wider window than a phone's a click never moves the page, and
+  Back returns to where it was scrolled. A TV keeps focus in sight its own way.
   [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
   drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
@@ -6715,7 +6748,8 @@ What the mockup uses, and the rules for the client:
   remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
-  while one plays (as S), and Start shows the controls with focus on Play.
+  while one plays (as S), and Start shows the controls with focus on Play (on a
+  device's remote, which has none, on its cast button).
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
   minute on the bar, F full screen, M mute, C subtitles, Q the queue, S
@@ -6795,7 +6829,8 @@ What the mockup uses, and the rules for the client:
   3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
      `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
      `SeasonTabs`, `CopiesPicker`, `ScanStatus`; with collections and
-     playlists, `CollectionPage`, `PlaylistPage`, `OrderedList` (shared
+     playlists, `CollectionPage`, `PlaylistPage`, `ListHead` (the top of
+     both and of a box set's), `OrderedList` (shared
      with the queue's rows), `CardMenu`, `PlaylistPicker`, and, loaded on
      demand, `RuleBuilder` and `RowsEditor`.
   4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with

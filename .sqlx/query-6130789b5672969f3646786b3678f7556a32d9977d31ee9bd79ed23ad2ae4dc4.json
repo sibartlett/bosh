@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.show_key AS \"key!\", MAX(t.show_title) AS \"title?: String\",\n                      MIN(t.show_ids) AS \"ids!: String\", w.root_id AS \"work!: Uuid\"\n               FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id JOIN works w ON w.id = c.work_id\n               WHERE t.run_id = ?1 AND t.found = 'found' AND t.kind = 'episode' AND t.how = 'file'\n                 AND t.show_key IS NOT NULL AND w.kind = 'episode'\n               GROUP BY t.show_key, w.root_id ORDER BY t.show_key, w.root_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "key!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "show_key"
+          }
+        }
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "ids!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "6130789b5672969f3646786b3678f7556a32d9977d31ee9bd79ed23ad2ae4dc4"
+}

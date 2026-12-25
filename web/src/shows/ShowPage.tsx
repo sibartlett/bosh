@@ -160,7 +160,7 @@ function Loaded({
 
   // Play: the next episode, else the first from the start.
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
-  const resume = plays?.why === "resume" ? (plays.resume ?? null) : null;
+  const resume = plays?.resume ?? null;
   const title = plays?.title ?? "";
   const playNote = going ? (
     <>

@@ -17,6 +17,7 @@ use std::time::Duration;
 use backups::{Backups, KeyPair};
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
+use metadata_tmdb::fake::FakeTmdb;
 use moving_in::fake::{
     FakeAvatar, FakeCollection, FakePlay, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN,
 };
@@ -25,42 +26,28 @@ use sqlx::Row;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use crate::setup::{self, title};
+
 pub(crate) struct Server {
     _dir: tempfile::TempDir,
-    media: tempfile::TempDir,
+    pub(crate) media: tempfile::TempDir,
     pub(crate) clock: Arc<ManualClock>,
-    db: db::Db,
+    pub(crate) db: db::Db,
     pub(crate) jobs: jobs::Jobs,
     pub(crate) moving_in: MovingIn,
     limits: limits::ProfileLimits,
-    catalog: catalog::Catalog,
+    pub(crate) catalog: catalog::Catalog,
     recordings: live::recordings::Recordings,
-    context: Context,
-    connections: integrations::Connections,
+    pub(crate) context: Context,
+    pub(crate) connections: integrations::Connections,
     pub(crate) account: Uuid,
     pub(crate) profile: Uuid,
-    arrival: Uuid,
+    pub(crate) arrival: Uuid,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         self.jobs.stop();
-    }
-}
-
-fn title(section: &str, key: &str, kind: u8, name: &str, guid: &str, file: Option<(&str, i64)>) -> FakeTitle {
-    FakeTitle {
-        section: section.to_owned(),
-        rating_key: key.to_owned(),
-        kind,
-        title: name.to_owned(),
-        year: None,
-        guids: vec![guid.to_owned()],
-        show: None,
-        season: None,
-        episode: None,
-        file: file.map(|(f, s)| (f.to_owned(), s)),
-        ..FakeTitle::default()
     }
 }
 
@@ -112,12 +99,12 @@ pub(crate) fn plex(fake: &FakePlex) {
 }
 
 pub(crate) async fn server(fake: &FakePlex) -> Server {
-    server_with(fake, None).await
+    server_with(fake, None, None).await
 }
 
 /// Scans held until the gate opens, so a test says when the files they
 /// read are placed.
-struct Hold {
+pub(crate) struct Hold {
     gate: Semaphore,
     /// A scan is held at the gate, or was.
     entered: AtomicBool,
@@ -148,8 +135,12 @@ impl jobs::Handler for Held {
 }
 
 /// [`server`], its scans held by `held`, and `finding` telling `looked`
-/// each time it has looked.
-async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLooked)>) -> Server {
+/// each time it has looked; matching on `tmdb`, if there's one.
+pub(crate) async fn server_with(
+    fake: &FakePlex,
+    held: Option<(Arc<Hold>, moving_in::OnLooked)>,
+    tmdb: Option<&FakeTmdb>,
+) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
     let films = media.path().join("Films/Arrival (2016)");
@@ -162,12 +153,10 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
-    let mut registry = integrations::Registry::new();
-    registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
-        registry,
+        setup::registry(tmdb),
         integrations::SecretKey::derive(&[1; 32]),
         dir.path().join("cache/connections"),
     );
@@ -190,7 +179,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         })
         .await
         .unwrap();
-    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    let (scanner, matcher) = setup::scanner(&context, &catalog, &connections, tmdb);
     scanner.scan(library.locations[0].id, || false).await.unwrap();
     let arrival: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();
@@ -233,7 +222,8 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         Some((hold, looked)) => (moving_in.on_looked(looked), Arc::new(Held { scanner, hold })),
         None => (moving_in, scanner),
     };
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scans).build();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scans);
+    let jobs = matcher.into_iter().fold(jobs, |jobs, matcher| jobs.handler(matcher)).build();
     moving_in.set_jobs(jobs.clone());
     moving_in.set_blobs(metadata::Blobs::new(dir.path().join("blobs")));
     let live = live::Live::new(context.clone(), db.clone(), connections.clone());
@@ -357,7 +347,7 @@ impl Server {
             .unwrap()
     }
 
-    async fn library_named(&self, name: &str) -> Uuid {
+    pub(crate) async fn library_named(&self, name: &str) -> Uuid {
         sqlx::query_scalar("SELECT id FROM libraries WHERE name = ?1")
             .bind(name)
             .fetch_one(self.db.read())
@@ -447,7 +437,7 @@ async fn a_title_placed_while_the_move_looks_is_found() {
             })
         }
     });
-    let s = server_with(&fake, Some((hold, looked))).await;
+    let s = server_with(&fake, Some((hold, looked)), None).await;
     db.set(s.db.clone()).unwrap_or_else(|_| unreachable!());
     s.signed_in(&fake).await;
     let _ = s.plan().await;
@@ -2293,7 +2283,9 @@ async fn what_was_watched_of_a_merged_title_follows_it() {
             device: 1,
         });
         s.execute_made(format!("CREATE TRIGGER merges {when} BEGIN {UP_MERGED} END")).await;
-        s.begin(&fake, without_sam()).await;
+        // Without Plex's matches, which tell the two apart again.
+        let bring = moving_in::Bring { matches_and_edits: false, ..moving_in::Bring::default() };
+        s.begin(&fake, StartRequest { bring: Some(bring), ..without_sam() }).await;
         let run = s.until(MoveStateName::Finished).await.run.unwrap();
         assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE title = 'Up'").await, 0, "merged {when}");
 
@@ -2943,7 +2935,7 @@ async fn a_pin_typed_again_reads_their_history_from_a_later_step() {
     plex(&fake);
     let hold = Arc::new(Hold { gate: Semaphore::new(0), entered: AtomicBool::new(false) });
     let looked: moving_in::OnLooked = Arc::new(|| Box::pin(async {}));
-    let s = server_with(&fake, Some((hold.clone(), looked))).await;
+    let s = server_with(&fake, Some((hold.clone(), looked)), None).await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     let sam = |pin: Option<&str>| StartRequest {
@@ -3008,7 +3000,7 @@ async fn finding_waits_for_a_title_matched_on_its_own() {
             })
         }
     });
-    let s = server_with(&fake, Some((hold, looked))).await;
+    let s = server_with(&fake, Some((hold, looked)), None).await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, StartRequest::default()).await.unwrap();
@@ -3067,7 +3059,7 @@ async fn a_move_picked_up_before_its_stopped_job_ends_goes_on_from_the_pick_up()
             })
         }
     });
-    let s = server_with(&fake, Some((hold, looked))).await;
+    let s = server_with(&fake, Some((hold, looked)), None).await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     let sam = |pin: Option<&str>| StartRequest {
@@ -3761,18 +3753,6 @@ pub(crate) fn without_sam() -> StartRequest {
 }
 
 impl Server {
-    /// Runs `sql` in a write of its own.
-    async fn execute(&self, sql: &'static str) {
-        self.execute_made(sql.to_owned()).await;
-    }
-
-    /// [`Self::execute`], for SQL a test puts together.
-    async fn execute_made(&self, sql: String) {
-        let mut tx = self.db.write().await.unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
-    }
-
     /// When `work` came to the library named `library`, and when it first
     /// had a copy here, in seconds.
     async fn added(&self, library: &str, work: Uuid) -> (i64, i64) {

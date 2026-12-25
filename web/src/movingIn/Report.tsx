@@ -28,6 +28,7 @@ import { span } from "./Run";
 import {
   filterNotKept,
   libraryProblem,
+  matchLost,
   needsALook,
   notFoundWhy,
   notKeptLines,
@@ -446,6 +447,29 @@ function Collections({ report }: { report: Report }) {
   );
 }
 
+/** What became of Plex's matches. A report made before they came over has none. */
+function Matches({ matches }: { matches: Report["care"]["matches"] | undefined }) {
+  const { t } = useTranslation("movingIn");
+  if (!matches) return null;
+  const { matched, changed, kept_here: keptHere, not_kept: notKept = [] } = matches;
+  return (
+    <>
+      <SumItem icon="match">
+        {t("report.edits.matched", { count: matched, n: count(matched) })}
+        {changed > 0 && ` ${t("report.edits.rematched", { count: changed, n: count(changed) })}`}
+      </SumItem>
+      {keptHere > 0 && (
+        <SumItem icon="check">{t("report.edits.matchesKeptHere", { count: keptHere, n: count(keptHere) })}</SumItem>
+      )}
+      {notKept.map((lost) => (
+        <SumItem key={lost.why} icon="alert" caution>
+          {matchLost(lost)}
+        </SumItem>
+      ))}
+    </>
+  );
+}
+
 function Edits({ report }: { report: Report }) {
   const { t } = useTranslation("movingIn");
   const e = report.care.edits;
@@ -460,6 +484,7 @@ function Edits({ report }: { report: Report }) {
       <ul className="flex flex-col gap-2.5">
         {report.bring.matches_and_edits ? (
           <>
+            <Matches matches={report.care.matches} />
             <SumItem icon="pencil">
               {t("report.edits.fields", { count: e.fields, n: count(e.fields), works: count(e.works) })}
             </SumItem>
@@ -491,9 +516,6 @@ function Edits({ report }: { report: Report }) {
                 {t("report.edits.picturesKept", { count: a.kept_here, n: count(a.kept_here) })}
               </SumItem>
             )}
-            <SumItem icon="minus" quiet>
-              {t("report.edits.matchesLater")}
-            </SumItem>
           </>
         ) : (
           <SumItem icon="minus" quiet>

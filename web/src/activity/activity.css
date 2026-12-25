@@ -1125,6 +1125,9 @@
   color: var(--color-ink-soft);
   font-variant-numeric: tabular-nums;
 }
+.wl-fail p.wl-why {
+  font-weight: 400;
+}
 .wl-order {
   max-width: 76ch;
   margin: 12px 0 var(--space-section);
@@ -1530,8 +1533,18 @@
 .tk-items .tk-items-more {
   color: var(--color-muted);
 }
-.tk-items-act {
+.tk-items-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
   margin: 2px 0 4px -8px;
+}
+.tk-out small,
+.tk-why {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--color-ink);
 }
 .tk-folded,
 .tk-none {

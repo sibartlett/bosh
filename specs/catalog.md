@@ -793,7 +793,14 @@ Kept per profile, on works, never on copies or files:
 - **Watched** is set at 90 % of the duration, or past the credits marker
   where there is one, once for each viewing. Gone back to before that in the same
   viewing and stopped there, it keeps the place to resume; at the end again,
-  that place goes.
+  that place goes, in whichever edition, and one kept elsewhere since stays.
+  A viewing goes on when its session is replaced (another quality, track or
+  version, a try after a failure, a cast) or the device plays the title again
+  from part way, while the session is remembered
+  ([playback.md](playback.md#sessions)). Played from its start again, or
+  from part way once it had stopped at its end, it's another viewing, and so
+  is one on another device it wasn't moved to. Marked unwatched by hand and
+  gone back in, a viewing counts at its end again.
 - **Marking by hand** isn't a play, so history is untouched. Marking
   watched counts one more time watched, now; a work already watched
   counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,
@@ -1584,7 +1591,10 @@ From Pley's rules:
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
-  first again, and the page says when the next arrives.
+  first again, and the page says when the next arrives. It resumes only an
+  episode stopped part way, and begins any other from its start, though a
+  place from an old rewatch is kept there. Play in the show's menu on a card,
+  and a list whose first title is a show, do the same.
 - **Marking a season or a show** marks its aired episodes with a copy
   the person may play at once: a season's (Specials' its specials), or
   the show's own, specials apart. Missing episodes are marked only by

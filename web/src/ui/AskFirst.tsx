@@ -37,10 +37,10 @@ export function AskFirst(props: {
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
   const body = useId();
-  // And again once an answer comes back, when Cancel can be pressed again.
+  // And again once an answer comes back, when Cancel can be pressed again, or once the action has gone.
   useEffect(() => {
     if (!props.busy) cancel.current?.focus();
-  }, [shown, props.busy]);
+  }, [shown, props.busy, props.over]);
   const close = () => {
     if (!props.busy) {
       props.onCancel();

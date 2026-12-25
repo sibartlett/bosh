@@ -440,7 +440,6 @@ export function CardFoot({ note }: { note: CardNote | null }) {
 export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: WorkSummary }) {
   const { t } = useTranslation(["collections", "work", "myList", "player", "shows"]);
   const client = useQueryClient();
-  const navigate = useNavigate();
   const me = client.getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
   const unidentified = work.origin === "unidentified";
@@ -455,7 +454,12 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const show = work.kind === "show";
   const playable = work.kind === "movie" || work.kind === "episode";
   const queueable = !unidentified && target && playable && work.available;
-  const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
+  const { start, status } = usePlayWhere({
+    work: work.id,
+    title: work.title,
+    available: show || work.available,
+    sayWhy: true,
+  });
   const lists = useWorkListItems({
     work: { id: work.id, title: work.title, library: detail.data?.library ?? null },
     admin,
@@ -479,12 +483,11 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       start(work.resume ? undefined : 0);
       return;
     }
-    // A show plays on from the profile's next episode.
+    // A show plays its next episode, as its page does.
     try {
-      const next = (await client.fetchQuery(showQuery(work.id))).next;
+      const { next } = await client.fetchQuery(showQuery(work.id));
       if (!next) return said(t("collections:card.nothingNext"));
-      onDone();
-      void navigate(`/play/${next.id}`, { state: { title: work.title, resume: true } });
+      start(next.resume ? undefined : 0, false, undefined, next.id);
     } catch (error) {
       said((error as Error).message);
     }

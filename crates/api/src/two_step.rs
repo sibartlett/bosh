@@ -340,8 +340,9 @@ pub(crate) async fn take(
                 stopped: taken.taken.stopped,
                 return_to: taken.return_to,
             };
-            let cookies = crate::auth::sign_in_cookies(&token, crate::auth::page_is_https(&headers));
-            clear_ticket(&headers, with_cookies(Json(view).into_response(), cookies))
+            let answer = Json(view).into_response();
+            let https = page_is_https(&headers);
+            clear_ticket(&headers, crate::auth::sign_browser_in(&state, &headers, &token, https, answer).await)
         }
         Err(err @ AccountsError::SecondStepGone) => clear_ticket(&headers, error(err)),
         Err(err) => error(err),

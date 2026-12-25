@@ -601,10 +601,20 @@ test("a press outside that ends without a click lets the next click through", as
   onTestFinished(() => void vi.useRealTimers());
   fireEvent.pointerDown(elsewhere);
   fireEvent.pointerUp(document.body, { pointerType: "mouse" });
-  // Well before the second after which any press is over.
+  // Well before the second after which any press is over, and nothing's left to wait for it.
   vi.advanceTimersByTime(10);
+  expect(vi.getTimerCount()).toBe(0);
   fireEvent.click(elsewhere);
   expect(pressed).toHaveBeenCalledTimes(1);
+
+  // One that ends with its click has nothing left to wait for either.
+  fireEvent.click(screen.getByRole("button", { name: "Open" }));
+  fireEvent.pointerDown(elsewhere);
+  fireEvent.pointerUp(elsewhere, { pointerType: "touch" });
+  fireEvent.click(elsewhere);
+  expect(pressed).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(10);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("a stepper's buttons keep to its steps, and a step off from a fractional start", async () => {

@@ -1431,9 +1431,18 @@ as it's typed. A recording rule being stopped can't be saved, nor one being
 saved stopped. Refused, by the form's own check or by the server, focus
 goes to the first field in error.
 
+"Stop recording?" over Live TV's player, or a cast's remote, stays until it's
+answered: through the end of the program, a change of channel and whatever
+another device plays there
+(`web/src/live/recordings/StopQuestion.tsx`). If the recording ends
+meanwhile, it says so and has only Close. Stop recording reads the schedule
+first, so one that ended a while ago, unheard of here, isn't deleted.
+
 Any dialog, editing or not, gives focus back to what opened it as it
 closes, unless the page has put focus somewhere itself
-(`web/src/ui/modal.ts`).
+(`web/src/ui/modal.ts`). Where that's gone from a player (Record goes
+between programs), focus goes to Play, or to the cast button on a device's
+remote, which has no Play. A card over either has it on its first action.
 
 ### Leaving the collection editor
 
@@ -2263,7 +2272,7 @@ Under the profile's picture → Account:
   ([remote.md](remote.md#one-address)).
 
 - **[Notifications](notifications.md#choosing)**: choose Bosh and Push by kind,
-  set quiet hours and the time zone, subscribe this browser and send a test.
+  set a daily pause and the time zone, subscribe this browser and send a test.
   Administrators also set the daily summary time. Security notices have no switches.
 
 [Your data](accounts.md#disabling-and-deleting) is planned.
@@ -2603,9 +2612,13 @@ as an unknown one does.
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, each file counted once however many of them
-    named it, asked to run now or not (of the 500 made and 500 failed
+    named it, asked to run now or not (of the 10,000 made and 500 failed
     each run keeps; a run still going is matched once it ends), Which opening
-    the videos the row counts ("And 129 more" past those kept). Failed
+    the videos the row counts, 10 at first, then 50 more (10 with a remote
+    or arrow keys) with each Show more, from the server a page at a time,
+    with "And 122 more" under them. Show more keeps focus while it reads and
+    when it can't, then gives it to the first video it brought; one that
+    two pages name shows once. Failed
     leaves out a run whose failures a later run of the night all named
     again, as its count does, and Show earlier shows only while there's
     more to list, reading on until it brings a row. It keeps focus while
@@ -2628,8 +2641,13 @@ as an unknown one does.
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
     Failed. Try them again shows while a file still waits on its failure
-    (`still_failed`), and keeps focus in its row: on See which (Which, in
-    Past runs) once any are tried, else on itself. A run listed as waiting
+    (`to_try`), and keeps focus in its row: on See which once any are tried,
+    or on Which, in Past runs, once none can still be; else on itself. It says how many are
+    tried and, for the rest, how many weren't and why ("2 couldn't be
+    tried: their folders are offline."), read out and shown under it: no
+    transcoder, a folder offline, seek previews off for the library, a file
+    not read yet, or one done or gone since. A single Try again that can't
+    says why in its row, and on the title page. A run listed as waiting
     says
     what for, with a clock: "waiting for Plex to answer", "waiting for
     files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
@@ -2746,15 +2764,21 @@ confirmed web-client session:
   run of its job named some of them again the same night (noon to noon),
   how many (`done_again`, `failed_again`).
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
-  order, the first 500 done and 500 failed: each one's `item`, `title`,
+  order, a page at a time (`limit`, `after`, `next`), of the first 10,000
+  done and 500 failed it keeps: `?failed=true` only those that failed,
+  `?failed=false` only those done and not named `again`. Each one's `item`, `title`,
   `library` and `path` (null for a file gone since), `error` (a reason
   code, null for one done), whether it was `retried`, whether a later
   run of the night named it `again`, and whether it's `still_failed`: not
-  done since, nor gone, so that trying again would try it; with `retries`,
-  whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
+  done since, nor gone, so that it's left to try; with `retries`,
+  whether its kind tries them again, and `to_try`, how many of the whole
+  run's are left to try, some of which may not be possible to try now. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
-  Waiting: `202` with how many, `404` for a run gone, `409` for a kind
-  that doesn't. One done or gone since isn't tried, nor marked `retried`.
+  Waiting: `202` with how many (`retried`, which may be none) and, for
+  those it couldn't, how many by `reason` (`not_tried`: `no_transcoder`,
+  `offline`, `off`, `unread`, `settled`), `404` for a run gone, `409` for a
+  kind that doesn't. One that isn't tried isn't marked `retried`, and its
+  failure stays as it was.
 - `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
@@ -3009,9 +3033,11 @@ confirmed web-client session:
   runs past it, on a desktop too. In a zoomed or short window, which can end
   above the guide's foot, the page scrolls no further than shows the row with
   focus whole, above a phone's bottom bar too, and the rows move clear of a
-  small player over it, as far as the guide's times let them. On a phone, what
+  small player over it, as far as the guide's times let them. At every width, what
   Tab moves to, and what a dialog gives focus back to, stops clear of the bars
-  over the page, and of the small player. While the
+  over the page, and of the small player. What's clicked or tapped stays under
+  the pointer, in a wider window than a phone's a click never moves the page,
+  and Back returns to where it was scrolled. While the
   arrows or a controller move focus, the title under a pointer left resting
   isn't underlined, until the pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.
@@ -3120,6 +3146,10 @@ confirmed web-client session:
   in Settings). A change to My
   List is put right into a library's grid where the card shows, rather
   than asking again for its pages, which may be many.
+- What changes while a page's first answer is on its way, the page's
+  language among it, is asked for once more when that answer comes, since
+  it may be from before the change. The page shows the first answer
+  meanwhile, so a busy server doesn't keep it loading.
 - What must stay live is asked for on every visit, as before: who's
   signed in, the server, Activity (now playing, tasks), Live TV, a scan's
   status, the move from Plex, settings and administration, the account.

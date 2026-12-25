@@ -100,7 +100,9 @@ test("a wrong name or password is one message, the password cleared and the name
   }));
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toContain("That sign-in name and password don't match.");
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain("That sign-in name and password don't match."),
+  );
   const password = screen.getByLabelText("Password") as HTMLInputElement;
   const name = screen.getByLabelText("Sign-in name") as HTMLInputElement;
   expect(password.value).toBe("");
@@ -118,7 +120,7 @@ test("too many tries says how long to wait, and Sign in waits with it", async ()
   }));
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toBe("Too many tries.Try again in 10 minutes.");
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Too many tries.Try again in 10 minutes."));
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Sign in" }).getAttribute("aria-disabled")).toBe("true"),
   );
@@ -132,8 +134,10 @@ test("a busy server says to try again in a moment", async () => {
   }));
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "The server is checking too many passwords right now.Try again in a moment.",
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The server is checking too many passwords right now.Try again in a moment.",
+    ),
   );
 });
 
@@ -147,8 +151,8 @@ test("a server that can't be reached while signing in says so", async () => {
   );
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "Can't reach the server.Check your connection, then try again.",
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe("Can't reach the server.Check your connection, then try again."),
   );
 });
 

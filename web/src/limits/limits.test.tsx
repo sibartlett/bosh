@@ -398,7 +398,7 @@ test("labels: collapsed while none are set; with an age limit, also show as well
   expect(screen.getByRole("heading", { name: "Also show works with these labels" })).toBeTruthy();
   await userEvent.selectOptions(screen.getByLabelText("Add a label to show"), "Family Night");
   await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ shown: ["Family Night"], show: "as_well" }));
-  expect(screen.getByText("Hides 1 label · Shows 1 past the age limit")).toBeTruthy();
+  expect(await screen.findByText("Hides 1 label · Shows 1 past the age limit")).toBeTruthy();
   expect(screen.getByText("If a work has labels in both lists, it stays hidden.")).toBeTruthy();
   await userEvent.click(screen.getByLabelText(/Instead of the rest/));
   await waitFor(() => expect(puts(sent).at(-1)?.show).toBe("instead"));
@@ -814,11 +814,13 @@ test("the main profile's lines sit in their groups: what it sees with Sees, what
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   const group = await within(panel).findByRole("group", { name: "What Kids can do" });
-  expect(within(group).getByText("Only copies that play as they are.")).toBeTruthy();
+  const playing = within(group).getByText("Only copies that play as they are.");
   expect(within(group).queryByText("Works rated up to 15 in the UK.")).toBeNull();
   expect(within(panel).getByText("Works rated up to 15 in the UK.")).toBeTruthy();
   // Not changed here: plain, not links.
   expect(within(panel).queryByRole("link", { name: /Only copies/ })).toBeNull();
+  // Playing has a play icon, never the TV that stands for shows.
+  expect(playing.closest("li")?.querySelector("path")?.getAttribute("d")).toMatch(/^M8 5\.5v13/);
 });
 
 test("only an administrator lets a profile request, once a library takes requests", async () => {

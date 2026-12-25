@@ -655,6 +655,10 @@ A copy's work is decided by the first of these that answers:
    [catalog.md](catalog.md#identity-and-ids)) is never second-guessed.
 2. **Ids** from the name, an NFO, or tags (TMDB, IMDb, TheTVDB,
    MusicBrainz, an ASIN or ISBN): looked up, and taken without searching.
+   So are the ids moving in from Plex puts on a work
+   ([moving-in.md](moving-in.md#matches)); those TMDB doesn't know are
+   taken back, and the work is looked for by its name, any id its files'
+   names or an NFO gave having gone as Plex's were put.
 3. **Another copy**: a file with the same fingerprint and size as one
    already identified, here or on a source server, joins its work.
 4. **A search** of the kind's providers by the parsed title and year, or
@@ -1123,6 +1127,10 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   timeout, a transcoder that's away, a file that's offline or one whose
   disk or share drops out as it's read is the queue's retry instead, and
   isn't the file's failure.
+- **Try again that can't be** changes nothing and says why: `409` with
+  `details.reason` `no_transcoder`, `offline`, `off` (seek previews off for
+  its library) or `unread` (not read yet), and `404` for a file that's gone
+  or whose previews were made since.
 - **Try again is remembered** (`preview_retries`): from when it's asked
   until it ends, the failure stays listed at the time it first failed,
   marked as being tried (in line, or being made and how far), ahead of the
@@ -1130,8 +1138,7 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   failed again, and whether the same way (the new reason is the set's).
   The run that only tried it again isn't listed in Past runs
   (`job_runs.tried_again`): the row says it. A try that comes to
-  nothing (its job skipped it: offline, the transcoder away; none to
-  make them with; or its job gone without an end, found by the hourly
+  nothing (its job skipped it: offline, the transcoder away since; or its job gone without an end, found by the hourly
   look) puts the failure back as it stood when asked, with Try again, and
   what came of the try before. What came of it is kept 30
   days, as runs are, and goes with the last file that has its

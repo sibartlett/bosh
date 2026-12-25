@@ -298,18 +298,6 @@ html.tv .pin-input:focus-visible {
   outline-offset: 4px;
 }
 
-/* On a TV the menu's names at the TV's size, and the menu within the window. */
-html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
-  max-height: calc(100vh - 80px);
-  overflow-y: auto;
-}
-/* Under the TV's zoom, the window's height is in zoomed pixels. */
-@media (min-width: 1600px) {
-  html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
-    max-height: calc(100vh / 1.5 - 80px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .who-faces > li {
     animation: none;

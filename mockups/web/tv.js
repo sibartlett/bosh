@@ -932,7 +932,7 @@
     const first =
       document.querySelector(".home-continue .resume-card:not([aria-disabled=true])") ||
       document.querySelector(
-        ".home-feature .hero-copy:not([inert]) .detail-link, main .action, main .profile-choice",
+        ".home-feature .hero-copy:not([inert]) .detail-link, main .action:not([aria-disabled=true]), main .profile-choice",
       ) ||
       document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
       // Settings and Account open on their area in the list.
@@ -1067,12 +1067,13 @@
     else if (name === "A") confirm();
     else if (name === "B") send("GoBack");
     else if (name === "Start") {
-      // Start shows the player's controls, with focus on Play if it was nowhere.
+      // Start shows the player's controls, with focus on Play (the cast button, on a device's remote) if it was nowhere.
       const player = playerOpen();
       if (!player) return;
       player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
       const here = document.activeElement;
-      if (!here || here === document.body || here === player) player.querySelector(".p-play")?.focus();
+      if (!here || here === document.body || here === player)
+        (player.querySelector(".p-play") ?? player.querySelector('[data-lv-p="cast"]'))?.focus();
     } else if (playerOpen()) {
       // The live player's triggers change channel.
       const live = playerOpen().classList.contains("lv-player");

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT plex_key, target AS \"target: Uuid\", value FROM moving_in_brought\n               WHERE server_id = ?1 AND kind = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "plex_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_brought",
+            "name": "plex_key"
+          }
+        }
+      },
+      {
+        "name": "target: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_brought",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_brought",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d1c0177c719ac303e044d98a8c3f0ee96170db2623353c77167baedbd5a3a7ec"
+}

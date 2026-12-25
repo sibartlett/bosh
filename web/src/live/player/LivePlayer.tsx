@@ -617,9 +617,10 @@ export default function LivePlayer(props: {
   // Record is there for a profile that records, while a program's on.
   const recorder = useRecorder();
   const canRecord = recorder.records && !!view && !!now.now;
+  // A card takes Record's place: its panel isn't left open behind, to come back by itself.
   useEffect(() => {
-    if (!canRecord) setRecording(false);
-  }, [canRecord]);
+    if (blocked) setRecording(false);
+  }, [blocked]);
   const name = view?.name ?? state?.channel.name ?? props.opened?.name ?? "";
   const number = view?.number ?? state?.channel.number ?? props.opened?.number ?? null;
   const label = channelLabel({ name, number });

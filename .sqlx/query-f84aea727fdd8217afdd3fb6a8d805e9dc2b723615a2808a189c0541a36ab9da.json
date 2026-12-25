@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT w.root_id AS \"work!: Uuid\" FROM moving_in_titles t JOIN works w ON w.id = t.work_id\n               WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'ids'",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f84aea727fdd8217afdd3fb6a8d805e9dc2b723615a2808a189c0541a36ab9da"
+}

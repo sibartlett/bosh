@@ -121,7 +121,8 @@ test("too many wrong codes says how long to wait", async () => {
   const user = await signInWithPassword();
   await user.type(await screen.findByLabelText("Code from your app"), "123456");
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("Too many wrong codes.");
+  // The alert is in the page, empty, from the start.
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Too many wrong codes."));
   expect(screen.getByRole("alert").textContent).toContain("15 minutes");
 });
 

@@ -11,7 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
-use jobs::{Again, Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
+use jobs::{Again, Bucket, Item, KindState, KindStats, Outcome, Retried, RetryError, Run, RunFilter, StopWhy};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -589,36 +589,58 @@ pub(crate) struct RunItemView {
     /// It's being tried again, or was since. One asked for that was done
     /// since, or gone, isn't.
     retried: bool,
-    /// It still waits on its failure, so trying again tries it: not one done
-    /// since, or gone, or of a kind that doesn't try items again.
+    /// It still waits on its failure, so trying again tries it if it can be
+    /// now: not one done since, or gone, or of a kind that doesn't try items
+    /// again.
     still_failed: bool,
     /// For seek previews: a later run of the same job named it again the
     /// same night, so it's one of its run's `done_again` or `failed_again`.
     again: bool,
 }
 
-/// A run's items.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ItemsQuery {
+    /// Only those that failed (`true`), or only those done that no later
+    /// run named `again` (`false`); all of them without it.
+    failed: Option<bool>,
+    /// How many a page has: 1 to 200, 50 unless asked.
+    limit: Option<i64>,
+    /// Where the page before this one ended: its `next`.
+    after: Option<String>,
+}
+
+/// A page of a run's items.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RunItemsView {
     run: RunView,
     /// Whether its kind tries items that failed again (`POST
     /// /jobs/runs/{id}/retry`).
     retries: bool,
-    /// In the order the run named them: 500 of those done and 500 of
-    /// those that failed at most. Empty for a kind that names none.
+    /// How many of the whole run's items are left to try again: those
+    /// `still_failed` and not `retried`. Some may not be possible to try
+    /// now, as `POST /jobs/runs/{id}/retry` then says.
+    to_try: u64,
+    /// In the order the run named them: 10,000 of those done and 500 of
+    /// those that failed are kept. Empty for a kind that names none.
     items: Vec<RunItemView>,
+    /// Where the next page starts, as its `after`; not there at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
 }
 
-/// A run's items: what it did, file by file (the videos it made seek
-/// previews for, the files it read), and what it couldn't do, with why.
+/// A run's items, a page at a time: what it did, file by file (the videos
+/// it made seek previews for, the files it read), and what it couldn't do,
+/// with why.
 #[utoipa::path(
     get,
     path = "/jobs/runs/{id}/items",
     operation_id = "list_job_run_items",
     tag = "activity",
-    params(("id" = Uuid, Path, description = "The run")),
+    params(("id" = Uuid, Path, description = "The run"), ItemsQuery),
     responses(
-        (status = 200, description = "Its items", body = RunItemsView),
+        (status = 200, description = "A page of its items", body = RunItemsView),
+        (status = 400, description = "`limit`, `after` or the query can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such run kept", body = ApiError),
@@ -629,11 +651,19 @@ pub(crate) async fn items(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<ItemsQuery>, QueryRejection>,
 ) -> Response {
     if let Err(response) = watching(&state, &headers).await {
         return *response;
     }
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = usize::try_from(take!(paging::limit(query.limit))).unwrap_or(usize::MAX);
+    // Which of the run's items the page before ended with: they don't change once it's ended.
+    let from = match take!(paging::after::<usize>(query.after.as_deref())) {
+        Some((_, at)) => at.saturating_add(1),
+        None => 0,
+    };
     let (run, items) = match state.jobs.run_items(id).await {
         Ok(Some(found)) => found,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -644,15 +674,6 @@ pub(crate) async fn items(
         Ok(mut again) => again.remove(&run.id).unwrap_or_default(),
         Err(err) => return internal(err),
     };
-    let ids: Vec<Uuid> = items.iter().map(|i| i.id).collect();
-    let named = match state.catalog.files_named(&ids).await {
-        Ok(named) => named,
-        Err(err) => {
-            tracing::error!("Tasks can't name a run's files: {err}");
-            return ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response();
-        }
-    };
-    let subjects = Subjects::read(&state).await;
     let retries = state.jobs.retries_items(&run.kind);
     let failed: Vec<Uuid> = items.iter().filter(|i| i.error.is_some()).map(|i| i.id).collect();
     let still_failed = match state.jobs.still_failed(&run.kind, &failed).await {
@@ -662,9 +683,33 @@ pub(crate) async fn items(
             return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    let items = items
+    let to_try = items.iter().filter(|i| !i.retried && still_failed.contains(&i.id)).count();
+    let mut page: Vec<(usize, Item)> = items
         .into_iter()
-        .map(|i| {
+        .enumerate()
+        .skip(from)
+        .filter(|(_, i)| match query.failed {
+            Some(true) => i.error.is_some(),
+            Some(false) => i.error.is_none() && !again.items.contains(&i.id),
+            None => true,
+        })
+        .take(limit.saturating_add(1))
+        .collect();
+    let more = page.len() > limit;
+    page.truncate(limit);
+    let next = page.last().filter(|_| more).map(|(at, i)| paging::write_keys(i.id, at));
+    let ids: Vec<Uuid> = page.iter().map(|(_, i)| i.id).collect();
+    let named = match state.catalog.files_named(&ids).await {
+        Ok(named) => named,
+        Err(err) => {
+            tracing::error!("Tasks can't name a run's files: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response();
+        }
+    };
+    let subjects = Subjects::read(&state).await;
+    let items = page
+        .into_iter()
+        .map(|(_, i)| {
             let file = named.get(&i.id);
             RunItemView {
                 item: i.id,
@@ -678,7 +723,8 @@ pub(crate) async fn items(
             }
         })
         .collect();
-    Json(RunItemsView { run: run_view(run, &subjects), retries, items }).into_response()
+    let to_try = u64::try_from(to_try).unwrap_or(u64::MAX);
+    Json(RunItemsView { run: run_view(run, &subjects), retries, to_try, items, next }).into_response()
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -688,14 +734,55 @@ pub(crate) struct RetryQuery {
     item: Option<Uuid>,
 }
 
-/// How many items are tried again.
+/// Why an item wasn't tried again.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NotTriedReason {
+    /// It was done since, or is gone.
+    Settled,
+    /// There's no transcoder to do it with.
+    NoTranscoder,
+    /// Its folder is offline.
+    Offline,
+    /// Its library has this work turned off.
+    Off,
+    /// The file hasn't been read yet, or can't be.
+    Unread,
+}
+
+impl NotTriedReason {
+    /// `None` for one that is being tried.
+    pub(crate) fn of(retried: Retried) -> Option<Self> {
+        Some(match retried {
+            Retried::Queued => return None,
+            Retried::Settled => Self::Settled,
+            Retried::NoTranscoder => Self::NoTranscoder,
+            Retried::Offline => Self::Offline,
+            Retried::Off => Self::Off,
+            Retried::Unread => Self::Unread,
+        })
+    }
+}
+
+/// Items that weren't tried again for one reason.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct NotTriedView {
+    reason: NotTriedReason,
+    /// How many.
+    files: u64,
+}
+
+/// How many items are tried again, and how many aren't.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RetriedView {
     retried: u64,
+    /// Those that aren't, by why; empty when all are.
+    not_tried: Vec<NotTriedView>,
 }
 
 /// Tries a run's items that failed again, at once: one, or every one not
-/// yet tried again. What comes of it shows in the kind's next run.
+/// yet tried again. What comes of it shows in the kind's next run. Those
+/// that can't be tried now are counted by why, and stay as they were.
 #[utoipa::path(
     post,
     path = "/jobs/runs/{id}/retry",
@@ -703,7 +790,7 @@ pub(crate) struct RetriedView {
     tag = "activity",
     params(("id" = Uuid, Path, description = "The run"), RetryQuery),
     responses(
-        (status = 202, description = "Trying again", body = RetriedView),
+        (status = 202, description = "Trying again those that can be, which may be none", body = RetriedView),
         (status = 400, description = "The query can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
@@ -726,7 +813,14 @@ pub(crate) async fn retry(
         return ApiError::new(ErrorCode::BadRequest, "activity.notAQuery").into_response();
     };
     match state.jobs.retry_items(id, query.item).await {
-        Ok(Some(retried)) => (StatusCode::ACCEPTED, Json(RetriedView { retried })).into_response(),
+        Ok(Some(came_of)) => {
+            let retried = came_of.get(&Retried::Queued).copied().unwrap_or(0);
+            let not_tried = came_of
+                .into_iter()
+                .filter_map(|(why, files)| Some(NotTriedView { reason: NotTriedReason::of(why)?, files }))
+                .collect();
+            (StatusCode::ACCEPTED, Json(RetriedView { retried, not_tried })).into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(RetryError::Not) => ApiError::new(ErrorCode::Conflict, "activity.noRetries").into_response(),
         Err(RetryError::Db(err)) => internal(err),

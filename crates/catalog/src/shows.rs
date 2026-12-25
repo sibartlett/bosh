@@ -959,18 +959,39 @@ impl Catalog {
         facts: &ShowFacts,
         seasons: &[SeasonFound],
     ) -> Result<Written, CatalogError> {
-        let mut tx = self.db.write().await?;
+        let tx = self.db.write().await?;
+        let (tx, written) = self.rematch_in(tx, work, revision, provider, found, Some((facts, seasons))).await?;
+        if matches!(written, Written::Matched | Written::Merged { .. }) {
+            tx.commit().await?;
+            self.told_my_list_moves().await;
+        }
+        Ok(written)
+    }
+
+    /// The writes that match `work` again, over the match before, in `tx`,
+    /// given back: a movie's, or a show's with its `seasons`. The caller
+    /// commits them only once it's matched or merged (kept apart, it took
+    /// the work's ids before it found the other), then calls
+    /// [`Catalog::told_my_list_moves`].
+    pub async fn rematch_in(
+        &self,
+        mut tx: Transaction<'static, Sqlite>,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        seasons: Option<(&ShowFacts, &[SeasonFound])>,
+    ) -> Result<(Transaction<'static, Sqlite>, Written), CatalogError> {
         let written = self.metadata_in(&mut tx, work, revision, provider, found, true).await?;
         let target = match written {
             Written::Matched => work,
             Written::Merged { into } => into,
-            // Undone: a match kept apart took the work's ids before it found the other.
-            Written::KeptApart | Written::Stale => return Ok(written),
+            Written::KeptApart | Written::Stale => return Ok((tx, written)),
         };
-        let (tx, _) = self.seasons_in(tx, target, provider, facts, seasons, true).await?;
-        tx.commit().await?;
-        self.told_my_list_moves().await;
-        Ok(written)
+        if let Some((facts, seasons)) = seasons {
+            (tx, _) = self.seasons_in(tx, target, provider, facts, seasons, true).await?;
+        }
+        Ok((tx, written))
     }
 
     /// [`Catalog::write_seasons`]'s writes, in `tx`, given back with whether

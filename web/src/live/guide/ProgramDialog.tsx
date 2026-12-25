@@ -14,13 +14,14 @@ import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { AskFirst, BareButton, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
+import { BareButton, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
 import { minutesLeft, programLine, progressAt, timeSpan } from "../player/data";
 import { markWords, type Recording, type Rule } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
+import { StopQuestion } from "../recordings/StopQuestion";
 import { useRecording } from "../recordings/useRecording";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
 
@@ -63,23 +64,17 @@ export function ProgramDialog(props: {
   const share = on ? progressAt(p, now) : 0;
   const recording = useRecording(props.channel, p, props.records && !past, props.profile);
   const [said, setSaid] = useState("");
-  // The recording a Stop question is about; it goes when that stops recording.
+  // The recording a Stop question is about.
   const [stopping, setStopping] = useState<Recording | null>(null);
-  const stillRecording = !!stopping && recording.recordingNow(stopping.id);
-  useEffect(() => {
-    if (stopping && !stillRecording && !recording.unrecord.isPending) {
-      recording.unrecord.reset();
-      setStopping(null);
-    }
-  }, [stopping, stillRecording, recording.unrecord]);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   // Record and Don't record go once they're done: what takes their place has
-  // the focus they had, when it can be pressed.
+  // the focus they had, when it can be pressed. With nothing left to press (the
+  // program ended), the title has it.
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!busy && lost()) first.current?.focus({ preventScroll: true });
-  }, [!!mark, !!stopping, busy]);
+    if (!busy && lost()) (first.current ?? heading.current)?.focus({ preventScroll: true });
+  }, [!!mark, !!stopping, busy, past]);
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
   const record = (kind: "program" | "series") => {
     if (kind === "series") {
@@ -257,29 +252,8 @@ export function ProgramDialog(props: {
           )}
         </div>
         {recording.record.error != null && <Problem error={asError(recording.record.error)} />}
-        {recording.unrecord.error != null && !stopping && <Problem error={asError(recording.unrecord.error)} />}
-        {stopping && (
-          <AskFirst
-            title={t("rec.stopTitle", { title: stopping.title })}
-            confirm={t("rec.stopYes")}
-            busy={recording.unrecord.isPending && t("rec.stopping")}
-            error={recording.unrecord.error}
-            onConfirm={() =>
-              recording.unrecord.mutate(stopping, {
-                onSuccess: () => {
-                  setStopping(null);
-                  setSaid(t("rec.stopped", { title: stopping.title }));
-                },
-              })
-            }
-            onCancel={() => {
-              recording.unrecord.reset();
-              setStopping(null);
-            }}
-          >
-            <p>{t("rec.stopLine")}</p>
-          </AskFirst>
-        )}
+        {recording.unrecord.error != null && <Problem error={asError(recording.unrecord.error)} />}
+        {stopping && <StopQuestion recording={stopping} onClose={() => setStopping(null)} onStopped={setSaid} />}
         {props.records && !past && recording.librariesKnown && !recording.library && (
           <p className="lv-dlg-note">
             <Icon name="info" className="lv-icon" />

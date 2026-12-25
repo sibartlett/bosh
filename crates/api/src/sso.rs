@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 
 use crate::AppState;
 use crate::auth::{
-    CookieName, MeInfo, PeerAddress, device, error, session_token, set_cookie, sign_in_cookies, with_cookies,
+    CookieName, MeInfo, PeerAddress, device, error, session_token, set_cookie, sign_browser_in, with_cookies,
 };
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
@@ -499,14 +499,15 @@ pub(crate) async fn callback(
         Finished::Refused { why, return_to } => (with_outcome(&return_to, why.code()), None),
     };
     let mut cookies = Vec::new();
-    if let Some(token) = session {
-        cookies.extend(sign_in_cookies(&token, https));
-    }
     if let Some(ticket) = ticket {
         cookies.extend(crate::two_step::ticket_cookie(&ticket, https));
     }
     cookies.push(flow_cookie(keep_flow_cookie.unwrap_or_default(), https));
-    with_cookies(see_other(&location), cookies)
+    let answer = with_cookies(see_other(&location), cookies);
+    match session {
+        Some(token) => sign_browser_in(&state, &headers, &token, https, answer).await,
+        None => answer,
+    }
 }
 
 // Invitations through a provider -------------------------------------------

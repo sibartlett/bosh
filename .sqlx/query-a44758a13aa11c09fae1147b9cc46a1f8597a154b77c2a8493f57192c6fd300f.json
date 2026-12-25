@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE push_subscriptions SET session_id = n.id FROM sessions n, sessions b\n                 WHERE push_subscriptions.session_id = b.id AND b.id = ?1 AND n.token_hash = ?2\n                     AND n.account_id = b.account_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a44758a13aa11c09fae1147b9cc46a1f8597a154b77c2a8493f57192c6fd300f"
+}

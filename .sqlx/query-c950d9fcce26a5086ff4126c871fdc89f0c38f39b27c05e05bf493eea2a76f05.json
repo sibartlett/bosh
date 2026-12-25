@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO job_run_items (run_id, item, n, error)\n             SELECT ?1, unhex(value ->> 0), key, value ->> 1 FROM json_each(?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c950d9fcce26a5086ff4126c871fdc89f0c38f39b27c05e05bf493eea2a76f05"
+}

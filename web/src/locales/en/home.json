@@ -14,8 +14,11 @@
     "unsupported": "This server can't scan these libraries yet."
   },
   "allMovies": "All movies",
+  "allMoviesIn": "All movies in {{library}}",
   "allShows": "All shows",
+  "allShowsIn": "All shows in {{library}}",
   "seeAll": "See all",
+  "seeAllIn": "See all in {{library}}",
   "continue": {
     "title": "Continue Watching",
     "removed": "Removed <title/>.",
