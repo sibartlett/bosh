@@ -1435,7 +1435,9 @@
   // The collections and playlists here whose rules use a collection. (On a server other
   // people's playlists are counted too: “someone else’s playlist”.)
   const namesIt = (group, c) =>
-    group.items.some((n) => (n.items ? namesIt(n, c) : n.field === "collection" && [n.value].flat().includes(c.name)));
+    group.items.some((n) =>
+      n.items ? namesIt(n, c) : n.field === "collection" && [n.value].flat().includes(`${c.name} (${libOf(c).name})`),
+    );
   function usedBy(c) {
     const uses = (x) => x.rule && namesIt(x.rule.where, c);
     const users = [
