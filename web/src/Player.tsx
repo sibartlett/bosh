@@ -47,6 +47,7 @@ import {
 } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
+import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
 import { usePip } from "./player/pip";
@@ -1001,10 +1002,7 @@ export function PlayerPage(props: {
     gone.current = false;
     return () => void (gone.current = true);
   }, []);
-  const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
-  const seekToRef = useRef(seekTo);
-  seekToRef.current = seekTo;
-  sessionActions.current = {
+  const sessionActions: SessionActions = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
     pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
     seekbackward: () => seekBy(-10_000),
@@ -1020,44 +1018,7 @@ export function PlayerPage(props: {
       }),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
-  useEffect(() => {
-    const session = globalThis.navigator?.mediaSession;
-    if (!session) return;
-    try {
-      if (typeof MediaMetadata !== "undefined")
-        session.metadata = new MediaMetadata({
-          title: title ?? "",
-          artwork: artwork ? [{ src: new URL(artwork, globalThis.location.origin).href }] : [],
-        });
-    } catch {
-      // A browser that refuses the picture keeps what it had.
-    }
-    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "nexttrack"];
-    for (const action of actions) {
-      try {
-        session.setActionHandler(action, () => sessionActions.current[action]?.());
-      } catch {
-        // An action the browser doesn't have.
-      }
-    }
-    try {
-      session.setActionHandler("seekto", (details) => {
-        if (typeof details.seekTime === "number") seekToRef.current(details.seekTime * 1000);
-      });
-    } catch {
-      // An action the browser doesn't have.
-    }
-    return () => {
-      for (const action of [...actions, "seekto" as const]) {
-        try {
-          session.setActionHandler(action, null);
-        } catch {
-          // As above.
-        }
-      }
-      session.metadata = null;
-    };
-  }, [title, artwork, handle]);
+  useMediaSession({ title, artwork, handle, actions: sessionActions, seekTo });
 
   // ---- Leaving, and the small player ----
   // Only what plays, or is starting, carries on small: anything else closes.
@@ -1144,7 +1105,7 @@ export function PlayerPage(props: {
     switch (command.type) {
       case "pause":
         if (!handle || (blocked && !starting)) return false;
-        sessionActions.current.pause?.();
+        sessionActions.pause?.();
         return true;
       case "resume":
         if (!handle || blocked) return false;
