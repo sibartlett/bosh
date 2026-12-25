@@ -5,9 +5,10 @@
 // `previews_ready` on the event stream); the pieces that use them (the
 // chapter ticks and list, Skip intro) show where it has them. What plays
 // next is the queue's: Up next at the credits comes from a report's answer.
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import type { Entry, NextUp } from "../queue/data";
+import { upcoming, type Entry, type NextUp, type Queue } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import type { components } from "../schema";
 import { PREVIEWS_EVENT, type PreviewsNote } from "../shell/events";
@@ -206,6 +207,45 @@ export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
   let found: Chapter | null = null;
   for (const chapter of chapters) if (chapter.start_ms <= ms) found = chapter;
   return found;
+}
+
+/** Up next is kept this much before where a report's answer starts naming it (specs/playback.md#the-queue), give or take where the report was. */
+const NEXT_KEPT_MS = 1_000;
+
+/** Up next, and what to tell of each report's answer: what it says plays next, if it does, and where the report was, in ms. */
+export function useNextUp(queue: UseQueryResult<Queue>, markers: Markers, length: number) {
+  // Up next as a report's answer names it, from the credits (else 30 seconds before the end).
+  const [nextUp, setNextUp] = useState<NextUp | null>(null);
+  // A report the server answers without working out what's next (one
+  // too soon after the last) leaves it out: Up next stays, counting on and
+  // Stay remembered, while it's still near the end and still what's next.
+  const keptNext = (was: NextUp | null, at: number): NextUp | null =>
+    was &&
+    length > 0 &&
+    at >= nextFrom(markers, length) - NEXT_KEPT_MS &&
+    (queue.data || (queue.isPending && !queue.isError))
+      ? was
+      : null;
+  /**
+   * Up next as the queue read here now has it: changed since the server
+   * worked it out (Play next, a remove, another device), what's first now
+   * takes its place, counting as it did; nothing next, it goes. Passing
+   * through another entry, Stay on this one is kept.
+   */
+  const asQueued = (next: NextUp | null): NextUp | null => {
+    if (!next || !queue.data) return next;
+    const first = upcoming(queue.data);
+    if (!first) return null;
+    return first.entry.id === next.entry.id ? next : { ...next, entry: first.entry, from_source: first.fromSource };
+  };
+  useEffect(() => {
+    setNextUp((was) => {
+      const now = asQueued(was);
+      return now?.entry.id === was?.entry.id ? was : now;
+    });
+  }, [queue.data]);
+  const heardNext = (said: NextUp | null, at: number) => setNextUp((was) => asQueued(said ?? keptNext(was, at)));
+  return { nextUp, heardNext };
 }
 
 /**

@@ -34,7 +34,7 @@ import type { Failed } from "./player/failures";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, nextFrom, SkipIntro, UpNext, useMarkers, useSkipAlone, useUpNext } from "./player/markers";
+import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
@@ -67,7 +67,6 @@ import {
   queueQuery,
   upcoming,
   type Entry,
-  type NextUp,
 } from "./queue/data";
 import { QIcon } from "./queue/icons";
 import { onTv } from "./shell/tv";
@@ -95,8 +94,6 @@ const RETRIES = 2;
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
-/** Up next is kept this much before where a report's answer starts naming it (specs/playback.md#the-queue), give or take where the report was. */
-const NEXT_KEPT_MS = 1_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
 const KEPT_FOR_MS = 15_000;
 
@@ -549,36 +546,7 @@ export function PlayerPage(props: {
   useEffect(() => {
     if (session && mine?.session === session && queue.data && mine.version !== queue.data.version) void queue.refetch();
   }, [session, mine?.session, mine?.version]);
-  // Up next as a report's answer names it, from the credits (else 30 seconds before the end).
-  const [nextUp, setNextUp] = useState<NextUp | null>(null);
-  // A report the server answers without working out what's next (one
-  // too soon after the last) leaves it out: Up next stays, counting on and
-  // Stay remembered, while it's still near the end and still what's next.
-  const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was &&
-    length > 0 &&
-    at >= nextFrom(markers, length) - NEXT_KEPT_MS &&
-    (queue.data || (queue.isPending && !queue.isError))
-      ? was
-      : null;
-  /**
-   * Up next as the queue read here now has it: changed since the server
-   * worked it out (Play next, a remove, another device), what's first now
-   * takes its place, counting as it did; nothing next, it goes. Passing
-   * through another entry, Stay on this one is kept.
-   */
-  const asQueued = (next: NextUp | null): NextUp | null => {
-    if (!next || !queue.data) return next;
-    const first = upcoming(queue.data);
-    if (!first) return null;
-    return first.entry.id === next.entry.id ? next : { ...next, entry: first.entry, from_source: first.fromSource };
-  };
-  useEffect(() => {
-    setNextUp((was) => {
-      const now = asQueued(was);
-      return now?.entry.id === was?.entry.id ? was : now;
-    });
-  }, [queue.data]);
+  const { nextUp, heardNext } = useNextUp(queue, markers, length);
   // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
   const touched = useRef(false);
   const autoplay = useAutoplay();
@@ -1205,7 +1173,7 @@ export function PlayerPage(props: {
               }}
               onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
-              onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
+              onNext={(said, at) => active && (cast.heard(), heardNext(said, at))}
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
