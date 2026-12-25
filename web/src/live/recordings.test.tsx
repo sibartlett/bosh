@@ -211,7 +211,7 @@ test("Record makes a rule of one for the program, then the detail says when it r
     }),
   );
   expect(await within(dialog).findByText(new RegExp(`^Records .* at ${tonightTime}`))).toBeTruthy();
-  expect(within(dialog).getByRole("button", { name: "Recording options" })).toBeTruthy();
+  expect(await within(dialog).findByRole("button", { name: "Recording options" })).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
   await focused("Recording options");
   await userEvent.click(within(dialog).getByRole("button", { name: "Don’t record" }));
