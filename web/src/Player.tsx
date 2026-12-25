@@ -26,6 +26,7 @@ import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { joinedAt, outputAt, playsParts } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
+import { chose, firstAsk, play, type Ask } from "./player/ask";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { CastButton, CastPanel } from "./player/CastPanel";
@@ -51,8 +52,8 @@ import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
-import { askToPlay, problemOf, type Problem } from "./player/problems";
-import { refuse, withoutRefused, type Refused } from "./player/refused";
+import { problemOf, visible } from "./player/problems";
+import { refuse, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
 import { closePlayer, forgetSession, notePlaying, noteSession, openAddress, type Opened } from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
@@ -78,7 +79,6 @@ import {
   type NextUp,
 } from "./queue/data";
 import { QIcon } from "./queue/icons";
-import { deviceId, deviceProfile } from "./profile";
 import { PREVIEWS_EVENT, type PreviewsNote } from "./shell/events";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
@@ -114,45 +114,6 @@ const KEPT_FOR_MS = 15_000;
 function loweredFor(reason: string): string {
   const key = `player:ui.loweredFor.${reason}`;
   return i18n.exists(key) ? t(key as `player:ui.loweredFor.${"network" | "device"}`) : reason;
-}
-
-/** A play request: from where, replacing which session, at what quality, with which audio and subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
-interface Ask {
-  start_ms?: number;
-  replaces?: string;
-  quality?: QualityName;
-  audio?: number;
-  /** The audio is the person's pick here, kept once the server takes it. */
-  audioPicked?: boolean;
-  subtitles?: number | null;
-  copy?: string;
-  beside?: boolean;
-  /** The queue's entry it plays, autoplayed or not (specs/playback.md#the-queue). */
-  entry?: string;
-  autoplayed?: boolean;
-  /** Played from a playlist, a collection or a show: the queue carries on with it. */
-  from?: NonNullable<Opened["from"]>;
-}
-
-/** Whether the page that opened the player chose where to start: else the player asks. */
-function chose(opened: Opened | null): boolean {
-  return !!opened && (typeof opened.start_ms === "number" || opened.resume === true);
-}
-
-/** The first request: what the page chose, or the resume point. */
-function firstAsk(opened: Opened | null): Ask {
-  if (!opened) return {};
-  const ask: Ask = {};
-  if (typeof opened.start_ms === "number") ask.start_ms = opened.start_ms;
-  if (typeof opened.copy === "string") ask.copy = opened.copy;
-  if (typeof opened.audio === "number") ask.audio = opened.audio;
-  if (typeof opened.subtitles === "number" || opened.subtitles === null) ask.subtitles = opened.subtitles;
-  // Taken from the queue: the session it follows, so the queue carries on.
-  if (typeof opened.replaces === "string") ask.replaces = opened.replaces;
-  if (typeof opened.entry === "string") ask.entry = opened.entry;
-  if (opened.autoplayed === true) ask.autoplayed = true;
-  if (opened.from && typeof opened.from.id === "string") ask.from = opened.from;
-  return ask;
 }
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
@@ -323,36 +284,7 @@ export function PlayerPage(props: {
       setPart(null);
     }
     const same = asked.current?.work === work && asked.current.ask === ask ? asked.current.answer : null;
-    const answer =
-      same ??
-      askToPlay(
-        api.POST("/api/v1/play", {
-          body: {
-            work,
-            device: deviceId(),
-            profile: withoutRefused(deviceProfile(), refused.current),
-            start_ms: ask.start_ms ?? null,
-            replaces: ask.replaces ?? null,
-            keep_previous: !!ask.beside,
-            quality: ask.quality ?? null,
-            copy: ask.copy ?? null,
-            audio: ask.audio ?? null,
-            ...(ask.entry ? { entry: ask.entry } : {}),
-            ...(ask.autoplayed ? { autoplayed: true } : {}),
-            ...(ask.from
-              ? {
-                  from: {
-                    kind: ask.from.kind,
-                    id: ask.from.id,
-                    ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
-                  },
-                }
-              : {}),
-            // Left out, the subtitles chosen before; null, none.
-            ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
-          },
-        }),
-      );
+    const answer = same ?? play(work, ask, refused.current);
     asked.current = { work, ask, answer };
     answer.then(
       (decided) => {
@@ -1908,13 +1840,4 @@ export function PlayerPage(props: {
       </p>
     </section>
   );
-}
-
-/**
- * A play request the server answered as for nothing there: Nothing here,
- * unless the work is there to see, when it was the copy asked for that's
- * gone, said in the server's words.
- */
-function visible(problem: Problem, workShown: boolean, error: Error): Problem {
-  return problem.kind === "nothing-here" && workShown ? { kind: "other", message: error.message } : problem;
 }
