@@ -1210,6 +1210,11 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
   is "S1 E1–2" wherever it's written: Play, Continue Watching, the player,
   search, the queue, Downloads, Activity ("Specials 1–2" for specials).
+  Numbers that don't follow on are each named, as in a file of three whose
+  second is a row of its own: the row is "1, 3", its code "S1 E1, E3", its
+  meta line "3 episodes, one file" where there are three in the row.
+  Search names an episode as its row does, with every title ("S1 E1–2 ·
+  Pilot / Second Shift"), so the one typed is there.
   With chapters, they're two rows as usual.
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by

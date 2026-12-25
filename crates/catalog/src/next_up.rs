@@ -332,13 +332,39 @@ impl Catalog {
                       (w.date IS NULL OR w.date <= ?4) AS "aired!: bool",
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
-                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of
+                      (SELECT CASE WHEN ?5 IS NULL THEN m.work_id ELSE (
+                            SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+                            WHERE (y.id = f.part_of OR y.part_of = f.part_of)
+                              AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                            ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+                            LIMIT 1) END
+                        FROM copies f JOIN copies m ON m.id = f.part_of
                         WHERE f.work_id = w.id AND f.part_of IS NOT NULL
                           AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
                                AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
                                FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
                                WHERE p.copy_id = f.id)
-                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id
+                               AND (o.part_of IS NULL OR (?5 IS NOT NULL AND o.work_id = (
+                                     SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+                                     WHERE (y.id = o.part_of OR y.part_of = o.part_of)
+                                       AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                                     ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+                                     LIMIT 1)))
                                AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
                                     AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
                                     FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
@@ -483,7 +509,8 @@ impl Catalog {
         // (none for a copy without files).
         let mut held: HashMap<Uuid, Vec<_>> = HashMap::new();
         for r in sqlx::query!(
-            r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first?: Uuid", l.library_id AS "library?: Uuid"
+            r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first?: Uuid", m.id AS "file?: Uuid",
+                      l.library_id AS "library?: Uuid"
                FROM works w JOIN visible_copies f ON f.work_id = w.id LEFT JOIN copies m ON m.id = f.part_of
                LEFT JOIN copy_parts p ON p.copy_id = f.id LEFT JOIN files pf ON pf.id = p.file_id
                LEFT JOIN locations l ON l.id = pf.location_id
@@ -496,17 +523,38 @@ impl Catalog {
         .fetch_all(&mut *read)
         .await?
         {
-            held.entry(r.work).or_default().push((r.first, r.library));
+            held.entry(r.work).or_default().push((r.first.zip(r.file), r.library));
+        }
+        // The others in each of those files, in order.
+        let mut others: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        let mut by_place: Vec<_> = rows.iter().map(|r| (r.season, r.number, r.id)).collect();
+        by_place.sort_unstable();
+        for (_, _, episode) in by_place {
+            for (_, file) in held.get(&episode).into_iter().flatten().filter_map(|(of, _)| *of) {
+                let others = others.entry(file).or_default();
+                if others.last() != Some(&episode) {
+                    others.push(episode);
+                }
+            }
         }
         // As `show_episodes` reads it ([`FOLLOWS_SQL`](crate::FOLLOWS_SQL)):
-        // by the files in the libraries the profile sees.
-        let follows = |access: &Access, episode: Uuid| {
+        // by the files in the libraries the profile sees, each the row of the
+        // first in it that the profile is allowed.
+        let follows = |access: &Access, allowed: &HashSet<Uuid>, episode: Uuid| {
             let seen = |library: Option<Uuid>| {
                 access.libraries().is_none() || library.is_some_and(|library| access.sees_library(library))
             };
-            let mut files = held.get(&episode)?.iter().filter(|(_, library)| seen(*library)).map(|(first, _)| *first);
-            // A file of its own comes first, having none it's part of.
-            files.next().flatten()
+            let mut row = None;
+            for (of, _) in held.get(&episode)?.iter().filter(|(_, library)| seen(*library)) {
+                let (first, file) = (*of)?;
+                let first = std::iter::once(&first).chain(others.get(&file).into_iter().flatten());
+                let first = first.copied().find(|id| allowed.contains(id))?;
+                if first == episode {
+                    return None;
+                }
+                row = row.or(Some(first));
+            }
+            row
         };
         // Labels: the show's, and its seasons' and episodes' own.
         let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
@@ -553,7 +601,7 @@ impl Catalog {
         let show_labels = labels.get(&show).unwrap_or(&none);
         let mut out = Vec::with_capacity(profiles.len());
         for (profile, access) in profiles {
-            let mut episodes: Vec<ShowEpisode> = rows
+            let allowed: HashSet<Uuid> = rows
                 .iter()
                 .filter(|r| {
                     let own = [labels.get(&r.id), labels.get(&r.season_id)].into_iter().flatten().flatten().cloned();
@@ -564,6 +612,11 @@ impl Catalog {
                         own_labels: own.collect(),
                     })
                 })
+                .map(|r| r.id)
+                .collect();
+            let mut episodes: Vec<ShowEpisode> = rows
+                .iter()
+                .filter(|r| allowed.contains(&r.id))
                 .map(|r| {
                     let (watched, times_watched, last_watched) =
                         states.get(&(*profile, r.id)).copied().unwrap_or((false, 0, None));
@@ -576,7 +629,7 @@ impl Catalog {
                         runtime: r.runtime,
                         aired: r.aired,
                         here: libraries.get(&r.id).is_some_and(|l| l.iter().any(|l| access.sees_library(*l))),
-                        follows: follows(access, r.id),
+                        follows: follows(access, &allowed, r.id),
                         watched,
                         times_watched,
                         last_watched,

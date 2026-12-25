@@ -4,9 +4,12 @@
 //! The first episode's copy holds the file, and each other's names it in
 //! `copies.part_of`. One of those others is in its first's row, unless it
 //! has a file of its own too. Which it is goes by the copies the profile
-//! sees: those in its libraries whose files aren't gone. So a season's
-//! list, Next up, a query of works, a rule and the watch counts have the same
-//! episodes for one profile, whichever library is browsed.
+//! sees: those in its libraries whose files aren't gone. And by the
+//! episodes it sees: where its limits hide the file's first, the next they
+//! allow is the first of the file for that profile, on its own in every
+//! list, with the rest in its row. So a season's list, Next up, a query of
+//! works, a rule and the watch counts have the same episodes for one
+//! profile, whichever library is browsed.
 //!
 //! Whether a file is gone is read from the copy's own parts, by the rule of
 //! the `hidden_copies` view. The view lists every gone file first, which is
@@ -25,35 +28,77 @@ use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError};
 
-/// Whether the episode `w` has a file of its own, for access whose libraries
-/// are the parameter `?L`. Only for an episode with a copy in one of those
-/// libraries (its `library_works` row), which the query checks: with no copy
-/// in another's file, that one is its own, so only a double file's copies
-/// are looked at one by one.
-pub const OWN_FILE_SQL: &str = "(SELECT MIN(c.part_of IS NULL) OR EXISTS (
-    SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+/// Whether the episode `w` has a file of its own, or is the first in one that
+/// its limits let through, for access whose libraries are the parameter `?L`
+/// and rules `?R`. Only for an episode those rules allow with a copy in one of
+/// those libraries (its `library_works` row), which the query checks: with no
+/// copy in another's file, that one is its own, so only a double file's copies
+/// are looked at one by one, and its other episodes only for limits. They're
+/// in the order a scan has them ([`crate::Catalog::add_copy`]'s).
+pub const OWN_FILE_SQL: &str = r#"(SELECT MIN(c.part_of IS NULL) OR EXISTS (
+    SELECT 1 FROM copies o WHERE o.work_id = w.id
+      AND (o.part_of IS NULL OR (?R IS NOT NULL AND o.work_id = (
+          SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+          WHERE (y.id = o.part_of OR y.part_of = o.part_of)
+            AND (?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+          ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+          LIMIT 1)))
       AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
            AND (?L IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?L))))
            FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
            WHERE p.copy_id = o.id))
-  FROM copies c WHERE c.work_id = w.id)";
+  FROM copies c WHERE c.work_id = w.id)"#;
 
-/// The episode whose file `w` is in, when it has none of its own, for access
-/// whose libraries are the parameter `?L`; NULL otherwise. Of several, the
-/// first to arrive. An episode with no copy in another's file is passed over
-/// by the index alone.
-pub const FOLLOWS_SQL: &str = "(SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of
+/// The episode whose row `w` is in, when it has no file of its own
+/// ([`OWN_FILE_SQL`]): the first its file has that the rules `?R` allow, for
+/// access whose libraries are the parameter `?L`; NULL otherwise. Of several
+/// files, the first to arrive. An episode with no copy in another's file is
+/// passed over by the index alone.
+pub const FOLLOWS_SQL: &str = r#"(SELECT CASE WHEN ?R IS NULL THEN m.work_id ELSE (
+      SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+      WHERE (y.id = f.part_of OR y.part_of = f.part_of)
+        AND (?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+      ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+      LIMIT 1) END
+  FROM copies f JOIN copies m ON m.id = f.part_of
   WHERE f.work_id = w.id AND f.part_of IS NOT NULL
     AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
          AND (?L IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?L))))
          FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
          WHERE p.copy_id = f.id)
-    AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
+    AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id
+         AND (o.part_of IS NULL OR (?R IS NOT NULL AND o.work_id = (
+               SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+               WHERE (y.id = o.part_of OR y.part_of = o.part_of)
+                 AND (?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+               LIMIT 1)))
          AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
               AND (?L IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?L))))
               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
               WHERE p.copy_id = o.id))
-  ORDER BY m.added, m.id LIMIT 1)";
+  ORDER BY m.added, m.id LIMIT 1)"#;
 
 impl Catalog {
     /// The works that play with each of `works` whichever of its copies
@@ -125,7 +170,7 @@ mod tests {
     fn every_query_goes_by_the_copies_a_profile_sees() {
         let mut found = [0, 0];
         let sources: Vec<_> = sources().into_iter().filter(|(name, _)| name != "double_files.rs").collect();
-        let pieces = [(OWN_FILE_SQL, "(SELECT MIN(c.part_of IS NULL)"), (FOLLOWS_SQL, "(SELECT m.work_id FROM")];
+        let pieces = [(OWN_FILE_SQL, "(SELECT MIN(c.part_of IS NULL)"), (FOLLOWS_SQL, "(SELECT CASE WHEN ?")];
         for (name, source) in &sources {
             let source = squashed(source);
             for ((piece, start), found) in pieces.iter().zip(&mut found) {
@@ -149,8 +194,8 @@ mod tests {
             );
         }
         // The watch states' text and its six queries, two lists of works,
-        // the filters, a season's watch state, a rule's library and a file's
-        // last number; and an episode's three lists.
-        assert_eq!(found, [13, 3]);
+        // the filters, a season's watch state, a rule's library and a row's
+        // others; and an episode's three lists and a search.
+        assert_eq!(found, [13, 4]);
     }
 }

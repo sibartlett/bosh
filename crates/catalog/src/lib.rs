@@ -107,7 +107,7 @@ pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use library_covers::LIBRARY_COVER_WORKS;
 pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};
-pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};
+pub use listing::{EpisodeRow, EpisodesOf, MarkedBy, ShowCounts};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use markers::{CHAPTERS_AT_MOST, Chapter, Marker, MarkerKind, Timeline, kind_named};
 pub use matched::{
@@ -170,7 +170,7 @@ pub use scanned::{
     ScanTarget, WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
-pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
+pub use show_pages::{AlsoInRow, EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{
     EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,
 };

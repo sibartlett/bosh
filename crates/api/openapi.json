@@ -30912,6 +30912,14 @@
           "title"
         ],
         "properties": {
+          "also_episodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file."
+          },
           "episode": {
             "type": [
               "integer",
@@ -30926,14 +30934,6 @@
           "kind": {
             "type": "string",
             "description": "`movie`, `episode`, `video`, …"
-          },
-          "last_episode": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file."
           },
           "library": {
             "type": [
@@ -37629,6 +37629,14 @@
               }
             ]
           },
+          "also_episodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "duration_ms": {
             "type": [
               "integer",
@@ -37654,14 +37662,6 @@
           },
           "kind": {
             "$ref": "#/components/schemas/EntryKindName"
-          },
-          "last_episode": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "season": {
             "type": [
@@ -37775,6 +37775,14 @@
           "next"
         ],
         "properties": {
+          "also_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "duration_ms": {
             "type": [
               "integer",
@@ -37782,14 +37790,6 @@
             ],
             "format": "int64",
             "description": "How long it runs: its copy's duration, else the provider's\nruntime."
-          },
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "next": {
             "type": "boolean",
@@ -37971,17 +37971,17 @@
           "title"
         ],
         "properties": {
+          "also_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
-          },
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [
@@ -43194,17 +43194,17 @@
           "title"
         ],
         "properties": {
+          "also_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
-          },
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [
@@ -45699,13 +45699,13 @@
         "type": "object",
         "description": "An episode's season and number in its show's own order, which its show's\npage goes by: not always those it aired as.",
         "properties": {
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          "also_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [
@@ -52319,6 +52319,14 @@
           "why"
         ],
         "properties": {
+          "also_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The numbers of the others in its row, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "duration_ms": {
             "type": [
               "integer",
@@ -52331,14 +52339,6 @@
             "type": "string",
             "format": "uuid",
             "description": "The episode: what the play request names, with `from` the show."
-          },
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [
@@ -53993,6 +53993,13 @@
           "listable"
         ],
         "properties": {
+          "also_titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The titles of the others in an episode's row, for two episodes in one\nfile: found by one of those, it's this that's listed."
+          },
           "available": {
             "type": "boolean",
             "description": "Whether a copy of it plays now."

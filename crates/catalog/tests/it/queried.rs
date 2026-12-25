@@ -367,3 +367,22 @@ async fn a_searchs_nearest_names_come_first() {
     assert_eq!(f.titles(&all, blank).await.len(), titles.len() + 5);
     assert_eq!(f.titles(&all, nearest("&")).await, Vec::<String>::new());
 }
+
+/// Seasons sorted by when they were watched read each season's episodes by
+/// their parent. A database that has gathered no statistics yet, as this
+/// one, took the index on the kind instead: every episode there is, once
+/// for each season, 40 seconds on a large one.
+#[tokio::test]
+async fn a_seasons_episodes_are_read_by_their_season_without_statistics() {
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/queried.rs")).unwrap();
+    let query = source.split(r##"r#""##).filter_map(|text| text.split(r##""#"##).next());
+    let query = query.into_iter().find(|text| text.contains("season_watch AS MATERIALIZED")).unwrap().to_owned();
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
+    let plan: Vec<(i64, i64, i64, String)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}"))).fetch_all(db.read()).await.unwrap();
+    let within = plan.iter().find(|step| step.3 == "MATERIALIZE season_watch").unwrap().0;
+    let steps: Vec<&str> = plan.iter().filter(|step| step.1 == within).map(|step| step.3.as_str()).collect();
+    let episodes = steps.iter().find(|step| step.starts_with("SEARCH w ")).unwrap();
+    assert!(episodes.contains("(parent_id=?"), "{steps:#?}");
+}

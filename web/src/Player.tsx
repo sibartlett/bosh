@@ -171,7 +171,7 @@ export function PlayerPage(props: {
   const episodeLine =
     place && info.data
       ? place.season != null
-        ? `${episodeCode(place.season, place.number, place.last_number)} · ${info.data.title}`
+        ? `${episodeCode(place.season, place.number, place.also_numbers)} · ${info.data.title}`
         : info.data.title
       : null;
   // The window's title, while the player covers it: what plays, as its heading has it.

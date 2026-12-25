@@ -473,7 +473,7 @@ async fn continue_watching_resumes_an_episode_and_takes_its_show_off() {
     s.played(KID.profile, s1e1, 200_000).await;
     let cards = s.continuing("kid").await;
     assert_eq!(cards[0]["id"], s1e1.to_string(), "{cards:?}");
-    assert_eq!(cards[0]["episode"]["last_number"], 2);
+    assert_eq!(cards[0]["episode"]["also_numbers"], serde_json::json!([2]));
 }
 
 #[tokio::test]

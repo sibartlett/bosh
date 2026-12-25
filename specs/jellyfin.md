@@ -413,7 +413,7 @@ server's configuration is `404`.
 | Video group, video | `Folder`, `Video` |
 | Extra | `LocalTrailers` (trailers), `SpecialFeatures` (the rest), each with its own watch state |
 | A work's copies | Its `MediaSources`, named by edition and, for copies on another server, the server ("4K · Alice's server"), best first by the server's choice |
-| A copy's streams | Its `MediaStreams`; a video's `BitDepth` is the one the server decides by: the probe's, or 10 for HDR or `Main 10` HEVC the probe gave none for ([playback.md](playback.md#how-a-copy-plays)). `IsHearingImpaired` is the track's mark or its title's `SDH`. Jellyfin's streams have no audio-description or commentary flag, so a track marked as one whose title doesn't say so has "Audio Description" or "Commentary" in its `DisplayTitle`; nor an original-language one |
+| A copy's streams | Its `MediaStreams`; a video's `BitDepth` is the one the server decides by: the probe's, or 10 for HDR or `Main 10` HEVC the probe gave none for ([playback.md](playback.md#how-a-copy-plays)). `IsHearingImpaired` is the track's mark or its title's `SDH`. Jellyfin's streams have no audio-description or commentary flag, so a track marked as one whose title doesn't say so has "Audio Description" or "Commentary" in its `DisplayTitle`; nor an original-language one. A video's `DisplayTitle` names its size by its width too, as its qualities do ([playback.md](playback.md#quality)): 1920×800 is "1080p", 3840×1600 "4K" |
 | Collection | `BoxSet`, in the Collections view |
 | Box set | `BoxSet`, in the Box sets view ([Box sets](#box-sets)) |
 | Playlist | `Playlist`, each entry with its own `PlaylistItemId` |
@@ -473,7 +473,10 @@ same limits as the server's own API: an episode is seen where its show is.
   sent: the catalog has no such data yet.
 - **A file of two episodes** is one item, the first's, with
   `IndexNumberEnd`. The second is an item of its own when the profile also
-  sees a separate file of it ([catalog.md](catalog.md#copies)).
+  sees a separate file of it, or its limits hide the first
+  ([catalog.md](catalog.md#copies)). Apps read `IndexNumberEnd` as every
+  episode up to that one, so it stops at a gap: a file of three whose
+  second is an item of its own has none.
 - **Fields**: `SeriesId`, `SeriesName`, `SeasonId`, `SeasonName`,
   `ParentIndexNumber`, `IndexNumber`, `ChildCount` (a show's seasons
   here, a season's episodes here), `PremiereDate`, `RunTimeTicks`,
@@ -505,7 +508,12 @@ same limits as the server's own API: an episode is seen where its show is.
   Continue Listening and Continue Reading.
 - **`/Items/Latest`**: with `GroupItems` (the default), a show with more
   than one new episode is listed as the show, its `ChildCount` the new
-  episodes; one with one, as the episode.
+  episodes; one with one, as the episode. For `Series` alone, the shows
+  themselves, grouped or not, as in Jellyfin: each once, the one whose
+  newest episode arrived last first, without a `ChildCount` of new
+  episodes. With `IsPlayed`, only those played or not (a show, every
+  episode of it here), looked for in the whole library, so an app that
+  asks for what's unwatched gets as many as it asked for.
 - **Playing** an episode is as a movie: `PlaybackInfo`, the stream, the
   reports. Marking a show or season played or unplayed marks it as the
   web's show and season marks do (`catalog::episodes_to_mark`): its

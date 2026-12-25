@@ -269,9 +269,13 @@ Parts cover the cases one file per copy doesn't:
   double file goes by the copies the profile sees (in its libraries,
   their files not gone), everywhere it's listed: the second episode is
   in the first's row, or an item of its own when the profile also sees a
-  separate file of it. So a season's list, a library, a collection, the
+  separate file of it. It goes by the episodes the profile sees too:
+  where its labels or age limit hide the first, the next in the file they
+  allow stands in its place, in a row of its own with the rest in it. A
+  row's numbers are those in it: a file of three whose second has a
+  separate file is "E1, E3". So a season's list, a library, a collection, the
   Jellyfin-compatible API's searches, a smart rule, Next up, a show's
-  play queue and its watch counts have the same episodes for one
+  play queue, search and its watch counts have the same episodes for one
   profile, whichever library is browsed (`catalog::OWN_FILE_SQL`,
   `catalog::FOLLOWS_SQL`). One with a separate file is listed, but
   [passed over](playback.md#the-queue) right after the double file plays.
@@ -383,7 +387,7 @@ and those it has watched; a season's episodes are each here (a copy in
 a library the profile sees), missing (aired, or without a date, with
 none) or to air (after today), and a double episode's second is listed
 in its first's row when the only copies of it the profile sees are that
-file's. A season or
+file's and it sees the first ([Copies](#copies)). A season or
 an episode the profile may not see (a label on it, its season or its
 show) is left out of all of it: the show's seasons and their counts,
 its episodes, and, for a limited profile, a show's count of episodes
@@ -843,7 +847,10 @@ Kept per profile, on works, never on copies or files:
   refused once the mark has changed since (another mark, a play that
   finished it), even back to what it was, so it never takes back what
   happened after: the profile's state on the work counts its mark's
-  changes, and Undo carries the count. A date Undo puts back that's
+  changes, and Undo carries the count. A file gone since
+  doesn't refuse it, for the day its record is
+  [kept](#when-works-go), to a profile that saw it; a title the profile
+  can't see is refused, gone or not. A date Undo puts back that's
   ahead of the clock (a clock put back since the mark, by up to 24
   hours; further is refused) is put back as now, so a play meanwhile is
   a rewatch, never a place held by a date still to come; the places it
@@ -882,7 +889,8 @@ times watched and last watched, and the Jellyfin-compatible API's
   watched by them).
 - **Watched**: every episode of the run with a file of its own, among
   those the person sees, watched (a double episode's second is in its
-  first's file), and at least one.
+  first's file, or stands for the file where the first is hidden from
+  them), and at least one.
   **Started**: not watched, and one of those watched, or a place kept in
   an episode of the run. **Not started**: neither.
 - **Times watched**: the run's files' times watched, added up. **Last
@@ -1683,8 +1691,8 @@ From Pley's rules:
   and any the person may no longer see, or that's gone, left out. One
   mark covers at most 12,000 episodes.
 - Built: the rules above (`catalog::next_up`), Continue Watching on Home
-  with episode cards (the show's name, the season and number, the last
-  number of a double episode, "Next episode" or the time left, the
+  with episode cards (the show's name, the season and number, the
+  numbers of the others in a double episode's row, "Next episode" or the time left, the
   still, and the show's pictures), a show's page with what its Play
   plays and its counts, a season's with how many are left to watch, and
   `PUT /shows/{id}/watched` and `PUT /shows/{id}/seasons/{number}/watched`
@@ -1929,6 +1937,9 @@ From Pley's search, which finds what people mean through slips.
   words as typed only, through FTS5. At the [target library
   size](overview.md#quality-targets), it stays within the memory target, and
   a search answers in under 100 ms.
+- **An episode found in a double file** is its row ([Copies](#copies)):
+  once, as the first's, with every title in it, whichever of them the
+  query's words are in.
 - **Results** come grouped by kind (titles, then Live TV, then people,
   collections and box sets),
   each kind up to a limit (40 by default, 200 at most), with access and

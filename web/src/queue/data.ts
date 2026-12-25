@@ -69,9 +69,9 @@ export const change = {
 };
 
 /** "S5 E4" ("S1 E1–2" for two in one file), where the entry has its numbers. */
-export function episodeCode(entry: Pick<Entry, "season" | "episode" | "last_episode">): string | null {
+export function episodeCode(entry: Pick<Entry, "season" | "episode" | "also_episodes">): string | null {
   return entry.season != null && entry.episode != null
-    ? placeCode(entry.season, entry.episode, entry.last_episode)
+    ? placeCode(entry.season, entry.episode, entry.also_episodes)
     : null;
 }
 

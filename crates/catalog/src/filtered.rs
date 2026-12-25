@@ -110,7 +110,20 @@ watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?8) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-               SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+               SELECT 1 FROM copies o WHERE o.work_id = w.id
+                 AND (o.part_of IS NULL OR (?3 IS NOT NULL AND o.work_id = (
+                     SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
+                     WHERE (y.id = o.part_of OR y.part_of = o.part_of)
+                       AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                     ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
+                     LIMIT 1)))
                  AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
                       AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                       FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id

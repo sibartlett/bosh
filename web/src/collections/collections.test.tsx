@@ -1024,7 +1024,7 @@ test("a playlist's row for a file with two episodes names both", async () => {
       status: 200,
       body: {
         items: [
-          { id: "e1", work: { ...card("w1", "Pilot"), kind: "episode", episode: { ...episode, last_number: 2 } } },
+          { id: "e1", work: { ...card("w1", "Pilot"), kind: "episode", episode: { ...episode, also_numbers: [2] } } },
           { id: "e2", work: { ...card("w2", "The Tide"), kind: "episode", episode: { ...episode, number: 3 } } },
         ],
       },

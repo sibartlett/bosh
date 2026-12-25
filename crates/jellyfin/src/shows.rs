@@ -42,9 +42,9 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/shows/{id}/episodes", get(episodes))
 }
 
-/// An episode as listed: its row, and the last number of the other
-/// episodes its file holds (`S01E01-E02`), and their titles, which find it
-/// too.
+/// An episode as listed: its row, the last number of the other episodes
+/// its file holds (`S01E01-E02`; see [`run_end`]), and their titles, which
+/// find it too.
 #[derive(Debug, Clone)]
 pub(crate) struct Episode {
     pub(crate) row: EpisodeRow,
@@ -92,26 +92,34 @@ pub(crate) async fn tree(jellyfin: &Jellyfin, caller: &Caller, show: Uuid) -> Jf
         return Ok(None);
     };
     let seasons = catalog.show_seasons(access, caller.token.profile, show).await?;
-    let episodes = fold(catalog.episodes(access, EpisodesOf::Show(show), false, None).await?);
+    let episodes = fold(catalog.episodes(access, EpisodesOf::Show(show), false, None, None).await?);
     let ids: Vec<Uuid> = episodes.iter().map(|e| e.row.id).collect();
     let data = catalog.people_data(caller.token.profile, &ids).await?;
     Ok(Some(Tree { show: summary, seasons, episodes, data }))
 }
 
+/// An item's `IndexNumberEnd`: the last episode that follows on from its
+/// `first` without a gap, of the `others` its file holds. Apps read it as
+/// every episode up to that one, so an episode past a gap (one listed by
+/// itself, or one the profile can't see) is left out of it: "E1", not
+/// "E1-E3", of a file whose second is listed by itself.
+pub(crate) fn run_end(first: i64, others: impl IntoIterator<Item = i64>) -> Option<i64> {
+    let others: HashSet<i64> = others.into_iter().collect();
+    let end = (first..).find(|n| !others.contains(&(n + 1)))?;
+    (end > first).then_some(end)
+}
+
 /// Double episodes as one: a second in its first's file joins the
-/// first's item as its `IndexNumberEnd`.
+/// first's item as its `IndexNumberEnd` ([`run_end`]).
 pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
     let ids: HashSet<Uuid> = rows.iter().map(|r| r.id).collect();
-    let mut ends: HashMap<Uuid, i64> = HashMap::new();
+    let mut numbers: HashMap<Uuid, Vec<i64>> = HashMap::new();
     let mut others: HashMap<Uuid, Vec<String>> = HashMap::new();
     let mut kept = Vec::with_capacity(rows.len());
     for row in rows {
         match row.follows.filter(|first| ids.contains(first) && *first != row.id) {
             Some(first) => {
-                if let Some(number) = row.number {
-                    let end = ends.entry(first).or_insert(number);
-                    *end = (*end).max(number);
-                }
+                numbers.entry(first).or_default().extend(row.number);
                 others.entry(first).or_default().push(row.title);
             }
             None => kept.push(row),
@@ -119,7 +127,7 @@ pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
     }
     kept.into_iter()
         .map(|row| Episode {
-            end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)),
+            end: numbers.get(&row.id).and_then(|others| run_end(row.number?, others.iter().copied())),
             others: others.remove(&row.id).unwrap_or_default(),
             row,
         })
@@ -456,7 +464,7 @@ async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     // Their rows in one query, not each show's whole tree.
     let rows = match coming.is_empty() {
         true => Vec::new(),
-        false => catalog.episodes(access, EpisodesOf::Ids(&coming), false, None).await?,
+        false => catalog.episodes(access, EpisodesOf::Ids(&coming), false, None, None).await?,
     };
     let mut rows: HashMap<Uuid, Episode> = fold(rows).into_iter().map(|e| (e.row.id, e)).collect();
     let listed = coming.iter().filter_map(|id| rows.remove(id)).map(|e| episode_listed(&e)).collect();
@@ -582,6 +590,25 @@ mod tests {
 
     fn next(episodes: &[ShowEpisode], first: bool) -> Option<u128> {
         next_of(episodes, first).map(|(_, id)| id.as_u128())
+    }
+
+    #[test]
+    fn an_items_end_stops_at_a_gap() {
+        for (others, end) in [
+            (vec![2], Some(2)),
+            (vec![3, 2], Some(3)),
+            // The second listed by itself, or hidden from the profile.
+            (vec![3], None),
+            (vec![2, 4], Some(2)),
+            // Of the season after.
+            (vec![1], None),
+            (vec![], None),
+        ] {
+            assert_eq!(run_end(1, others.clone()), end, "{others:?}");
+        }
+        let folded = fold(vec![row(1, 1, 1, None), row(2, 1, 2, None), row(3, 1, 3, Some(1))]);
+        let ends: Vec<_> = folded.iter().map(|e| (e.row.number, e.end)).collect();
+        assert_eq!(ends, [(Some(1), None), (Some(2), None)], "the second is itself, not the first's too");
     }
 
     #[test]

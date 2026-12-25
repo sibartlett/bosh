@@ -201,7 +201,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
                 episode: 1,
                 show: { id: "s", name: "Slow Horses" },
                 // The show's own order isn't the one it aired in.
-                place: { season: 2, number: 6, last_number: 7 },
+                place: { season: 2, number: 6, also_numbers: [7] },
               },
               library: { id: "ls", name: "Shows" },
               method: "direct",
@@ -242,7 +242,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
                 season: 1,
                 episode: 1,
                 show: { id: "s7", name: "Harbor Lights" },
-                place: { season: 1, number: 1, last_number: 2 },
+                place: { season: 1, number: 1, also_numbers: [2] },
               },
             }),
           ],

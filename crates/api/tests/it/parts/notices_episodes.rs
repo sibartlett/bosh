@@ -17,7 +17,7 @@ fn only_one_run_of_episodes_is_spelled_out() {
             show_title: String::new(),
             season,
             number,
-            last_number: None,
+            also: Vec::new(),
         };
         run("en", &ids, &ids.iter().copied().zip(at.iter().map(place)).collect())
     };

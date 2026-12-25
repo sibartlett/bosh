@@ -67,6 +67,10 @@ pub(crate) struct TitleFound {
     #[serde(skip_serializing_if = "Option::is_none")]
     show: Option<EpisodeShow>,
     title: String,
+    /// The titles of the others in an episode's row, for two episodes in one
+    /// file: found by one of those, it's this that's listed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_titles: Vec<String>,
     /// Its title in its own language, once matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     original_title: Option<String>,
@@ -93,10 +97,10 @@ pub(crate) struct EpisodeShow {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
-    /// The last episode its file holds, for two episodes in one file
+    /// The numbers of the others in its row, for two episodes in one file
     /// ("S1 E1–2").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_number: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_numbers: Vec<i64>,
 }
 
 impl From<catalog::EpisodePlace> for EpisodeShow {
@@ -106,7 +110,7 @@ impl From<catalog::EpisodePlace> for EpisodeShow {
             title: place.show_title,
             season: place.season,
             number: place.number,
-            last_number: place.last_number,
+            also_numbers: place.also.iter().map(|also| also.number).collect(),
         }
     }
 }
@@ -175,18 +179,22 @@ pub(crate) async fn search(
     };
     let titles = found
         .into_iter()
-        .map(|w| TitleFound {
-            // An episode's picture is its still.
-            poster: posters.remove(&w.id).or_else(|| stills.remove(&w.id)).map(|p| PictureInfo::new(w.id, p)),
-            show: places.remove(&w.id).map(EpisodeShow::from),
-            id: w.id,
-            kind: w.kind,
-            title: w.title,
-            original_title: w.original_title,
-            year: w.year,
-            available: w.available,
-            watched: w.watched,
-            listable: listable.contains(&w.id),
+        .map(|w| {
+            let place = places.remove(&w.id);
+            TitleFound {
+                // An episode's picture is its still.
+                poster: posters.remove(&w.id).or_else(|| stills.remove(&w.id)).map(|p| PictureInfo::new(w.id, p)),
+                also_titles: place.iter().flat_map(|p| &p.also).map(|also| also.title.clone()).collect(),
+                show: place.map(EpisodeShow::from),
+                id: w.id,
+                kind: w.kind,
+                title: w.title,
+                original_title: w.original_title,
+                year: w.year,
+                available: w.available,
+                watched: w.watched,
+                listable: listable.contains(&w.id),
+            }
         })
         .collect();
     let people = match state.catalog.find_people(&effective.access, &query.q, limit).await {

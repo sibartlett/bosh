@@ -25,9 +25,9 @@ import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkReq
 import {
   airDate,
   airs,
+  alsoOf,
   episodeCode,
   episodePath,
-  lastOf,
   rowLength,
   rowNumber,
   rowTitle,
@@ -314,8 +314,8 @@ function EpisodeRow(props: {
   const [marking, setMarking] = useState(false);
   const kind = stateOf(episode);
   const missing = episode.state === "missing";
-  const last = lastOf(episode);
-  const code = episodeCode(season, episode.number, last);
+  const also = alsoOf(episode);
+  const code = episodeCode(season, episode.number, also);
   const title = rowTitle(episode);
   // Watched or not: one seen before can be part way through again.
   const resume = kind === "upcoming" || missing ? null : episode.resume;
@@ -326,7 +326,7 @@ function EpisodeRow(props: {
   const meta = [
     kind === "upcoming" || missing || !length ? null : rowLength(length),
     episode.date ? airDate(episode.date) : null,
-    last != null ? t("row.twoInOne") : null,
+    also.length > 1 ? t("row.severalInOne", { count: also.length + 1 }) : also.length ? t("row.twoInOne") : null,
     missing ? t("row.notInLibrary") : null,
     kind === "watched" ? t("row.watched") : null,
     kind === "upcoming" && episode.date ? airs(episode.date) : left,
