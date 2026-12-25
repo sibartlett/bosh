@@ -82,7 +82,7 @@ impl Playback {
     /// Marks `profile`'s live session `id` as ending to make room for the
     /// next of its device's, as a cast ends for the try sent to its device
     /// when the server has no room for both: once ended, a session naming
-    /// it in [`PlayRequest::carries`] still carries its play on.
+    /// it in [`super::PlayRequest::carries`] still carries its play on.
     pub fn gives_way(&self, profile: Uuid, id: Uuid) {
         let mut state = self.state();
         if let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile && s.ended.is_none()) {

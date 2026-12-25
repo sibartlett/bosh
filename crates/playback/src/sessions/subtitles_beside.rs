@@ -35,7 +35,7 @@ impl Playback {
     }
 
     /// The same for one of the copy's text tracks the session sends beside
-    /// its stream when asked ([`Played::beside`]), by stream index, shown
+    /// its stream when asked ([`super::Played::beside`]), by stream index, shown
     /// or not; `None` for the one shown.
     pub async fn track_subtitles_on(
         &self,

@@ -153,7 +153,7 @@ pub struct Played {
     /// The copy's subtitle tracks, for a menu.
     pub subtitle_tracks: Vec<SubtitleTrack>,
     /// The copy's text tracks the session sends beside its stream as
-    /// WebVTT when asked ([`Playback::track_subtitles_on`]), shown or not,
+    /// WebVTT when asked ([`super::Playback::track_subtitles_on`]), shown or not,
     /// by stream index.
     pub beside: Vec<i64>,
     /// What the stream sends, of several parts joined the one it starts
@@ -163,7 +163,7 @@ pub struct Played {
     /// left earlier: said once ("Your queue from earlier is still here").
     pub queue_kept: Option<usize>,
     /// The copy's seek previews, once made; served at the stream's key as
-    /// [`preview_sheet`]s.
+    /// [`super::preview_sheet`]s.
     pub previews: Option<catalog::PreviewSet>,
     /// The copy's intro and credits, in order, in its timeline.
     pub markers: Vec<catalog::Marker>,
@@ -456,7 +456,7 @@ pub enum StreamAnswer {
 }
 
 /// How far a session's subtitles beside its stream have been read
-/// ([`Playback::subtitles_on`]): the part, and the bytes of its track's
+/// ([`super::Playback::subtitles_on`]): the part, and the bytes of its track's
 /// WebVTT read. The default is the start.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SubtitlesAt {
@@ -464,7 +464,7 @@ pub struct SubtitlesAt {
     pub bytes: u64,
 }
 
-/// Subtitles read on ([`Playback::subtitles_on`]).
+/// Subtitles read on ([`super::Playback::subtitles_on`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubtitlesRead {
     /// WebVTT: from the start, with its header; else cues alone.

@@ -25,6 +25,19 @@
 //! track asked for or chosen exactly, unless the profile chose Off; one
 //! the setting or the flags found is found again. Text subtitles beside the stream come from the
 //! transcoder as WebVTT, at the session's address too (`subtitles.vtt`).
+//!
+//! Here is what the parts share: the sessions and queues, under one lock,
+//! what playback is given as the server starts, and how long things last.
+//! `types` is what callers ask with and are told. `playing` asks to play:
+//! `asking` settles the quality and subtitles, `candidates` the copies to
+//! try, `starting` starts one, `access` checks it against the profile's
+//! limits and `counts` against how much plays at once, and `registering`
+//! holds its session. `reading_ahead` reads what a play would read first.
+//! `streams` answers a stream's address, `subtitles_beside` and `previews`
+//! what's sent beside it. `reports` takes in where the player is, and
+//! `viewing` writes it. `ending` ends sessions, `cut` with what's being
+//! sent, `upkeep` is what runs on its own, and `activity` what Activity
+//! shows.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
