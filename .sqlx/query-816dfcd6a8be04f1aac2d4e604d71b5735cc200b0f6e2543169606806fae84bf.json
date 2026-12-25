@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title AS \"title!: String\", library AS \"library: Uuid\", profile AS \"profile: Uuid\" FROM (\n               SELECT title, library_id AS library, NULL AS profile FROM collections WHERE replace(rule, '-', '') LIKE ?1\n               UNION ALL\n               SELECT title, NULL, profile_id FROM playlists WHERE replace(rule, '-', '') LIKE ?1\n           ) ORDER BY profile IS NOT NULL, title COLLATE NOCASE",
+  "describe": {
+    "columns": [
+      {
+        "name": "title!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": "Expression"
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "816dfcd6a8be04f1aac2d4e604d71b5735cc200b0f6e2543169606806fae84bf"
+}
