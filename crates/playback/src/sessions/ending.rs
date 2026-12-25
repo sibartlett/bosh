@@ -1,0 +1,216 @@
+//! Ending a session: its play kept, given back or handed on, and its
+//! transcoder jobs ended; for its device, for an administrator, or for the
+//! server's stop.
+
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use super::{Playback, Session, State, Stream};
+use crate::live::{LiveChange, StopNote};
+use crate::transcoder::Transcoder;
+
+/// What ending a session leaves to do once the lock is let go.
+pub(super) struct Ended {
+    pub(super) id: Uuid,
+    pub(super) profile: Uuid,
+    /// Its jobs, to end.
+    pub(super) jobs: Option<(Transcoder, Vec<String>)>,
+}
+
+impl Playback {
+    /// Ends a session nothing played in, writing nothing: one started for
+    /// what the player can't take after all (a stream for a file).
+    pub async fn discard(&self, profile: Uuid, id: Uuid) {
+        let ended = {
+            let now = self.now();
+            let mut state = self.state();
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile) else { return };
+            session.dirty = false;
+            end(&mut state, id, now)
+        };
+        if ended.is_some() {
+            let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
+        }
+        // In a task of its own, as `finish`: a caller gone meanwhile
+        // doesn't leave the jobs running.
+        if let Some((transcoder, jobs)) = ended.and_then(|e| e.jobs) {
+            tokio::spawn(async move { end_jobs(&transcoder, &jobs).await });
+        }
+    }
+
+    /// Ends what `profile` plays on `device`, writing its progress: one
+    /// thing plays at a time on a device, so a channel starting there ends
+    /// its film (web.md#live-tv). Whether anything was playing.
+    pub async fn end_device(&self, profile: Uuid, device: Uuid) -> bool {
+        let ended: Vec<Ended> = {
+            let now = self.now();
+            let mut state = self.state();
+            let playing: Vec<Uuid> = state
+                .sessions
+                .values()
+                .filter(|s| s.ended.is_none() && s.profile == profile && s.device == device)
+                .map(|s| s.id)
+                .collect();
+            playing.into_iter().filter_map(|id| end(&mut state, id, now)).collect()
+        };
+        let any = !ended.is_empty();
+        for ended in ended {
+            self.finish(ended).await;
+        }
+        any
+    }
+
+    /// Ends every session, writing their progress: at the server's stop.
+    pub async fn end_all(&self) {
+        let ended: Vec<Ended> = {
+            let now = self.now();
+            let mut state = self.state();
+            let live: Vec<Uuid> = state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.id).collect();
+            live.into_iter().filter_map(|id| end(&mut state, id, now)).collect()
+        };
+        // Every position first, then the jobs, together: a slow transcoder
+        // doesn't keep a later session's position from being written.
+        let mut jobs = Vec::new();
+        for ended in ended {
+            self.write_now(ended.id).await;
+            jobs.extend(ended.jobs);
+        }
+        futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
+    }
+
+    /// Marks `profile`'s live session `id` as ending to make room for the
+    /// next of its device's, as a cast ends for the try sent to its device
+    /// when the server has no room for both: once ended, a session naming
+    /// it in [`PlayRequest::carries`] still carries its play on.
+    pub fn gives_way(&self, profile: Uuid, id: Uuid) {
+        let mut state = self.state();
+        if let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile && s.ended.is_none()) {
+            session.gave_way = true;
+        }
+    }
+
+    /// Stops a live session for an administrator (web.md#activity): it
+    /// ends as if its player had stopped, and its player or app is told,
+    /// with `note`'s message, through [`Playback::changes`]; its player's
+    /// next report learns it by [`Playback::stopped_note`]. Whether there
+    /// was such a session.
+    pub async fn stop(&self, id: Uuid, note: StopNote) -> bool {
+        let (ended, profile) = {
+            let now = self.now();
+            let mut state = self.state();
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.ended.is_none()) else { return false };
+            session.stopped = Some(note.clone());
+            // A file being sent stops too: a player playing it as it is
+            // otherwise plays on from what it has asked for.
+            session.cut.send_replace(true);
+            let profile = session.profile;
+            (end(&mut state, id, now), profile)
+        };
+        let _ = self.inner.changes.send(LiveChange::Stopped { session: id, profile, note });
+        if let Some(ended) = ended {
+            self.finish(ended).await;
+        }
+        true
+    }
+
+    /// Who stopped `profile`'s session `id`, and their message, when an
+    /// administrator did, for its player's report to say.
+    pub fn stopped_note(&self, profile: Uuid, id: Uuid) -> Option<StopNote> {
+        self.state().sessions.get(&id).filter(|s| s.profile == profile).and_then(|s| s.stopped.clone())
+    }
+}
+
+/// The live session `session`'s play came from, which still plays it,
+/// `session` never having played it.
+pub(super) fn lender(state: &State, session: &Session) -> Option<Uuid> {
+    session.record.from.filter(|_| !session.record.played_here).filter(|from| {
+        state
+            .sessions
+            .get(from)
+            .is_some_and(|old| old.ended.is_none() && old.record.handed && old.record.id == session.record.id)
+    })
+}
+
+/// The live session `old` handed its play to that hasn't played it yet,
+/// and may still give it back.
+pub(super) fn holder(state: &State, old: &Session) -> Option<Uuid> {
+    state
+        .sessions
+        .values()
+        .find(|s| {
+            s.ended.is_none()
+                && s.record.from == Some(old.id)
+                && s.record.id == old.record.id
+                && !s.record.played_here
+                && !s.record.handed
+                && !s.record.waits
+        })
+        .map(|s| s.id)
+}
+
+/// Ends a live session: its addresses answer `gone` from now on.
+pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
+    let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
+    session.ended = Some(now);
+    session.record.dirty = true;
+    let session = &state.sessions[&id];
+    let lender = lender(state, session);
+    // The try this one handed its play to, which hasn't played it yet.
+    let holder = session.record.handed.then(|| holder(state, session)).flatten();
+    let handed = session.record.handed;
+    match (lender, holder) {
+        // A try ended by the one after it: that one carries the play on
+        // from where this one had it, and this one writes nothing of it.
+        (Some(lender), Some(holder)) => {
+            if let Some(holder) = state.sessions.get_mut(&holder) {
+                holder.record.from = Some(lender);
+            }
+        }
+        // A try that failed while the one before played on: the play goes
+        // back to that one, and this one writes nothing of it.
+        (Some(lender), None) if !handed => {
+            if let Some(old) = state.sessions.get_mut(&lender) {
+                old.record.handed = false;
+                old.record.dirty = true;
+            }
+            if let Some(session) = state.sessions.get_mut(&id) {
+                session.record.handed = true;
+            }
+        }
+        // Ending while the play it handed on waits on a try that hasn't
+        // played (a cast sent again, still loading): it writes its own end,
+        // as far as it played, and the try carries the play on only if it
+        // plays.
+        (None, Some(holder)) => {
+            let played = session.record.played_at(session.state, now.saturating_sub(session.last_report));
+            if let Some(holder) = state.sessions.get_mut(&holder) {
+                holder.record.waits = true;
+                holder.record.dirty = false;
+                holder.record.played_ms = played;
+            }
+            if let Some(session) = state.sessions.get_mut(&id) {
+                session.record.handed = false;
+            }
+        }
+        _ => {}
+    }
+    let session = state.sessions.get_mut(&id)?;
+    state.queues.left(id, now);
+    let jobs = match &session.stream {
+        Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),
+        Stream::Files(_) => None,
+    };
+    Some(Ended { id, profile: session.profile, jobs })
+}
+
+pub(super) async fn end_job(transcoder: &Transcoder, job: &str) {
+    if let Err(err) = transcoder.delete_job(job).await {
+        tracing::warn!("a stream's job can't be ended: {err}");
+    }
+}
+
+/// Ends a session's jobs, together.
+pub(super) async fn end_jobs(transcoder: &Transcoder, jobs: &[String]) {
+    futures_util::future::join_all(jobs.iter().map(|job| end_job(transcoder, job))).await;
+}

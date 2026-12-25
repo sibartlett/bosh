@@ -5,10 +5,8 @@ use std::net::IpAddr;
 
 use uuid::Uuid;
 
-use super::{
-    Change, Ended, PlayError, PlayState, Playback, REPORT_EVERY, Report, Reported, Stream, end, hold_background,
-    is_live, lender,
-};
+use super::ending::{Ended, end, lender};
+use super::{Change, PlayError, PlayState, Playback, REPORT_EVERY, Report, Reported, Stream, hold_background, is_live};
 use crate::automatic::Observed;
 use crate::live::LiveChange;
 use crate::parts;

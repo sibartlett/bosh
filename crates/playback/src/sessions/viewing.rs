@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use catalog::{Kept, PlayedTo, Viewing, past_watched};
 
-use super::{Ended, Playback, Session, State, Who, end_jobs, is_replaced};
+use super::ending::{Ended, end_jobs};
+use super::{Playback, Session, State, Who, is_replaced};
 use crate::history::PlayRow;
 use crate::live::LiveChange;
 

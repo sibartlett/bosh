@@ -11,9 +11,10 @@ use transcoder_api::{JobRequest, MediaInfo, MediaStream};
 use uuid::Uuid;
 
 use super::candidates::Candidate;
+use super::ending::end_job;
 use super::{
     FilePart, Made, PartText, PlayError, PlayRequest, PlayState, Playback, Remake, Session, SessionPart, Shown, Stream,
-    Unplayable, Who, end_job,
+    Unplayable, Who,
 };
 use crate::decide::{Decision, Delivery};
 use crate::history::Record;
