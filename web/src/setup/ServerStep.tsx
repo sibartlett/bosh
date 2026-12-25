@@ -14,7 +14,7 @@ import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery, integrationsQuery, notKept, TmdbCredit, tmdbOf, useSaveTmdbKey } from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
-import { Field, focusFirst, Icon, Problem, Skeleton } from "../ui";
+import { Field, Icon, Problem, Skeleton, useErrorFocus } from "../ui";
 import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function ServerStep(props: StepProps) {
@@ -103,14 +103,21 @@ function ServerForm(
   // Asked only when this copy has no key of its own and the owner hasn't given one.
   const asksKey = !props.tmdb.builtIn && !props.tmdb.connection?.secrets_set.includes("api_key");
   const saveKey = useSaveTmdbKey(props.tmdb.connection);
+  const [form, toError] = useErrorFocus({
+    error: failure ?? saveKey.error,
+    isPending: saving,
+    reset: () => {
+      setFailure(null);
+      saveKey.reset();
+    },
+  });
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
     if (saving) return;
     const trimmed = name.trim();
     setNameMissing(!trimmed);
-    if (!trimmed) return requestAnimationFrame(() => focusFirst(form));
+    if (!trimmed) return toError();
     setSaving(true);
     setFailure(null);
     saveKey.reset();
@@ -133,8 +140,7 @@ function ServerForm(
       await inTurn([settings, ...(typedKey ? [() => saveKey.mutateAsync(typedKey)] : [])]);
     } catch {
       // The key's failure is the mutation's, said at the key or under it.
-      setSaving(false);
-      return requestAnimationFrame(() => focusFirst(form));
+      return setSaving(false);
     }
     setSaving(false);
     props.next();
@@ -142,7 +148,13 @@ function ServerForm(
   const settingsFailed = failure;
   const { ofKey: keyError, other: keyFailure } = notKept(saveKey.error);
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate aria-busy={saving || undefined} className="mt-8">
+    <form
+      ref={form}
+      onSubmit={(event) => void submit(event)}
+      noValidate
+      aria-busy={saving || undefined}
+      className="mt-8"
+    >
       <Field
         label={t("server.name")}
         value={name}
