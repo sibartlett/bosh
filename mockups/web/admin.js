@@ -1191,7 +1191,7 @@
         <div class="pb-head"><h2 id="dlb-h">Downloads</h2>${savedMark("budget")}</div>
         <div class="field pb-budget"><label for="pb-budget">Space for converted downloads</label>
           <div class="unit-field"><input id="pb-budget" type="number" inputmode="decimal" min="0" step="${pb.budgetUnit === "TB" ? "0.001" : "1"}" value="${shown}" aria-describedby="pb-budget-hint"><div class="control"><select id="pb-budget-unit" aria-label="Unit"><option${pb.budgetUnit === "GB" ? " selected" : ""}>GB</option><option${pb.budgetUnit === "TB" ? " selected" : ""}>TB</option></select>${svg("down", "chev")}</div></div>
-          <p class="hint" id="pb-budget-hint">Converted downloads wait in the data folder until their devices collect them, then stay for up to 30 days, ready for another device. When it’s full, those already collected go first, then the oldest. They’re made again when asked.</p>
+          <p class="hint" id="pb-budget-hint">Converted downloads wait in the data folder for up to 7 days. Once collected, they stay for up to 30, ready for another device. When it’s full, those already collected go first, then the oldest. They’re made again when asked.</p>
           <p class="pb-budget-use${under ? " is-under" : ""}" id="pb-budget-use">${under ? `${svg("alert")}<span>${budgetUsed()} GB is in use now, so some are cleared within the hour, those already collected first.</span>` : `<span><b>${budgetUsed()} GB</b> in use now.</span>`} <a href="#activity/downloads">See the queue in Activity</a></p>
         </div>
         ${pb.budget !== 50 ? '<button type="button" class="btn quiet" data-budget-default>Use the default, 50 GB</button>' : ""}

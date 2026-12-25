@@ -3115,10 +3115,9 @@ apart.
 saving on its own. **Space for converted downloads**, a number and its
 unit side by side (a select, GB or TB; decimal, so 1 TB is 1,000 GB),
 16rem together, 50 GB until changed; the hint: "Converted downloads wait
-in the data folder until their devices collect them, then stay for up to
-30 days, ready for another device. When it's full, those already
-collected go first, then the oldest. They're made again when asked."
-Under it, what's in use,
+in the data folder for up to 7 days. Once collected, they stay for up to
+30, ready for another device. When it's full, those already collected go
+first, then the oldest. They're made again when asked." Under it, what's in use,
 tabular ("**12.4 GB** in use now."), and **See the queue in Activity**.
 Set below what's in use, that line turns `caution` with the alert icon:
 "12.4 GB is in use now, so some are cleared within the hour, those

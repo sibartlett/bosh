@@ -526,6 +526,47 @@ describe("a film's Download menu", () => {
     expect((await screen.findByRole<HTMLInputElement>("radio", { name: /^360p/ })).checked).toBe(false);
   });
 
+  test("Escape steps back wherever focus is, and one press opens the chooser on its title until the sizes are known", async () => {
+    let answer = (): void => undefined;
+    const known = new Promise<void>((done) => (answer = done));
+    signedIn([download("x1", IPAD, "on_device", { work: "e1" })], {
+      ...seasonRoutes,
+      "GET /api/v1/works/e1": async () => {
+        await known;
+        return { status: 200, body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
+    await user.click(another());
+    // A second press would act on Back.
+    const title = await screen.findByRole("heading", { name: "Download season 1" });
+    expect(document.activeElement).toBe(title);
+    answer();
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("radio", { checked: true })));
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+  });
+
+  test("clearing one that's gone already is cleared", async () => {
+    let there = [download("x1", IPAD, "failed", { error: "conversion" })];
+    signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": () => {
+        there = [];
+        return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download failed: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Clear Tenet for iPad · Bosh app" }));
+    expect(await screen.findByRole("button", { name: "Download Tenet" })).toBeTruthy();
+    expect(screen.queryByText("There's nothing here.")).toBeNull();
+  });
+
   test("Cancel in the chooser closes the whole menu, focus back on the control", async () => {
     const { user, choose } = await choosing();
     await user.click(within(choose).getByRole("button", { name: "Cancel" }));

@@ -1094,6 +1094,7 @@
         say(TOO_MANY);
         const m = again.closest("#dl-menu");
         if (!m) return;
+        d.refused = TOO_MANY;
         d.tried = true;
         m.innerHTML = listOf(d.key);
         place();

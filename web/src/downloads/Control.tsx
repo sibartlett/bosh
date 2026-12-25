@@ -4,17 +4,7 @@
 // its menu: the size, who it's for, audio and subtitles, then Download; or,
 // once asked for, where it is and what can be done.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
@@ -26,7 +16,7 @@ import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
-import { announce, AskFirst, cx, Icon, Menu, Problem } from "../ui";
+import { announce, AskFirst, cx, Icon, Menu, Problem, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
@@ -730,7 +720,7 @@ function MenuTop({
 }: {
   id: string;
   children: ReactNode;
-  back?: { button: RefObject<HTMLButtonElement | null>; go: () => void; disabled: boolean } | null;
+  back?: { go: () => void; disabled: boolean } | null;
   onClose?: () => void;
   done?: boolean;
   /** Focus starts on the heading, not on a row's trash can a second press would act on. */
@@ -742,7 +732,6 @@ function MenuTop({
     <div className="menu-top">
       {back && (
         <button
-          ref={back.button}
           type="button"
           className="dl-x dl-back"
           aria-label={t("back")}
@@ -753,7 +742,7 @@ function MenuTop({
           <Icon name="left" />
         </button>
       )}
-      <h2 id={id} ref={heading} {...(first && { tabIndex: -1, "data-autofocus": true })}>
+      <h2 id={id} ref={heading} {...((first || back) && { tabIndex: -1 })} {...(first && { "data-autofocus": true })}>
         {children}
       </h2>
       {onClose && (
@@ -831,14 +820,14 @@ function Chooser(props: {
   const form = useRef<HTMLFormElement>(null);
   const [fromList] = useState(() => (props.skip ?? []).length > 0);
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
-  // Back has it until then, and where no device is left to choose.
+  // The title has it until then, as the list's does, not Back, which a second press would act on.
   const loaded = !detail.isPending;
-  const back = useRef<HTMLButtonElement>(null);
+  const top = useRef<HTMLHeadingElement>(null);
   const some = targets.length > 0;
   useEffect(() => {
     const now = document.activeElement;
-    if (!fromList || (now !== document.body && now !== back.current)) return;
-    ((loaded && form.current?.querySelector<HTMLElement>("input:checked")) || back.current)?.focus();
+    if (!fromList || (now !== document.body && now !== top.current)) return;
+    ((loaded && form.current?.querySelector<HTMLElement>("input:checked")) || top.current)?.focus();
   }, [fromList, loaded, some]);
   const { device: pickedDevice, size: pickedSize, audio: pickedAudio, subtitles: pickedSubs, stay } = props.picks;
   const pick = props.onPick;
@@ -1013,6 +1002,9 @@ function Chooser(props: {
     }
   };
 
+  // Not once it's sent: what comes of it is said here.
+  useStepBack(fromList && !busy && asking === null ? props.onBack : null);
+
   if (asking)
     return (
       <PushAsk
@@ -1054,7 +1046,8 @@ function Chooser(props: {
     <>
       <MenuTop
         id={heading}
-        back={fromList ? { button: back, go: props.onBack, disabled: busy } : null}
+        heading={top}
+        back={fromList ? { go: props.onBack, disabled: busy } : null}
         onClose={props.onClose}
         done={!targets.length}
       >
@@ -1074,16 +1067,10 @@ function Chooser(props: {
       )}
     </>
   );
-  // Escape, and a TV's Back, go back a step too, rather than closing the menu.
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !fromList || busy) return;
-    event.preventDefault();
-    props.onBack();
-  };
   // Nowhere this profile may download from here: why, and where it can.
   if (!targets.length)
     return (
-      <div role="group" aria-labelledby={heading} onKeyDown={onKeyDown}>
+      <div role="group" aria-labelledby={heading}>
         {head}
         <div className="dl-nowhere">
           <Icon name={whyIcon(access.why)} />
@@ -1101,7 +1088,7 @@ function Chooser(props: {
       </div>
     );
   return (
-    <div role="group" aria-labelledby={heading} onKeyDown={onKeyDown}>
+    <div role="group" aria-labelledby={heading}>
       {head}
       <form
         ref={form}
@@ -1549,7 +1536,7 @@ function Entry(props: {
   const d = s.download;
   const w = wordsOf(s, props.devices, props.here.free);
   const { problem, busy, act } = useAct(props.onClose);
-  const cancel = () => cancelDownload(d);
+  const cancel = () => endDownload(d);
   const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
   const bytes = d.bytes ?? s.kept?.bytes ?? null;

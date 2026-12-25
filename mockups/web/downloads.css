@@ -122,7 +122,8 @@
 }
 /* Back to the menu's list, in the chooser opened from it. */
 .more-menu.dl-menu .dl-back {
-  margin: -4px 0 -4px -8px;
+  margin-block: -4px;
+  margin-inline-start: -8px;
 }
 .dl-subject {
   margin: 0 4px 8px;

@@ -143,7 +143,8 @@
 }
 /* Back to the menu's list, in the chooser opened from it. */
 .dl-menu.more-menu .dl-back {
-  margin: -4px 0 -4px -8px;
+  margin-block: -4px;
+  margin-inline-start: -8px;
 }
 .dl-menu.more-menu .dl-back .icon {
   margin: 0;
@@ -430,7 +431,7 @@
   font: 600 var(--text-sm) / 1.2 var(--font-sans);
   white-space: nowrap;
 }
-.dl-menu.more-menu .dl-where :is(button, a):disabled {
+.dl-menu.more-menu :is(.dl-where button, .dl-where a, .dl-back):disabled {
   opacity: 0.5;
   cursor: default;
 }
