@@ -1521,7 +1521,7 @@ async fn want_for(
         // One it met before of the work, whose copy has gone, no longer counts.
         sqlx::query!(
             "DELETE FROM want_requests WHERE request_id = ?2 AND want_id <> ?1
-               AND want_id IN (SELECT id FROM wants WHERE work_id = ?3)",
+               AND want_id IN (SELECT id FROM wants WHERE work_id = ?3 AND state = 'met')",
             want,
             request,
             work

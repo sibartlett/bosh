@@ -226,8 +226,8 @@ pub enum EventType {
     /// Home's rows (catalog.md#rows-and-changes).
     HomeChanged,
     /// A want changed (automation.md#the-api), to the profiles that asked
-    /// for it and the administrators: its `want` id, `work`, `library` and
-    /// `state` (`wanted`, `searching`, `downloading`, `importing`, `met`,
+    /// for it and see its work and library, and the administrators: its
+    /// `want` id, `work`, `library` and `state` (`wanted`, `searching`, `downloading`, `importing`, `met`,
     /// `failed`), or `removed` when it went. Requests and the wanted list
     /// are asked for again.
     WantChanged,
