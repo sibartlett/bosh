@@ -961,8 +961,9 @@ which is the owner's own: [playback.md](playback.md#subtitles).)
   with nothing to change) but not changed. A test that fails leaves an
   open connection open. Setup doesn't ask for a key then.
 - **Without any TMDB key**, setup's "Your server" step asks for one, with
-  a link to get one and the choice to skip; until then, shows match by
-  name from TVmaze, and movies wait in Needs a match.
+  a link to get one and the choice to skip; until then, movies
+  and shows play under the titles their files' and folders' names give, and
+  wait in Needs a match. (Planned: shows match by name from TVmaze.)
 - **When TMDB refuses the project key** (revoked, or rate limited for
   everyone), the connection goes offline with a translated reason and
   offers adding the owner's own key; scans keep going on what's cached.
