@@ -405,7 +405,7 @@ server's configuration is `404`.
 
 | The server | Jellyfin |
 |---|---|
-| Library `movies`, `shows`, `music`, `videos` | View (`CollectionFolder`) with `CollectionType` `movies`, `tvshows`, `music`, `homevideos` |
+| Library `movies`, `shows`, `music`, `videos` | View (`CollectionFolder`), with [its cover](#libraries-covers) and `CollectionType` `movies`, `tvshows`, `music`, `homevideos` |
 | Library `audiobooks` | When they arrive: `books`, with `AudioBook` items |
 | Library `podcasts` | Not offered: Jellyfin has no podcast type, so podcasts are only in the web client and, later, the native apps |
 | Movie, show, season, episode | `Movie`, `Series`, `Season`, `Episode` |
@@ -879,6 +879,33 @@ a time and full-size pictures are slow on an Apple TV.
   all the same `404`, so guessing names finds out nothing.
   `/Genres/{name}/Images`, `/Studios/{name}/Images` and the like are `404`
   too: genres and studios have no pictures.
+
+### Libraries' covers
+
+A movie or show library has a `Primary` picture, 16:9 as in Jellyfin: three
+of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
+
+- **Where it's listed**: `ImageTags.Primary` and `PrimaryImageAspectRatio`
+  wherever the library is an item: `/UserViews`, `/Library/MediaFolders`,
+  `/Items` with no parent, `/Items/{id}` and a title's `Ancestors`. If the
+  covers can't be read, the libraries are listed without them.
+- **`Primary` alone**, as in Jellyfin: any other picture is `404`, and has no tag to
+  ask by. It comes at the size and format asked for, as any picture.
+- **The same whoever asks**, so it needs no token: who is shown the library, and
+  what they may all see, is worked out at each request, and limits changed
+  since count at once. With a token whose profile doesn't see the library it's
+  `404`.
+- **Its tag** is keyed as a collection's is, and changes only when the cover
+  does. Unlike a collection's, an old tag opens the cover as it is now, never
+  the old one, so an address from before a limit was set shows nothing that
+  limit hides.
+- **None** for a library with no poster to show, or with none that all of
+  those profiles may see: no tag, `404`, and the app draws its own icon.
+- **The other views** (Collections, Box sets, Playlists and Live TV) have no picture.
+- **How Jellyfin differs**: it draws one 960×540 picture for a library, from
+  the backdrop of a title picked at random, darkened, with the library's name
+  in large letters, and draws it again after a week. It draws one for
+  Collections and Playlists too.
 
 ## Playing
 
@@ -1355,7 +1382,8 @@ an administrator everyone's.
 - **Canceling.** `DELETE /LiveTv/Timers/{id}` takes its recording off the
   schedule, or stops it if it records now (what it wrote goes, unlike
   Jellyfin, which keeps the part recorded), and a one-program rule goes
-  with it; a series' episode isn't recorded again. `DELETE
+  with it; a series' episode isn't recorded again. One that has just ended
+  stays whole, with its rule. `DELETE
   /LiveTv/SeriesTimers/{id}` removes the rule and what it scheduled. What
   either recorded stays.
 - **Recordings.** A finished recording is a copy of its work, so
@@ -1953,6 +1981,10 @@ join the other's.
   address or a title's id: without a token, the server's name, id and
   version, and a title's pictures by its id. They can't sign in or change a
   password ([other origins](#other-origins)).
+- A picture made of several titles shows only those that the profile asking,
+  or every profile shown it, may see
+  ([collections](#collections-playlists-and-editing),
+  [libraries](#libraries-covers)).
 - Every input is bounded: query sizes, list lengths, body sizes, pictures
   uploaded (at most 20 MiB, re-encoded, as the server's own API takes them).
 

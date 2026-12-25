@@ -43,8 +43,8 @@ html.tv {
 
 /* A hundredth of the window's height as the page is laid out: a TV's zoom
    draws dvh that much larger, so what's sized by the window (a dialog, a
-   panel in the middle of the screen) says `90 * var(--dvh)`. A browser
-   without dvh has vh. */
+   panel in the middle of the screen, a page) says `90 * var(--dvh)`. A
+   browser without dvh has vh. */
 :root {
   --dvh: calc(1vh / var(--tv-zoom, 1));
 }
@@ -54,17 +54,8 @@ html.tv {
   }
 }
 
-/* Keep the card centered in the visible height, including at TV zoom. */
-html.tv body:has(.door-on-art),
-html.tv .door-on-art {
-  min-height: calc(100 * var(--dvh));
-}
 html.tv .door-on-art > main#content {
   padding-block: 16px;
-}
-html.tv body:has(main#content > .door-enter),
-html.tv :has(> main#content > .door-enter) {
-  min-height: calc(100 * var(--dvh));
 }
 html.tv :not(.door-on-art) > main#content:has(> .door-enter) {
   align-content: start;

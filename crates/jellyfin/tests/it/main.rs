@@ -6,6 +6,7 @@ mod cast_receiver;
 mod discovery;
 mod home_assistant;
 mod jellyfin_web;
+mod library_covers;
 mod list_queries;
 mod list_sorts;
 mod live_recordings;

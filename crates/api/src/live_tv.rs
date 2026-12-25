@@ -14,6 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use integrations::{OpenFailed, Role};
+use live::recordings::{RECORDING_ENDED, STILL_STOPPING};
 use live::{
     Apart, ChannelChange, ChannelPage, ChoiceRegion, EditorChannel, EditorFilter, EditorPage, Filter, GroupChange,
     GroupEdit, Groups, GuidePage, GuideView, Live, LiveError, ProviderChange, ProviderView, Seeing, Settings,
@@ -34,7 +35,16 @@ pub(crate) fn unavailable() -> Response {
 pub(crate) fn failed(err: LiveError) -> Response {
     match err {
         LiveError::NotFound(_) => ApiError::not_found().into_response(),
-        LiveError::Invalid { field, why } => ApiError::invalid(field, why).into_response(),
+        LiveError::Invalid { field, why } => {
+            let refused = ApiError::invalid(field, why);
+            // The refusals a client tells apart: one worth asking again in a moment, and one with nothing to stop.
+            let reason = match why {
+                STILL_STOPPING => "still_stopping",
+                RECORDING_ENDED => "recording_ended",
+                _ => return refused.into_response(),
+            };
+            refused.with_details(serde_json::json!({ "reason": reason })).into_response()
+        }
         LiveError::Provider(key) => ApiError::new(ErrorCode::Invalid, "liveTv.providerFailed")
             .with_details(serde_json::json!({ "reason": key }))
             .into_response(),

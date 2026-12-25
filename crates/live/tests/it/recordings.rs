@@ -20,8 +20,8 @@ use axum::routing::get;
 use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, NewPart};
 use context::{Clock, Context, ManualClock, SystemRandom};
 use live::recordings::{
-    Asker, Keep, NewRule, Priority, RULE_EXISTS, RecordTimings, RecordingChange, RecordingState, RecordingView,
-    Recordings, RuleChange, RuleKind, RuleReason,
+    Asker, Keep, NewRule, Priority, RECORDING_ENDED, RULE_EXISTS, RecordTimings, RecordingChange, RecordingState,
+    RecordingView, Recordings, RuleChange, RuleKind, RuleReason,
 };
 use live::tuning::{Timings, Tuning, Watch};
 use live::{Filter, Live, ProviderChange, Seeing};
@@ -1224,6 +1224,123 @@ async fn a_profile_has_one_rule_a_program_or_series() {
     assert!(matches!(s.recordings.rule(&sam(), film.id).await, Err(live::LiveError::NotFound(_))));
     assert!(s.recordings.rule(&kim(), kims).await.is_ok(), "not Sam's to replace");
     assert_eq!(s.recordings.rule(&sam(), made.id).await.unwrap().kind, RuleKind::Movie);
+}
+
+/// Whether a stop was refused because its recording has ended.
+fn ended(r: &Result<(), live::LiveError>) -> bool {
+    matches!(r, Err(live::LiveError::Invalid { field: "id", why: RECORDING_ENDED }))
+}
+
+/// Waits until the import, held before its last write, has moved a file
+/// under `library`.
+async fn until_moved(library: &std::path::Path) {
+    until("its file moved", || !walk(library).is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_recording_that_ended_before_its_stop_stays_whole() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 30, "Doctor Who", EPISODE)]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.at(10).await;
+    s.until_written(id, 0).await;
+
+    // Its airing ends, and what's left is to write it recorded: it's still
+    // listed as recording when the stop comes.
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    let held = s.recordings.hold_final_writes().await;
+    s.at(40).await;
+    until_moved(&library).await;
+    assert_eq!(s.state_of(id).await, RecordingState::Recording);
+    assert!(ended(&s.recordings.stop_recording(&sam(), id).await));
+    drop(held);
+    s.until_state(id, RecordingState::Recorded).await;
+    s.until_stopped().await;
+
+    // Nor does a stop that comes once it's recorded delete it.
+    assert!(ended(&s.recordings.stop_recording(&sam(), id).await));
+    let kept = s.recordings.recording(&sam(), id).await.unwrap();
+    assert_eq!(kept.state, RecordingState::Recorded);
+    assert!(kept.copy.is_some(), "its copy stays");
+    assert_eq!(walk(&library).len(), 1, "and its file");
+
+    // Deleted on purpose, it goes.
+    s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert_eq!(s.state_of(id).await, RecordingState::Deleted);
+    assert!(walk(&library).is_empty());
+}
+
+#[tokio::test]
+async fn a_recording_that_ended_before_its_airing_did_isnt_stopped() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 60, "Doctor Who", &format!("{EPISODE}<new/>"))]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::New, one, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    let kims = s.schedule(&kim()).await[0].id;
+    s.at(10).await;
+    s.until_written(id, 0).await;
+
+    // Its feed fails and its channel goes, so it ends with what it has, half
+    // an hour before its airing does.
+    let held = s.recordings.hold_final_writes().await;
+    s.execute("DELETE FROM live_channels").await;
+    s.feed_fails("aOne").await;
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    for minute in 12..40 {
+        s.at(minute).await;
+        if !walk(&library).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    until_moved(&library).await;
+    assert_eq!(s.state_of(id).await, RecordingState::Recording);
+    assert!(ended(&s.recordings.stop_recording(&sam(), id).await));
+    // Nor is one that shares it, still scheduled till it's recorded with it.
+    assert_eq!(s.state_of(kims).await, RecordingState::Scheduled);
+    assert!(ended(&s.recordings.stop_recording(&kim(), kims).await));
+    drop(held);
+    s.until_state(id, RecordingState::Recorded).await;
+    s.until_state(kims, RecordingState::Recorded).await;
+    assert_eq!(walk(&library).len(), 1, "what it has is kept");
+}
+
+#[tokio::test]
+async fn a_stop_before_the_end_stops_and_again_changes_nothing() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 30, "Doctor Who", EPISODE), P("one.uk", 60, 30, "Film Night", "")]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, 60, s.shows)).await.unwrap();
+    let ids: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
+    let [now, later] = ids[..] else { panic!("{ids:?}") };
+
+    // One still to come is skipped.
+    s.recordings.stop_recording(&sam(), later).await.unwrap();
+    assert_eq!(s.state_of(later).await, RecordingState::Canceled);
+
+    // One under way stops, and what it wrote goes; stopped by another device
+    // too, it can still be put back.
+    s.at(10).await;
+    s.until_written(now, 0).await;
+    s.recordings.stop_recording(&sam(), now).await.unwrap();
+    s.until_stopped().await;
+    assert_eq!(s.state_of(now).await, RecordingState::Canceled);
+    assert_eq!(s.written(now), 0);
+    s.recordings.stop_recording(&sam(), now).await.unwrap();
+    assert!(s.recordings.restore_recording(&sam(), now).await.unwrap().is_some());
+
+    // One missed has nothing to stop.
+    let missed = s.schedule(&sam()).await[0].id;
+    s.execute("UPDATE live_recordings SET state = 'missed' WHERE state = 'scheduled'").await;
+    assert!(ended(&s.recordings.stop_recording(&sam(), missed).await));
 }
 
 #[tokio::test]

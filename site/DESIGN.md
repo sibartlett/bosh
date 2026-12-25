@@ -25,8 +25,8 @@ above Billy’s dedication. Everything works by keyboard and meets the
 
 The [homepage](src/pages/index.astro) opens with a hero that introduces
 movies, shows, live TV and downloads for the whole family. Its primary action
-opens the live demo, with the scroll tour as a secondary link. A development
-note links to GitHub below both actions. The tour
+opens the live demo, with the scroll tour as a secondary link. Below both actions,
+a note says Bosh is free and open source and still in development, and links to GitHub. The tour
 ends with a link to Features, which links to the checklist at both ends.
 The tour covers
 Offline, Live TV, and Devices. On phones, Offline shows a season in
@@ -70,6 +70,7 @@ and leaves the other links plain. On phones the mark is inside the menu. A topic
 when its heading reaches the place its link scrolls to, or sooner in a window too tall for the last ones to
 get there. The first is current above the list. A long index scrolls to keep the current topic in sight
 once the page stops moving, but not from under a mouse or keyboard focus.
+Back from another filter returns to the topic that was followed, with the filter it had.
 Without JavaScript the full list and its topic links still work.
 The [site deployment guide](DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.

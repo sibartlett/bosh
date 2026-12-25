@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM library_works lw CROSS JOIN works w ON w.id = lw.work_id\n               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.added IS NOT NULL\n                 AND EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = w.id AND a.kind = 'poster' AND a.chosen = 1\n                             AND a.blob IS NOT NULL)\n                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               ORDER BY IFNULL(w.audience_votes, 0) >= ?4 DESC, w.audience_rating DESC, w.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f8e4c55f05f79bbe1b3838dbcd438462abd1f35e6a5547380eabd03d23adda62"
+}

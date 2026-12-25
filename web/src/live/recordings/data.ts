@@ -133,6 +133,11 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   return rule;
 }
 
+/** Whether the server refused a stop because the recording has ended, which it leaves whole. */
+export function hasEnded(error: unknown): boolean {
+  return error instanceof Failure && error.status === 422 && error.reason === "recording_ended";
+}
+
 /** What `asked` answers; nothing for what's gone (`404`). */
 async function unlessGone<T>(asked: Promise<T>): Promise<T | undefined> {
   try {

@@ -37,6 +37,7 @@ import { ChannelLogo } from "../logo";
 import { timeSpan } from "../player/data";
 import {
   dayName,
+  hasEnded,
   keepWords,
   kindWords,
   paddingWords,
@@ -59,6 +60,7 @@ import {
 import { raised } from "./priorities";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
+import { StopQuestion } from "./StopQuestion";
 
 export type RecordingsTab = "coming" | "recorded" | "rules";
 
@@ -78,6 +80,9 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   }
   const note = (next: Omit<DoneNote, "id">) => setDone((was) => ({ ...next, id: (was?.id ?? 0) + 1 }));
   const [rule, setRule] = useState<RuleOpening | null>(null);
+  // The recording a Stop question is about: asked here, as its row goes if it ends meanwhile.
+  const [stopping, setStopping] = useState<Recording | null>(null);
+  useFocusNearby(!!stopping);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   // Whose a rule or recording is, where it isn't the profile's own: the answers name it.
   const whose = (of: Whose) => (of.profile === props.profile ? null : of.profile_name || t("rec.someone"));
@@ -88,6 +93,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     whose,
     onSaid: setSaid,
     onDone: note,
+    onStop: setStopping,
     onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: r.channel_name ?? "" } : null }),
   };
 
@@ -127,6 +133,16 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
           }}
         />
       )}
+      {stopping && (
+        <StopQuestion
+          recording={stopping}
+          onClose={() => setStopping(null)}
+          onStopped={(words, was) => {
+            setSaid(words);
+            note({ words, undo: undoOf(stopping, was, true, context, t) });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -140,6 +156,8 @@ interface Context {
   onSaid: (words: string) => void;
   /** What was just done, said at the top of Coming up, with Undo where it's simple. */
   onDone: (done: Omit<DoneNote, "id">) => void;
+  /** Asks whether to stop one that records now. */
+  onStop: (recording: Recording) => void;
   onRule: (rule: Rule) => void;
 }
 
@@ -148,6 +166,8 @@ interface DoneNote {
   /** Each note's own, so its Undo starts afresh. */
   id: number;
   words: string;
+  /** Nothing was done: why, as a caution. */
+  refused?: boolean;
   undo?: { run: () => Promise<Undone> };
 }
 
@@ -321,10 +341,10 @@ function Done({ done }: { done: DoneNote }) {
   });
   // Undone, it goes.
   useFocusNearby(undo.isPending);
-  const missed = !!undo.data?.missed;
+  const caution = !!undo.data?.missed || !!done.refused;
   return (
-    <div className={`lv-notice ${missed ? "caution" : "good"} lv-done-note`} role="status">
-      <Icon name={missed ? "alert" : "check"} className="lv-icon" />
+    <div className={`lv-notice ${caution ? "caution" : "good"} lv-done-note`} role="status">
+      <Icon name={caution ? "alert" : "check"} className="lv-icon" />
       <span className="lv-grow">{undo.data?.words ?? done.words}</span>
       {done.undo && !undo.isSuccess && (
         <BareButton className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
@@ -361,22 +381,28 @@ function ScheduledRow({
 }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
-  const [asking, setAsking] = useState(false);
   const rule = r.rule ? context.rulesById.get(r.rule) : undefined;
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const drop = useMutation({
     mutationFn: () => unrecord(r, rule),
     onSuccess: async (was) => {
-      setAsking(false);
-      const stopped = r.state === "recording";
-      const words = stopped ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
+      const words = t("rec.unrecorded", { title: r.title });
       context.onSaid(words);
-      context.onDone({ words, undo: undoOf(r, was, stopped, context, t) });
+      context.onDone({ words, undo: undoOf(r, was, false, context, t) });
       await client.invalidateQueries({ queryKey: recordingsKey });
+    },
+    // Its time passed unheard: said above once its row has gone, and in the row till then.
+    onError: async (error) => {
+      if (!hasEnded(error)) return;
+      await client.invalidateQueries({ queryKey: recordingsKey });
+      const listed = client.getQueryData<{ items: Recording[] }>(scheduleQuery.queryKey);
+      if (listed?.items.some((s) => s.id === r.id)) return;
+      context.onSaid(t("rec.stopEnded"));
+      context.onDone({ words: t("rec.stopEnded"), refused: true });
     },
   });
   // The row goes with its recording.
-  useFocusNearby(asking || drop.isPending);
+  useFocusNearby(drop.isPending);
   const now = r.state === "recording";
   const missed = r.state === "conflict";
   const line = recordingLine(r);
@@ -420,29 +446,21 @@ function ScheduledRow({
         <BareButton
           className="lv-btn quiet"
           disabled={drop.isPending}
-          onClick={() => (now ? setAsking(true) : drop.mutate())}
+          onClick={() => {
+            if (!now) return drop.mutate();
+            drop.reset();
+            context.onStop(r);
+          }}
         >
-          {drop.isPending && !now && <Spinner />}
+          {drop.isPending && <Spinner />}
           {now ? t("rec.stop") : rule && !oneOff ? t("program.skip") : t("program.dontRecord")}
           <span className="sr-only">: {r.title}</span>
         </BareButton>
       </span>
-      {drop.error != null && !asking && (
+      {drop.error != null && (
         <span className="col-span-full">
           <Problem error={asError(drop.error)} />
         </span>
-      )}
-      {asking && (
-        <AskFirst
-          title={t("rec.stopTitle", { title: r.title })}
-          confirm={t("rec.stopYes")}
-          busy={drop.isPending && t("rec.stopping")}
-          error={drop.error}
-          onConfirm={() => drop.mutate()}
-          onCancel={() => setAsking(false)}
-        >
-          <p>{t("rec.stopLine")}</p>
-        </AskFirst>
       )}
     </li>
   );
@@ -777,7 +795,8 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
   const remove = useMutation({
-    mutationFn: () => call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: r.id } } })),
+    mutationFn: () =>
+      call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: r.id }, query: { ended: true } } })),
     onSuccess: async () => {
       setAsking(false);
       context.onSaid(t("rec.deleted", { title: r.title }));

@@ -1346,7 +1346,25 @@ by a rule, so a cover never tells anyone how a collection is made
    posters, or cost the server drawing, storage and a hash for a card that
    says only "nothing here yet".
 
-It stays apart from its neighbors while plainly of their family: a
+**A library's cover** is only for Jellyfin's apps, which show libraries as
+wide tiles; the web client shows none. The server draws it, 16:9
+(1280×720):
+
+- **Three posters side by side**, each filling the height and a third of the
+  width, cropped equally at its sides (about a ninth of it in all), with a
+  collection's 2 px seam of `night`. They're the library's best rated titles
+  that everyone who sees the library may see ([catalog.md](specs/catalog.md#a-librarys-cover)).
+- **Two, or one**, stand whole in the middle, 76 % of the height, on the
+  first's own poster enlarged, blurred and darkened, as a collection of one
+  does.
+- **None**: no picture. The app draws its own icon.
+- **No text**: apps write the library's name themselves, and a name drawn on
+  it would treat some scripts worse than others.
+- Weighed: ten posters in two rows (no title can be told on a phone), and
+  three whole posters on the blurred field for every library (nothing
+  cropped, but smaller, and most of the tile is blur).
+
+A collection's cover stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is drawn as a collection is, its
 own poster from TMDB or the same automatic cover; a playlist's cover is square, four posters in
 a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
@@ -2269,7 +2287,8 @@ that all 27 fit.
   edits never saves on its own: nothing is written until its Save
   ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
-  height set by the screen is said in `--dvh`, which leaves the zoom out.
+  height set by the screen is said in `--dvh`, which leaves the zoom out: a
+  page's too (`min-h-window`), so a short one doesn't scroll.
 
 ### Form fields and errors
 
@@ -5251,7 +5270,8 @@ up** (by day, each day headed with its date), **Recorded**
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
-  goes).
+  goes), with the live player's question: it stays until it's answered, and
+  says so if the recording ends meanwhile.
 
 **On a work's page**: an episode row adds a line under its meta, "●
 Recording now on 402 Drama Box, until 9:05 PM" (filled mark) or "○

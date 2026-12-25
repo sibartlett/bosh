@@ -100,6 +100,18 @@ test("Alex can schedule and cancel a guide airing and play the completed sample"
   expect(await playback.json()).toMatchObject({ copy: sample.copy, url: "/demo/media/llama-drama-720p.mp4" });
 });
 
+test("a recording that has ended is deleted only when that's asked, as on a server", async () => {
+  const fetch = transport(createDemoClock());
+  const listed = async () => (await (await fetch(url("/live/recordings"))).json()).items;
+  const [recorded] = await listed();
+  const refused = await fetch(url(`/live/recordings/${recorded.id}`), { method: "DELETE" });
+  expect(refused.status).toBe(422);
+  expect((await refused.json()).details.reason).toBe("recording_ended");
+  expect(await listed()).toContainEqual(recorded);
+  expect((await fetch(url(`/live/recordings/${recorded.id}?ended=true`), { method: "DELETE" })).status).toBe(204);
+  expect((await listed()).map((r: { id: string }) => r.id)).not.toContain(recorded.id);
+});
+
 test("the sample series' airing is always one still to come", async () => {
   const fetch = transport(createDemoClock());
   const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
@@ -2261,7 +2273,7 @@ test("a recording that ends joins the recordings and plays, and one without the 
       url: "/demo/media/llama-drama-720p.mp4",
     });
 
-    await change("/live/recordings/" + first.id, "DELETE");
+    await change("/live/recordings/" + first.id + "?ended=true", "DELETE");
     expect(ids((await get("/live/recordings")).items)).not.toContain(first.id);
     await switchTo("demo-riley");
     expect(await get("/live/recordings")).toEqual({ items: [], total: 0 });

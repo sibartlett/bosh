@@ -111,6 +111,9 @@ mirrors Pley's layout, and the mockups are exempt.
   paired servers) reaches an `unwrap`, `expect` or an index that can fail.
   Errors are types in libraries (`thiserror`) and carry context at the
   edges.
+- **API handlers** are registered with the `api` crate's own `routes!`,
+  never `utoipa_axum`'s, which makes the crate take far longer to compile
+  ([why](../crates/api/src/erased.rs)).
 - **Queries** checked against the schema at build time (`sqlx`, with its
   offline data committed, so builds need no database).
 - **Logging** with `tracing`, never a secret, token, address with a key in
@@ -321,6 +324,12 @@ Checked by hand, in two tiers:
   separately for each architecture. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
+- The macOS tests take the longest to build, mostly the API crate, which
+  nearly any change compiles twice: as a library and for its own tests.
+  Its handlers are [registered erased](#rust) to shorten that. On macOS the
+  integration tests are built first, so the two compiles don't run side by
+  side in the runner's 7 GB of memory. In December 2026 this took a build
+  after a wide change from about 17 minutes to 12 on the same runner.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
@@ -423,7 +432,8 @@ transcoder and the web app it embeds:
   musl) and macOS (`macos-arm64`), as `.tar.gz`; the Synology package
   (`synology-x86_64.spk`); and `SHA256SUMS`. Windows' archives and
   installers, for x86-64 and ARM64, come once Windows has been checked by
-  hand.
+  hand. For whoever writes an app, `bosh-<version>-openapi.json` is the
+  [API's document](api.md#the-openapi-document) as that version serves it.
 - **Docker images** for x86-64 and ARM64, tagged `:1.3.2`, `:1.3`, `:1`
   and `:latest`. A pre-release has its own tag and `:beta`. Each tag
   moves only to a newer version, so a fix to an older line leaves
@@ -437,10 +447,10 @@ transcoder and the web app it embeds:
   of their own beside each program, `bosh.pdb` and `bosh_transcoder.pdb`,
   which the archive carries and an installer must too. A Mac's
   cross-build of Linux (`BOSH_ZIGBUILD`) strips the names.
-- **Signed**: the archives, the Synology package and the Docker images
-  carry GitHub's signed provenance (artifact attestations), which says
-  which workflow and commit they were built from, and the files have
-  checksums in `SHA256SUMS` ([how to check
+- **Signed**: the archives, the Synology package, the API's document and
+  the Docker images carry GitHub's signed provenance (artifact
+  attestations), which says which workflow and commit they were built
+  from, and the files have checksums in `SHA256SUMS` ([how to check
   them](../docs/RELEASING.md#checking-a-download)). Later: the Windows
   installer, with a code-signing certificate.
 - **Notes** say, for each version, whether the schema changes and how

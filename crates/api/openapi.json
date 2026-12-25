@@ -16748,7 +16748,7 @@
         "tags": [
           "live"
         ],
-        "summary": "Deletes a recording the profile sees: one scheduled comes off the\nschedule, one under way stops and what it wrote goes, one recorded\nloses its file and its copy. Its rule doesn't record the program again.",
+        "summary": "Stops, skips or deletes a recording the profile sees: one scheduled\ncomes off the schedule, and one under way stops and what it wrote goes.\nOne that has ended is deleted only with `ended`. Its rule doesn't record\nthe program again.",
         "operationId": "remove_recording",
         "parameters": [
           {
@@ -16760,11 +16760,30 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "ended",
+            "in": "query",
+            "description": "Deletes the recording though it has ended: with its file and its\ncopy, if it was recorded. Left out, one that has ended is refused, so\nstopping one never deletes it finished.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "Stopped, skipped or deleted"
+          },
+          "400": {
+            "description": "`ended` can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
             "description": "Not signed in",
@@ -16788,6 +16807,16 @@
           },
           "404": {
             "description": "There's no such recording the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It has ended (`details.reason`: `recording_ended`), and `ended` wasn't asked: it stays",
             "content": {
               "application/json": {
                 "schema": {

@@ -51,8 +51,8 @@ pub struct ShowEpisode {
     /// It has a copy in a library the profile sees.
     pub here: bool,
     /// The episode whose file holds it (a double episode's first), when
-    /// every copy of it is such a file's: it plays, and is a step, with
-    /// that one.
+    /// every copy of it is such a file's and the profile sees one: it plays,
+    /// and is a step, with that one.
     pub follows: Option<Uuid>,
     pub watched: bool,
     pub times_watched: i64,
@@ -315,7 +315,10 @@ impl Catalog {
                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
-                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid",
+                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
+                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                         ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid",
                       COALESCE(st.watched, 0) AS "watched!: bool", COALESCE(st.times_watched, 0) AS "times!: i64",
                       st.last_watched
                FROM works w JOIN works s ON s.id = w.parent_id
@@ -396,10 +399,7 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.parent_id AS "season_id!: Uuid", s."index" AS "season!: i64",
                       w."index" AS "number?: i64", w.title, w.date, w.runtime AS "runtime?: i64", w.min_age,
-                      (w.date IS NULL OR w.date <= ?2) AS "aired!: bool",
-                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
-                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
-                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
+                      (w.date IS NULL OR w.date <= ?2) AS "aired!: bool"
                FROM works w JOIN works s ON s.id = w.parent_id
                WHERE w.root_id = ?1 AND w.kind = 'episode' AND s."index" IS NOT NULL
                ORDER BY s."index" = 0, s."index", w."index" IS NULL, w."index", w.date, w.title, w.id"#,
@@ -421,6 +421,32 @@ impl Catalog {
         {
             libraries.entry(r.work).or_default().push(r.library);
         }
+        // The episodes that others' files hold and that have no copy of their
+        // own: whose file each is in, and the library it's in (none for a copy
+        // without files).
+        let mut held: HashMap<Uuid, Vec<(Uuid, Option<Uuid>)>> = HashMap::new();
+        for r in sqlx::query!(
+            r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first!: Uuid", l.library_id AS "library?: Uuid"
+               FROM works w JOIN copies f ON f.work_id = w.id JOIN copies m ON m.id = f.part_of
+               LEFT JOIN copy_parts p ON p.copy_id = f.id LEFT JOIN files pf ON pf.id = p.file_id
+               LEFT JOIN locations l ON l.id = pf.location_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+               ORDER BY m.added, m.id"#,
+            show
+        )
+        .fetch_all(&mut *read)
+        .await?
+        {
+            held.entry(r.work).or_default().push((r.first, r.library));
+        }
+        // As `show_episodes` reads it: by a file in a library the profile sees.
+        let follows = |access: &Access, episode: Uuid| {
+            let seen = |library: Option<Uuid>| {
+                access.libraries().is_none() || library.is_some_and(|library| access.sees_library(library))
+            };
+            held.get(&episode)?.iter().find(|(_, library)| seen(*library)).map(|(first, _)| *first)
+        };
         // Labels: the show's, and its seasons' and episodes' own.
         let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
         for r in sqlx::query!(
@@ -489,7 +515,7 @@ impl Catalog {
                         runtime: r.runtime,
                         aired: r.aired,
                         here: libraries.get(&r.id).is_some_and(|l| l.iter().any(|l| access.sees_library(*l))),
-                        follows: r.follows,
+                        follows: follows(access, r.id),
                         watched,
                         times_watched,
                         last_watched,

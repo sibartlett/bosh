@@ -323,17 +323,29 @@ pub(crate) async fn get_recording(
     answer(recordings.recording_detail(&asker, id).await)
 }
 
-/// Deletes a recording the profile sees: one scheduled comes off the
-/// schedule, one under way stops and what it wrote goes, one recorded
-/// loses its file and its copy. Its rule doesn't record the program again.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct Removal {
+    /// Deletes the recording though it has ended: with its file and its
+    /// copy, if it was recorded. Left out, one that has ended is refused, so
+    /// stopping one never deletes it finished.
+    ended: Option<bool>,
+}
+
+/// Stops, skips or deletes a recording the profile sees: one scheduled
+/// comes off the schedule, and one under way stops and what it wrote goes.
+/// One that has ended is deleted only with `ended`. Its rule doesn't record
+/// the program again.
 #[utoipa::path(
     delete, path = "/live/recordings/{id}", operation_id = "remove_recording", tag = "live",
-    params(("id" = Uuid, Path, description = "The recording's id")),
+    params(("id" = Uuid, Path, description = "The recording's id"), Removal),
     responses(
-        (status = 204, description = "Deleted"),
+        (status = 204, description = "Stopped, skipped or deleted"),
+        (status = 400, description = "`ended` can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile doesn't record", body = ApiError),
         (status = 404, description = "There's no such recording the profile sees", body = ApiError),
+        (status = 422, description = "It has ended (`details.reason`: `recording_ended`), and `ended` wasn't asked: it stays", body = ApiError),
         (status = 503, description = "The server has no Live TV", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -342,10 +354,17 @@ pub(crate) async fn remove_recording(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<Removal>, QueryRejection>,
 ) -> Response {
     let (recordings, asker, _) = take!(recording(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    done(recordings.remove_recording(&asker, id).await)
+    let Ok(Query(removal)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    if removal.ended == Some(true) {
+        return done(recordings.remove_recording(&asker, id).await);
+    }
+    done(recordings.stop_recording(&asker, id).await)
 }
 
 /// What putting a recording back answers.
@@ -383,12 +402,6 @@ pub(crate) async fn restore_recording(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     match recordings.restore_recording(&asker, id).await {
         Ok(recording) => Json(RestoredRecording { recording }).into_response(),
-        // Its stop is finishing: worth asking again in a moment, as no other refusal is.
-        Err(live::LiveError::Invalid { field, why }) if why == live::recordings::STILL_STOPPING => {
-            ApiError::invalid(field, why)
-                .with_details(serde_json::json!({ "reason": "still_stopping" }))
-                .into_response()
-        }
         Err(err) => failed(err),
     }
 }

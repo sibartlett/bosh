@@ -451,7 +451,7 @@ Every answer that isn't a success carries:
 | Code | Status | When |
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
-| `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes |
+| `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes, `recording_ended` when there's nothing left to stop |
 | `rule_unreadable` | 422 | A smart collection or playlist can't be made a list, as this version of the server can't read its rule ([catalog.md](catalog.md#smart-rules)) |
 | `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session, `two_step_required` when requiring two-step sign-in did, `two_step_expired` when no sign-in waits for its second step |
 | `two_step` | 401 | The password was right, and the sign-in waits for its second step; `details.ways` says what can follow |
@@ -1247,7 +1247,8 @@ What the web client names, and what it does when it's refused, is in
   differ (`BOSH_WRITE_OPENAPI=1 cargo nextest run -p api
   the_served_document_is_the_committed_one` writes it).
 - Served at `GET /api/v1/openapi.json`, made when it's first asked for,
-  in the background, and then kept; and published with each release.
+  in the background, and then kept; and attached to each release as
+  `bosh-<version>-openapi.json` ([practices.md](practices.md#releases)).
 - Carries, for each route: its access (`x-access`), its errors, its
   listing's sorts and filters where they're fixed, and examples.
 - The TypeScript client library for the web client is generated from it

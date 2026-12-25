@@ -1435,8 +1435,11 @@ goes to the first field in error.
 answered: through the end of the program, a change of channel and whatever
 another device plays there
 (`web/src/live/recordings/StopQuestion.tsx`). If the recording ends
-meanwhile, it says so and has only Close. Stop recording reads the schedule
-first, so one that ended a while ago, unheard of here, isn't deleted.
+meanwhile, it says so and has only Close, as it does when the server answers
+that it has ended (`recording_ended`). Recordings asks the same question,
+which stays as its row leaves Coming up. Stop recording reads the schedule
+first, so a one-off's rule isn't dropped for one that ended a while ago,
+unheard of here.
 
 Any dialog, editing or not, gives focus back to what opened it as it
 closes, unless the page has put focus somewhere itself

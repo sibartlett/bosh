@@ -360,6 +360,10 @@ export function demoRecordings(
       }
       const completed = recorded.findIndex((r) => r.id === id);
       if (completed < 0) return missing();
+      if (url.searchParams.get("ended") !== "true") {
+        const words = "This recording has already ended, so there's nothing to stop.";
+        return invalid("id", words, { reason: "recording_ended" });
+      }
       recorded.splice(completed, 1);
       return empty();
     }
