@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::collections::Tx;
 use crate::local::{add_ids, held_elsewhere, local_artwork};
-use crate::matched::{as_read, ids_of, ids_put, kept_apart, merge, owners_copies};
+use crate::matched::{as_read, ids_of, ids_put, kept_apart, labels_too, merge, owners_copies};
 use crate::{Catalog, CatalogError, Unmatched, ids_json, next_seq};
 
 /// What a movie or a show is matched to.
@@ -97,7 +97,8 @@ impl Catalog {
     /// and waiting for its match, in place of those it had, as the owner's
     /// choice: matching then fetches it by them. With `copies`, some of a
     /// movie's, whatever it's matched to, those leave it for a work of
-    /// their own first, and the rest stay as they are. Where another work
+    /// their own first, with its labels, and the rest stay as they are.
+    /// Where another work
     /// has one of the ids, they join it, unless the owner keeps the two
     /// apart. The caller commits it, with its record, only once it's
     /// [`MatchPut::On`] a work.
@@ -138,6 +139,10 @@ impl Catalog {
                 return Ok(MatchPut::Stale);
             }
             let (own, _) = crate::close_calls::apart(tx, &self.context, work, *copy, seq, now).await?;
+            // As those of works that join do; a film it joins has its own.
+            if holder.is_none() {
+                labels_too(tx, work, own).await?;
+            }
             holder = Some(self.put_ids(tx, own, &row.kind, holder, ids, seq, now).await?);
         }
         Ok(holder.map_or(MatchPut::Stale, MatchPut::On))

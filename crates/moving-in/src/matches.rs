@@ -31,6 +31,10 @@ const AT_ONCE: usize = 8;
 /// Titles listed for each reason a match wasn't kept, at most.
 const LISTED: usize = 20;
 
+/// Titles in one work here, at most, for their matches to be looked at:
+/// more aren't films or shows, and each is compared with the others.
+const IN_ONE: usize = 100;
+
 /// TMDB doesn't know what Plex matched it to.
 const UNKNOWN: &str = "unknown";
 /// Kept apart here from the title that has the match.
@@ -624,6 +628,12 @@ impl MovingIn {
         let mut by_work: HashMap<Uuid, Vec<usize>> = HashMap::new();
         for (at, title) in titles.iter().enumerate() {
             by_work.entry(title.work).or_default().push(at);
+        }
+        for (work, here) in by_work.iter().filter(|(_, here)| here.len() > IN_ONE) {
+            tracing::warn!(%work, titles = here.len(), "too many of Plex's titles are one here to take their matches");
+            for at in here {
+                titles[*at].ids.clear();
+            }
         }
         let mut on_work: HashMap<Uuid, Vec<String>> = HashMap::new();
         for (key, (target, _)) in &brought {

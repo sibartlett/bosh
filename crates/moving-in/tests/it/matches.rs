@@ -533,6 +533,9 @@ async fn two_films_that_are_one_here_part() {
             s.match_all().await;
         }
         assert_eq!(s.matched("Second.mkv").await.0, s.arrival, "one film here");
+        let kids = "INSERT INTO work_tags (work_id, kind, value, position) SELECT id, 'label', 'Kids', 0 FROM works
+                    WHERE kind = 'movie'";
+        s.execute(kids).await;
 
         let matches = s.moved(&fake).await;
         assert_eq!(matches["matched"], 2, "{key}: {matches}");
@@ -542,6 +545,12 @@ async fn two_films_that_are_one_here_part() {
         let listed: Vec<Uuid> =
             sqlx::query_scalar("SELECT work_id FROM collection_works").fetch_all(s.db.read()).await.unwrap();
         assert_eq!(listed, [second.0], "{key}");
+        let labelled: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM work_tags WHERE kind = 'label' AND value = 'Kids'")
+                .fetch_one(s.db.read())
+                .await
+                .unwrap();
+        assert_eq!(labelled, 2, "{key}: the one that leaves keeps it");
     }
 }
 

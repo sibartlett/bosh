@@ -208,7 +208,7 @@ left to this server's own matching.
 | Matched by someone here, or said to be in no provider | It stays as it is, also when another title's match joins it |
 | Still waiting for its match | It takes Plex's ids, and matching fetches it by them, not by its name |
 | Matched to something else | It's matched again to Plex's, as Fix the match does, by the first id TMDB knows: its own, TheTVDB's (shows only), then IMDb's |
-| A movie together with other Plex titles | Its copies leave for a work of their own, with Plex's ids; the rest stay |
+| A movie together with other Plex titles | Its copies leave for a work of their own, with Plex's ids and the labels it had here; the rest stay |
 | A movie Plex has whole, in several works here | Each takes the match, so they become one |
 
 - **As chosen by hand**: a match brought is the owner's
