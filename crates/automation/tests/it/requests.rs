@@ -566,6 +566,21 @@ async fn a_season_asked_for_is_wanted_whole_and_asked_again_for_what_its_profile
 }
 
 #[tokio::test]
+async fn a_request_widened_counts_an_episode_once_when_its_copy_has_gone() {
+    let setup = shows().await;
+    let sam = asker(SAM);
+    setup.automation.request(&sam, &ask(season_of(2))).await.unwrap();
+    set_wants(&setup, &[episode(2, 1)], "met", Some(1)).await;
+    let both = automation::Ask { seasons: Some(vec![1, 2]), ..ask(SHOW) };
+    let request = setup.automation.request(&sam, &both).await.unwrap().request;
+    let wants =
+        setup.catalog.requests_wants(&[request], &Access::everything()).await.unwrap().remove(&request).unwrap();
+    let mut works: Vec<_> = wants.iter().map(|w| (w.work, w.state.as_str())).collect();
+    works.sort();
+    assert_eq!(works, [episode(1, 2), episode(2, 1), episode(2, 2)].map(|e| (e, "wanted")));
+}
+
+#[tokio::test]
 async fn a_seasons_request_keeps_what_arrived_until_all_of_it_is_done() {
     let setup = shows().await;
     let sam = hidden(&setup, &[episode(2, 2)]).await;

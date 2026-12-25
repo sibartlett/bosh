@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM want_requests WHERE request_id = ?2 AND want_id <> ?1\n               AND want_id IN (SELECT id FROM wants WHERE work_id = ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "beb6637f9da47718d93f558003afdc08ab3d5112533dcb287c8e2a1b188c2279"
+}

@@ -1080,8 +1080,8 @@ impl Catalog {
     /// Requests with a want that failed, and every one done, before
     /// `before`: to remove, as their wants have been kept 30 days.
     /// A movie's, or some seasons'; a whole show's, or its coming
-    /// episodes', stay for the episodes still to come, and their failed
-    /// wants go alone.
+    /// episodes', stay for the episodes still to come, with their failed
+    /// wants.
     pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT r.id AS "id!: Uuid" FROM requests r
@@ -1518,6 +1518,16 @@ async fn want_for(
         sqlx::query!("INSERT OR IGNORE INTO want_requests (want_id, request_id) VALUES (?1, ?2)", want, request)
             .execute(&mut **tx)
             .await?;
+        // One it met before of the work, whose copy has gone, no longer counts.
+        sqlx::query!(
+            "DELETE FROM want_requests WHERE request_id = ?2 AND want_id <> ?1
+               AND want_id IN (SELECT id FROM wants WHERE work_id = ?3)",
+            want,
+            request,
+            work
+        )
+        .execute(&mut **tx)
+        .await?;
         sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut **tx).await?;
         if !changed.contains(&want) {
             changed.push(want);

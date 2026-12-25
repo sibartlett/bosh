@@ -70,7 +70,7 @@ export function requests(
         case "/api/v1/requests/options":
           return json({
             may: allowed,
-            not_here: allowed ? "on" : "off",
+            not_here: "off",
             libraries: allowed ? [{ kind: "movies", library: "movies", name: "Movies" }] : [],
             // Its Requests page stays for what it hasn't watched, and an administrator's for anyone's.
             requests: list.some((item) => viewer === ownerId || !item.watched),
