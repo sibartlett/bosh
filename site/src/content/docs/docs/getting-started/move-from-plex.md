@@ -53,8 +53,9 @@ Back in the same Bosh tab, select your Plex server and continue.
    them a separate Bosh sign-in and access to every library. Plex viewing
    limits don’t carry over to that account.
 3. **What to bring**. Select the items you want to import. **What everyone watched**
-   includes ratings and where each person stopped watching. You can also
-   bring over collections and playlists, edits and artwork, and recording rules.
+   includes ratings and where each person stopped watching. **Your edits and
+   artwork** includes the movie or show Plex matched each title to. You can
+   also bring over collections and playlists, and recording rules.
 4. **Check and move in**. Compare **Comes over** with **Stays behind**.
    Choose each missing folder or go back to **Libraries** and turn off
    **Bring** for that library. Enter any missing PINs for the history
@@ -77,6 +78,13 @@ shared with can’t carry on the move or start it again.
 Check each person’s totals and look for missing titles. Under **Edits and artwork**,
 you can see how many titles kept the earlier date you added them to Plex.
 
+- **Matches.** If you chose **Your edits and artwork**, titles you
+  matched by hand in Plex keep that match here. Matches you made in Bosh
+  stay as they are. Without a
+  [TMDB key](/docs/integrations/tmdb/), Bosh holds on to
+  Plex’s matches until you add one. If TMDB doesn’t know a match or Bosh
+  couldn’t ask, the report lists the title. Add your key or wait for TMDB,
+  then choose **Move in again**, or [fix the match](/docs/managing-your-server/libraries/#correct-a-match) in Bosh.
 - **Missing artwork.** If you chose **Your edits and artwork**, Bosh
   brings over pictures you picked or uploaded in Plex. It skips posters
   with a tool’s overlay and keeps pictures you chose in Bosh. If Plex
