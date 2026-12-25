@@ -6656,7 +6656,9 @@
       const requests = window.boshRequestsNav?.() || "";
       const libraryLinks =
         libraries ??
-        accessibleLibraries.map((lib) => navLink(lib.id, lib.name, lib.icon, shared(lib.icon) && lib.name[0])).join("");
+        accessibleLibraries
+          .map((lib) => navLink(lib.id, lib.name, lib.icon, shared(lib.icon) && window.boshFirstLetter(lib.name)))
+          .join("");
       destinations.innerHTML =
         home + myList + downloads + live + requests + '<p class="nav-label">Libraries</p>' + libraryLinks;
       mobileNav.innerHTML =
