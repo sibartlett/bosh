@@ -1042,7 +1042,7 @@ test("Home's Because you watched follows the latest film watched, and a local li
   expect(row?.title).toBe("Because you watched Sintel");
   // Not what the carousel features, nor what's watched.
   expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
-  expect(await get("/requests/options")).toMatchObject({ may: true, not_here: "off", requests: true });
+  expect(await get("/requests/options")).toMatchObject({ may: true, not_here: "on", requests: true });
   expect((await get("/requests/rows")).rows).toEqual([]);
   expect((await fetch(url("/requests/rows/trending"))).status).toBe(404);
 });

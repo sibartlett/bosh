@@ -74,8 +74,8 @@ changes them.
 - **Wants and works**: a wanted work is kept while wanted, even with no
   copies ([catalog.md](catalog.md#when-works-go)); a met or missed want is
   kept 30 days for the calendar's and the work's history, then goes, and
-  a failed one until removed or requested again, and at most 30 days, or,
-  for a request's, as [As built](#as-built-requests) says.
+  a failed one until removed or requested again, and at most 30 days: for
+  a request's, as [As built](#as-built-requests) says.
 - **Shown on the work**: its page says what wants it and when ("Records
   Tuesday at 21:00 on BBC One"), and listings can filter by state.
 
@@ -350,13 +350,13 @@ What building phase 7's requests settled, beyond the above:
   other by TheTVDB's, before the catalog merges them) count as each
   other's: removing one spares what the other asks for.
 - **Kept**: a failed want stays while its request does, so it isn't
-  asked for again unbidden. A movie's or some seasons' request whose
-  every want failed is removed 30 days after, and undone there as if its
-  profile removed it; a whole show's, or its coming episodes', stays for
+  asked for again unbidden. A movie's or some seasons' request is
+  removed 30 days after the last of its wants is done, if one failed, and
+  undone there as if its profile removed it; a whole show's, or its coming episodes', stays for
   what's to come, with its failed wants. Some seasons' request keeps its
-  met wants while it stays, so it reads the same. It goes, as a movie's
-  does, once 30 days have passed since it was made and since its last want
-  was met. A request
+  met wants while it stays, so it reads the same. With every want met it
+  goes, as a movie's does, 30 days after the last of them and after it was
+  made. A request
   that goes with its profile or library (an account deleted takes its
   profiles) takes its wants that no one else asked for, and is undone in
   Radarr or Sonarr as removing it would be, by the same rules: a title it
@@ -563,7 +563,7 @@ so the design leaves room:
 - Calendar ranges: 92 days; at most 5,000 entries per answer.
 - Calendar feed: the next 30 days and the last 7, refreshed hourly; one
   address per profile.
-- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days (a request's: [As built](#as-built-requests)).
+- Wants kept after they're met or missed: 30 days; failed ones until removed or requested again, and at most 30 days (a request's, met or failed: [As built](#as-built-requests)).
 - Wants per answer: at most 1,000.
 - Requests per page: at most 200, 50 unless asked.
 

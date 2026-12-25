@@ -1996,8 +1996,8 @@ request sees its Request.
     it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
-  one airs" for a whole show, its coming episodes and seasons, unless
-  something asked for is out and isn't here; otherwise "Waiting for a
+  one airs" for coming episodes, and for a whole show or its seasons unless
+  something out of what they name isn't here; otherwise "Waiting for a
   copy"), Looking
   for a copy (`search`), On its way · 42% (an arrow into a frame; "About
   25 min left"), Adding to Movies ("Almost ready"), Ready to watch
