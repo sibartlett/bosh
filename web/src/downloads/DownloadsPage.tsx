@@ -500,7 +500,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     // One row's trash doesn't ask while Bosh is reachable; offline it does.
     if (props.online) {
       const by = profileNow();
-      void removeHere(k, true).then(() => {
+      return removeHere(k, true).then(() => {
         // The next profile's page, by now: what this one removed isn't said to it.
         if (movedOnFrom(by)) return;
         void client.invalidateQueries({ queryKey: ["downloads"] });
@@ -508,21 +508,14 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       });
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
-  const [ending, setEnding] = useState(false);
-  // Its row goes, × with it.
-  useFocusNearby(ending);
-  const cancel = (d: Download, said: string) => {
-    setEnding(true);
-    void cancelDownload(d)
-      .then(
-        () => {
-          void client.invalidateQueries({ queryKey: ["downloads"] });
-          announce(said);
-        },
-        (error: Error) => announce(error.message),
-      )
-      .finally(() => setEnding(false));
-  };
+  const cancel = (d: Download, said: string) =>
+    cancelDownload(d).then(
+      () => {
+        void client.invalidateQueries({ queryKey: ["downloads"] });
+        announce(said);
+      },
+      (error: Error) => announce(error.message),
+    );
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
@@ -701,6 +694,19 @@ function profileNames(server: Server, me: string): Map<string, string> {
   return names;
 }
 
+/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. */
+function useEnd(end: () => Promise<void> | undefined): () => void {
+  const [ending, setEnding] = useState(false);
+  useFocusNearby(ending);
+  return () => {
+    const done = end();
+    // Asked first, the dialog sees to focus.
+    if (!done) return;
+    setEnding(true);
+    void done.finally(() => setEnding(false));
+  };
+}
+
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
 function HereRow(props: {
   kept: Kept;
@@ -712,7 +718,7 @@ function HereRow(props: {
   inReach: boolean;
   /** Whether the server says this device is away from home: its play plays the download then. */
   away: boolean;
-  onRemove: (k: Kept, info: RowInfo) => void;
+  onRemove: (k: Kept, info: RowInfo) => Promise<void> | undefined;
 }) {
   const { t } = useTranslation("downloads");
   const k = props.kept;
@@ -724,6 +730,7 @@ function HereRow(props: {
   const from = playsFrom({ kept: true, casting: false, reachable: props.inReach, away: props.away });
   const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
+  const remove = useEnd(() => props.onRemove(k, info));
   return (
     <Row
       info={info}
@@ -734,12 +741,7 @@ function HereRow(props: {
       owner={props.owner}
       line={`${sizeWords(k.size)} · ${bytesWords(k.bytes)}`}
       end={
-        <EndButton
-          icon="trash"
-          label={t("end.removeHere", { title: name })}
-          title={t("row.remove")}
-          onClick={() => props.onRemove(k, info)}
-        />
+        <EndButton icon="trash" label={t("end.removeHere", { title: name })} title={t("row.remove")} onClick={remove} />
       }
     />
   );
@@ -753,7 +755,7 @@ function ComingRow(props: {
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
   behind: string | null;
-  onCancel: (title: string) => void;
+  onCancel: (title: string) => Promise<void>;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -766,6 +768,7 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
+  const cancel = useEnd(() => props.onCancel(name));
   return (
     <Row
       info={info}
@@ -777,12 +780,7 @@ function ComingRow(props: {
       owner={s.owner}
       line={<StateLine shown={s.shown}>{line}</StateLine>}
       end={
-        <EndButton
-          icon="close"
-          label={t("end.cancelHere", { title: name })}
-          title={t("row.cancel")}
-          onClick={() => props.onCancel(name)}
-        />
+        <EndButton icon="close" label={t("end.cancelHere", { title: name })} title={t("row.cancel")} onClick={cancel} />
       }
     />
   );
@@ -853,7 +851,7 @@ function FailedRow(props: {
   seen: Seen;
   me: { id: string; name: string } | null;
   askable: boolean;
-  onClear: (title: string) => void;
+  onClear: (title: string) => Promise<void>;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -861,6 +859,7 @@ function FailedRow(props: {
   const w = wordsOf(s, undefined, null);
   const name = named(info, s.owner);
   const { retrying, retry, refused } = useRetry(s.download, name);
+  const clear = useEnd(() => props.onClear(name));
   return (
     <Row
       info={info}
@@ -886,7 +885,7 @@ function FailedRow(props: {
             busy={retrying}
             label={t("end.clear", { title: name })}
             title={t("row.clear")}
-            onClick={() => props.onClear(name)}
+            onClick={clear}
           />
         </>
       }
@@ -1427,8 +1426,8 @@ function ElsewhereRow(props: {
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
-  // On its device, or failed with its device still to remove it: it goes from there.
-  const goes = s.shown === "on_device" || (s.shown === "failed" && goesLater(s.download));
+  // How it ends: canceled; or going from its device once that hears, a failed one still there too; or cleared.
+  const ends = under ? "canceled" : s.shown === "on_device" || goesLater(s.download) ? "goes" : "cleared";
   // Undo takes the place of what was pressed, and that of Undo: focus stays there.
   const row = useRef<HTMLLIElement>(null);
   const pressed = useRef(false);
@@ -1454,7 +1453,7 @@ function ElsewhereRow(props: {
         owner={s.owner}
         line={
           <span className={`dl-row-state is-${s.shown}`}>
-            {under ? t("other.canceled") : goes ? t("other.removedThere") : t("other.removed")}
+            {ends === "goes" ? t("other.removedThere") : ends === "canceled" ? t("other.canceled") : t("other.removed")}
           </span>
         }
         end={
@@ -1476,9 +1475,9 @@ function ElsewhereRow(props: {
     forget();
     put(true);
     announce(
-      goes
+      ends === "goes"
         ? t("said.removedFrom", { title: name, device: props.device })
-        : under
+        : ends === "canceled"
           ? t("said.canceled", { title: name })
           : t("said.cleared", { title: name }),
     );

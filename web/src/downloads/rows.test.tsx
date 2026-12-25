@@ -251,5 +251,15 @@ test("cleared, one failed on this device goes, and focus goes to the control nea
   await userEvent.click(clear);
   await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
   await waitFor(() => expect(said()).toBe("Cleared Ronin."));
-  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  // Its section went with it: the control before it on the page.
+  const remove = screen.getByRole("button", { name: "Remove Heat from this device" });
+  await waitFor(() => expect(document.activeElement).toBe(remove));
+});
+
+test("one removed from this device gives focus to the row beside it", async () => {
+  storeKept(keptDownload({ id: "d2", work: "w2", title: "Ronin" }));
+  await rowPlays(true, { "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
+  await userEvent.click(screen.getByRole("button", { name: "Remove Heat from this device" }));
+  await waitFor(() => expect(screen.queryByText("Heat")).toBeNull());
+  await waitFor(() => expect(document.activeElement?.closest("li")?.textContent).toContain("Ronin"));
 });

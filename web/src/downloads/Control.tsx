@@ -1625,7 +1625,7 @@ const endDownload = (d: Download) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
-/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
+/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they're cleared. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
 
 /**
