@@ -857,7 +857,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
 - The close calls are `/libraries/close-calls`, each by its own id
   (`call`), and `…/{call}/right` says one is right and `…/{call}/match`
   chooses another for it, a runner-up or any by its id, written as a
-  match chosen by hand of its copy alone (`write_copy_metadata`); they're
+  match chosen by hand of its copy alone (`write_copy_metadata`), which
+  [keeps its labels](catalog.md#identity-and-ids); they're
   kept apart from the attempts (`match_close_calls`, a movie's by copy,
   a show's by the show), and Fix the match's write of a match chosen by
   hand clears the work's and its copies'. A copy that goes to another

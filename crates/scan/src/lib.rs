@@ -43,8 +43,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog::{
-    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Named,
-    NfoSidecar,
+    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Moves,
+    Named, NfoSidecar,
 };
 use context::{Context, Listeners};
 use drives::{Drives, Mounted};
@@ -741,6 +741,7 @@ impl Scanner {
         let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
         let mut nfos = Nfos::default();
         let mut replaced: HashSet<Uuid> = HashSet::new();
+        let mut moving = Moves::default();
         let batching = Batching {
             source: source.as_ref(),
             listed: &listed,
@@ -801,7 +802,7 @@ impl Scanner {
                         reachable = true;
                     }
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
-                    self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
+                    self.place_new(&batching, &mut nfos, files, scanned, &mut replaced, &mut moving).await?;
                     if let Some(job) = job {
                         self.follow_up(job, location, true, true).await;
                     }
@@ -847,7 +848,7 @@ impl Scanner {
                 scanned.shown_otherwise |= self.catalog.set_reachable(location, true).await?;
             }
             let files: Vec<ReadFile<'_>> = std::mem::take(&mut batch).into_values().flatten().collect();
-            self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
+            self.place_new(&batching, &mut nfos, files, scanned, &mut replaced, &mut moving).await?;
         }
         if stop() {
             scanned.stopped = true;
@@ -929,12 +930,10 @@ impl Scanner {
         // The stacks files moved into or out of, or new files came to.
         let mut touched: BTreeSet<String> = BTreeSet::new();
         for (k, file) in &moves {
-            touched.insert(kind.stack_key(&k.path));
-            touched.insert(kind.stack_key(file.entry.path.as_str()));
+            touched.extend([&k.path, file.entry.path.as_str()].map(|path| kind.stack_key(path)));
+            moving.files.extend((!file.name.same_title(&kind.parse(&k.path, max_year))).then_some(k.id));
         }
-        for file in stacks.values().flatten() {
-            touched.insert(kind.stack_key(file.entry.path.as_str()));
-        }
+        touched.extend(stacks.values().flatten().map(|file| kind.stack_key(file.entry.path.as_str())));
         // A file whose NFO now names another work, title or edition is
         // grouped again.
         for k in &known {
@@ -1028,7 +1027,7 @@ impl Scanner {
             if groups.is_empty() {
                 continue;
             }
-            let regrouped = self.catalog.regroup(location, &groups, &[]).await?;
+            let regrouped = self.catalog.regroup(location, &groups, &[], &mut moving).await?;
             let placed = groups
                 .iter()
                 .flat_map(|g| &g.parts)
@@ -1058,7 +1057,7 @@ impl Scanner {
                     None => (None, None),
                 };
                 // Those written before one fails are told of too.
-                if let Err(err) = self.catalog.set_nfo(file, nfo, fields, &name_of).await {
+                if let Err(err) = self.catalog.set_nfo(file, nfo, fields, &name_of, &mut moving).await {
                     if scanned.nfos > 0 {
                         self.tell_nfos_written(target.library, location);
                     }
@@ -1227,6 +1226,7 @@ impl Scanner {
         files: Vec<ReadFile<'_>>,
         scanned: &mut Scanned,
         replaced: &mut HashSet<Uuid>,
+        moving: &mut Moves,
     ) -> Result<(), ScanError> {
         let keys: BTreeSet<String> = files.iter().map(|f| b.kind.stack_key(f.entry.path.as_str())).collect();
         let known: Vec<&KnownFile> = keys.iter().filter_map(|key| b.known_of.get(key)).flatten().copied().collect();
@@ -1274,7 +1274,7 @@ impl Scanner {
             .filter_map(|path| Some((path.as_str(), nfos.fields(path).filter(|f| !f.content_ratings.is_empty())?)))
             .collect();
         if !groups.is_empty() {
-            let regrouped = self.catalog.regroup(b.location, &groups, &rated).await?;
+            let regrouped = self.catalog.regroup(b.location, &groups, &rated, moving).await?;
             scanned.added += regrouped.added;
             replaced.extend(regrouped.replaced);
         }

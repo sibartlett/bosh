@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM works f JOIN work_tags t ON t.work_id IN (f.id, f.parent_id, f.root_id)\n                          WHERE f.id = ?1 AND t.kind = 'label') AS \"labeled!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "labeled!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f5769d275eca5cc815c549aa765cd1e466beb5b0317f4e7fd15cfeafe42d3bc"
+}

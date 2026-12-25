@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)\n         SELECT ?2, kind, value,\n                position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')\n         FROM work_tags WHERE work_id = ?1 AND kind = 'label' AND value NOT IN (SELECT value FROM json_each(?3))\n         RETURNING value",
+  "describe": {
+    "columns": [
+      {
+        "name": "value",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a299e9e5c561f3de619d17e5c86b00db37042a23b531e41a6eb11ad8d732394"
+}

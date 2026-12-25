@@ -318,6 +318,32 @@ async fn a_file_moved_keeps_its_id_and_a_renamed_one_its_work() {
     assert_eq!(s.works().await, ["Ronin (1998): 1/1"], "Heat has no copy left here");
 }
 
+/// Each film's labels go with its file, whichever is written first: a film
+/// whose own file leaves in the same scan has only the one that comes.
+#[tokio::test]
+async fn files_renamed_in_a_chain_each_keep_their_labels() {
+    let s = setup().await;
+    s.file("Alien (1979).mkv", 300_000);
+    s.file("Blade (1998).mkv", 200_000);
+    s.scan().await;
+    let works = s.catalog.library_works(&catalog::Access::everything(), s.library, None, 10, true).await.unwrap().items;
+    for (work, label) in works.iter().zip(["Scary", "Teens"]) {
+        s.catalog.set_work_labels(work.id, &[label.to_owned()]).await.unwrap();
+    }
+    s.file("Cube (1997) 4k.mkv", 100_000);
+    for (from, to) in [("Blade (1998).mkv", "Cube (1997).mkv"), ("Alien (1979).mkv", "Blade (1998) 4k.mkv")] {
+        std::fs::rename(s.media.path().join(from), s.media.path().join(to)).unwrap();
+    }
+    s.scan().await;
+    let works = s.catalog.library_works(&catalog::Access::everything(), s.library, None, 10, true).await.unwrap().items;
+    let mut labels = Vec::new();
+    for work in works {
+        labels.push((work.title, s.catalog.work_labels(work.id).await.unwrap()));
+    }
+    let labels: Vec<_> = labels.iter().map(|(title, labels)| (title.as_str(), labels.join(", "))).collect();
+    assert_eq!(labels, [("Blade", "Teens, Scary".to_owned()), ("Cube", "Teens".to_owned())]);
+}
+
 #[tokio::test]
 async fn a_gone_file_is_hidden_at_once_and_its_copy_goes_after_a_day() {
     let s = setup().await;
@@ -1372,7 +1398,7 @@ async fn an_nfo_that_gave_nothing_takes_nothing_back() {
     let name_of = |_: &str, _: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
     let nfo = elsewhere.nfo.clone().unwrap();
     assert!(!nfo.said);
-    s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of).await.unwrap();
+    s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of, &mut catalog::Moves::default()).await.unwrap();
     let kept = (Some("A group of professional bank robbers start to feel the heat.".to_owned()), true);
     let (summary, _, _, _, locked) = s.work_fields("Heat").await;
     assert_eq!((summary, locked), kept);
@@ -1380,7 +1406,7 @@ async fn an_nfo_that_gave_nothing_takes_nothing_back() {
     let third = files.iter().find(|f| f.path == "Third/Heat (1995).mkv").unwrap();
     assert!(third.nfo.is_none());
     let junk = catalog::NfoSidecar { path: "Third/Heat (1995).nfo".into(), size: 10, ..catalog::NfoSidecar::default() };
-    s.catalog.set_nfo(third.id, Some(&junk), None, &name_of).await.unwrap();
+    s.catalog.set_nfo(third.id, Some(&junk), None, &name_of, &mut catalog::Moves::default()).await.unwrap();
     let (summary, _, _, _, locked) = s.work_fields("Heat").await;
     assert_eq!((summary, locked), kept);
 }
@@ -1763,7 +1789,7 @@ async fn a_link_only_nfos_lock_keeps_the_work_locked_when_anothers_nfo_goes() {
     let link = catalog::NfoSidecar { locked: true, ..file.nfo.clone().unwrap() };
     assert!(!link.said, "{link:?}");
     let name_of = |_: &str, _: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
-    s.catalog.set_nfo(file.id, Some(&link), None, &name_of).await.unwrap();
+    s.catalog.set_nfo(file.id, Some(&link), None, &name_of, &mut catalog::Moves::default()).await.unwrap();
 
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).nfo")).unwrap();
     s.scan().await;

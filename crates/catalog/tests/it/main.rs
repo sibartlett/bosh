@@ -16,6 +16,7 @@ mod requested;
 mod search;
 mod seen_copies;
 mod shows;
+mod splits;
 mod tmdb_lists;
 mod tracks;
 mod watch_states;
