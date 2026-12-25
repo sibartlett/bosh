@@ -1327,17 +1327,17 @@ async fn whats_said_as_a_channel_ends_goes_by_the_channels_the_profile_sees() {
     let (news, films) = (s.channel("News").await, s.channel("Films").await);
     let access = Arc::new(Access::default());
     s.tuning.set_allowed(access.clone());
-    // Sam's profile sees every group and Kim's none; Ned's can't be read,
-    // nor can the owner's, an administrator's, which sees them all.
+    // Sam's profile sees every group and Kim's none; Ned's can't be read.
+    // The owner's is an administrator's; Eve's no longer is.
     let (sam, kim, ned) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"), viewer(4, false, "Ned"));
-    let owner = viewer(3, true, "Owner");
+    let (owner, eve) = (viewer(3, true, "Owner"), viewer(6, true, "Eve"));
     {
         let mut access = access.0.lock().unwrap();
         access.insert(kim.profile, Ok(Some(Seeing { profile: kim.profile, groups: Some(Vec::new()) })));
         access.insert(ned.profile, Err("the database is busy".into()));
-        access.insert(owner.profile, Err("the database is busy".into()));
+        access.insert(eve.profile, Ok(Some(Seeing { profile: eve.profile, groups: Some(Vec::new()) })));
     }
-    let watchers = [(&sam, Some("Films")), (&kim, None), (&ned, None), (&owner, Some("Films"))];
+    let watchers = [(&sam, Some("Films")), (&kim, None), (&ned, None), (&owner, Some("Films")), (&eve, None)];
     let hold = async |watchers: &[(&Viewer, Option<&str>)]| {
         let mut held = Vec::new();
         for (n, (who, _)) in watchers.iter().enumerate() {

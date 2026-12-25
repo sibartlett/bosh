@@ -936,9 +936,7 @@ async fn an_app_whose_channel_ends_for_another_is_told_by_the_channels_its_profi
     let s = server().await;
     let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
     // A member's profile, whose Live TV can't be read: no channel is named.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
+    s.sql("UPDATE profiles SET role = 3").await;
     let (token, user) = s.sign_in(SWIFTFIN).await;
     s.capabilities(SWIFTFIN, &token).await;
     let mut socket = socket(&s, &token).await;

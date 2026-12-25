@@ -225,10 +225,9 @@ function ProviderCard(props: {
   ) : (
     <Badge tone="ok">{t("providers.status.working")}</Badge>
   );
-  const line =
-    p.integration === "hdhomerun" || p.groups === 0
-      ? t("providers.lineChannels", { kind: kindName(p.integration), count: p.channels, shown: count(p.channels) })
-      : t("providers.line", { kind: kindName(p.integration), lineup: lineupWords(p.channels, p.groups) });
+  // A tuner is one lineup, so its groups go unsaid.
+  const lineup = lineupWords(p.channels, p.integration === "hdhomerun" ? 0 : p.groups);
+  const line = t("providers.line", { kind: kindName(p.integration), lineup });
   // As the server counts: set here, else the provider's own, else 1.
   const limit = p.connection_limit || p.own_limit || 1;
   const used = p.in_use.length;

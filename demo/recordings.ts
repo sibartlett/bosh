@@ -359,8 +359,7 @@ export function demoRecordings(
         const item = scheduled.splice(upcoming, 1)[0]!;
         const rule = item.rule ? rules.get(item.rule) : undefined;
         // A rule for one program or movie goes with its recording.
-        if (rule && (rule.kind === "program" || rule.kind === "movie") && url.searchParams.get("ended") !== "true")
-          dropRule(rule.id);
+        if (rule && !recurring(rule) && url.searchParams.get("ended") !== "true") dropRule(rule.id);
         else if (item.rule) skipped.set(id, item);
         settle();
         return empty();

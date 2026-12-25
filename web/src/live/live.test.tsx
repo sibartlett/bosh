@@ -1328,16 +1328,15 @@ test("the page's own tab is brought back when what needs attention pushes it out
   await waitFor(() => expect(tabs.scrollLeft).toBe(400));
 });
 
+/** Refused as a connection that won't open is, for `reason`. */
+const didntOpen = (reason: string) => () => ({
+  status: 400,
+  body: { code: "invalid", message: "The connection didn't open.", details: { reason } },
+});
+
 test("a guide that won't open says why in its dialog", async () => {
   signedIn({
-    "POST /api/v1/connections": () => ({
-      status: 400,
-      body: {
-        code: "invalid",
-        message: "The connection didn't open. Check its settings.",
-        details: { reason: "live.guide_cut_off" },
-      },
-    }),
+    "POST /api/v1/connections": didntOpen("live.guide_cut_off"),
   });
   start("/settings/live-tv/guides");
   await userEvent.click((await screen.findAllByRole("button", { name: /Add a guide/ }))[0]!);
@@ -1348,13 +1347,7 @@ test("a guide that won't open says why in its dialog", async () => {
   await userEvent.type(within(dialog).getByRole("textbox", { name: /Address/ }), "https://example.tv/guide.xml");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   const said = await within(dialog).findByRole("alert");
-  expect(said.textContent).toBe("Its guide stopped part wayThe connection didn't open. Check its settings.");
-});
-
-/** Refused as a connection that won't open is, for `reason`. */
-const didntOpen = (reason: string) => () => ({
-  status: 400,
-  body: { code: "invalid", message: "The connection didn't open.", details: { reason } },
+  expect(said.textContent).toBe("Its guide stopped part wayThe connection didn't open.");
 });
 
 test.each([
@@ -1374,6 +1367,17 @@ test.each([
   await userEvent.click(screen.getByRole("button", { name: /^Add/ }));
   expect((await screen.findByRole("alert")).textContent).toBe(`${why}The connection didn't open.`);
   expect(screen.getAllByText(why)).toHaveLength(1);
+});
+
+test("Schedules Direct says why it didn't sign in", async () => {
+  signedIn({ "POST /api/v1/connections": didntOpen("schedulesdirect.refused") });
+  start("/settings/live-tv/guides/sd");
+  await userEvent.type(await screen.findByLabelText("Schedules Direct user name"), "sam.b");
+  await userEvent.type(screen.getByLabelText("Password"), "wrong");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Schedules Direct refused the sign-inThe connection didn't open.",
+  );
 });
 
 test("a provider says why its test or its edit didn't open it", async () => {

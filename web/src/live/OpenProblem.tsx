@@ -7,11 +7,11 @@ import { whyNotOpen } from "./data";
 /** The reason the server gives, in words, over what it said; only what it said where the reason has no words. */
 export function OpenProblem({ error, alert = true }: { error: unknown; alert?: boolean }) {
   const why = whyNotOpen(error);
-  const { message } = asError(error);
-  if (!why && alert) return <Problem error={asError(error)} />;
+  const failure = asError(error);
+  if (!why && alert) return <Problem error={failure} />;
   return (
-    <Notice tone="problem" alert={alert} live={alert ? undefined : false} title={why ?? message}>
-      {why && message}
+    <Notice tone="problem" alert live={alert} title={why ?? failure.message}>
+      {why && failure.message}
     </Notice>
   );
 }

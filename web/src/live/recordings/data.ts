@@ -111,9 +111,8 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
     },
     () => {
       const stop = call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
-      // A one-off still to come may have gone with its rule already, dropped elsewhere.
-      const oneOff = rule?.kind === "program" || rule?.kind === "movie";
-      return oneOff && recording.state !== "recording" ? unlessGone(stop) : stop;
+      // One still to come may have gone with its rule already, dropped elsewhere.
+      return recording.state === "recording" ? stop : unlessGone(stop);
     },
   ]);
   return rule;

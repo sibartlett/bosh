@@ -23,12 +23,15 @@ impl Inner {
         let mut sees = Vec::new();
         for (profile, admin) in watching {
             let seeing = match self.allowed.get() {
-                Some(allowed) if !admin => allowed.seeing(profile).await.unwrap_or_else(|err| {
+                Some(allowed) => allowed.seeing(profile).await.unwrap_or_else(|err| {
                     tracing::warn!(%profile, "a profile's Live TV access can't be read: no channel is named to it: {err}");
                     None
                 }),
-                _ => None,
+                None => None,
             };
+            // An administrator as the session began may not be one now: one
+            // has no groups of its own.
+            let admin = admin && seeing.as_ref().is_some_and(|s| s.groups.is_none());
             if self.live.names_channel(admin, seeing.as_ref(), channel.id).await {
                 sees.push(profile);
             }

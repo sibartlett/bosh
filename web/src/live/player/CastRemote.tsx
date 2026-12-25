@@ -983,18 +983,12 @@ function StoppedCard(props: {
         : stopped.by
           ? t("cast.stopped.takenOverBy", { by: stopped.by })
           : t("cast.stopped.takenOverSomeone");
-      const line = stopped.taken_channel
-        ? stopped.by_you
+      const by = stopped.by ?? t("busy.someone");
+      const line = !stopped.taken_channel
+        ? t("cast.stopped.takenOverLine", { name, device, by })
+        : stopped.by_you
           ? t("cast.stopped.takenOverLineYou", { name, device, channel: stopped.taken_channel })
-          : t("cast.stopped.takenOverLineBy", {
-              name,
-              device,
-              by: stopped.by ?? t("busy.someone"),
-              channel: stopped.taken_channel,
-            })
-        : stopped.by
-          ? t("cast.stopped.takenOverLineByUnnamed", { name, device, by: stopped.by })
-          : t("cast.stopped.takenOverLine", { name, device });
+          : t("cast.stopped.takenOverLineBy", { name, device, by, channel: stopped.taken_channel });
       const limit =
         stopped.provider && stopped.provider_limit
           ? ` ${t("cast.stopped.limitLine", { provider: stopped.provider, count: stopped.provider_limit })}`

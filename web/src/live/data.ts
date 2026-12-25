@@ -196,7 +196,7 @@ function factWords(fact: Fact): string | null {
   const n = (key: string) => Number(v[key] ?? 0);
   switch (fact.key) {
     case "live.lineup":
-      return n("groups") > 0 ? lineupWords(n("channels"), n("groups")) : channelsWords(n("channels"));
+      return lineupWords(n("channels"), n("groups"));
     case "live.connections":
       return t("live:facts.connections", { count: n("limit"), shown: count(n("limit")) });
     case "live.subscription": {
@@ -229,8 +229,9 @@ export function channelsWords(channels: number): string {
   return t("live:facts.channels", { channels: count(channels), count: channels });
 }
 
-/** "1,284 channels in 41 groups", each number with words of its own. */
+/** "1,284 channels in 41 groups", each number with words of its own; only the channels where it has no groups. */
 export function lineupWords(channels: number, groups: number): string {
+  if (groups === 0) return channelsWords(channels);
   return t("live:facts.lineup", { channels: channelsWords(channels), groups: count(groups), count: groups });
 }
 
