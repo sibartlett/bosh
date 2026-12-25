@@ -142,12 +142,33 @@ export async function keptOfAccount(account: string): Promise<Kept[]> {
   return ((await done((await store(DOWNLOADS)).getAll())) as Kept[]).filter((k) => k.account === account);
 }
 
+/** Every kept download that isn't `account`'s. */
+export async function keptOfOthers(account: string): Promise<Kept[]> {
+  return ((await done((await store(DOWNLOADS)).getAll())) as Kept[]).filter((k) => k.account !== account);
+}
+
 export async function keptById(id: string): Promise<Kept | undefined> {
   return (await done((await store(DOWNLOADS)).get(id))) as Kept | undefined;
 }
 
 export async function keep(kept: Kept): Promise<void> {
   await done((await store(DOWNLOADS, "readwrite")).put(kept));
+}
+
+/**
+ * What's changed of a download, kept while it's kept here still: gone since
+ * (removed, or its account's no longer the browser's), it stays gone, and
+ * what was written of it meanwhile goes too. Whether it was there; one transaction.
+ */
+export async function keepIfHere(kept: Kept): Promise<boolean> {
+  const downloads = await store(DOWNLOADS, "readwrite");
+  const now = (await done(downloads.get(kept.id))) as Kept | undefined;
+  if (now && now.state !== "removed") {
+    await done(downloads.put(kept));
+    return true;
+  }
+  await removeFolder(kept.id);
+  return false;
 }
 
 /** A kept download gone: its record, its files. */
@@ -168,7 +189,6 @@ export async function notePlayed(played: Played): Promise<void> {
   await done(plays.put({ ...played, playedMs: (was?.playedMs ?? 0) + played.playedMs }));
 }
 
-/** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
 /** A play's copy, told once its download's check-in says it: where the play had none. */
 export async function tellPlayedCopy(profile: string, work: string, copy: string): Promise<void> {
   const plays = await store(PLAYED, "readwrite");
@@ -176,6 +196,7 @@ export async function tellPlayedCopy(profile: string, work: string, copy: string
   if (now && !now.copy) await done(plays.put({ ...now, copy }));
 }
 
+/** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
 export async function sentPlayed(sent: Played[]): Promise<void> {
   const plays = await store(PLAYED, "readwrite");
   for (const play of sent) {

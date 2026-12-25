@@ -1482,7 +1482,9 @@ The web client's sign-ins:
     can't be ended, the new sign-in stands and the other stays in its
     account's Sessions.
   - When the same account signs in again, its profiles' push subscriptions in
-    that browser go on with the new session.
+    that browser go on with the new session. When it's another account, the
+    browser asks about notifications again and removes the downloads kept
+    there ([web.md](web.md#offline-downloads)).
   - The browser's other tabs are told a second later, with the new cookie in
     the browser by then: they find who's signed in now. What they play stops,
     the same account's too. A tab that asks while the answer is still on its

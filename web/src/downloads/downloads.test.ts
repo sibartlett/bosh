@@ -1,3 +1,4 @@
+import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetTakenUp, isDropped, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from "../askedAs";
 import { serve } from "../testing";
@@ -10,16 +11,30 @@ import { forgetStored, keptDownload, stored as store } from "./testing";
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual<typeof import("./kept")>()));
 vi.mock("./background", () => ({
   FILED: "bosh-download-filed",
-  handOver: async () => false,
+  handOver: async () => handedOver(),
   inBackground: async () => false,
+  stopBackground: async (id: string) => void stopped.push(id),
 }));
+/** What handing a file to the browser comes to, and the downloads it was told to stop fetching. */
+let handedOver = async () => false;
+const stopped: string[] = [];
 
 const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
-const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting, TELL_AGAIN_MS } =
-  await import("./collector");
+const {
+  checkIn,
+  forgetCollecting,
+  leaveHere,
+  readHere,
+  removeHere,
+  signedInHere,
+  startCollecting,
+  TELL_AGAIN_MS,
+  useHere,
+} = await import("./collector");
 const { burnsIn, estimate, forHere, likeMade, seen, sizesFor, sizeWords, spokenAs, suggest } = await import("./data");
 const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
+const { lastHere, noteLastHere } = await import("./device");
 const { deviceId } = await import("../profile");
 
 const DAY = 86_400_000;
@@ -72,6 +87,9 @@ const nothingHere: Here = {
 beforeEach(() => {
   forgetStored();
   forgetCollecting();
+  noteLastHere(null);
+  handedOver = async () => false;
+  stopped.length = 0;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -230,6 +248,7 @@ describe("collecting a file", () => {
 
   it("asks for each chunk in turn, keeping each once its hash matches", async () => {
     const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    store.kept.set("d1", k);
     const file = fileAt(bytes);
     expect(await collectChunks(k, "/key/file", { fetch: file.get })).toBe("done");
     expect(file.asked).toEqual(["bytes=0-3", "bytes=4-7", "bytes=8-9"]);
@@ -240,6 +259,7 @@ describe("collecting a file", () => {
 
   it("goes on from the last whole chunk after a cut", async () => {
     const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4), have: 2 });
+    store.kept.set("d1", k);
     const file = fileAt(bytes);
     await collectChunks(k, "/key/file", { fetch: file.get });
     expect(file.asked).toEqual(["bytes=8-9"]);
@@ -247,6 +267,7 @@ describe("collecting a file", () => {
 
   it("asks again for a chunk that doesn't match, and fails after three", async () => {
     const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    store.kept.set("d1", k);
     const file = fileAt(bytes, { spoil: new Set([4]) });
     await expect(collectChunks(k, "/key/file", { fetch: file.get })).rejects.toBeInstanceOf(Mismatch);
     expect(file.asked).toEqual(["bytes=0-3", "bytes=4-7", "bytes=4-7", "bytes=4-7"]);
@@ -254,8 +275,22 @@ describe("collecting a file", () => {
     expect(k.have).toBe(1);
   });
 
+  it("stops, keeping nothing of it, once the download isn't kept here any more", async () => {
+    const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    store.kept.set("d1", k);
+    const file = fileAt(bytes);
+    const get: typeof fetch = async (...asked) => {
+      if (file.asked.length === 1) store.kept.delete("d1");
+      return file.get(...asked);
+    };
+    expect(await collectChunks(k, "/key/file", { fetch: get })).toBe("stopped");
+    expect(file.asked).toEqual(["bytes=0-3", "bytes=4-7"]);
+    expect([store.kept.size, store.files.size]).toEqual([0, 0]);
+  });
+
   it("stops when its address is gone", async () => {
     const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    store.kept.set("d1", k);
     await expect(collectChunks(k, "/key/file", { fetch: fileAt(bytes, { gone: true }).get })).rejects.toBeInstanceOf(
       Gone,
     );
@@ -612,6 +647,180 @@ describe("checking in", () => {
     await expect(leaveHere("a1", () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
     stop();
     expect(store.kept.has("d1")).toBe(true);
+  });
+
+  it.each([
+    ["from another tab", false],
+    ["once the page had left", true],
+  ])("someone else signing in %s stops what's coming for the last, a chunk on its way too", async (_, left) => {
+    vi.stubGlobal("isSecureContext", true);
+    const bytes = new TextEncoder().encode("0123456789");
+    const chunks = await Promise.all(
+      [
+        [0, 4],
+        [4, 8],
+        [8, 10],
+      ].map(([a, b]) => sha256(bytes.slice(a, b))),
+    );
+    let session = me;
+    const file = { url: "/downloads/k/file", bytes: 10, chunk_bytes: 4, chunks, subtitles: [] };
+    serve({
+      "GET /api/v1/me": () => ({ status: 200, body: session }),
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: {
+          downloads: session === me ? [{ download: download(), action: "collect", file, about: {} }] : [],
+          others: [],
+        },
+      }),
+    });
+    const answer = globalThis.fetch;
+    let asked = 0;
+    let arrive = (_: Response) => {};
+    vi.stubGlobal("fetch", (request: Request | string) => {
+      if (typeof request !== "string") return answer(request);
+      asked += 1;
+      return new Promise<Response>((resolve) => (arrive = resolve));
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(asked).toBe(1));
+    expect([...store.kept.keys()]).toEqual(["d1"]);
+
+    const sam = { ...me, account: { id: "a2" }, profile: { id: "p2" } } as typeof me;
+    session = sam;
+    if (left) stop();
+    signedInHere(sam);
+    await vi.waitFor(() => expect(store.kept.size).toBe(0));
+    // Theirs is collected from then on, in the same page.
+    const stopSam = startCollecting(sam);
+    const filed = vi.spyOn(store.files, "set");
+    arrive(new Response(bytes.slice(0, 4), { status: 206 }));
+    await vi.waitFor(() => expect(filed).toHaveBeenCalledWith("d1/000000.part", expect.anything()));
+    await vi.waitFor(() => expect([store.kept.size, store.files.size]).toEqual([0, 0]));
+    stop();
+    stopSam();
+  });
+
+  describe("someone else signing in", () => {
+    const sam = { ...me, account: { id: "a2" }, profile: { id: "p2" } } as typeof me;
+    let session = me;
+    beforeEach(() => {
+      vi.stubGlobal("isSecureContext", true);
+      session = me;
+    });
+    const serveSession = (more: Parameters<typeof serve>[0] = {}) =>
+      serve({
+        "GET /api/v1/me": () => ({ status: 200, body: session }),
+        ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+        ...more,
+      });
+
+    it("in another tab this one never heard of leaves nothing here once this one signs in again", async () => {
+      serveSession();
+      signedInHere(me);
+      await vi.waitFor(() => expect(lastHere()?.account).toBe("a1"));
+      // The other tab's: signed in, a download kept, and gone.
+      noteLastHere({ account: "a2", profile: "p2", owner: null, signedIn: true });
+      store.kept.set("d2", kept({ id: "d2", account: "a2", profile: "p2" }));
+      signedInHere(me);
+      await vi.waitFor(() => expect(store.kept.size).toBe(0));
+      expect(lastHere()?.account).toBe("a1");
+    });
+
+    it("in another tab isn't undone by this one, yet to hear of it, collecting again", () => {
+      serveSession();
+      signedInHere(sam);
+      startCollecting(me)();
+      expect(lastHere()?.account).toBe("a2");
+    });
+
+    it("keeps what the last account's page was still reading out of sight", async () => {
+      session = sam;
+      serveSession();
+      store.kept.set("d1", kept());
+      let estimated: ((free: StorageEstimate) => void) | undefined;
+      const storage = { estimate: () => new Promise<StorageEstimate>((resolve) => (estimated = resolve)) };
+      vi.stubGlobal("navigator", { ...navigator, onLine: true, storage });
+      signedInHere(me);
+      const reading = readHere("p1", "a1");
+      await vi.waitFor(() => expect(estimated).toBeDefined());
+      signedInHere(sam);
+      estimated?.({});
+      await reading;
+      expect(renderHook(useHere).result.current.kept).toEqual([]);
+    });
+
+    it("as this page tells the server of a removal doesn't bring the last account's list back", async () => {
+      store.kept.set("d1", kept());
+      store.kept.set("d2", kept({ id: "d2", work: "w2" }));
+      serveSession({
+        "DELETE /api/v1/conversions/d1": () => {
+          session = sam;
+          signedInHere(sam);
+          return { status: 409, body: { code: SWITCHED, message: "" } };
+        },
+      });
+      signedInHere(me);
+      await readHere("p1", "a1");
+      await removeHere(kept(), true, "p1");
+      expect(renderHook(useHere).result.current.kept).toEqual([]);
+    });
+
+    it("while the last account's sign-out was still clearing up stays noted", async () => {
+      serveSession();
+      signedInHere(me);
+      await leaveHere("a1", async () => signedInHere(sam));
+      expect(lastHere()?.account).toBe("a2");
+    });
+
+    it("leaves a play kept without its copy the one its download was told since", async () => {
+      session = sam;
+      serveSession();
+      const play = { profile: "p1", work: "w1", copy: "", positionMs: 5_000, playedMs: 4_000, at: 10 };
+      store.played.set("p1/w1", play);
+      store.kept.set("d1", kept());
+      signedInHere(sam);
+      await vi.waitFor(() => expect(store.kept.size).toBe(0));
+      expect([...store.played.values()]).toEqual([{ ...play, copy: "c1" }]);
+    });
+
+    it("stops the browser fetching one handed to it just as it went", async () => {
+      const file = { url: "/downloads/k/file", bytes: 10, chunk_bytes: 4, chunks: ["a", "b", "c"], subtitles: [] };
+      serveSession({
+        ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+          status: 200,
+          body: { downloads: [{ download: download({ id: "d7" }), action: "collect", file, about: {} }], others: [] },
+        }),
+      });
+      signedInHere(me);
+      handedOver = async () => {
+        session = sam;
+        signedInHere(sam);
+        await vi.waitFor(() => expect(store.kept.size).toBe(0));
+        stopped.length = 0;
+        return true;
+      };
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(stopped).toEqual(["d7"]));
+      stop();
+    });
+
+    it("has one the storage wouldn't let go tried again", async () => {
+      session = sam;
+      const sent = serveSession();
+      store.kept.set("d1", kept());
+      const kept_ = vi.spyOn(store.kept, "delete").mockImplementationOnce(() => {
+        throw new Error("refused");
+      });
+      signedInHere(sam);
+      await vi.waitFor(() => expect(kept_).toHaveBeenCalledTimes(1));
+      await new Promise((later) => setTimeout(later));
+      expect(sent).toHaveLength(1);
+      expect(store.kept.size).toBe(1);
+      signedInHere(sam);
+      await vi.waitFor(() => expect(store.kept.size).toBe(0));
+    });
   });
 
   it("doesn't check in for another profile the session switched to", async () => {

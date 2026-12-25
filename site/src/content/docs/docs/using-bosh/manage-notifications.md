@@ -69,7 +69,8 @@ device may show it on its lock screen. If the browser has switched to
 another profile, the alert gives only the number.
 
 Repeat the first step in each browser where you want alerts. Signing
-out turns off push in that browser.
+out turns off push in that browser. So does someone signing in there with a
+different account.
 
 To stop push reminders to [collect downloads](/docs/using-bosh/watch-offline/#send-a-movie-to-a-tablet)
 on every device that uses this profile, turn off **Notify me when

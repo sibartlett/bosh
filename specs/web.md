@@ -688,6 +688,23 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Signing out** sends what was played offline, while the session
   lasts, then removes the account's downloads from the browser, and the
   app opened offline shows none.
+- **Someone else signing in** on the browser, however the session before
+  ended, removes the downloads of any other account kept there and asks about
+  notifications again. Someone else is another account, by its id: each
+  download keeps its account's, and the browser notes the one last signed in,
+  until it signs out.
+  The same account signing in again, or another of its profiles, keeps both,
+  and so does a sign-in that's refused or waits for its second step.
+  - It's seen to whenever the server says who's signed in: every way of
+    signing in, another tab's sign-in, and Bosh opened again.
+  - The other account's downloads are out of sight at once, opened offline
+    too. They're removed once the server has said again whose session it is;
+    until it can be reached they stay, unseen.
+  - What was played offline and not sent yet stays, for its own profile to
+    send if it signs in there again, but for one whose copy was never told
+    (Progress offline, below).
+  - Notifications turned on in a browser that noted no account are taken as
+    the person's own.
 - **Opened offline**: the app is Downloads alone, for the profile last
   used in this browser: the sidebar holds the logo and Downloads, any
   other address comes back to it, and there's no top bar or bottom bar.
@@ -780,7 +797,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   holds again, and one made with another key (the server's made anew) is
   made again. Signing out drops it, on the server while the session
   lasts and in the browser, and the next person to sign in here is asked
-  afresh; a sign-out that fails puts it back. The answer is the
+  afresh; a sign-out that fails puts it back. Someone else signing in with no
+  sign-out before does the same ([above](#offline-downloads)). The answer is the
   browser's, not a profile's: switching profile keeps it, and the
   profile switched to is subscribed too at its opening (the server keeps
   one for each); turning it off turns it off for the browser. The service worker, where the browser changes the

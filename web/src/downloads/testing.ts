@@ -71,8 +71,15 @@ export function keptInMemory<T extends object>(real: T) {
     keptOf: async (profile: string) =>
       [...stored.kept.values()].filter((k) => k.profile === profile).sort((a, b) => b.asked - a.asked),
     keptOfAccount: async (account: string) => [...stored.kept.values()].filter((k) => k.account === account),
+    keptOfOthers: async (account: string) => [...stored.kept.values()].filter((k) => k.account !== account),
     keptById: async (id: string) => stored.kept.get(id),
     keep: async (k: Kept) => void stored.kept.set(k.id, structuredClone(k)),
+    keepIfHere: async (k: Kept) => {
+      const now = stored.kept.get(k.id);
+      if (now && now.state !== "removed") return !!stored.kept.set(k.id, structuredClone(k));
+      dropFiles(k.id);
+      return false;
+    },
     forget: async (id: string) => {
       stored.kept.delete(id);
       dropFiles(id);
@@ -84,6 +91,10 @@ export function keptInMemory<T extends object>(real: T) {
     wholeFile: async () => new Blob(["x"]),
     playedOf: async (profile: string) => [...stored.played.values()].filter((p) => p.profile === profile),
     notePlayed: async (p: Played) => storePlayed(p),
+    tellPlayedCopy: async (profile: string, work: string, copy: string) => {
+      const play = stored.played.get(`${profile}/${work}`);
+      if (play && !play.copy) storePlayed({ ...play, copy });
+    },
     sentPlayed: async (sent: Played[]) => {
       for (const p of sent) stored.played.delete(`${p.profile}/${p.work}`);
     },
