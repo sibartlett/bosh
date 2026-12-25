@@ -22253,6 +22253,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"

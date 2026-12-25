@@ -660,6 +660,7 @@ pub(crate) struct SaveQueueRequest {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such session of the profile's", body = ApiError),
         (status = 422, description = "Up next is empty, or the name can't be used", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -681,7 +682,7 @@ pub(crate) async fn save_queue(
     }
     let works: Vec<Uuid> = match playback.queue_held(session).await {
         Ok(view) => view.next.iter().map(|e| e.work).collect(),
-        Err(_) => return ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response(),
+        Err(err) => return crate::queue::queue_error(err),
     };
     if works.is_empty() {
         return ApiError::invalid("works", "catalog.playlists.nothingQueued").into_response();
