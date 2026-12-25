@@ -4036,22 +4036,18 @@ impl Playback {
         }
     }
 
-    /// Writes a session's position, if it changed since the last write and
-    /// the work isn't marked watched in it already.
+    /// Writes a session's position, if it changed since the last write.
     async fn write_now(&self, id: Uuid) {
         let _one_at_a_time = self.inner.writing.lock().await;
         self.write_play_of(id).await;
-        let played = {
+        let (again, played) = {
             let mut state = self.state();
-            let Some(session) = state.sessions.get_mut(&id) else { return };
-            // Marked watched, nothing more is written past 90 %; back
-            // before it (a seek), the position is.
-            if !session.dirty || (session.watched && past_watched(session.position, session.duration, session.credits))
-            {
-                return;
-            }
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.dirty) else { return };
             session.dirty = false;
-            PlayedTo {
+            // Marked watched already: back before 90 % (a seek) its position
+            // is written, and past it again that place goes.
+            let again = session.watched && past_watched(session.position, session.duration, session.credits);
+            let played = PlayedTo {
                 profile: session.profile,
                 work: session.work,
                 copy: session.copy,
@@ -4059,9 +4055,11 @@ impl Playback {
                 position: session.position,
                 duration: session.duration,
                 credits: session.credits,
-            }
+            };
+            (again, played)
         };
-        match self.inner.catalog.played_to(&played).await {
+        let catalog = &self.inner.catalog;
+        match if again { catalog.finished_again(&played).await } else { catalog.played_to(&played).await } {
             Ok(Kept::Watched) => {
                 if let Some(session) = self.state().sessions.get_mut(&id) {
                     session.watched = true;

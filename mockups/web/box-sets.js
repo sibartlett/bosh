@@ -201,7 +201,7 @@
     if (current === id)
       return `<li class="entry bs-current" aria-current="page"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span> · This film</small></li>`;
     // Its year, and whether this profile has watched it: the order reads down the years.
-    const watched = formats[id]?.[0] === "Watched";
+    const watched = formats[id] && filmWatched(id);
     return `<li><a class="entry" href="#title/${id}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong> <small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
   }
   // Play as its page has it: from the first film here not watched, named

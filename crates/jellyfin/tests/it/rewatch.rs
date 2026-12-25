@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use axum::http::Method;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::swiftfin::{TICKS_PER_MS, film, hex, names, server, work};
 
@@ -49,6 +49,14 @@ async fn a_rewatch_stopped_part_way_carries_its_place_to_apps() {
     assert!(found("/UserItems/Resume").await.is_empty());
     s.play(&token, &user, first, 400_000).await;
     assert_eq!(found("/UserItems/Resume").await, ["Good News About Hell"]);
+
+    // At its end soon after, by an app that names no play: the same viewing,
+    // not counted again, and its place goes.
+    let ended = json!({ "ItemId": hex(first), "PositionTicks": 100_000_000 * TICKS_PER_MS });
+    s.send(Method::POST, "/Sessions/Playing/Stopped", Some(ended), Some(&token)).await;
+    assert_eq!(place(&opened(first).await), (true, 1, 0));
+    assert!(found("/UserItems/Resume").await.is_empty());
+    s.play(&token, &user, first, 400_000).await;
 
     // Marked played again: held, as any place is.
     s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(first)), None, Some(&token)).await;

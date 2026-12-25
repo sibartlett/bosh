@@ -296,7 +296,7 @@ function rowId(show: string, season: number, episode: number): string {
   return `ep-${show}-${season}-${episode}`;
 }
 
-/** How a row is drawn: watched, part way, still to air, missing, or not yet watched. */
+/** How a row is drawn: watched, still to air, missing, or not yet watched. Its place is apart: either can have one. */
 function stateOf(episode: EpisodeInfo): "watched" | "upcoming" | "missing" | "unwatched" {
   if (episode.state === "to_air") return "upcoming";
   if (episode.watched) return "watched";

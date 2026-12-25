@@ -442,7 +442,12 @@ export function catalog(
     const played = (film: (typeof episodes)[number]) => state.watch[film.id]?.played ?? 0;
     const finished = Math.max(0, ...list.map((film) => state.watch[film.id]?.at ?? 0));
     const [place] = list.filter((film) => resume(film.id)).sort((a, b) => played(b) - played(a));
-    return place && played(place) >= finished ? place : list.find((film) => !seen(film.id));
+    if (place && played(place) >= finished) return place;
+    // The one after the last finished, or the first unseen after the furthest seen.
+    const last = finished ? list.findLastIndex((film) => state.watch[film.id]?.at === finished) : -1;
+    const next = list[last + 1];
+    if (next && !seen(next.id)) return next;
+    return list.slice(list.findLastIndex((film) => seen(film.id)) + 1)[0];
   };
   function comingFor(id: string) {
     const parts = episodesOf(id);
@@ -457,7 +462,10 @@ export function catalog(
   }
   function show(id: string): Schema["ShowDetail"] {
     const episodes = inShow(id);
-    const next = nextEpisode(episodes) ?? episodes[0]!;
+    const here = nextEpisode(episodes);
+    const next = here ?? episodes[0]!;
+    // Caught up, it plays from the start, whatever place an old rewatch left.
+    const place = here ? resume(here.id) : null;
     const watched = watchedEpisodes(id);
     const work = detail(id)!;
     return {
@@ -497,8 +505,8 @@ export function catalog(
         number: next.episode!.number,
         title: detail(next.id)!.title,
         duration_ms: next.duration,
-        resume: resume(next.id),
-        why: resume(next.id) ? "resume" : watched === 0 ? "start" : watched === episodes.length ? "caught_up" : "next",
+        resume: place,
+        why: place ? "resume" : watched === 0 ? "start" : here ? "next" : "caught_up",
       },
     };
   }

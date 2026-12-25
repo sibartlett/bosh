@@ -1442,6 +1442,15 @@ async fn keep(
     // (playback.md#progress-and-markers).
     let credits = jellyfin.inner.catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration);
     let past = catalog::past_watched(position, copy.duration, credits);
+    let played = catalog::PlayedTo {
+        profile,
+        work,
+        copy: copy.id,
+        edition_key: copy.edition_key.clone(),
+        position,
+        duration: copy.duration,
+        credits,
+    };
     if past {
         let seen = match play {
             // Claimed before the write, so two stops at once count once.
@@ -1457,18 +1466,9 @@ async fn keep(
             }
         };
         if seen {
-            return Ok(false);
+            return jellyfin.inner.catalog.finished_again(&played).await.map(|_| false);
         }
     }
-    let played = catalog::PlayedTo {
-        profile,
-        work,
-        copy: copy.id,
-        edition_key: copy.edition_key.clone(),
-        position,
-        duration: copy.duration,
-        credits,
-    };
     let kept = jellyfin.inner.catalog.played_to(&played).await;
     if past
         && !matches!(kept, Ok(catalog::Kept::Watched))

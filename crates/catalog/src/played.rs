@@ -442,6 +442,16 @@ impl Catalog {
         Ok(self.keep_played(played, now, false).await?.unwrap_or(Kept::Gone))
     }
 
+    /// The end reached again in a viewing already counted as watched: a
+    /// place kept where it went back to goes, and nothing is counted twice.
+    pub async fn finished_again(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
+        if self.progress(played.profile, played.work, &played.edition_key).await?.is_some() {
+            // The place goes as it does when a play starts over.
+            self.played_to(&PlayedTo { position: 0, ..played.clone() }).await?;
+        }
+        Ok(Kept::Watched)
+    }
+
     /// Keeps where a profile got to while it played offline, at `at`
     /// (a downloaded copy, playback.md#converted-downloads), as
     /// [`Catalog::played_to`] does, when it's newer than what the profile

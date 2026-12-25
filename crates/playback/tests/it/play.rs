@@ -750,7 +750,7 @@ async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent()
     assert_eq!(s.resume_point(SAM).await, Some(1_800_000), "seeked back, the position is kept");
     s.later(2);
     s.report(sam_on(TV), &played, HOUR * 97 / 100, PlayState::Stopped).await.unwrap();
-    assert_eq!(s.times_watched().await, 1, "and past 90 % again isn't watched twice");
+    assert_eq!((s.times_watched().await, s.resume_point(SAM).await), (1, None), "not watched twice, nor part way");
 }
 
 /// A browser that plays one size at a time: its HEVC is converted, at the

@@ -846,6 +846,15 @@ test("a rewatch stopped part way stays watched, and stands for its show while it
     later(4000);
     await stop("llama-drama", 100_000);
     expect(await episodeCards()).toMatchObject([{ id: "llamigos" }]);
+    // Caught up, with an old rewatch's place left: no card, and Play starts over.
+    await stop("llamigos", 100_000);
+    later(4100);
+    await stop("llama-drama", 20_000);
+    expect((await get("/shows/caminandes")).next).toMatchObject({ id: "llama-drama", why: "resume" });
+    later(4200);
+    await stop("gran-dillama", 100_000);
+    expect(await episodeCards()).toEqual([]);
+    expect((await get("/shows/caminandes")).next).toMatchObject({ id: "llama-drama", why: "caught_up", resume: null });
 
     // A movie: a play after its mark is resumed, and marking it again holds the place until Undo.
     await change("/works/sintel/watched", "PUT", { watched: true });
