@@ -76,19 +76,20 @@ pub(crate) async fn keep(
         // (playback.md#progress-and-markers).
         credits: catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration),
     };
-    // A play not named, left at its end, may be an old one, and the app
-    // playing the title again from a copy it keeps, once it says another
-    // place.
-    let past = |position| catalog::past_watched(position, played.duration, played.credits);
-    let last = last.filter(|last| last.named || !last.viewing.at_end() || (past(position) && past(last.position)));
-    if let Some(Last { viewing, .. }) = last {
-        return write(catalog, viewing.clone(), played).await;
-    }
     let data = catalog.people_data(profile, &[work]).await?;
     let now = jellyfin.inner.context.now_ms();
     let counted = data
         .get(&work)
         .is_some_and(|d| d.watched && d.last_watched.is_some_and(|at| now - at < WATCHED_AGAIN_AFTER_MS));
+    // A play not named that counted long ago may be over, and the app playing
+    // the title again from a copy it keeps; not while it says only its end.
+    let past = |position| catalog::past_watched(position, played.duration, played.credits);
+    let going_on = |last: &Last<'_>| {
+        last.named || counted || !last.viewing.has_counted() || (past(position) && past(last.position))
+    };
+    if let Some(Last { viewing, .. }) = last.filter(going_on) {
+        return write(catalog, viewing.clone(), played).await;
+    }
     let viewing = {
         let mut plays = jellyfin.plays();
         match counted {

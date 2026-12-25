@@ -34,6 +34,11 @@ impl Viewing {
         Self(Arc::new(Mutex::new(Counted { counted: true, ..Counted::default() })))
     }
 
+    /// Whether it has counted as watched; not while it's being written.
+    pub fn has_counted(&self) -> bool {
+        self.0.try_lock().is_ok_and(|viewing| viewing.counted)
+    }
+
     /// Whether it was at its end when last written, whichever session or app
     /// said so; not while it's being written.
     pub fn at_end(&self) -> bool {

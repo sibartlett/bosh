@@ -424,9 +424,10 @@ async fn start(
     let played = jellyfin.inner.playback.play(who, request).await?;
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
-    // Played on under its id, it's the same viewing, however long ago its
-    // session ended. One reported stopped is as any session after another.
-    if let Some(play) = continues.filter(|play| !play.stopped) {
+    // Played on under its id from part way, it's the same viewing, however
+    // long ago its session ended. One stopped, or left at its end, is as any
+    // session after another.
+    if let Some(play) = continues.filter(|play| !play.stopped && !play.viewing.at_end()) {
         jellyfin.inner.playback.goes_on_with(played.session, &play.viewing);
     }
     let viewing = jellyfin.inner.playback.viewing_of(played.session);
