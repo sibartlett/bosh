@@ -504,9 +504,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 | Operators (`=`, `!=`, `==`, `>>=`, `<<=`, contains, doesn't contain) | is, is not, contains, before or after, at least or at most |
 | Advanced filters (`push`, `pop`, `or`, `and`) | Nested *all* and *any* groups; a group joining some conditions with `and` and others with `or` is ambiguous and isn't kept |
 | `show.` on a show filter (`episode.` on an episode filter, `movie.` on a movie filter) | The field of what it lists itself, as without the prefix; a show counts as watched only when the viewer has watched every episode here. `unwatched=1`, `show.unwatched=1` and `show.unwatchedLeaves=1` (Plex's Unplayed Episodes) include partially watched shows. The viewer's rating (`show.userRating`) is kept. The scope of `show.inProgress`, `show.viewCount` and `show.lastViewedAt` is unclear, so those stay behind |
-| `episode.originallyAvailableAt` on a show filter | Shows with an episode here released then ("an episode's release date is in the last 7 days"); "before" a date, but not "more than 7 days ago", which no one episode says |
+| `episode.originallyAvailableAt` on a show filter | Shows with an episode here released then ("an episode's release date is in the last 7 days"); "before" a date, but not "more than 7 days ago", which no one episode says. Plex means any of a show's episodes, so it isn't the latest episode's date |
 | Other `season.` and `episode.` conditions on a show filter | Not kept |
-| `sort`, `limit` | The rule's sort and limit: `contentRating` is the content rating, youngest first (`:desc`, oldest first), and a show filter's `episode.addedAt` is when its newest episode came. A sort rules don't have (`userRating`) is kept only without a limit: the rule lists the same titles by title, and the report says so, naming Plex's sort in words ("Sorted by title. Bosh can't sort by your rating, as Plex did."); with a limit it would choose others, so it isn't kept |
+| `sort`, `limit` | The rule's sort and limit: `contentRating` is the content rating, youngest first (`:desc`, oldest first), a show filter's `episode.addedAt` is when its newest episode came, and its `episode.originallyAvailableAt` is the latest episode. A sort rules don't have (`userRating`) is kept only without a limit: the rule lists the same titles by title, and the report says so, naming Plex's sort in words ("Sorted by title. Bosh can't sort by your rating, as Plex did."); with a limit it would choose others, so it isn't kept |
 
 - **People and tags** are matched by name and, for people, by their
   provider ids where Plex gives them; a tag the server doesn't have yet is
@@ -517,10 +517,12 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   comes as an ordinary collection holding what Plex lists in it now, in
   Plex's order, and the report names it with the parts that couldn't be
   kept, so the owner can make it smart again by hand.
-- **Smart playlists** come the same way, as their owner's. A playlist's
-  rule here looks in every library the profile sees, so one whose Plex
-  library wasn't brought, or isn't the only library here of its kind,
-  comes as Plex lists it, and the report says why.
+- **Smart playlists** come the same way, as their owner's. A Plex filter
+  lists one library, and a playlist's rule here looks in every library the
+  profile sees, so the rule [names the library](catalog.md#smart-rules)
+  Plex's came to, even when it's the only one of its kind: another may be
+  added later. One whose Plex library wasn't brought comes as Plex lists it,
+  and the report says why.
 - Each translated rule is checked by listing it here and comparing with
   what Plex lists, by the works found: a difference beyond titles not
   found here is noted in the report, so a surprising collection is

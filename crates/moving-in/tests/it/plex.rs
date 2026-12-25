@@ -1338,8 +1338,8 @@ async fn a_move_brings_the_librarys_care_once() {
     assert!(library_rows.iter().any(|c| c.id == favorites.id), "on Films' home");
     assert!(!library_rows.iter().any(|c| c.id == collections[1].id), "not promoted");
 
-    // Playlists: each person's, video only, a smart one that would look
-    // in Home videos too as Plex lists it.
+    // Playlists: each person's, video only, a smart one naming the library
+    // it's of, as Home videos holds movies too.
     // The episode with a file: the DVR rule's Severance makes a work of
     // the episode the guide has next, with none.
     let episodes: Vec<Uuid> = sqlx::query_scalar(
@@ -1352,15 +1352,21 @@ async fn a_move_brings_the_librarys_care_once() {
     let (_, evening) = s.playlist(s.profile, "Evening").await;
     assert_eq!(evening, vec![s.arrival, episode]);
     let (not_seen, _) = s.playlist(s.profile, "Not seen yet").await;
-    assert!(not_seen.rule.is_none(), "another movies library is here");
+    let rule = not_seen.rule.as_ref().unwrap().to_json();
+    assert_eq!(
+        rule["match"],
+        serde_json::json!({ "all": [
+            { "field": "library", "op": "is", "values": [films.simple().to_string()] },
+            { "field": "watch_state", "op": "is", "values": ["unwatched"] }] })
+    );
     assert!(s.catalog.playlists(s.profile).await.unwrap().iter().all(|p| p.title != "Songs"), "music stays behind");
     let (robin, _) = s.profile_named("Robin").await.unwrap();
     let (_, cartoons) = s.playlist(robin, "Cartoons").await;
     assert_eq!(cartoons, vec![s.arrival]);
     let playlists = report["care"]["playlists"].as_array().unwrap();
     let not_seen = playlists.iter().find(|p| p["plex_key"] == "605").unwrap();
-    assert_eq!(not_seen["how"], "as_listed");
-    assert_eq!(not_seen["not_kept"][0]["why"], "other_libraries");
+    assert_eq!(not_seen["how"], "smart");
+    assert!(not_seen["not_kept"].as_array().is_none_or(|n| n.is_empty()), "{not_seen}");
 
     // Edits: the owner's, so refreshes keep them; a label; what has no
     // field here counted.
@@ -2223,8 +2229,6 @@ async fn a_playlist_plex_wont_list_stays_behind() {
         fake.refuse_collections(key);
     }
     let s = server(&fake).await;
-    // Films is then the only library of its kind, so a rule can be kept.
-    s.execute("DELETE FROM libraries WHERE name = 'Home videos'").await;
     s.begin(&fake, without_sam()).await;
     let care = s.care().await;
     let how: Vec<_> = care.playlists.iter().map(|p| (p.title.as_str(), p.how, p.problem.as_deref())).collect();

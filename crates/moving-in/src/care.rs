@@ -1350,10 +1350,9 @@ impl MovingIn {
         }
     }
 
-    /// A smart playlist's rule, where its filter translates and lists no
-    /// more than on Plex: a playlist's rule here looks in every library,
-    /// so one whose library isn't the only one of its kind here would list
-    /// more, and comes as Plex lists it.
+    /// A smart playlist's rule, where its filter translates: a playlist's
+    /// rule here looks in every library, so it names the one Plex's looks
+    /// in, whether or not another holds the same kind yet.
     async fn playlist_rule(
         &self,
         run: &Run,
@@ -1363,12 +1362,13 @@ impl MovingIn {
         outcome: &mut PlaylistBrought,
         tags: &mut HashMap<(String, String), HashMap<String, String>>,
     ) -> Result<Option<SmartRule>, Halt> {
-        let library = filter
+        let brought = filter
             .section
             .as_ref()
             .and_then(|s| run.progress.libraries.iter().find(|l| l.section == *s))
             .and_then(|l| l.library);
-        let Some(library) = library else {
+        let here = self.libraries_here().await.map_err(failed)?;
+        let Some((library, kind)) = here.iter().find(|h| Some(h.id) == brought).map(|h| (h.id, h.kind.clone())) else {
             outcome.not_kept.push(not_kept(
                 "library",
                 "other_libraries",
@@ -1376,21 +1376,15 @@ impl MovingIn {
             ));
             return Ok(None);
         };
-        let here = self.libraries_here().await.map_err(failed)?;
-        let kind = here.iter().find(|h| h.id == library).map(|h| h.kind.clone()).unwrap_or_default();
-        if here.iter().any(|h| h.id != library && h.kind == kind) {
-            outcome.not_kept.push(not_kept(
-                "library",
-                "other_libraries",
-                "A playlist's filter here looks in every library, and another library holds the same kind",
-            ));
-            return Ok(None);
-        }
         let section = filter.section.clone().unwrap_or_default();
         let names = self.tags_for(server, token, &section, filter, tags).await?;
         let collections = self.collections_by_title(library).await?;
         match filters::translate(filter, &names, &collections, Some(&kind)) {
-            Ok(translated) => match SmartRule::parse(&translated.rule) {
+            // Read again with the library: a condition and a group more may
+            // be too many.
+            Ok(translated) => match SmartRule::parse(&translated.rule)
+                .and_then(|rule| SmartRule::parse(&rule.in_library(library).to_json()))
+            {
                 Ok(rule) => {
                     outcome.not_kept.extend(translated.notes);
                     Ok(Some(rule))
