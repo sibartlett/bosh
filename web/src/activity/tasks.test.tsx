@@ -69,6 +69,7 @@ const kinds = (more: Summary[] = []) => {
     summary("metadata.artwork"),
     summary("backups.daily", { next: soon(8 * HOUR), last_run: run("backups.daily", { summary: "418 MB, checked" }) }),
     summary("live.guide", { next: soon(3 * HOUR) }),
+    summary("metadata.pictures_clear_up", { next: soon(6 * HOUR) }),
     summary("background.rank"),
   ];
   return { items: base.map((k) => more.find((m) => m.kind === k.kind) ?? k) };
@@ -212,6 +213,7 @@ test("a row per kind, grouped: seek previews waiting is scheduled, the rest up t
   expect(within(coming).getByText("Quiet hours start: seek previews carry on, 6,221 to go")).toBeTruthy();
   expect(within(coming).getByText("The nightly backup")).toBeTruthy();
   expect(within(coming).getByText("The Live TV guide updates")).toBeTruthy();
+  expect(within(coming).getByText("Clearing unused pictures")).toBeTruthy();
 });
 
 test("groups show in order, empty ones hidden; a scan names its library, its folder in the tooltip", async () => {
@@ -1878,17 +1880,24 @@ test("Coming up is in the order things happen, quiet hours' end among them", asy
       body: kinds([
         summary("backups.daily", { next: onServer("2026-11-29T03:00:00").toISOString() }),
         summary("live.guide", { next: onServer("2026-11-28T06:00:00").toISOString() }),
+        summary("metadata.pictures_clear_up", { next: onServer("2026-11-28T09:12:00").toISOString() }),
       ]),
     }),
   });
   start("/activity/tasks");
   const coming = await screen.findByRole("region", { name: "Coming up" });
-  await waitFor(() => expect(within(coming).getAllByRole("listitem")).toHaveLength(3));
+  await waitFor(() => expect(within(coming).getAllByRole("listitem")).toHaveLength(4));
   expect(
     within(coming)
       .getAllByRole("listitem")
       .map((li) => li.querySelector("span")?.textContent),
-  ).toEqual(["The Live TV guide updates", expect.stringMatching(/^Quiet hours end\./), "The nightly backup"]);
+  ).toEqual([
+    "The Live TV guide updates",
+    expect.stringMatching(/^Quiet hours end\./),
+    "Clearing unused pictures",
+    "The nightly backup",
+  ]);
+  expect(within(coming).getByText("9:12 AM")).toBeTruthy();
 });
 
 test("Try them again, stopped partway by another tab's switch of profile, says the rest weren't", async () => {

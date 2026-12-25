@@ -772,6 +772,8 @@
     { id: "watch", name: "Counting what’s been watched", noCard: true, noChoice: true },
     // Nor has tuning the database.
     { id: "tune", name: "Tuning the database", noCard: true, noChoice: true },
+    // Nor has clearing unused pictures: Coming up says when it's next.
+    { id: "pictures", name: "Clearing unused pictures", noCard: true, noChoice: true },
     { id: "previews", name: "Seek previews" },
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
@@ -1273,6 +1275,7 @@
       items.push(["3:00 AM", "The nightly backup"]);
       items.push(["6:00 AM", "The Live TV guide updates"]);
     }
+    items.push(["11:20 AM", "Clearing unused pictures"]);
     items.sort((p, q) => hourOf(p[0]) - hourOf(q[0]));
     return `<section class="tasks-sec" aria-labelledby="t-coming"><h2 id="t-coming">Coming up</h2><ul class="coming">${items
       .map(([t, w]) => `<li><time>${t.replace(" ", " ")}</time><span>${esc(w)}</span></li>`)

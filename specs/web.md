@@ -2592,7 +2592,8 @@ as an unknown one does.
     says its step ("Finding titles here: step 5 of 13") with a bar, and
     Open. Narrow, a row stacks in the same order.
   - **Coming up**: quiet hours' start and what runs then, the nightly
-    backup and the next guide update; in quiet hours, when they end. The
+    backup, the next guide update and the daily clearing of unused
+    pictures; in quiet hours, when they end. The
     frequent checks for work never show
     ([overview.md](overview.md#work-and-the-scheduler)).
   - **The last 24 hours**: by hour, the minutes background work ran

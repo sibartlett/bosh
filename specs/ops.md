@@ -887,7 +887,8 @@ planned.
 - Pictures nothing uses any more are removed by a daily look at the whole
   blob store (`metadata.pictures_clear_up`), once nothing has used them for
   7 days ([catalog.md](catalog.md#artwork)). One found damaged goes at
-  once.
+  once. Activity → Tasks lists the next look in Coming up, as "Clearing
+  unused pictures".
 - Generated files nothing uses any more are removed by the planned
   pass, never younger than an hour, nor any handed out in the last hour.
   Built so far: seek previews no file uses.

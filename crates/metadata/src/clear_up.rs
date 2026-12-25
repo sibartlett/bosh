@@ -63,8 +63,7 @@ impl ClearUp {
             kind: CLEAR_UP,
             subject: String::new(),
             class: Class::Upkeep,
-            // Left out of Coming up until the web client has a name for it.
-            check: true,
+            check: false,
         }
     }
 

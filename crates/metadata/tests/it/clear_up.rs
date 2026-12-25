@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use catalog::{Catalog, NewLibrary};
 use context::{Context, ManualClock, SeededRandom};
-use metadata::{Blobs, ClearUp, Cleared};
+use metadata::{Blobs, CLEAR_UP, ClearUp, Cleared};
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -465,4 +465,34 @@ async fn files_the_store_did_not_name_are_left() {
     assert_eq!(s.look().await.looked, 1);
     assert_eq!(s.days(8).await, 1);
     assert!(folder.join("notes txt").exists() && misplaced.exists());
+}
+
+/// Coming up says when the next look is, a day after the last, and a look
+/// that cleared nothing isn't kept as a run.
+#[tokio::test]
+async fn the_next_look_is_known_and_an_empty_one_is_no_run() {
+    let s = setup().await;
+    s.stored("a poster").await;
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9)));
+    let jobs =
+        jobs::Jobs::builder(context, s.db.clone()).handler(s.clear_up.clone()).schedule(ClearUp::schedule()).build();
+    let summary = async || jobs.kind_summaries().await.unwrap().into_iter().find(|k| k.kind == CLEAR_UP).unwrap();
+    // An hour ago.
+    s.sql("INSERT INTO schedule_runs (name, last_run) VALUES ('metadata.pictures_clear_up', 1794996400000)").await;
+    let next = 1_794_996_400_000 + i64::try_from(DAY.as_millis()).unwrap();
+    assert_eq!((summary().await.next, summary().await.next_check), (Some(next), None));
+
+    jobs.queue(CLEAR_UP, "", jobs::Class::Upkeep, false).await.unwrap();
+    let runner = jobs.clone();
+    let running = tokio::spawn(async move { runner.run().await.unwrap() });
+    for _ in 0..500 {
+        if summary().await.last_checked.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    jobs.stop();
+    running.await.unwrap();
+    let looked = summary().await;
+    assert!(looked.last_checked.is_some() && looked.last_run.is_none(), "{looked:?}");
 }

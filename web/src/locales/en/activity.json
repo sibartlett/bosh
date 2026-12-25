@@ -266,6 +266,7 @@
       "metadata_match": "Identifying works",
       "metadata_refresh": "Refreshing metadata",
       "metadata_artwork": "Fetching artwork",
+      "metadata_pictures_clear_up": "Clearing unused pictures",
       "playback_probe": "Reading files",
       "playback_previews": "Making seek previews",
       "background_rank": "Ordering background work",

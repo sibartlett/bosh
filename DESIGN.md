@@ -4366,7 +4366,8 @@ fails, and someone starting to play.
   only what's worth knowing, in plain words: when quiet hours start and
   what runs then ("3:00 AM Quiet hours start: seek previews carry on,
   6,221 to go"; "…Seek previews stay paused" while paused), the nightly backup,
-  the next Live TV guide update, and in quiet hours when they end. Checks
+  the next Live TV guide update, the daily "Clearing unused pictures", and
+  in quiet hours when they end. Checks
   that repeat every few minutes or hourly (reading files, connections,
   artwork, identifying, folder walks, is the backup due) never show:
   they're how Bosh works, not what it will do.
@@ -4642,10 +4643,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   has Pause. Without the transcoder, Converting downloads says it can't
   run, as Seek previews does. Kinds built later (intro
   and credits markers, chapter pictures, subtitles) join as rows.
-  Ordering background work and Counting what's been watched have no row:
-  they decide nothing the owner does, so their runs show only in Past
-  runs (counting, under All kinds alone: it isn't one of Kind's
-  choices).
+  Ordering background work, Counting what's been watched and Clearing
+  unused pictures have no row: they decide nothing the owner does, so
+  their runs show only in Past runs (the last two under All kinds alone:
+  they aren't among Kind's choices).
 - **The list**: one `raised` box, a `line` edge, `radius-lg`. Rows sit
   under small group headings (`muted`, semibold `text-sm`), in this
   order: **Working** (working, giving way, waiting its turn), **Needs
