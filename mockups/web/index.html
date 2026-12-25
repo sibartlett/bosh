@@ -6643,7 +6643,7 @@
     // A library whose icon another shares carries its initial too, for the
     // TV's icon-only sidebar (tv.css).
     function navLink(id, name, path, initial) {
-      return `<a href="#${id}" data-destination="${id}"${initial ? ` data-initial="${escapeText(initial)}"` : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg><span class="rail-name">${name}</span></a>`;
+      return `<a href="#${id}" data-destination="${id}"${initial ? ` data-initial="${escapeText(initial)}"` : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg><span class="rail-name">${escapeText(name)}</span></a>`;
     }
     const myListIcon = "M7 4h10v16l-5-4-5 4z";
     // Both navigation layouts use the same destinations and profile visibility.
@@ -7257,7 +7257,7 @@
   <ul class="recent-list">${recent.map((q) => `<li><a href="#search/${encodeURIComponent(q)}">${clock}<span>${escapeText(q)}</span></a><button type="button" data-forget="${escapeText(q)}" aria-label="Remove “${escapeText(q)}” from recent searches">${icon("close")}</button></li>`).join("")}</ul></section>`
         : '<p class="search-hint">Search movies, shows, people, collections and playlists by name.</p>';
       view.innerHTML = `<div class="library-head"><h1>Search</h1></div>${recents}
-  <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map((lib) => `<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${lib.name}</a>`).join("")}</nav></section>`;
+  <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map((lib) => `<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${escapeText(lib.name)}</a>`).join("")}</nav></section>`;
     }
     function searchResults(query, kind = "all") {
       if (!query) {
@@ -9068,7 +9068,7 @@
         const lib =
           accessibleLibraries.find((l) => l.id === "library") ||
           accessibleLibraries.find((l) => l.items?.some((f) => f[0] === id));
-        return lib ? `<a href="#${lib.id}" class="back">← ${lib.name}</a>` : "";
+        return lib ? `<a href="#${lib.id}" class="back">← ${escapeText(lib.name)}</a>` : "";
       })()}</div>
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd>${status === "Watched" ? "<dt>Watch status</dt><dd>Watched</dd>" : ""}</dl></aside>
@@ -10268,7 +10268,7 @@
       }
       const section = ["recommended", "collections", "box-sets"].includes(id) ? id : "library";
       if (lib && page !== "playlists") {
-        const heading = `<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;
+        const heading = `<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${escapeText(lib.name)}</h1></div>`;
         if (lib.items?.length === 0) {
           view.innerHTML =
             `<div class="library-head">${heading}</div>` +
@@ -10288,7 +10288,7 @@
             return `<a href="#${href}" ${section === key ? 'aria-current="page"' : ""}>${label}</a>`;
           })
           .join("");
-        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${lib.name} sections">${sections}</nav></div>`;
+        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${escapeText(lib.name)} sections">${sections}</nav></div>`;
         if (section === "recommended") {
           if (page === movieHome()) {
             view.insertAdjacentHTML("beforeend", recommendedMovies());

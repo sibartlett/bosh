@@ -2545,11 +2545,11 @@
               ["My List", "Each person’s own"],
               ["Live TV now", "Each person’s favorite channels"],
             ]
-          : [["Continue Watching", `Each person’s own, in ${lib.name}`]];
+          : [["Continue Watching", `Each person’s own, in ${esc(lib.name)}`]];
       const list = rows[where].map(byId).filter(Boolean);
       const merged = (c) =>
         where === "home" && c.builtIn && c.id.endsWith("recently-added")
-          ? `Its own row, as “${rowName(c)}”`
+          ? `Its own row, as “${esc(rowName(c))}”`
           : `${esc(libOf(c).name)} · ${c.kind === "smart" ? "Smart" : "By hand"}`;
       const others = visible().filter((c) => !rows[where].includes(c.id) && (where === "home" || c.library === where));
       view.innerHTML = `<a class="back" href="${where === "home" ? "#home" : `#${where}/recommended`}">← ${where === "home" ? "Home" : esc(lib.name)}</a>
