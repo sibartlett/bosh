@@ -649,7 +649,7 @@ connection in use, "Take over" beside each they may take, and, for an
 administrator, "Taking over stops Alex's picture, and tells them why"; a
 member sees another person's connection as "Someone in your home". The
 person ended sees "Simon took over this connection", what Simon is
-watching and what still plays ("Channels from your HDHomeRun still
+watching (where their profile sees that channel) and what still plays ("Channels from your HDHomeRun still
 play"), with another channel and the guide; someone outside the home is
 told only that someone needed the connection.
 
@@ -810,7 +810,10 @@ Wave 2 settled these:
   `can_take_over`. Asking again with `take_over` takes it. Those ended
   get a `live_session_ended` event and their next report or read answers
   `410` with `reason: taken_over`, `by` and `channel`. Every local viewer
-  is in the home for now, so the taker is always named.
+  is in the home for now, so the taker is always named. `channel`, here and
+  where a recording took the connection, goes by the channels the ended
+  session's profile sees as it ends, as `details.connections` does: null
+  for one it doesn't see, or where that can't be read.
 - **Sessions.** A session lives while its stream is read or it reported
   in the last 20 s. Each read of its `stream.ts` counts apart, so a
   player that opens it twice as it starts and keeps either (an LG TV's)

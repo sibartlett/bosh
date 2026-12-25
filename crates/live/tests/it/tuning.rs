@@ -476,6 +476,7 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
     s.limit(p, 1, 0).await;
     let (news, films) = (s.channel("News").await, s.channel("Films").await);
     let (sam, kid, owner) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"), viewer(3, true, "Owner"));
+    s.tuning.set_allowed(Arc::new(Access::default()));
     let mut ended = s.tuning.endings();
     let held = s.watch(&sam, news, 1).await.unwrap();
 
@@ -508,7 +509,7 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
         EndReason::TakenOver {
             by: "Owner".into(),
             by_profile: owner.profile,
-            channel: "Films".into(),
+            channel: Some("Films".into()),
             device: "Device 3".into(),
             provider: "a".into(),
             limit: 1,
@@ -1316,6 +1317,59 @@ async fn a_session_its_profile_may_no_longer_watch_ends_though_its_player_never_
     access.0.lock().unwrap().insert(kid.profile, Ok(Some(Seeing { profile: kid.profile, groups: Some(Vec::new()) })));
     assert_eq!(s.tuning.end_revoked().await, 1);
     assert!(matches!(s.tuning.state_of(kid.profile, kids.session), Err(Gone::Ended(EndReason::NotAllowed))));
+}
+
+#[tokio::test]
+async fn whats_said_as_a_channel_ends_goes_by_the_channels_the_profile_sees() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let access = Arc::new(Access::default());
+    s.tuning.set_allowed(access.clone());
+    // Sam's profile sees every group and Kim's none; Ned's can't be read,
+    // nor can the owner's, an administrator's, which sees them all.
+    let (sam, kim, ned) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"), viewer(4, false, "Ned"));
+    let owner = viewer(3, true, "Owner");
+    {
+        let mut access = access.0.lock().unwrap();
+        access.insert(kim.profile, Ok(Some(Seeing { profile: kim.profile, groups: Some(Vec::new()) })));
+        access.insert(ned.profile, Err("the database is busy".into()));
+        access.insert(owner.profile, Err("the database is busy".into()));
+    }
+    let watchers = [(&sam, Some("Films")), (&kim, None), (&ned, None), (&owner, Some("Films"))];
+    let hold = async |watchers: &[(&Viewer, Option<&str>)]| {
+        let mut held = Vec::new();
+        for (n, (who, _)) in watchers.iter().enumerate() {
+            held.push(s.watch(who, news, n as u128 + 1).await.unwrap().session);
+        }
+        held
+    };
+    let check = |held: &[Uuid], watchers: &[(&Viewer, Option<&str>)]| {
+        for (session, (who, named)) in held.iter().zip(watchers) {
+            match s.tuning.state_of(who.profile, *session) {
+                Err(Gone::Ended(EndReason::TakenOver { channel, .. } | EndReason::Recording { channel })) => {
+                    assert_eq!(channel.as_deref(), *named, "{}", who.name);
+                }
+                state => panic!("{}: {state:?}", who.name),
+            }
+        }
+    };
+
+    // Taken over by an administrator, which nobody may do to another.
+    let held = hold(&watchers[..3]).await;
+    let ana = viewer(5, true, "Ana");
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&ana, films, 9).await else { panic!("a connection free") };
+    let mut taking = watch(&ana, films, 9);
+    taking.take_over = Some(busy[0].connection);
+    let taken = s.tuning.watch(taking).await.unwrap();
+    check(&held, &watchers[..3]);
+
+    // Taken for a recording.
+    s.tuning.leave(ana.profile, taken.session, true).unwrap();
+    let held = hold(&watchers).await;
+    let _recording = s.tuning.record(films).await.unwrap();
+    check(&held, &watchers);
 }
 
 #[tokio::test]

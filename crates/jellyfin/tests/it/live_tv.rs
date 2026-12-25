@@ -230,6 +230,40 @@ async fn json_of(response: Response) -> Value {
 }
 
 impl Server {
+    /// Watches `channel` in the web client as `user`, an administrator
+    /// there, by taking over the one connection.
+    async fn take_over(&self, user: &str, channel: &str) {
+        let profile = Uuid::parse_str(user).unwrap();
+        let account: Uuid = sqlx::query_scalar("SELECT account_id FROM profiles WHERE id = ?1")
+            .bind(profile)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap();
+        let watch = |take_over| Watch {
+            viewer: Viewer { account, profile, admin: true, name: "Sam".into() },
+            channel: Uuid::parse_str(channel).unwrap(),
+            device: Uuid::from_u128(77),
+            client: playback::Client::default(),
+            address: None,
+            small: false,
+            plays: Plays {
+                ts: true,
+                video: vec!["h264".into()],
+                audio: vec!["aac".into()],
+                max_height: None,
+                max_kbps: None,
+            },
+            take_over,
+            replaces: None,
+            streams: None,
+            uncounted: Vec::new(),
+        };
+        let Err(live::tuning::TuneError::NoConnectionFree(busy)) = self.tuning.watch(watch(None)).await else {
+            panic!("one connection, in use")
+        };
+        self.tuning.watch(watch(Some(busy[0].connection))).await.unwrap();
+    }
+
     async fn sql(&self, sql: &str) {
         let mut tx = self.db.write().await.unwrap();
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
@@ -868,35 +902,7 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
     assert!(info["MediaSources"][0]["LiveStreamId"].is_string());
 
     // Sam, in the web client, takes the one connection over for Sky Sports.
-    let profile = Uuid::parse_str(&user).unwrap();
-    let account: Uuid = sqlx::query_scalar("SELECT account_id FROM profiles WHERE id = ?1")
-        .bind(profile)
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
-    let watch = |take_over| Watch {
-        viewer: Viewer { account, profile, admin: true, name: "Sam".into() },
-        channel: Uuid::parse_str(&sports).unwrap(),
-        device: Uuid::from_u128(77),
-        client: playback::Client::default(),
-        address: None,
-        small: false,
-        plays: Plays {
-            ts: true,
-            video: vec!["h264".into()],
-            audio: vec!["aac".into()],
-            max_height: None,
-            max_kbps: None,
-        },
-        take_over,
-        replaces: None,
-        streams: None,
-        uncounted: Vec::new(),
-    };
-    let Err(live::tuning::TuneError::NoConnectionFree(busy)) = s.tuning.watch(watch(None)).await else {
-        panic!("one connection, in use")
-    };
-    s.tuning.watch(watch(Some(busy[0].connection))).await.unwrap();
+    s.take_over(&user, &sports).await;
 
     // The app is stopped, then told who took it.
     let stop = next(&mut socket).await;
@@ -923,6 +929,31 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
     let stop = next(&mut socket).await;
     assert_eq!(stop["Data"]["Command"], "Stop", "{stop}");
     let _ = socket.close(None).await;
+}
+
+#[tokio::test]
+async fn an_app_whose_channel_ends_for_another_is_told_by_the_channels_its_profile_sees() {
+    let s = server().await;
+    let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
+    // A member's profile, whose Live TV can't be read: no channel is named.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &token).await;
+    let mut socket = socket(&s, &token).await;
+    let mut told = async || {
+        assert_eq!(next(&mut socket).await["Data"]["Command"], "Stop");
+        next(&mut socket).await["Data"]["Arguments"]["Text"].clone()
+    };
+    s.play(SWIFTFIN, &token, &user, &bbc).await;
+    s.take_over(&user, &sports).await;
+    assert_eq!(told().await, "Sam took over this connection.");
+    s.tuning.leave_device(Uuid::parse_str(&user).unwrap(), Uuid::from_u128(77));
+
+    s.play(SWIFTFIN, &token, &user, &bbc).await;
+    let _recording = s.tuning.record(Uuid::parse_str(&sports).unwrap()).await.unwrap();
+    assert_eq!(told().await, "A recording needed this connection.");
 }
 
 #[tokio::test]

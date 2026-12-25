@@ -339,7 +339,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   as watching.
 - The cast stops, and `cast_stopped` says why (to the caster's profile
   alone), when its connection is taken over (`by`, and `by_you` and
-  `taken_on`, the device, for the caller's own doing elsewhere), taken for a recording, the channel goes
+  `taken_on`, the device, for the caller's own doing elsewhere), taken for a
+  recording (either with `taken_channel`, null for a channel the profile
+  doesn't see), the channel goes
   off air, an administrator stops it, the profile is no longer allowed,
   or the device is lost: it says it ended, it stops answering, or nothing
   has fetched the stream for 45 seconds. A change of channel that didn't

@@ -466,6 +466,30 @@ async fn no_connection_free_names_no_channel_the_caller_cant_see() {
     assert_eq!(full["details"]["connections"][0]["channel"]["name"], "News 24");
 }
 
+/// What's said as a channel ends goes by the channels the profile sees.
+#[tokio::test]
+async fn a_channel_that_ends_for_another_names_it_only_where_its_profile_sees_it() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    s.see_only("Kids", &[SAM.profile]).await;
+    let (status, sams) = s.watch("sam", &cbeebies, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{sams}");
+    let (_, full) = s.watch("owner", &news, 2, None).await;
+    let connection = &full["details"]["connections"][0]["connection"];
+    assert_eq!(s.watch("owner", &news, 2, Some(connection)).await.0, StatusCode::CREATED);
+
+    // By whom, and whose connections ran out, as ever.
+    let (status, ended) = s.report("sam", &sams["session"]).await;
+    assert_eq!(status, StatusCode::GONE);
+    let details = &ended["details"];
+    assert_eq!((&details["reason"], &details["by"]), (&json!("taken_over"), &json!("Owner")), "{ended}");
+    assert_eq!((&details["provider"], &details["provider_limit"]), (&json!("IPTV"), &json!(1)));
+    assert_eq!(details.get("channel"), Some(&Value::Null));
+    let (status, stream) = s.json("nobody", Method::GET, sams["stream"].as_str().unwrap(), None).await;
+    assert_eq!(status, StatusCode::GONE, "{stream}");
+    assert!(!ended.to_string().contains("News 24") && !stream.to_string().contains("News 24"));
+}
+
 /// What holds a connection is named as it is now, not as it was when the
 /// watch started, to whoever may see it.
 #[tokio::test]

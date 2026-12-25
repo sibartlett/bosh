@@ -484,6 +484,20 @@ impl Live {
         Ok(row.is_some_and(|r| r.shown != 0 && seeing.sees(r.group_id)))
     }
 
+    /// Whether what's said to a profile names the channel `id`: an
+    /// administrator's sees them all, any other the ones `seeing` does.
+    /// Nothing is named where that can't be read (`None`).
+    pub async fn names_channel(&self, admin: bool, seeing: Option<&Seeing>, id: Uuid) -> bool {
+        if admin {
+            return true;
+        }
+        let Some(seeing) = seeing else { return false };
+        self.sees_channel(seeing, id).await.unwrap_or_else(|err| {
+            tracing::error!("whether a profile sees a channel can't be read: {err}");
+            false
+        })
+    }
+
     /// Stars or unstars a channel `seeing` sees.
     pub async fn set_favorite(&self, seeing: &Seeing, channel: Uuid, favorite: bool) -> Result<(), LiveError> {
         if favorite && !self.sees_channel(seeing, channel).await? {

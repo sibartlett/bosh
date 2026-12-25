@@ -992,7 +992,9 @@ function StoppedCard(props: {
               by: stopped.by ?? t("busy.someone"),
               channel: stopped.taken_channel,
             })
-        : t("cast.stopped.takenOverLine", { name, device });
+        : stopped.by
+          ? t("cast.stopped.takenOverLineByUnnamed", { name, device, by: stopped.by })
+          : t("cast.stopped.takenOverLine", { name, device });
       const limit =
         stopped.provider && stopped.provider_limit
           ? ` ${t("cast.stopped.limitLine", { provider: stopped.provider, count: stopped.provider_limit })}`
