@@ -6809,7 +6809,8 @@ What the mockup uses, and the rules for the client:
   from the heading to the actions within the dialog. Returning to the grid keeps the chosen
   time until the viewer selects Now. A line above the time
   scale shows the focused program’s full name and time, even for a
-  narrow cell. In the live player, Page Up and
+  narrow cell, or the channel’s name and number on its cell or star. With
+  focus outside the grid it shows where focus would go, so it is never empty. In the live player, Page Up and
   Page Down change channel, E goes back to live, G opens the guide, R
   record; Esc leaves it for the small player, which takes no player keys.
 

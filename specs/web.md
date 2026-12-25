@@ -1804,8 +1804,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     moves the same way. Focus put elsewhere while a move waits for its
     row to load stays there. On TV, entering today's grid starts on what is
     airing now. Re-entering preserves a deliberate choice until Now is
-    selected. On TV the full title and time of the focused
-    program appear above the grid.
+    selected. On TV a line above the grid has the full title and time of
+    the focused program, or the name and number of a channel focused by its
+    cell or star. While focus is elsewhere it has where focus would go.
   - Choosing a program opens its detail; choosing a channel watches it.
 - **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
   pills holds a dozen groups. A lineup with more has **Groups** instead,

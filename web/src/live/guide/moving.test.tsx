@@ -222,6 +222,24 @@ test("on a TV, a channel's number leads to it though its row is still loading", 
   await waitFor(() => expect(focused()).toBe("Now 300"));
 });
 
+test("on a TV, the line above the times always says what focus is on, or goes to", async () => {
+  onTv();
+  signedIn(3);
+  await labeled("Now 1");
+  const line = () => document.querySelector(".lv-focused")!.textContent;
+  // Focus is outside the guide: the program it goes to, on its first channel.
+  expect(document.activeElement!.closest(".lv-guide")).toBeNull();
+  await waitFor(() => expect(line()).toMatch(/^Now 1 .+ – .+/));
+  act(() => document.querySelector<HTMLElement>('.lv-guide [aria-label^="Now 2"]')!.focus());
+  expect(line()).toMatch(/^Now 2 /);
+  // Its star, then its channel.
+  press("ArrowLeft");
+  expect(line()).toBe("Channel 2 2");
+  press("ArrowLeft");
+  expect(focused()).toBe("Watch 2 Channel 2");
+  expect(line()).toBe("Channel 2 2");
+});
+
 test("a control chosen while the guide waits to have focus back keeps it", async () => {
   onTv();
   const loads: (() => void)[] = [];

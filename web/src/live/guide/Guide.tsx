@@ -603,9 +603,8 @@ export function Guide(props: {
     return unit ? `${row}:${unit.start}` : `${row}:c`;
   };
   const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
-  const visibleRows = drawnRows.filter(
-    (i) => i.top + rowH > view.top - timesH && i.top < view.top - timesH + view.height,
-  );
+  // Below the row of times, which covers the rows scrolled past.
+  const visibleRows = drawnRows.filter((i) => i.top + rowH > view.top && i.top < view.top + view.height - timesH);
   let stop: string | null = active ? keyIn(active.row, active.at) : null;
   if (!stop || !drawnRows.some((i) => i.row === active?.row)) {
     stop = null;
@@ -615,8 +614,11 @@ export function Guide(props: {
     }
   }
 
-  const focused =
-    typeof active?.at === "number" && onTv() ? programAt(rowData(active.row)?.programs ?? [], active.at) : null;
+  // On a TV, what a remote's focus is on, or goes to from outside the guide: always something, as the line
+  // keeps its room.
+  const stopCell = stop !== null && onTv() ? cellOf(stop) : null;
+  const stopRow = stopCell && rowData(stopCell.row);
+  const stopProgram = stopRow && typeof stopCell.at === "number" ? programAt(stopRow.programs, stopCell.at) : null;
   /** Scrolls row `row` into view (with `time`'s cell where there's one). */
   const reveal = (row: number, time: Active["at"], center = false) => {
     const scroll = scroller.current;
@@ -840,13 +842,19 @@ export function Guide(props: {
       >
         {onTv() && (
           <div className="lv-focused">
-            {focused && (
+            {stopProgram ? (
               <>
-                <bdi>{focused.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
+                <bdi>{stopProgram.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
                 <span>
-                  {timeOfDay(focused.start)} – {timeOfDay(focused.stop)}
+                  {timeOfDay(stopProgram.start)} – {timeOfDay(stopProgram.stop)}
                 </span>
               </>
+            ) : (
+              stopRow && (
+                <>
+                  <bdi>{stopRow.channel.name}</bdi> <span>{stopRow.channel.number}</span>
+                </>
+              )
             )}
           </div>
         )}
