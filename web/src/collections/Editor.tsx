@@ -28,7 +28,7 @@ import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
-import { SORTS, startsDescending } from "../workSorts";
+import { sortsFor, startsDescending, type Sort } from "../workSorts";
 import {
   Button,
   buttonClass,
@@ -65,6 +65,7 @@ import {
   forTheViewer,
   keyAt,
   kindWord,
+  libraryNames,
   newRule,
   readRule,
   ruleWords,
@@ -271,14 +272,17 @@ function Editor(props: {
   );
 
   const collections = list.data?.items.filter((c) => c.id !== props.collection?.id) ?? [];
+  const libraryName = libraryNames(libraries.data?.items);
+  const names = (id: string) => list.data?.items.find((c) => c.id === id)?.title ?? libraryName(id);
   const context: BuilderContext = {
     library: target.kind === "collection" ? target.library : undefined,
     labels: seesLabels(me),
     kind: rule.kind,
     collections,
+    libraries: libraries.data?.items,
+    names,
     problems,
   };
-  const names = (id: string) => list.data?.items.find((c) => c.id === id)?.title;
 
   // The preview: counted as the rule stands, a moment after it last changed.
   const counting = useMemo(() => writeRule(rule, true), [rule]);
@@ -478,7 +482,7 @@ function Editor(props: {
   // A new collection's library named in the title once it's known.
   usePageTitle(target.kind === "collection" && !target.id && !library ? undefined : heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
-  const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap(
+  const sortOptions: { by: string; descending: boolean }[] = sortsFor(rule.kind === "show").flatMap(
     (by): { by: string; descending: boolean }[] =>
       by === "random"
         ? [{ by, descending: false }]
@@ -684,7 +688,12 @@ function Editor(props: {
                 <select
                   id={`${formId}-kind`}
                   value={rule.kind}
-                  onChange={(event) => setRule({ ...rule, kind: event.target.value })}
+                  onChange={(event) => {
+                    const kind = event.target.value;
+                    // By their episodes' dates becomes by their own.
+                    const keeps = sortsFor(kind === "show").includes(rule.sort as Sort);
+                    setRule({ ...rule, kind, sort: keeps ? rule.sort : "released" });
+                  }}
                 >
                   {[...new Set([...kinds, rule.kind])].map((kind) => (
                     <option key={kind} value={kind}>

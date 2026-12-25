@@ -798,9 +798,111 @@ test("an episode's release date is offered for rules finding shows only", async 
   start("/playlists/new");
   await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
   await user.click(screen.getByRole("button", { name: "Add a condition" }));
-  expect(within(screen.getByLabelText("Field")).queryByRole("option", { name: "Episode release date" })).toBeNull();
+  const fields = () => within(screen.getByLabelText("Field"));
+  const sorts = () => within(screen.getByLabelText("In order of"));
+  for (const name of ["Any episode’s release date", "Latest episode’s release date"])
+    expect(fields().queryByRole("option", { name })).toBeNull();
+  expect(sorts().queryByRole("option", { name: "Newest episode first" })).toBeNull();
   await user.selectOptions(screen.getByLabelText("It lists"), "show");
-  expect(within(screen.getByLabelText("Field")).getByRole("option", { name: "Episode release date" })).toBeTruthy();
+  for (const name of ["Any episode’s release date", "Latest episode’s release date"])
+    expect(fields().getByRole("option", { name })).toBeTruthy();
+  // The order goes with the kind: only shows have a latest episode.
+  await user.selectOptions(screen.getByLabelText("In order of"), "Newest episode first");
+  await user.selectOptions(screen.getByLabelText("It lists"), "movie");
+  expect(sorts().queryByRole("option", { name: "Newest episode first" })).toBeNull();
+  expect(sorts().getByRole<HTMLOptionElement>("option", { name: "Newest released first" }).selected).toBe(true);
+});
+
+const libraryId = "01a1ee56-5e00-7624-9d0b-14e781d8909d";
+const vaultId = "01a1ee56-5e00-7624-9d0b-14e781d8909e";
+/** As the server keeps an id in a rule. */
+const kept = (id: string) => id.replaceAll("-", "");
+
+test("a playlist's rule can name the libraries its profile sees that hold what it lists", async () => {
+  const counted: unknown[] = [];
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: libraryId, name: "Movies", kind: "movies" },
+          { id: "l3", name: "Shows", kind: "shows" },
+        ],
+      },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": (body) => {
+      counted.push(body);
+      return { status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  await user.selectOptions(screen.getByLabelText("Field"), "Library");
+  const choose = screen.getByRole("combobox", { name: /^Library/ });
+  expect(within(choose).getByRole("option", { name: "Movies" })).toBeTruthy();
+  expect(within(choose).queryByRole("option", { name: "Shows" })).toBeNull();
+  await user.selectOptions(choose, "Movies");
+  expect((await screen.findAllByText("library is “Movies”")).length).toBeGreaterThan(0);
+  await waitFor(() =>
+    expect(counted.at(-1)).toMatchObject({
+      rule: { match: { all: [{ field: "library", op: "is", values: [libraryId] }] } },
+    }),
+  );
+});
+
+test("a collection's rule has no Library field", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections/new");
+  await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  const field = within(screen.getByLabelText("Field"));
+  expect(field.getByRole("option", { name: "Genre" })).toBeTruthy();
+  expect(field.queryByRole("option", { name: "Library" })).toBeNull();
+});
+
+test("a playlist's rule names its library, and one that isn't here without its id", async () => {
+  const rule = {
+    version: 1,
+    kind: "movie",
+    match: { all: [{ field: "library", op: "is", values: [kept(libraryId), kept(vaultId)] }] },
+    sort: { by: "title", descending: false },
+  };
+  const playlist = { id: "p1", title: "Vault", count: 0, covers: [], smart: true, rule, created: 1, updated: 1 };
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: libraryId, name: "Movies", kind: "movies" }] },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [playlist] } }),
+    "GET /api/v1/playlists/p1": () => ({ status: 200, body: playlist }),
+    "GET /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+  });
+  start("/playlists/p1");
+  expect(await screen.findByText("library is “Movies” or one that isn’t here")).toBeTruthy();
+  cleanup();
+  start("/playlists/p1/edit");
+  expect(await screen.findByRole("button", { name: "Remove A library that isn’t here" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove Movies" })).toBeTruthy();
+  expect(document.body.textContent).not.toContain(kept(vaultId).slice(0, 12));
+});
+
+test("a show's latest episode reads in words", () => {
+  const rule = newRule("show");
+  rule.sort = "latest_episode";
+  const quiet = { ...condition("latest_episode", "not_in_last", [2]), unit: "years" };
+  rule.match.items = [quiet];
+  expect(ruleWords(rule)).toMatchObject({
+    lead: "All shows, newest episode first, where:",
+    lines: ["the latest episode’s release date isn’t in the last 2 years"],
+  });
 });
 
 test("Playlists lists the profile's own, and an empty one says what a playlist is", async () => {

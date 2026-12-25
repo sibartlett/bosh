@@ -2554,6 +2554,34 @@ test("a library jump skips empty letters, focuses the match and keeps earlier ti
   expect(screen.queryByRole("group", { name: "Jump to a year" })).toBeNull();
 });
 
+test("only a library of shows sorts by the latest episode", async () => {
+  const user = userEvent.setup();
+  const asked: string[] = [];
+  const list = (_: unknown, url: URL) => {
+    asked.push(url.search);
+    return { status: 200, body: { items: [heat], total: 1, start: 0 } };
+  };
+  const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: shows }),
+    "GET /api/v1/libraries/l1/works": list,
+    "GET /api/v1/libraries/l2/works": list,
+    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: [] }),
+    "GET /api/v1/libraries/l2/letters": () => ({ status: 200, body: [] }),
+  });
+  start("/libraries/l2");
+  await user.selectOptions(await screen.findByLabelText("Sort"), "Latest episode");
+  // The newest first, as other dates are.
+  await waitFor(() => expect(asked.at(-1)).toContain("sort=latest_episode"));
+  expect(asked.at(-1)).toContain("descending=true");
+  cleanup();
+  start("/libraries/l1?sort=latest_episode");
+  const sort = await screen.findByLabelText<HTMLSelectElement>("Sort");
+  expect(within(sort).queryByRole("option", { name: "Latest episode" })).toBeNull();
+  expect(sort.value).toBe("title");
+});
+
 test("the TV remote reaches Sort and the letter bar from Library", async () => {
   await withTv(async () => {
     signedIn({
