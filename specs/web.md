@@ -1336,10 +1336,12 @@ What it shows and in what order comes with the work from the server:
     server, the NAS, Alice's server). A copy that's offline is listed,
     can't be chosen, and says why ("Offline: its folder can't be
     reached"); for administrators the line says so too ("1080p (4K
-    offline)"), since only they can bring it back. The choice is remembered per
-    work ([catalog.md](catalog.md#choosing-among-copies)).
-  - **Audio and subtitles**, chosen before playing, remembered per show
-    or work ([playback.md](playback.md#tracks)).
+    offline)"), since only they can bring it back. The choice is for this
+    play; remembering it per work ([catalog.md](catalog.md#choosing-among-copies))
+    is to come.
+  - **Audio and subtitles**, chosen before playing. The subtitles are
+    remembered per show or work, and the menu says so; the audio is for
+    this play, until it's kept too ([playback.md](playback.md#tracks)).
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
@@ -1586,8 +1588,9 @@ reports what it sees and does what the server answers.
   focused ([playback.md](playback.md#reading-ahead)).
 - **Until the first picture**: a stream (converted or not) shows the
   Starting card until its first picture comes, saying the video is being
-  converted, or got ready, for this browser; only pausing does anything
-  meanwhile. A file played as it is shows the browser's own wait.
+  converted, or got ready, for this browser. Only pausing does anything
+  meanwhile: the card covers the controls, so it has a Pause of its own, which
+  takes the focus from what it covers. A file played as it is shows the browser's own wait.
 - **Sound refused**: a browser that won't start the video with sound (the
   press that asked to play long past, as Safari counts it, after a slow
   answer) has it start muted, and says so, with Unmute in the controls;
@@ -1614,6 +1617,10 @@ reports what it sees and does what the server answers.
   is, or Play on… (the work's page, with its Play button's ▾ open), and
   names who can change it. An administrator gets a link to the setting:
   Settings → Playback, or the profile's limits in Settings → Users.
+- **A browser that plays no stream** says why in two sentences, here and in
+  Live TV (before a channel takes a connection): its Media Source Extensions
+  are turned off or missing, which a page can't tell apart, or they take none
+  of the formats Bosh streams in. What plays as it is still plays.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
   (for videos too), and next and previous in a show or playlist.
@@ -1678,7 +1685,8 @@ reports what it sees and does what the server answers.
   ([playback.md](playback.md#subtitles)), or burned in when the server
   must; timing moved from the menu. While the controls show, text stays
   above them however many cues show at once
-  ([DESIGN.md](../DESIGN.md#the-players-controls)). Cues the file gives
+  ([DESIGN.md](../DESIGN.md#the-players-controls)). A cue its file places shows
+  where the file says ([playback.md](playback.md#subtitles)). Cues the file gives
   the same start and end all show, the first lowest, up to 50. One it
   repeats shows once, and the shapes an ASS script draws with, and its
   notes (`{a note}`), aren't shown as text. From phase 1e the menu's "Find
@@ -1702,7 +1710,11 @@ reports what it sees and does what the server answers.
   SDR" when tone mapped), for converted audio its codec and channels
   ("AAC · 5.1", "E-AC-3 · 5.1"), the subtitles drawn in or WebVTT beside
   the stream, and the container ("HLS, fMP4 segments"); "Direct Play" for a
-  file played as it is. The last step is the step down or up during this
+  file played as it is. Playing names the quality; where the video is converted
+  to one, its bitrate is the video's and the sound's together, so it says so
+  ("4 Mbps 720p, sound included", beside Out's 3.8 Mbps for the video alone).
+  A reason a newer server gives and this page has no words for is said to be
+  one. The last step is the step down or up during this
   title ("Down to 4 Mbps 720p at 12:04, for the connection."); or, where
   Automatic started below the Original from the network's memory away
   from home, "Started at 12 Mbps 1080p, what this network carried last
