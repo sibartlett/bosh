@@ -1996,8 +1996,9 @@ request sees its Request.
     it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
-  one airs" for coming episodes and for seasons, unless a season asked for
-  has something out that isn't here; otherwise "Waiting for a copy"), Looking
+  one airs" for a whole show, its coming episodes and seasons, unless
+  something asked for is out and isn't here; otherwise "Waiting for a
+  copy"), Looking
   for a copy (`search`), On its way · 42% (an arrow into a frame; "About
   25 min left"), Adding to Movies ("Almost ready"), Ready to watch
   (`check`), Couldn't get it (`alert`, `danger`, with why: administrators
@@ -2027,7 +2028,8 @@ request sees its Request.
   [fallback](#title-logos) a work without a backdrop gets) with the sharp
   poster at its right; the title, facts ("2016 · Film · Not here", a
   show's seasons, "Out December 18"), the overview, then Request or its
-  state, My List and Remove request; no Play, Picture and sound or Cast &
+  state (a show's names only who made the request, as [a season's
+  box](#requests) does), My List and Remove request; no Play, Picture and sound or Cast &
   crew. Once requested, its back link goes to the library it's going to.
   Phones: the poster at 106px stands in the band, centered above the title
   and facts (beside it, a long title was cut short); the actions and
@@ -2124,7 +2126,9 @@ request sees its Request.
   when ("Requested by Simon and you, 2 hours ago"), the state with its
   bar (under Ready to watch, only since when, "Since 4 days ago", as the
   heading says the rest), and the actions (Play once ready, Request again
-  when it failed, Remove), in a column wide enough for Request again and
+  when it failed, Remove; on one ready to watch, Remove only for a profile
+  that may not request or whose limits keep some titles from it, and on
+  one followed), in a column wide enough for Request again and
   Remove so the states line up from group to group. The whole row opens
   the title; on touch screens its buttons are 44px. Remove is immediate,
   announced, with no confirmation: asking again undoes it. Under 860px

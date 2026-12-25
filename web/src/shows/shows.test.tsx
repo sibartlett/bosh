@@ -1135,7 +1135,7 @@ test("specials are requested from their own tab, though the whole show is asked 
   expect(screen.queryByRole("button", { name: /Request specials/ })).toBeNull();
 });
 
-const whole = { episodes: "all", seasons: [0] };
+const whole = { episodes: "all", seasons: [0], seasons_waiting: true };
 const alexs = {
   profile: "p9",
   by: ["p9"],
@@ -1154,6 +1154,13 @@ test.each([
     "Waiting for a copy · Every season, with specials · Requested by you",
   ],
   ["a member's own", 1, whole, member, "Waiting for a copy · Every season, with specials · Requested by you"],
+  [
+    "the whole show's, only episodes to come missing",
+    2,
+    { ...whole, seasons_waiting: false },
+    me,
+    "As each one airs · Every season, with specials · Requested by you",
+  ],
   ["someone else's", 2, alexs, me, "Seasons 1 and 2, with specials · Requested by Alex"],
   [
     "coming episodes' beside it",
