@@ -1737,4 +1737,9 @@ html.tv .p-preview {
   .p-castpanel .p-done {
     display: none;
   }
+  .p-castpanel {
+    top: 88px;
+    bottom: auto;
+    max-height: calc(100% - 260px);
+  }
 }
