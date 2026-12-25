@@ -59,7 +59,7 @@ import {
   openAddress,
   type Opened,
 } from "./player/store";
-import { playUnpressed } from "./player/unpressed";
+import { playUnpressed, skipThen } from "./player/unpressed";
 import {
   browserCodes,
   obey,
@@ -87,7 +87,7 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { leaveThen } from "./collections/leaving";
+import { dialogUnsaved } from "./ui/backOut";
 import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
@@ -98,7 +98,7 @@ import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 import { BareButton, matches, usePageTitle } from "./ui";
-import { giveBack } from "./ui/modal";
+import { giveBack, modalOpen } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -973,7 +973,7 @@ export function PlayerPage(props: {
       ...(autoplayed ? { autoplayed: true } : {}),
     };
     const whole = () => void navigate(`/play/${entry.work}`, { replace: true, state: next });
-    if (autoplayed) playUnpressed(entry.work, next, whole);
+    if (autoplayed || dialogUnsaved()) playUnpressed(entry.work, next, whole);
     else whole();
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
@@ -1268,7 +1268,7 @@ export function PlayerPage(props: {
   // ---- Keys, while the player covers the window ----
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
   onKey.current = (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     const target = event.target instanceof Element ? event.target : null;
     if (event.key === "Escape") {
       if (help) setHelp(false);
@@ -1332,12 +1332,11 @@ export function PlayerPage(props: {
     pause: () => (!blocked || starting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
-    // Small, it opens whole over a page that may ask before it's left.
     // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
     nexttrack: () =>
       !blocked &&
       coming &&
-      leaveThen(() => {
+      skipThen(() => {
         const other = gone.current ? openAddress("film") : null;
         if (other) void navigate(other);
         else playEntry(coming.entry);

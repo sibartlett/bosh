@@ -485,11 +485,15 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
   );
 }
 
-/** When the daily backup runs: an hour of the day, saved as it changes. */
+/** The hour and the folder save one after another: each is answered with both. */
+const SETTINGS = { id: "backups-settings" };
+
+/** When the daily backup runs: an hour of the day, saved as it changes, one change after another. */
 function When({ data }: { data: BackupsPage }) {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const save = useSaving({
+    scope: SETTINGS,
     mutationFn: (daily_at: string) => call(api.PATCH("/api/v1/server/backups/settings", { body: { daily_at } })),
     said: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
@@ -504,11 +508,10 @@ function When({ data }: { data: BackupsPage }) {
       <div className="max-w-[16rem]">
         <Choose
           label={t("when.label")}
-          value={data.daily_at}
+          value={save.isPending ? save.variables : data.daily_at}
           choices={hours.map((hh) => ({ value: hh, label: clockTime(hh) }))}
           onChange={(value) => save.mutate(value)}
           error={fieldError(save.error, "daily_at")}
-          disabled={save.isPending}
         />
       </div>
       <p className="text-sm text-muted">
@@ -556,6 +559,7 @@ function WhereForm({ data }: { data: BackupsPage }) {
   const client = useQueryClient();
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const save = useSaving({
+    scope: SETTINGS,
     mutationFn: (folder: string | null) => call(api.PATCH("/api/v1/server/backups/settings", { body: { folder } })),
     said: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);

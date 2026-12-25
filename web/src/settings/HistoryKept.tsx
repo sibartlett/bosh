@@ -4,7 +4,7 @@
 // Forever. A shorter time asks first, naming how many plays go and from
 // before when; a longer one is just saved.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { historyKeptQuery, isKeep, KEEPS, shortens, type Keep } from "../activity/kept";
@@ -21,17 +21,25 @@ export function HistoryKept() {
   const kept = useQuery(historyKeptQuery);
   const [asking, setAsking] = useState<{ keep: Keep; plays: number | null; before: string } | null>(null);
   const save = useSaving({
+    scope: { id: "history-kept" },
     mutationFn: (keep: Keep) => call(api.PUT("/api/v1/server/history", { body: { keep } })),
-    said: (answer) => {
+    said: (answer, keep) => {
       client.setQueryData(historyKeptQuery.queryKey, answer);
       void client.invalidateQueries({ queryKey: ["activity", "history"] });
-      setAsking(null);
+      // Not a question about one chosen since.
+      setAsking((asked) => (asked?.keep === keep ? null : asked));
       return t("server.saidSaved");
     },
   });
+  /** The last chosen: what one chosen before it would remove no longer matters. */
+  const last = useRef<Keep | null>(null);
   const ask = useMutation({
     mutationFn: (keep: Keep) => call(api.GET("/api/v1/server/history/kept-out", { params: { query: { keep } } })),
     onSuccess: (answer, keep) => {
+      if (keep !== last.current) return;
+      // Asked twice about the same time, it's one question.
+      last.current = null;
+      ask.reset();
       if (answer.any && answer.before) setAsking({ keep, plays: answer.plays ?? null, before: answer.before });
       else save.mutate(keep);
     },
@@ -46,11 +54,20 @@ export function HistoryKept() {
   }, [shown, hash]);
 
   const now = kept.data && isKeep(kept.data.keep) ? kept.data.keep : null;
+  // What it's kept for once all chosen so far is saved: another choice, made meanwhile, starts from it.
+  const saving = save.isPending ? save.variables : now;
   const choose = (value: string) => {
-    if (!isKeep(value) || !now || value === now) return;
-    if (shortens(now, value)) ask.mutate(value);
+    if (!isKeep(value) || !saving) return;
+    last.current = value;
+    ask.reset();
+    // One refused before is read by now.
+    if (save.error) save.reset();
+    if (value === saving) return;
+    if (shortens(saving, value)) ask.mutate(value);
     else save.mutate(value);
   };
+  // The save under way, or refused, is the one asked about.
+  const confirmed = asking !== null && save.variables === asking.keep;
   const keepWord = (keep: Keep) => t(`server.keeps.${keep}`);
 
   return (
@@ -62,14 +79,13 @@ export function HistoryKept() {
         <div className="flex max-w-[22rem]">
           <Choose
             label={t("server.historyKeep")}
-            value={save.isPending && !asking ? (save.variables ?? now) : now}
+            value={ask.isPending ? ask.variables : (saving ?? now)}
             choices={KEEPS.map((keep) => ({ value: keep, label: keepWord(keep) }))}
-            disabled={ask.isPending || save.isPending}
             onChange={choose}
           />
         </div>
       )}
-      {(ask.error ?? (!asking && save.error)) && <Problem error={asError(ask.error ?? save.error)} />}
+      {(ask.error ?? (!confirmed && save.error)) && <Problem error={asError(ask.error ?? save.error)} />}
       {asking && (
         <AskFirst
           title={
@@ -82,12 +98,12 @@ export function HistoryKept() {
                 })
           }
           confirm={t("server.shorten", { keep: keepWord(asking.keep) })}
-          busy={save.isPending ? t("server.shorten", { keep: keepWord(asking.keep) }) : false}
-          error={save.error}
+          busy={confirmed && save.isPending ? t("server.shorten", { keep: keepWord(asking.keep) }) : false}
+          error={confirmed ? save.error : null}
           onConfirm={() => save.mutate(asking.keep)}
           onCancel={() => {
             setAsking(null);
-            save.reset();
+            if (confirmed) save.reset();
           }}
         >
           <p>{t(asking.plays == null ? "server.shortenAllLine" : "server.shortenLine")}</p>

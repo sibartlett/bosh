@@ -7,6 +7,7 @@ Follow the [repository instructions](../AGENTS.md). For local setup and what the
   [web spec](../specs/web.md) and the matching [mockup](../mockups/web/). Check the
   [design principles](../DESIGN.md#principles) and [component conventions](../DESIGN.md#components).
 - **Reuse controls.** Check [the shared exports](src/ui/index.ts) first. Use `Field` for a labeled control,
+  `BareRadio` for a radio that goes off while it saves,
   `Dialog` for a modal and `useBackOut` for unsaved changes. Posters, shelves and grids live in
   [browse.tsx](src/browse.tsx). [styles.css](src/styles.css) maps the [tokens](src/tokens.css) to Tailwind.
 - **Keep words translatable.** Put copy in the relevant [English catalog](src/locales/en/). Use

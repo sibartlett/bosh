@@ -1,6 +1,6 @@
 // What the limits editor's parts share: a choice among a few, with its line,
 // and a part's refusal.
-import { cx, Icon } from "../ui";
+import { BareRadio, cx, Icon } from "../ui";
 
 export function Choice(props: {
   name: string;
@@ -17,8 +17,7 @@ export function Choice(props: {
         props.disabled ? "cursor-default opacity-60" : "cursor-pointer",
       )}
     >
-      <input
-        type="radio"
+      <BareRadio
         name={props.name}
         checked={props.checked}
         disabled={props.disabled}

@@ -22,6 +22,8 @@ type Answer = components["schemas"]["BackgroundAnswer"];
 type Hours = components["schemas"]["QuietHoursView"];
 type Detail = components["schemas"]["LibraryDetailInfo"];
 
+const HOURS = ["quiet-hours"];
+
 /**
  * Settings → Libraries' line under its tabs: how seek previews are going,
  * with See Tasks. A clock while some are to go; a check once all are made.
@@ -95,50 +97,40 @@ export function QuietHoursSection() {
   );
 }
 
-/** The two ways to set them, as radio rows; From and To once These hours is chosen. */
-function QuietHours({ hours, onSaved }: { hours: Hours; onSaved: (saved: boolean) => void }) {
+/**
+ * The two ways to set them, as radio rows; From and To once These hours is
+ * chosen. A choice made while another is saved is sent after it.
+ */
+function QuietHours({ hours: saved, onSaved }: { hours: Hours; onSaved: (saved: boolean) => void }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
-  const from = hourOf(hours.from);
-  const to = hourOf(hours.to);
   const set = useMutation({
-    mutationFn: (body: components["schemas"]["QuietHoursRequest"]) =>
-      call(api.PUT("/api/v1/libraries/background/hours", { body })),
-    onMutate: async (body) => {
-      onSaved(false);
-      // A read on its way would draw the hours from before over these.
-      await client.cancelQueries({ queryKey: backgroundQuery.queryKey, exact: true });
-      // Shown as chosen at once, so a second choice builds on the first.
-      client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
-        was && !body.learned
-          ? {
-              ...was,
-              quiet_hours: {
-                ...was.quiet_hours,
-                learned: false,
-                from: body.from ?? was.quiet_hours.from,
-                to: body.to ?? was.quiet_hours.to,
-              },
-            }
-          : was,
-      );
-    },
-    onError: () => void client.invalidateQueries({ queryKey: backgroundQuery.queryKey }),
-    onSuccess: (_none, body) => {
-      onSaved(true);
-      void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
+    mutationKey: HOURS,
+    scope: { id: "quiet-hours" },
+    mutationFn: ({ learned, from, to }: Hours) =>
+      call(api.PUT("/api/v1/libraries/background/hours", { body: learned ? { learned } : { learned, from, to } })),
+    onMutate: () => onSaved(false),
+    onSuccess: (_none, now) => {
       say(
-        body.learned
+        now.learned
           ? t("background.hours.saidLearned")
-          : t("background.hours.saidSet", { from: hourOf(body.from ?? 0), to: hourOf(body.to ?? 0) }),
+          : t("background.hours.saidSet", { from: hourOf(now.from), to: hourOf(now.to) }),
       );
+      client.setQueryData<Answer>(backgroundQuery.queryKey, (was) => was && { ...was, quiet_hours: now });
+    },
+    onSettled: async (_none, refused) => {
+      // Read back once, after the last of them.
+      if (client.isMutating({ mutationKey: HOURS }) > 1) return;
+      onSaved(!refused);
+      const read = client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
+      // Saving until then: learned ones are the server's to say.
+      if (!refused) await read;
     },
   });
+  // Shown as chosen at once, so a second choice builds on the first.
+  const hours = set.isPending ? set.variables : saved;
   const all = Array.from({ length: 24 }, (_, h) => h);
-  const choose = (which: "from" | "to", hour: number) => {
-    set.mutate({ learned: false, from: which === "from" ? hour : hours.from, to: which === "to" ? hour : hours.to });
-  };
   return (
     <fieldset className="flex max-w-[62ch] flex-col gap-1">
       <legend className="sr-only">{t("background.hours.title")}</legend>
@@ -147,17 +139,16 @@ function QuietHours({ hours, onSaved }: { hours: Hours; onSaved: (saved: boolean
           type="radio"
           name="quiet-hours"
           checked={hours.learned}
-          disabled={set.isPending}
-          onChange={() => set.mutate({ learned: true })}
+          onChange={() => set.mutate({ ...hours, learned: true })}
         />
         <span>
           {t("background.hours.learn")}
           <small className="text-muted">
-            {hours.learned ? (
+            {hours.learned && !set.isPending ? (
               <Trans
                 t={t}
                 i18nKey="background.hours.learnNow"
-                values={{ from, to }}
+                values={{ from: hourOf(hours.from), to: hourOf(hours.to) }}
                 components={{ b: <span className="tabular-nums" /> }}
               />
             ) : (
@@ -171,8 +162,7 @@ function QuietHours({ hours, onSaved }: { hours: Hours; onSaved: (saved: boolean
           type="radio"
           name="quiet-hours"
           checked={!hours.learned}
-          disabled={set.isPending}
-          onChange={() => set.mutate({ learned: false, from: hours.from, to: hours.to })}
+          onChange={() => set.mutate({ ...hours, learned: false })}
         />
         <span>
           {t("background.hours.these")}
@@ -187,8 +177,7 @@ function QuietHours({ hours, onSaved }: { hours: Hours; onSaved: (saved: boolean
               <select
                 className="min-h-10 rounded-sm border border-line-control bg-raised px-2.5 py-1.5 text-ink tabular-nums"
                 value={hours[which]}
-                disabled={set.isPending}
-                onChange={(event) => choose(which, Number(event.target.value))}
+                onChange={(event) => set.mutate({ ...hours, learned: false, [which]: Number(event.target.value) })}
               >
                 {all.map((h) => (
                   <option key={h} value={h}>

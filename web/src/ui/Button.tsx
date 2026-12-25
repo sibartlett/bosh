@@ -2,9 +2,10 @@
 // the light one on art, outlined ones beside, quiet ones in rows, danger
 // after a question (filled for the one final confirmation in a dialog),
 // and round ones holding only an icon.
-import { useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
+import { useOff } from "./off";
 import { Spinner } from "./Spinner";
 
 export type ButtonKind = "primary" | "art" | "secondary" | "quiet" | "quiet-danger" | "danger" | "danger-fill";
@@ -57,30 +58,18 @@ type BareButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 /**
  * A button without a look, for one drawn by its own class: use it for any
  * that can go off while it has focus (`type="button"` unless it says it
- * submits). Off, whether `busy` or `disabled`, it's a real `disabled` only
- * while it isn't what has focus: a browser drops focus from one that is, and
- * a keyboard loses its place.
+ * submits). Off, whether `busy` or `disabled`, it keeps the focus it has.
  */
 export function BareButton({ busy, disabled, type = "button", onClick, onFocus, onBlur, ...rest }: BareButtonProps) {
-  const [focused, setFocused] = useState(false);
   const off = !!busy || !!disabled;
-  const focusable = !!busy || focused;
+  const { "aria-disabled": ariaOff, ...focus } = useOff(off, { onFocus, onBlur }, busy);
   return (
     <button
       {...rest}
+      {...focus}
       type={type}
-      disabled={off && !focusable}
-      aria-disabled={(off && focusable) || rest["aria-disabled"]}
+      aria-disabled={ariaOff || rest["aria-disabled"]}
       aria-busy={busy ? true : rest["aria-busy"]}
-      onFocus={(event) => {
-        setFocused(true);
-        onFocus?.(event);
-      }}
-      onBlur={(event) => {
-        // Leaving the window, it keeps its place for when the person is back.
-        if (document.activeElement !== event.currentTarget) setFocused(false);
-        onBlur?.(event);
-      }}
       onClick={(event) => {
         if (!off) return onClick?.(event);
         // As a disabled one: nothing hears of it, and the form isn't sent, by Enter in a field either.

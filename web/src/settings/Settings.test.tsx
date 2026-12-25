@@ -5,7 +5,19 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
-import { at, events, lineBefore, me, serve, settled, start, type Route as Answers } from "../testing";
+import {
+  alex,
+  at,
+  DROPPED,
+  events,
+  lineBefore,
+  me,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Route as Answers,
+} from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 import { connectionsPolledQuery, connectionsQuery } from "./tasks";
@@ -1512,6 +1524,108 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
       "https://new.example.com",
     ),
   );
+});
+
+test("who may use a service keeps the focus as it saves, and sends one chosen meanwhile after it", async () => {
+  const user = userEvent.setup();
+  let revision = 1;
+  let audience = "admins";
+  const save = held();
+  const changed = { status: 409, body: { code: "conflict", message: "Changed since. Look again." } };
+  const sent = signedIn({
+    "GET /api/v1/server/notifications": () => ({
+      status: 200,
+      body: [
+        {
+          service: "discord",
+          revision: `r${revision}`,
+          audience,
+          configured: true,
+          paused: true,
+          connected: false,
+          failed: false,
+        },
+      ],
+    }),
+    // As the server does: each save makes another revision, and one about an old one is refused.
+    "PUT /api/v1/server/notifications": async (body, url) => {
+      const answer = await save.route(body, url);
+      const change = body as { audience: string; revision: string };
+      if (answer === changed || change.revision !== `r${revision}`) return changed;
+      revision += 1;
+      audience = change.audience;
+      return answer;
+    },
+  });
+  const puts = () => sentTo(sent, "PUT /api/v1/server/notifications").map((s) => s.body);
+  const { client } = start("/settings/notifications");
+  const who = await screen.findByLabelText<HTMLSelectElement>("Available to");
+  await user.selectOptions(who, "everyone");
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(who.disabled).toBe(false);
+  expect(document.activeElement).toBe(who);
+  await user.selectOptions(who, "off");
+  expect(who.value).toBe("off");
+  expect(puts()).toHaveLength(1);
+  await save.answer({ status: 204 });
+  await waitFor(() => expect(puts()).toHaveLength(2));
+  expect(puts()).toMatchObject([
+    { audience: "everyone", revision: "r1" },
+    { audience: "off", revision: "r2" },
+  ]);
+  await save.answer({ status: 204 });
+  // The same control, once what was saved is read back.
+  await waitFor(() => expect(audience).toBe("off"));
+  await settled(client);
+  expect(who.isConnected && who.value).toBe("off");
+  expect(document.activeElement).toBe(who);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  // Refused, it's said, and who may is shown as it was.
+  await user.selectOptions(who, "admins");
+  await save.answer(changed);
+  expect(await screen.findByText("Changed since. Look again.")).toBeTruthy();
+  expect(who.value).toBe("off");
+  expect(document.activeElement).toBe(who);
+
+  // Changed by someone else meanwhile, it's refused once, then sent about what it is now.
+  revision += 1;
+  await user.selectOptions(who, "admins");
+  await save.answer({ status: 204 });
+  expect(await screen.findByText("Changed since. Look again.")).toBeTruthy();
+  await settled(client);
+  await user.selectOptions(who, "admins");
+  await save.answer({ status: 204 });
+  await waitFor(() => expect(audience).toBe("admins"));
+  expect(puts().slice(-2)).toMatchObject([{ revision: "r3" }, { revision: "r4" }]);
+});
+
+test("who may use a service, chosen as another is saved, isn't sent as the profile another tab switched to", async () => {
+  const user = userEvent.setup();
+  const save = held();
+  const service = {
+    service: "discord",
+    revision: "r1",
+    configured: true,
+    paused: true,
+    connected: false,
+    failed: false,
+  };
+  signedIn({
+    "GET /api/v1/server/notifications": () => ({ status: 200, body: [{ ...service, audience: "admins" }] }),
+    "PUT /api/v1/server/notifications": save.route,
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/settings/notifications");
+  const who = await screen.findByLabelText("Available to");
+  await user.selectOptions(who, "everyone");
+  await save.sent();
+  await user.selectOptions(who, "off");
+  switchAfter("PUT /api/v1/server/notifications", client, alex);
+  await save.answer({ status: 204 });
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  await settled(client);
+  expect(done).toEqual(["Sam: PUT /api/v1/server/notifications"]);
 });
 
 test("first notifier setup stays off until saved and needs no shared credentials", async () => {
