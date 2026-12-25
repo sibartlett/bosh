@@ -66,8 +66,8 @@ export const endDownload = (d: Pick<Download, "id">) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
-/** Whether a failed download, cleared, is still listed until its device has removed what it has of it: this one, collecting, does so at once. */
-export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && (!forHere(d) || !!cantKeep());
+/** Whether a failed download, cleared, is still listed until its other device has removed what it has of it; this one does so at once. */
+export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && !forHere(d);
 
 /**
  * This browser's record among the account's devices, with the name given it:

@@ -510,14 +510,13 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
   // Another profile's gone may only be this one's to manage no more: not said to be ended.
-  const cancel = (s: Seen, said: string) =>
-    (s.owner ? cancelDownload : endDownload)(s.download).then(
-      () => {
-        announce(said);
-        return client.invalidateQueries({ queryKey: ["downloads"] });
-      },
-      (error: Error) => announce(error.message),
-    );
+  const cancel = (s: Seen, said: string): Ended =>
+    (s.owner ? cancelDownload : endDownload)(s.download)
+      .then(
+        () => announce(said),
+        (error: Error) => announce(error.message),
+      )
+      .then(() => ({ listed: client.invalidateQueries({ queryKey: ["downloads"] }) }));
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
@@ -696,19 +695,27 @@ function profileNames(server: Server, me: string): Map<string, string> {
   return names;
 }
 
-/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. And whether it's ending. */
-function useEnd(end: () => Promise<void> | undefined): [() => void, boolean] {
-  const [ending, setEnding] = useState(false);
-  useFocusNearby(ending);
+/** Answered, what ended goes from the page now, or once the list is read again. */
+type Ended = Promise<{ listed: Promise<void> } | void>;
+
+/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. And whether it's ending, till the row goes. */
+function useEnd(end: () => Ended | undefined): [() => void, boolean] {
+  const [ending, setEnding] = useState<"asked" | "answered" | null>(null);
+  useFocusNearby(ending === "asked");
   const start = () => {
     if (ending) return;
     const done = end();
     // Asked first, the dialog sees to focus.
     if (!done) return;
-    setEnding(true);
-    void done.finally(() => setEnding(false));
+    setEnding("asked");
+    void done
+      .then((answer) => {
+        setEnding("answered");
+        return answer?.listed;
+      })
+      .finally(() => setEnding(null));
   };
-  return [start, ending];
+  return [start, ending !== null];
 }
 
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
@@ -722,7 +729,7 @@ function HereRow(props: {
   inReach: boolean;
   /** Whether the server says this device is away from home: its play plays the download then. */
   away: boolean;
-  onRemove: (k: Kept, info: RowInfo) => Promise<void> | undefined;
+  onRemove: (k: Kept, info: RowInfo) => Ended | undefined;
 }) {
   const { t } = useTranslation("downloads");
   const k = props.kept;
@@ -734,7 +741,7 @@ function HereRow(props: {
   const from = playsFrom({ kept: true, casting: false, reachable: props.inReach, away: props.away });
   const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
-  const [remove] = useEnd(() => props.onRemove(k, info));
+  const [remove, removing] = useEnd(() => props.onRemove(k, info));
   return (
     <Row
       info={info}
@@ -745,7 +752,13 @@ function HereRow(props: {
       owner={props.owner}
       line={`${sizeWords(k.size)} · ${bytesWords(k.bytes)}`}
       end={
-        <EndButton icon="trash" label={t("end.removeHere", { title: name })} title={t("row.remove")} onClick={remove} />
+        <EndButton
+          icon="trash"
+          ending={removing}
+          label={t("end.removeHere", { title: name })}
+          title={t("row.remove")}
+          onClick={remove}
+        />
       }
     />
   );
@@ -759,7 +772,7 @@ function ComingRow(props: {
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
   behind: string | null;
-  onCancel: (title: string) => Promise<void>;
+  onCancel: (title: string) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -772,7 +785,7 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
-  const [cancel] = useEnd(() => props.onCancel(name));
+  const [cancel, canceling] = useEnd(() => props.onCancel(name));
   return (
     <Row
       info={info}
@@ -784,7 +797,13 @@ function ComingRow(props: {
       owner={s.owner}
       line={<StateLine shown={s.shown}>{line}</StateLine>}
       end={
-        <EndButton icon="close" label={t("end.cancelHere", { title: name })} title={t("row.cancel")} onClick={cancel} />
+        <EndButton
+          icon="close"
+          ending={canceling}
+          label={t("end.cancelHere", { title: name })}
+          title={t("row.cancel")}
+          onClick={cancel}
+        />
       }
     />
   );
@@ -855,7 +874,7 @@ function FailedRow(props: {
   seen: Seen;
   me: { id: string; name: string } | null;
   askable: boolean;
-  onClear: (title: string) => Promise<void>;
+  onClear: (title: string) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -887,6 +906,7 @@ function FailedRow(props: {
           <EndButton
             icon="close"
             busy={retrying}
+            ending={clearing}
             label={t("end.clear", { title: name })}
             title={t("row.clear")}
             onClick={clear}

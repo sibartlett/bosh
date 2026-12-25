@@ -290,8 +290,10 @@ test("one being cleared ignores another press and Try again, till its row goes; 
   await waitFor(() => expect(said()).toBe("Cleared Ronin."));
   // Answered, the list still being read.
   await waitFor(() => expect(asked).toEqual(["clear", "list"]));
-  await userEvent.click(clear);
-  await userEvent.click(again);
+  for (const button of [clear, again]) {
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(button);
+  }
   expect(asked).toEqual(["clear", "list"]);
   answer();
   await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());

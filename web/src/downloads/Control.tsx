@@ -1410,6 +1410,8 @@ export function EndButton(props: {
   label: string;
   title: string;
   busy?: boolean;
+  /** Pressed, till its row goes: it keeps focus. */
+  ending?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1419,6 +1421,7 @@ export function EndButton(props: {
       aria-label={props.label}
       title={props.title}
       disabled={props.busy}
+      aria-disabled={props.ending}
       onClick={props.onClick}
     >
       <Icon name={props.icon} />
