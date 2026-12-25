@@ -105,7 +105,7 @@ export function BusyCard(props: {
               {busy.channel ? (
                 <ChannelLogo id={busy.channel.id} name={busy.channel.name} logo className="lv-conn-logo" />
               ) : (
-                <span className="live-logo lv-conn-logo lv-conn-unseen">
+                <span className="live-logo lv-conn-unseen">
                   <PIcon name="tv" />
                 </span>
               )}

@@ -35,7 +35,7 @@ export function RulesReady({ move }: { move: MoveState | undefined }) {
   const waiting = move?.state === "finished" ? waitingForLive(move.run?.progress.care).length : 0;
   const channels = useQuery({
     queryKey: ["live", "channels", "count"],
-    queryFn: () => call(api.GET("/api/v1/live/channels")),
+    queryFn: () => call(api.GET("/api/v1/live/channels", { params: { query: { limit: 1 } } })),
     enabled: waiting > 0,
     retry: false,
   });

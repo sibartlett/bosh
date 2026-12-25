@@ -193,48 +193,27 @@ pub(crate) struct BusyViewerView {
 pub(crate) async fn busy_views(state: &AppState, busy: Vec<Busy>, caller: &Caller) -> Vec<BusyConnection> {
     let accounts = busy.iter().flat_map(|b| b.viewers.iter().map(|v| v.account)).collect();
     let names = Names::read(state, caller.account, accounts).await;
-    let sight = Sight::of(state, caller).await;
+    let sight = sight(state, caller).await;
     let mut views = Vec::with_capacity(busy.len());
     for held in busy {
-        let sees = sight.sees(held.channel.id).await;
+        let sees = match &sight {
+            _ if caller.admin => true,
+            Some((live, seeing)) => live.sees_channel(seeing, held.channel.id).await.unwrap_or_else(|err| {
+                tracing::error!("whether a profile sees a channel can't be read: {err}");
+                false
+            }),
+            None => false,
+        };
         views.push(busy_view(held, sees, caller, &names));
     }
     views
 }
 
-/// The channels a caller may have named to them.
-enum Sight {
-    /// An administrator's: every one.
-    All,
-    Of(live::Live, live::Seeing),
-    /// What the profile sees couldn't be read.
-    Unread,
-}
-
-impl Sight {
-    async fn of(state: &AppState, caller: &Caller) -> Self {
-        if caller.admin {
-            return Self::All;
-        }
-        match (crate::profile_limits::effective(state, caller).await, state.live.get()) {
-            (Ok(effective), Some(live)) => {
-                Self::Of(live.clone(), live::Seeing { profile: caller.profile, groups: effective.live.groups })
-            }
-            _ => Self::Unread,
-        }
-    }
-
-    /// Whether `channel` may be named: not when it can't be told.
-    async fn sees(&self, channel: Uuid) -> bool {
-        match self {
-            Self::All => true,
-            Self::Of(live, seeing) => live.sees_channel(seeing, channel).await.unwrap_or_else(|err| {
-                tracing::error!("whether a profile sees a channel can't be read: {err}");
-                false
-            }),
-            Self::Unread => false,
-        }
-    }
+/// What the caller's profile sees of Live TV; none where that can't be read,
+/// so that nothing is named to them.
+async fn sight<'a>(state: &'a AppState, caller: &Caller) -> Option<(&'a live::Live, live::Seeing)> {
+    let effective = crate::profile_limits::effective(state, caller).await.ok()?;
+    Some((state.live.get()?, live::Seeing { profile: caller.profile, groups: effective.live.groups }))
 }
 
 fn busy_view(busy: Busy, sees: bool, caller: &Caller, names: &Names) -> BusyConnection {

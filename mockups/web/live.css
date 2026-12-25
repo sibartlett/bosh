@@ -3477,9 +3477,6 @@ html.tv .lv-jump {
   .lv-srest > .lv-swhat {
     flex: 1 1 112px;
   }
-  .lv-srest > .lv-sstate {
-    flex: none;
-  }
 }
 @container (max-width: 760px) {
   .is-recorded > .lv-srow {

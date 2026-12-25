@@ -520,14 +520,7 @@ async fn a_channel_no_longer_in_the_profiles_groups_ends_though_its_player_never
     assert_eq!(status, StatusCode::CREATED, "{watching}");
     assert_eq!(s.tuning.end_revoked().await, 0, "it may watch it");
 
-    let (_, groups) = s.json("owner", Method::GET, "/api/v1/live/groups", None).await;
-    let news = groups["items"].as_array().unwrap().iter().find(|g| g["name"] == "News").unwrap()["id"].clone();
-    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
-    let only_news = limits::Limits {
-        live_groups: Some(vec![news.as_str().unwrap().parse().unwrap()]),
-        ..limits::Limits::default()
-    };
-    limits.set(KID.profile, only_news).await.unwrap();
+    s.see_only("News", &[KID.profile]).await;
     assert_eq!(s.tuning.end_revoked().await, 1);
     let (status, ended) = s.report("kid", &watching["session"]).await;
     assert_eq!(status, StatusCode::GONE);

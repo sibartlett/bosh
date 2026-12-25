@@ -193,7 +193,7 @@ fn programs_of(
 fn read_error(err: read::ReadError) -> LiveError {
     match err {
         read::ReadError::TooLarge => LiveError::TooLarge,
-        read::ReadError::CutOff => LiveError::CutOff(err.to_string()),
+        read::ReadError::CutOff => LiveError::CutOff,
         err => LiveError::Malformed(err.to_string()),
     }
 }
@@ -344,7 +344,7 @@ pub fn reason_of(err: &LiveError) -> &'static str {
         LiveError::Refused => "live.refused",
         LiveError::TooLarge => "live.too_large",
         LiveError::Malformed(_) => "live.not_a_guide",
-        LiveError::CutOff(_) => "live.guide_cut_off",
+        LiveError::CutOff => "live.guide_cut_off",
         _ => "cant_connect",
     }
 }

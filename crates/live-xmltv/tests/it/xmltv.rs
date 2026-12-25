@@ -148,6 +148,6 @@ async fn a_guide_cut_off_before_its_end_gives_an_error_after_what_came() {
         let read: Vec<_> =
             guide.programs(&[GuideChannelId("bbc1.uk".into())], ts(DAY)..ts(DAY + 86_400_000)).collect().await;
         assert!(matches!(read.first(), Some(Ok(p)) if p.title == "EastEnders"), "{kind}: what came is read");
-        assert!(matches!(read.last(), Some(Err(live_api::GuideError::CutOff(_)))), "{kind}: {read:?}");
+        assert!(matches!(read.last(), Some(Err(live_api::GuideError::CutOff))), "{kind}: {read:?}");
     }
 }

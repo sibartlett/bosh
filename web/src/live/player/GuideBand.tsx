@@ -10,7 +10,7 @@ import { api, call } from "../../api";
 import { PIcon } from "../../player/icons";
 import { Unseen } from "../../ui";
 import { ChannelLogo } from "../logo";
-import { RegionTag, regionName, twinRegion } from "../region";
+import { RegionTag, spokenName, twinRegion } from "../region";
 import type { ChannelView, ProgramView } from "../watch";
 import { nowAndNext, progressAt } from "./data";
 import { timeOfDay } from "../../format";
@@ -106,13 +106,15 @@ export function GuideBand(props: {
                   />
                   <span className="lv-pg-ch">
                     {channel.number && <b>{channel.number}</b>}
-                    <span className="lv-pg-name">{channel.name}</span>
+                    <span className="lv-pg-name" aria-hidden={region ? true : undefined}>
+                      {channel.name}
+                    </span>
                     {region && (
                       <>
                         <span aria-hidden="true">
                           <RegionTag region={region} className="lv-region lv-pregion" />
                         </span>
-                        <Unseen>{regionName(region)}</Unseen>
+                        <Unseen>{spokenName(channel)}</Unseen>
                       </>
                     )}
                     <Unseen>{channel.offline && t("guide.offline")}</Unseen>

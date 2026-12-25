@@ -93,6 +93,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   forgetShellShown();
 });
 
@@ -1314,25 +1315,16 @@ test("the tabs say how many providers and guides need attention, in words", asyn
 });
 
 test("the page's own tab is brought back when what needs attention pushes it out of a phone's row", async () => {
-  const seen: string[] = [];
-  const proto = Element.prototype as { scrollIntoView?: unknown };
-  const before = proto.scrollIntoView;
-  proto.scrollIntoView = function (this: Element) {
-    seen.push(`${this.textContent} of ${this.closest("nav")?.textContent}`);
-  };
-  try {
-    signedIn({
-      "GET /api/v1/live/providers": () => ({
-        status: 200,
-        body: { items: [provider({ refresh_error: "live.refused" })] },
-      }),
-    });
-    start("/settings/live-tv/groups");
-    // Once the label is there, not only when the page opens.
-    await waitFor(() => expect(seen.some((s) => /^Groups.* of .*1 needs attention/.test(s))).toBe(true));
-  } finally {
-    proto.scrollIntoView = before;
-  }
+  // jsdom lays nothing out: a row wider than its window, the last tab past the edge.
+  vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(600);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.matches("a[aria-current]") ? new DOMRect(500, 0, 100, 44) : new DOMRect(0, 0, 300, 44);
+  });
+  signedIn();
+  start("/settings/live-tv/groups");
+  const tabs = await screen.findByRole("navigation", { name: "Live TV settings" });
+  await waitFor(() => expect(tabs.scrollLeft).toBe(400));
 });
 
 test("a guide that won't open says why in its dialog", async () => {

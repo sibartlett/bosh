@@ -398,7 +398,7 @@ fn guide_reason(err: &GuideError) -> String {
         GuideError::RateLimited => "live.limited".into(),
         GuideError::Unavailable(_) => "cant_connect".into(),
         GuideError::Malformed(_) => "live.malformed".into(),
-        GuideError::CutOff(_) => "live.guide_cut_off".into(),
+        GuideError::CutOff => "live.guide_cut_off".into(),
     }
 }
 

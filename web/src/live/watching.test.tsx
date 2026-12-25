@@ -759,7 +759,7 @@ test("the player's guide tells a channel from its twin by region, in words too",
   start("/live/watch/ch101");
   await userEvent.click(await screen.findByRole("button", { name: "Guide", expanded: false }));
   const guide = await screen.findByRole("complementary", { name: "Guide" });
-  const nine = await within(guide).findByRole("button", { name: /Nine United Kingdom ?Show 102/ });
+  const nine = await within(guide).findByRole("button", { name: /Nine, United Kingdom ?Show 102/ });
   expect(within(nine).getByText("UK").title).toBe("United Kingdom");
   // A channel with no twin has no tag, though it's from a region.
   within(guide).getByRole("button", { name: /Seven ?Show 101/ });

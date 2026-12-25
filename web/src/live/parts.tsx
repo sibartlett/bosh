@@ -9,6 +9,7 @@ import { NavLink } from "react-router";
 import { count } from "../format";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, cx, Icon, IconButton, type IconName } from "../ui";
+import { useActiveTab } from "../ui/useActiveTab";
 import { adminGroupsQuery, guidesQuery, healthOf, providersQuery, SD, sdAccountQuery } from "./data";
 export { RegionTag } from "./region";
 
@@ -45,11 +46,6 @@ export function LiveTabs() {
     (guides.data?.items ?? []).filter((g) => g.refresh_error || healthOf(byId.get(g.id)).state === "trouble").length ||
     (account.data?.lapsed ? 1 : 0);
   const newGroups = (groups.data?.items ?? []).filter((g) => g.is_new).length;
-  // On a phone the row scrolls, and what needs attention may push the page's own tab out of it.
-  const row = useRef<HTMLElement>(null);
-  useEffect(() => {
-    row.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [troubled, guideTrouble]);
   const tabs = [
     {
       to: "/settings/live-tv",
@@ -73,7 +69,7 @@ export function LiveTabs() {
   ];
   return (
     <nav
-      ref={row}
+      ref={useActiveTab()}
       aria-label={t("tabs.label")}
       className="tabs -mx-gutter flex gap-1 overflow-x-auto border-b border-line px-gutter [scrollbar-width:none] wide:mx-0 wide:px-0"
     >
