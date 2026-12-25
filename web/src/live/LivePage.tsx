@@ -15,7 +15,7 @@ import { noteIfMovedOn } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton, usePageTitle } from "../ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, Unseen, usePageTitle } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";
 import { pinQueue, told, type Pin } from "./guide/pins";
@@ -845,6 +845,7 @@ function GuidePage({
                   return (
                     <li key={c.id}>
                       <Link
+                        className="relative"
                         to={`/live/watch/${c.id}`}
                         state={{ name: c.name, number: c.number, logo: c.logo, group: c.group }}
                       >
@@ -862,6 +863,7 @@ function GuidePage({
                             <RegionTag region={region} className="lv-region" />
                             {c.name}
                           </b>
+                          <Unseen>{c.offline && t("guide.offline")}</Unseen>{" "}
                           <small>
                             {on ? on.title : row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
                           </small>

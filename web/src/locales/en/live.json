@@ -1343,6 +1343,7 @@
     "openRemoteOf": "Open {{device, possessive}} remote",
     "onDevice": "On {{device}}",
     "watchLabelOn": "Watch {{name}} on {{device}}",
+    "watchLabelOnOffline": "Watch {{name}} on {{device}}, offline",
     "playingOnLabel": "{{name}}, playing on {{device}}: open its remote",
     "playingOnNow": "playing on {{device}}"
   }
