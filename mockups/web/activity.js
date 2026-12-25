@@ -348,7 +348,8 @@
       ACT.state === "stale"
         ? `<span class="live is-stale">Updated at ${nowPlus(-60)}</span>`
         : `<span class="live">Live</span>`;
-    return `<div class="act">
+    // Tasks' actions are at the far right: a remote meets them by row, as Settings' controls (tv.js).
+    return `<div class="act"${current === "tasks" ? " data-nav-rows" : ""}>
       <div class="act-head"><div><h1 tabindex="-1">Activity</h1></div>${live}</div>
       <nav class="section-links act-tabs" aria-label="Activity">${tabs.map(([id, label]) => `<a href="#activity${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${id === "" ? ` <span class="count">${playing}</span>` : id === "downloads" ? ` <span class="count">${dlQueue().length}</span>` : ""}</a>`).join("")}</nav>
       ${ACT.state === "stale" ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Live updates stopped.</strong> What’s here was up to date at ${nowPlus(-60)}. Bosh is trying again.</p><button type="button" class="btn secondary small" data-act-retry>Try now</button></div></div>` : ""}
@@ -906,7 +907,8 @@
           : { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
       case "read":
         return {
-          ...done("8:31 PM: read 2 new files"),
+          // What a run did, then how many it couldn't, if any.
+          ...done(`8:31 PM: read 2 new files${failsOf(id).length ? `, but ${failsOf(id).length} failed` : ""}`),
           fails: failsOf(id),
         };
       case "identify":

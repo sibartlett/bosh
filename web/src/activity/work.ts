@@ -274,10 +274,20 @@ export function ranAt(at: Date, now = new Date(), zone?: string): string {
   return t("activity:tasks.ran.on", { day: date(at, { month: "short", day: "numeric", timeZone: zone }), time });
 }
 
-/** What a run did, in a few words, by its kind's way of counting. */
+/** How many files, folders or videos a kind of work couldn't do. */
+export function failsWords(work: WorkId | null, failed: number): string {
+  const values = { count: failed, shown: count(failed) };
+  if (work === "previews") return t("activity:tasks.fails.previews", values);
+  if (work === "reading") return t("activity:tasks.fails.reading", values);
+  // A scan's failures are folders that just became unreadable.
+  if (work === "scans") return t("activity:tasks.fails.folders", values);
+  return t("activity:tasks.fails.files", values);
+}
+
+/** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
 export function runWords(run: Run): string {
   if (run.outcome === "failed" || run.outcome === "gave_up") return t("activity:tasks.did.failed");
-  if (run.outcome === "canceled") return t("activity:tasks.did.canceled");
+  if (run.outcome === "canceled") return butFailed(t("activity:tasks.did.canceled"), run);
   const did = didWords(run);
   // A run that ended waiting says what for, after what it did.
   if (run.outcome === "waiting") {
@@ -288,17 +298,25 @@ export function runWords(run: Run): string {
   return run.outcome === "stopped" ? t("activity:tasks.did.stopped") : t("activity:tasks.did.finished");
 }
 
-/** What a run counted, by its kind's way of counting, or its own line; null for neither. */
+/** `what` a run came to, and how many it couldn't do, if any. */
+function butFailed(what: string, { failed }: Run): string {
+  return failed > 0 ? t("activity:tasks.did.butFailed", { what, count: failed, shown: count(failed) }) : what;
+}
+
+/** What a run counted, by its kind's way of counting, or its own line; null for neither. One that did none says only what failed. */
 function didWords(run: Run): string | null {
   const work = workOf(run.kind);
   const done = run.done;
   const shown = count(done);
-  if (work === "previews" && done > 0) return t("activity:tasks.did.previews", { count: done, shown });
-  if (work === "reading" && done > 0) return t("activity:tasks.did.reading", { count: done, shown });
-  if (work === "identifying" && done > 0) return t("activity:tasks.did.identifying", { count: done, shown });
-  if (work === "artwork" && done > 0) return t("activity:tasks.did.artwork", { count: done, shown });
+  if (work === "previews" && done > 0) return butFailed(t("activity:tasks.did.previews", { count: done, shown }), run);
+  if (work === "reading" && done > 0) return butFailed(t("activity:tasks.did.reading", { count: done, shown }), run);
+  if (work === "identifying" && done > 0)
+    return butFailed(t("activity:tasks.did.identifying", { count: done, shown }), run);
+  if (work === "artwork" && done > 0) return butFailed(t("activity:tasks.did.artwork", { count: done, shown }), run);
+  // The server's own line says what failed itself: "The guide couldn't be read".
   if (run.summary) return run.summary;
-  return done > 0 ? t("activity:tasks.did.done", { count: done, shown }) : null;
+  if (done > 0) return butFailed(t("activity:tasks.did.done", { count: done, shown }), run);
+  return run.failed > 0 ? failsWords(work, run.failed) : null;
 }
 
 /** What a run that ended waiting waits for, as the server names it: "waiting for Plex to answer", or "waiting". */
@@ -371,6 +389,12 @@ export function spanWords(ms: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? t("activity:tasks.took.hoursMinutes", { h, m }) : t("activity:tasks.took.hours", { h });
+}
+
+/** The same, of a figure worked out over many: "about 4 s", but "under a second" as it is. */
+export function aboutSpan(ms: number): string {
+  const n = spanWords(ms);
+  return Math.round(ms / 1000) < 1 ? n : t("activity:tasks.stats.about", { n });
 }
 
 /** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */

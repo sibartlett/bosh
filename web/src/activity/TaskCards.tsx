@@ -28,6 +28,7 @@ import { backgroundQuery, hourOf } from "./background";
 import {
   BACKLOG,
   comingTime,
+  failsWords,
   jobsOf,
   kindsQuery,
   nextWords,
@@ -230,11 +231,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
         ? {
             of: "files" as const,
             count: failedLast,
-            // A scan's failures are folders that just became unreadable.
-            words: tr(id === "scans" ? "tasks.fails.folders" : "tasks.fails.files", {
-              count: failedLast,
-              shown: count(failedLast),
-            }),
+            words: failsWords(id, failedLast),
             retry: false,
           }
         : run && (run.outcome === "gave_up" || run.outcome === "failed")
@@ -399,7 +396,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
     ? {
         of: "files" as const,
         count: failed,
-        words: tr("tasks.fails.previews", { count: failed, shown: count(failed) }),
+        words: failsWords(id, failed),
         retry: true,
       }
     : undefined;
