@@ -399,12 +399,23 @@ fn guide_reason(err: &GuideError) -> String {
         GuideError::Unavailable(_) => "cant_connect".into(),
         GuideError::Malformed(_) => "live.malformed".into(),
         GuideError::CutOff => "live.guide_cut_off".into(),
+        GuideError::NotFound => "live.not_found".into(),
+        GuideError::TooLarge => "live.too_large".into(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_that_is_its_own_guide_says_why_its_guide_failed() {
+        let why = |err| guide_reason(&live_api::guide_error(err));
+        assert_eq!(why(live_api::LiveError::NotFound), "live.not_found");
+        assert_eq!(why(live_api::LiveError::TooLarge), "live.too_large");
+        assert_eq!(why(live_api::LiveError::CutOff), "live.guide_cut_off");
+        assert_eq!(why(live_api::LiveError::Malformed("a page".into())), "live.malformed");
+    }
 
     #[test]
     fn a_guide_channels_other_names_are_kept_once_as_keys() {

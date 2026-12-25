@@ -1254,16 +1254,17 @@ const movedWith = (rules: { why?: string; made?: boolean }[], more: object = {})
 };
 const WAITS = { why: "live_tv_not_set_up" };
 
-/** Settings → Live TV with a provider, this many channels, and this move. */
-function movedTo(channels: number, moved: unknown) {
+/** Settings → Live TV with a provider, a guide so many channels use, read or not, and this move. */
+function movedTo(used_by: number, moved: unknown, refreshed: number | null = 1) {
+  const guide = { id: "g", name: "Guide", integration: "xmltv", position: 1, channels: 412, used_by, refreshed };
   return signedIn({
     "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
-    "GET /api/v1/live/channels": () => ({ status: 200, body: { items: [], total: channels } }),
+    "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [guide] } }),
     "GET /api/v1/moving-in/plex": () => ({ status: 200, body: moved }),
   });
 }
 
-test("rules a move left waiting are offered in Live TV's settings once it has channels", async () => {
+test("rules a move left waiting are offered in Live TV's settings once its channels have a guide", async () => {
   movedTo(412, movedWith([WAITS, WAITS, { made: true }, { why: "channel_not_found" }]));
   start("/settings/live-tv");
   expect(await screen.findByText("Live TV has channels now: 2 recording rules can come over")).toBeTruthy();
@@ -1272,16 +1273,17 @@ test("rules a move left waiting are offered in Live TV's settings once it has ch
 });
 
 test.each([
-  ["Live TV has no channels yet", 0, movedWith([WAITS])],
+  ["no channel has a guide yet", 0, movedWith([WAITS])],
+  ["the channels' guide hasn't been read yet", 412, movedWith([WAITS]), null],
   ["none waits for Live TV", 412, movedWith([{ made: true }, { why: "channel_not_found" }])],
   ["another move is under way", 412, movedWith([WAITS], { state: "running" })],
   ["nothing was moved in", 412, move()],
-])("no rules are offered in Live TV's settings when %s", async (_, channels, moved) => {
-  const sent = movedTo(channels, moved);
+])("no rules are offered in Live TV's settings when %s", async (_, channels, moved, refreshed: number | null = 1) => {
+  const sent = movedTo(channels, moved, refreshed);
   start("/settings/live-tv");
   await screen.findByRole("heading", { name: "Northwind IPTV" });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/moving-in/plex")).toBe(true));
-  if (channels === 0) await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/channels")).toBe(true));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/guides")).toBe(true));
   await act(() => new Promise((done) => setTimeout(done, 0)));
   expect(screen.queryByText(/can come over/)).toBeNull();
 });
@@ -1376,13 +1378,16 @@ test("every reason the server gives for a provider's or a guide's trouble has wo
     "hdhomerun.not_a_tuner",
     "xtream.not_xtream",
     "schedulesdirect.busy",
+    "schedulesdirect.disabled",
     "schedulesdirect.lapsed",
+    "schedulesdirect.locked",
     "schedulesdirect.no_account",
     "schedulesdirect.no_lineups",
     "schedulesdirect.refused",
     "schedulesdirect.service_offline",
     "schedulesdirect.too_many_sign_ins",
     "schedulesdirect.unreadable",
+    "schedulesdirect.upgrade_required",
     "address_not_found",
     "cant_connect",
     "dns_down",

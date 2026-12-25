@@ -1,12 +1,12 @@
 // Moving in again, offered where it brings something: its button, and the
-// recording rules a move left waiting for Live TV once it has channels
+// recording rules a move left waiting for Live TV once it has a guide
 // (specs/moving-in.md#moving-in-again), on Moving in and on Settings →
 // Live TV.
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call } from "../api";
 import { count } from "../format";
+import { guidesQuery } from "../live/data";
 import { buttonClass, Icon, Notice } from "../ui";
 import { area, waitingForLive, type MoveState } from "./data";
 import { SignInButton } from "./MovingInArea";
@@ -29,17 +29,17 @@ export function MoveAgainButton({ move, kind = "primary" }: { move: MoveState; k
   );
 }
 
-/** The rules a finished move left waiting for Live TV, once it has channels; nothing while none wait. */
+/**
+ * The rules a finished move left waiting for Live TV, once it has channels
+ * whose guide has been read, which a rule is matched against; nothing while
+ * none wait.
+ */
 export function RulesReady({ move }: { move: MoveState | undefined }) {
   const { t } = useTranslation("movingIn");
   const waiting = move?.state === "finished" ? waitingForLive(move.run?.progress.care).length : 0;
-  const channels = useQuery({
-    queryKey: ["live", "channels", "count"],
-    queryFn: () => call(api.GET("/api/v1/live/channels", { params: { query: { limit: 1 } } })),
-    enabled: waiting > 0,
-    retry: false,
-  });
-  if (!move || waiting === 0 || !channels.data?.total) return null;
+  const guides = useQuery({ ...guidesQuery, enabled: waiting > 0, retry: false });
+  const ready = guides.data?.items.some((g) => g.refreshed != null && g.used_by > 0);
+  if (!move || waiting === 0 || !ready) return null;
   return (
     <Notice
       tone="good"

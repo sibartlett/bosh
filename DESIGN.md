@@ -5632,8 +5632,8 @@ there are. Groups counts its new ones.
   notice and a `well` pill with the offline icon ("Can't reach it"), not
   danger, so red stays the recording mark's. The line above says the order is the feed order.
   Recording rules a move left waiting for Live TV are offered above the
-  list once it has channels, with **Move in again**, in Moving in's own
-  notice, gone once none waits.
+  list once it has channels and their guide has been read, with **Move in
+  again**, in Moving in's own notice, gone once none waits.
   Under the cards, **Watching and recording**: the pause buffer (a
   stepper, 1–60 minutes, and what it costs on disk) and the recordings
   folder.

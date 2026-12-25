@@ -426,8 +426,9 @@ guide is, and as the administrator's:
   title within the matched channels.
 - **Live TV not set up yet** (no channels shown): each rule is listed in
   the report as waiting for Live TV; **Move in again** once it's set up
-  brings them. Once Live TV has channels, Moving in and Settings → Live TV
-  → Providers both offer it while any rule waits.
+  brings them. Once Live TV has channels and their guide has been read,
+  Moving in and Settings → Live TV → Providers both offer it while any rule
+  waits: before that no rule could find its program.
 - A rule whose channel or program isn't found, or whose library wasn't
   brought, is listed in the report with why and the channel Plex names,
   never dropped silently; Move in again tries it again.

@@ -521,6 +521,10 @@
     grid-column: 2;
     grid-row: 1;
   }
+  /* The Watching pill is over the end of this line */
+  .lv-pg-row.is-here .lv-pg-ch {
+    padding-right: 84px;
+  }
   .lv-pg-now {
     grid-column: 2;
     grid-row: 2;

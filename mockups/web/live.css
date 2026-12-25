@@ -2835,6 +2835,9 @@ dialog [tabindex="-1"]:focus {
     top: 10px;
     transform: none;
   }
+  .lv-pg-row.is-here .lv-pg-ch {
+    padding-right: 84px;
+  }
 }
 
 /* Live TV's small player: player.css's .player.mini, with the channel's state in words.
