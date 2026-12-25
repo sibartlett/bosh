@@ -13,7 +13,7 @@ use catalog::{BackgroundChange, Catalog, NewLibrary, NewLocation};
 use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
 use disks::{Disk, Disks, Source};
-use jobs::{Claim, Handler, Jobs};
+use jobs::{Claim, Handler, Jobs, Retried};
 use playback::previews::CopyPreviews;
 use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
 use playback::{PlayRequest, Playback, Previews, Prober, StreamAnswer, SubtitlesAsked, Transcoder, Transcoders, Who};
@@ -360,7 +360,7 @@ async fn a_file_that_fails_says_why_until_tried_again() {
     // tried, at the time it first failed...
     let first = damaged.failed;
     s.clock.advance(Duration::from_secs(60));
-    assert!(s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap());
+    assert_eq!(s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap(), Retried::Queued);
     let row = |list: Vec<catalog::FailedPreview>| list.into_iter().find(|f| f.file == s.file("damaged")).unwrap();
     // ...until it fails again, the same way, which its row then says.
     s.until(|| async { row(s.catalog.failed_previews(10).await.unwrap().0).retry.is_some_and(|r| r.ended.is_some()) })
@@ -380,7 +380,30 @@ async fn a_file_that_fails_says_why_until_tried_again() {
     let copies = s.previews.copies(&[s.file("damaged")]).await.unwrap();
     assert!(matches!(&copies[&s.file("damaged")], CopyPreviews::Failed { again: Some((_, true)), .. }), "{copies:?}");
     // A file that hadn't failed isn't tried.
-    assert!(!s.previews.try_again(&s.jobs, s.file("gone")).await.unwrap());
+    assert_eq!(s.previews.try_again(&s.jobs, s.file("gone")).await.unwrap(), Retried::Settled);
+}
+
+/// One being tried is in line already, unless it can't be any more.
+#[tokio::test]
+async fn try_again_on_a_file_being_tried_says_if_it_cant_be_now() {
+    let s = setup(&["damaged"]).await;
+    let file = s.file("damaged");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.failed().await == 1 }).await;
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    let change = async |sql: &'static str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    let again = async || s.previews.try_again(&s.jobs, file).await.unwrap();
+    assert_eq!(again().await, Retried::Queued);
+    change("UPDATE locations SET reachable = 0").await;
+    assert_eq!(again().await, Retried::Offline);
+    change("UPDATE libraries SET settings = json_set(settings, '$.background.previews', json('false'))").await;
+    assert_eq!(again().await, Retried::Off);
+    change("UPDATE files SET missing_since = 1").await;
+    assert_eq!(again().await, Retried::Settled);
 }
 
 #[tokio::test]
@@ -391,7 +414,7 @@ async fn made_when_tried_again_its_failure_says_so_in_place() {
     s.until(|| async { s.failed().await == 1 }).await;
     let first = s.catalog.failed_previews(10).await.unwrap().0[0].failed;
     s.clock.advance(Duration::from_secs(60));
-    assert!(s.previews.try_again(&s.jobs, file).await.unwrap());
+    assert_eq!(s.previews.try_again(&s.jobs, file).await.unwrap(), Retried::Queued);
     s.until(|| s.made(file)).await;
     // The failure's row stays, at its time, saying they were made.
     // (Counted as a failure no more.)
@@ -653,7 +676,7 @@ async fn what_a_part_had_before_is_kept_but_not_counted() {
     s.previews.tidy().await.unwrap();
     assert!(s.previews.folder(&set.key).join("0.jpg").is_file());
     // Asked for again, as an earlier run's list may, it says it isn't.
-    assert!(!s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap());
+    assert_eq!(s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap(), Retried::Settled);
     assert!(s.previews.retrying().await.unwrap().is_empty());
 
     // The same contents as a copy in one file: the failure is that one's.

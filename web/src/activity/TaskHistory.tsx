@@ -3,18 +3,19 @@
 // Everything or Failed filter it; with one kind chosen, its last week's
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "../api";
 import { lost } from "../focusNearby";
 import { count, date, dayKey, percent, timeOfDay } from "../format";
 import { t } from "../i18n";
+import { useRetryPreviews } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { directional } from "../shell/tv";
-import { Button, controlClass, cx, Field, Icon, Problem, Skeleton, Spinner, Segmented } from "../ui";
+import { Button, controlClass, cx, Field, Icon, pagesItems, Problem, Skeleton, Spinner, Segmented } from "../ui";
 import { focusable, inSight } from "../ui/focusable";
 import { jobsQuery, subjectWords } from "./data";
 import { backgroundQuery } from "./background";
@@ -22,6 +23,8 @@ import {
   daysAgo,
   nightKey,
   nightState,
+  notTriedWords,
+  retriedWords,
   hourName,
   isWorkId,
   jobsOf,
@@ -30,7 +33,6 @@ import {
   reasonWords,
   TRYING_AGAIN_MS,
   previewRunsQuery,
-  runItemsKey,
   runItemsQuery,
   runKindName,
   runWords,
@@ -41,9 +43,10 @@ import {
   zonedHour,
   type KindStats,
   type Run,
-  type RunItems,
+  type RunItem,
   type RunsPage,
   type WorkId,
+  VIDEOS_SHOWN,
 } from "./work";
 
 /** Kinds whose runs name the files they did and failed. */
@@ -296,11 +299,8 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     // Moved on meanwhile, it stays there.
     if (from.list !== list || (!onMore && !lost())) return;
     if (unread) return more.current?.focus({ preventScroll: true });
-    const all = [...(shown.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
-    const last = all.map((row) => from.rows.has(row.dataset.row!)).lastIndexOf(true);
-    const row = all[last + 1] ?? (onMore ? undefined : (all[last] ?? document.getElementById("tk-hist-h")));
-    // Scrolled away from it meanwhile, the page stays where it is.
-    if (row) focusRow(row, !all[last] || inSight(all[last]));
+    const { came, last } = cameAfter(shown.current, "row", from.rows);
+    focusCame(came ?? (onMore ? null : (last ?? document.getElementById("tk-hist-h"))), last);
   }, [goesOn, isFetching, list, unread, pages.length]);
   // A row that goes with focus in it (a file made when tried again, with Failed chosen) hands it to the next, or
   // the one above, or the heading. One that stays, its button gone (tried by itself, or refused), keeps it.
@@ -428,6 +428,18 @@ function focusRow(row: HTMLElement, scroll: boolean) {
   if (scroll) to.scrollIntoView?.({ block: "nearest" });
 }
 
+/** In a list keyed by `data-<key>`, the first that came after those there before (`had`), and the last of those. */
+function cameAfter(list: HTMLElement | null, key: "row" | "item", had: ReadonlySet<string>) {
+  const all = [...(list?.querySelectorAll<HTMLElement>(`[data-${key}]`) ?? [])];
+  const last = all.map((el) => had.has(el.dataset[key]!)).lastIndexOf(true);
+  return { came: all[last + 1] ?? null, last: all[last] ?? null };
+}
+
+/** Gives focus to what came. Scrolled away from the `last` before it meanwhile, the page stays where it is. */
+function focusCame(to: HTMLElement | null, last: HTMLElement | null) {
+  if (to) focusRow(to, !last || inSight(last));
+}
+
 /** Notes that focus was in this row as the row, or what calls this in it, goes: the list hands it on. */
 function useLeaves(row: string, left: RefObject<string | null>) {
   useLayoutEffect(
@@ -503,7 +515,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
         )}
         {done > 0 && (
           <div className="tk-which" id={listId} hidden={!open}>
-            {open && <ItemsList runs={row.runs} done={done} failures={false} />}
+            {open && <ItemsList row={row.key} runs={row.runs} of={done} failures={false} />}
           </div>
         )}
       </li>
@@ -563,97 +575,137 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
       )}
       {which && (
         <div className="tk-which" id={listId} hidden={!open}>
-          {open && <ItemsList runs={[run]} done={run.failed} failures onTried={() => whichButton.current?.focus()} />}
+          {open && (
+            <ItemsList
+              row={row.key}
+              runs={[run]}
+              of={run.failed}
+              failures
+              onTried={() => whichButton.current?.focus()}
+            />
+          )}
         </div>
       )}
     </li>
   );
 }
 
-/** How many of a night's videos Which shows; the rest are counted. */
-const VIDEOS_SHOWN = 10;
+/** How many Show more brings, and the failures shown at first: with a remote, no more than a screen has. */
+const pageSize = () => (directional() ? VIDEOS_SHOWN : 50);
 
 /** What an item is, in a few words: its title, else its path. */
-function itemName(item: RunItems["items"][number]): string {
+function itemName(item: RunItem): string {
   return item.title ?? item.path ?? t("activity:tasks.previews.aVideo");
 }
 
 /**
- * The files some runs named: the videos a night made, or the files a run
- * couldn't do, with why and Try them again, which goes once they're asked
- * for (`onTried` gives focus its next place). Only so many are kept; the
- * rest are counted.
+ * The files a row's runs named, a page at a time: the videos a night made,
+ * or the files a run couldn't do, with why and Try them again, which goes
+ * once they're asked for (`onTried` gives focus its next place). `of` is
+ * how many there are, of which only so many are kept.
  */
 function ItemsList({
+  row,
   runs,
-  done,
+  of,
   failures,
   onTried,
 }: {
+  row: string;
   runs: Run[];
-  done: number;
+  of: number;
   failures: boolean;
   onTried?: () => void;
 }) {
   const { t } = useTranslation("activity");
+  const { t: ui } = useTranslation("ui");
   const say = useSay();
   const client = useQueryClient();
-  const again = useRef<HTMLButtonElement>(null);
-  const answers = useQueries({
-    queries: runs
-      .slice()
-      .sort((a, b) => a.started.localeCompare(b.started))
-      .map((r) => ({
-        ...runItemsQuery(r),
-        // What it said last stays while its counts change.
-        placeholderData: () =>
-          client
-            .getQueriesData<RunItems>({ queryKey: runItemsKey(r) })
-            .flatMap(([, data]) => data ?? [])
-            .at(-1),
-      })),
-  });
-  // One done since stays as it failed, never marked as tried: neither it nor one that's gone is offered.
-  const toTry = answers.flatMap(({ data }) =>
-    data?.items.some((i) => i.still_failed && !i.retried) ? [data.run.id] : [],
-  );
+  const query = runItemsQuery(row, runs, failures, pageSize());
+  const list = useInfiniteQuery(query);
+  // What's shown stays while it's read again: a run came, or a later one named some of them again.
+  const counts = runs.map((r) => `${r.id} ${r.done_again ?? 0} ${r.failed_again ?? 0}`).join(" ");
+  const read = useRef(counts);
+  const { refetch, fetchNextPage, isFetching, isPending, hasNextPage } = list;
+  useEffect(() => {
+    // The first reading isn't started over: they're read again once it's in.
+    if (isPending || read.current === counts) return;
+    read.current = counts;
+    void refetch();
+  }, [counts, isPending, refetch]);
+  // How many pages Show more wants. A page waits for the list being read again, and is asked for again when that
+  // dropped it on its way.
+  const [want, setWant] = useState<number | null>(null);
+  const pages = list.data?.pages.length ?? 0;
+  const unread = list.isFetchNextPageError;
+  useEffect(() => {
+    if (want === null || isFetching) return;
+    if (pages < want && hasNextPage && !list.isError) void fetchNextPage();
+    else setWant(null);
+  }, [want, isFetching, pages, hasNextPage, list.isError, fetchNextPage]);
   const retry = useMutation({
-    mutationFn: async (runs: typeof toTry) => {
-      const counts = await Promise.all(
-        runs.map((run) =>
-          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: run } } })).then((r) => r.retried),
-        ),
-      );
-      return counts.reduce((n, c) => n + c, 0);
-    },
-    onSuccess: (n) => {
-      // Done since, or gone: nothing was left to try.
-      say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
-      // The button goes.
-      if (document.activeElement === again.current) onTried?.();
+    mutationFn: () => call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: runs[0]!.id } } })),
+    onSuccess: (came) => {
+      const { retried } = came;
+      say(retriedWords(came, t("tasks.history.tryingItemsSaid", { count: retried, shown: count(retried) })));
       // Busy until the files say so, so it isn't offered once more meanwhile.
-      const named = ["activity", "run-items"];
-      void client.invalidateQueries({ queryKey: ["activity"], predicate: (q) => q.queryKey[1] !== named[1] });
-      return client.invalidateQueries({ queryKey: named });
+      void client.invalidateQueries({
+        queryKey: ["activity"],
+        predicate: (q) => q.queryKey[1] !== query.queryKey[1],
+      });
+      return client.invalidateQueries({ queryKey: query.queryKey.slice(0, 2) });
     },
-    onError: (error) => say(error.message),
+    onError: (error) => {
+      say(error.message);
+      // Tried from elsewhere, or gone: the files say so.
+      void client.invalidateQueries({ queryKey: query.queryKey.slice(0, 2) });
+    },
   });
-  if (answers.some((a) => a.isPending)) return <Skeleton className="h-16 rounded-md" />;
-  if (answers.some((a) => a.error)) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
-  const named = answers.flatMap((a) => a.data?.items ?? []);
-  // A night's row leaves out what a later run of the night named again, shown here or not: so does its list.
-  const kept = named.filter((i) => (failures ? !!i.error : !i.error && !i.again));
-  // Once each, while one run's answer is newer than another's.
-  const listed = [...new Map(kept.map((i) => [i.item, i])).values()];
-  // Failures never fold; the videos made show the first few.
-  const items = failures ? listed : listed.slice(0, VIDEOS_SHOWN);
-  const more = Math.max(0, done - items.length);
+  // One a later run named again shows once, while one page is newer than another.
+  const items = pagesItems(list.data, (item) => item.item);
+  // Show more keeps focus while it reads, then gives it to the first file that came.
+  const more = useRef<HTMLButtonElement>(null);
+  const shown = useRef<HTMLUListElement>(null);
+  const reached = useRef<ReadonlySet<string> | null>(null);
+  const showMore = () => {
+    if (want !== null) return;
+    // Safari's click gives a button no focus: there's none to hand on then.
+    reached.current = document.activeElement === more.current ? new Set(items.map((i) => i.item)) : null;
+    setWant(pages + 1);
+    void fetchNextPage({ cancelRefetch: false });
+  };
+  useLayoutEffect(() => {
+    const from = reached.current;
+    if (!from || want !== null) return;
+    reached.current = null;
+    // Moved on meanwhile, it stays there; as it does on the button when they couldn't be read.
+    if (unread || (document.activeElement !== more.current && !lost())) return;
+    const { came, last } = cameAfter(shown.current, "item", from);
+    focusCame(came ?? (more.current ? null : last), last);
+  }, [want, unread, pages]);
+  // Try them again goes once none is left to try, whoever tried them: focus it had is handed on.
+  const toTry = failures && !!list.data?.pages[0]?.canTry;
+  const had = useRef(false);
+  const again = useCallback((button: HTMLButtonElement) => {
+    return () => {
+      had.current = document.activeElement === button;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!toTry && had.current && lost()) onTried?.();
+    had.current = false;
+  }, [toTry, onTried]);
+  if (isPending) return <Skeleton className="h-16 rounded-md" />;
+  if (!list.data) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
+  const left = Math.max(0, of - items.length);
+  const wrong = unread ? list.error : (retry.error ?? list.error);
+  const not = retry.data ? notTriedWords(retry.data.not_tried) : "";
   return (
     <>
-      <ul className="tk-items">
+      <ul className="tk-items" ref={shown}>
         {items.length === 0 && <li className="tk-items-more">{t("tasks.history.whichNone")}</li>}
         {items.map((item) => (
-          <li key={item.item}>
+          <li key={item.item} data-item={item.item} tabIndex={-1}>
             {item.error
               ? item.retried
                 ? t("tasks.history.itemTried", { what: itemName(item) })
@@ -661,21 +713,38 @@ function ItemsList({
               : itemName(item)}
           </li>
         ))}
-        {more > 0 && items.length > 0 && (
-          <li className="tk-items-more">{t("tasks.history.whichMore", { n: count(more) })}</li>
+        {left > 0 && items.length > 0 && (
+          <li className="tk-items-more">{t("tasks.history.whichMore", { n: count(left) })}</li>
         )}
       </ul>
-      {failures && toTry.length > 0 && (
-        <Button
-          ref={again}
-          kind="quiet"
-          className="act-small tk-items-act"
-          aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
-          busy={retry.isPending && t("tasks.history.trying")}
-          onClick={() => retry.mutate(toTry)}
-        >
-          {t("tasks.history.tryThemAgain")}
-        </Button>
+      {wrong && <Problem error={wrong} />}
+      {not && <p className="tk-why">{not}</p>}
+      {(list.hasNextPage || toTry) && (
+        <div className="tk-items-acts">
+          {list.hasNextPage && (
+            <Button
+              ref={more}
+              kind="quiet"
+              className="act-small"
+              busy={want !== null && ui("list.loadingMore")}
+              onClick={showMore}
+            >
+              {ui("list.showMore")}
+            </Button>
+          )}
+          {toTry && (
+            <Button
+              ref={again}
+              kind="quiet"
+              className="act-small"
+              aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
+              busy={retry.isPending && t("tasks.history.trying")}
+              onClick={() => retry.mutate()}
+            >
+              {t("tasks.history.tryThemAgain")}
+            </Button>
+          )}
+        </div>
       )}
     </>
   );
@@ -780,13 +849,7 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
   const trying = state === "waiting" || state === "making";
   const made = state === "made";
   const place = useGivesWay(trying || made);
-  const retry = useMutation({
-    mutationFn: () =>
-      call(
-        api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
-          params: { path: { kind: "previews", file: file.file } },
-        }),
-      ),
+  const retry = useRetryPreviews(file.file, `${state ?? ""} ${file.retry?.ended ?? ""}`, {
     onSuccess: () => {
       if (!place.here()) say(t("tasks.history.retryWaiting"));
       client.setQueryData<FailedFiles>(previewFailuresQuery.queryKey, (list: FailedFiles | undefined) =>
@@ -804,7 +867,11 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
       );
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
     },
-    onError: (error) => say(error.message),
+    onError: (error) => {
+      say(error.message);
+      // Gone, or made since: its row goes too.
+      void client.invalidateQueries({ queryKey: previewFailuresQuery.queryKey });
+    },
   });
   const ended = file.retry?.ended ? timeOfDay(new Date(file.retry.ended), zone) : "";
   return (
@@ -841,11 +908,12 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
           ) : (
             reasonWords(file.reason)
           )}
+          {!trying && !made && retry.error && <small>{retry.error.message}</small>}
         </span>
       </span>
       {!trying && !made && (
         <span className="tk-act">
-          <TryAgain place={place} what={file.path} busy={retry.isPending} onTry={() => retry.mutate()} />
+          <TryAgain place={place} what={file.path} busy={retry.isPending} onTry={retry.retry} />
         </span>
       )}
     </li>

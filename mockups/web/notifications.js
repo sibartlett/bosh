@@ -10,7 +10,7 @@
     badge = bell.querySelector(".nt-count");
   addMock(
     "Notifications",
-    `<a href="?channels=on&push=on#account/notifications">All channels and quiet hours</a>
+    `<a href="?channels=on&push=on#account/notifications">All channels and the daily pause</a>
     <a href="?channels=admins#settings/notifications">Administrators only</a>
     <a href="?channels=available#account/notifications">Set up ntfy and Discord</a>
     <a href="#notifications">Notification history</a>
@@ -349,7 +349,7 @@
     // Keep channel order stable when a destination is replaced.
     const channels = ["Bosh", "Push", ...connected()];
     return `<section class="pb-section" data-kinds="${title}"><div class="pb-head"><h2>${title}</h2></div>
-    ${items === server ? '<p class="area-sub" id="nt-required">Backup failures and low disk space always appear in Bosh. After two days, they also reach you during quiet hours.</p>' : '<p class="area-sub">Push choices apply to every device where you allow notifications.</p>'}
+    ${items === server ? '<p class="area-sub" id="nt-required">Backup failures and low disk space always appear in Bosh. After two days, they also reach you while notifications are paused.</p>' : '<p class="area-sub">Push choices apply to every device where you allow notifications.</p>'}
     <table class="nt-table"><thead><tr><td></td>${channels.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead>
     <tbody>${items
       .map(
@@ -409,9 +409,9 @@
     ${emailDelivery()}${services.map((n) => form(n)).join("")}
     <button type="button" class="btn secondary" data-test-all>${testLabel()}</button><p class="hint" role="status"></p></section>
     ${kinds("Your library", everyday)}
-    ${main() ? `<section class="pb-section"><div class="pb-head"><h2>Account security</h2></div><p class="area-sub">Sign-in and security alerts always appear in Bosh, even during quiet hours. ${allowed("Email") ? "Only push and verified email can also receive them." : "Only push can also receive them."}</p><a href="#account/sessions">Review sessions</a></section>` : ""}
+    ${main() ? `<section class="pb-section"><div class="pb-head"><h2>Account security</h2></div><p class="area-sub">Sign-in and security alerts always appear in Bosh, even while notifications are paused. ${allowed("Email") ? "Only push and verified email can also receive them." : "Only push can also receive them."}</p><a href="#account/sessions">Review sessions</a></section>` : ""}
     <section class="pb-section"><div class="pb-head"><h2>Timing</h2></div>
-    ${A.sw("nt-quiet", "Quiet hours", s.quiet)}
+    ${A.sw("nt-quiet", "Pause notifications every day", s.quiet)}
     <div id="nt-hours" ${s.quiet ? "" : "hidden"}><div class="nt-times">${time("From", "from")}${time("Until", "to")}</div>
     <p class="hint">Times are local to you. Bosh keeps adding to the list and sends the rest together afterward.</p></div>
     ${admin() ? time("Daily summary", "summary") + '<p class="hint">Scan problems and invitations used, only on days with news.</p>' : ""}</section>${admin() ? kinds("Server", server) : ""}</div>`;

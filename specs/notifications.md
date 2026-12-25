@@ -297,6 +297,9 @@ Later arrivals stay unread. Leave the current surface open.
 ## Quiet hours
 
 - Each profile may set quiet hours (none by default), in its time zone.
+  The client calls them **Pause notifications every day**: there, Quiet
+  hours are only the server's, for
+  [background work](scanning.md#background-work). The API keeps `quiet`.
 - During them, push, email and notifiers hold everything but security
   notifications and `backup_failed` and `disk_low` past their second day,
   and send what was held, grouped, when they end. The web client's list

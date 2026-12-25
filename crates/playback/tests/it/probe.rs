@@ -11,6 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use catalog::{Catalog, NewLibrary, NewLocation};
 use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
+use jobs::{Handler, Retried};
 use playback::{ProbeError, ProbeRun, Prober, Transcoder, TranscoderError, Transcoders};
 use reqwest::Url;
 use uuid::Uuid;
@@ -176,6 +177,36 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     assert_eq!(s.catalog.forget_probe_failure(broken).await.unwrap(), None, "it no longer waits on its failure");
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap().failed, 1);
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 3);
+}
+
+/// Tasks' Try again on a file that couldn't be read says why it can't be
+/// tried, and leaves its failure as it was.
+#[tokio::test]
+async fn try_again_on_a_file_says_why_it_cant_be_tried() {
+    let s = setup().await;
+    s.movie("broken (1999).mkv").await;
+    let (transcoders, _) = transcoder(Fake::new(TOKEN)).await;
+    let prober = s.prober(transcoders);
+    let run = prober.probe(Some(s.location), || false).await.unwrap();
+    let (broken, _) = run.failed_files[0];
+    let jobs = jobs::Jobs::builder(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(1))), s.db.clone())
+        .handler(prober.clone())
+        .build();
+    let still = async || !s.catalog.still_unprobed(&[broken]).await.unwrap().is_empty();
+
+    let reachable = async |yes: bool| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE locations SET reachable = ?1").bind(yes).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    reachable(false).await;
+    assert_eq!(prober.retry_item(&jobs, broken).await.unwrap(), Retried::Offline);
+    assert!(still().await);
+    reachable(true).await;
+    // With no transcoder too: it's read once there is one, as Files with problems says.
+    assert_eq!(s.prober(Transcoders::new()).retry_item(&jobs, broken).await.unwrap(), Retried::Queued);
+    assert!(!still().await);
+    assert_eq!(prober.retry_item(&jobs, broken).await.unwrap(), Retried::Settled);
 }
 
 /// A file that can't be read now (its share dropped) is tried again later,

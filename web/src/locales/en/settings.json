@@ -742,7 +742,10 @@
       "nights_other": "Seek previews: {{done}} of {{files}} made, about {{count}} nights to go.",
       "paused": "Seek previews: {{done}} of {{files}} made, paused.",
       "transcoder": "Seek previews: {{done}} of {{files}} made. They need the transcoder.",
-      "all": "Seek previews: all {{files}} made.",
+      "all_one": "Seek previews: the one video has them.",
+      "all_other": "Seek previews: all {{files}} made.",
+      "failed_one": "Seek previews: {{done}} of {{files}} made. {{failed}} video couldn't be made.",
+      "failed_other": "Seek previews: {{done}} of {{files}} made. {{failed}} videos couldn't be made.",
       "see": "See Tasks"
     },
     "hours": {

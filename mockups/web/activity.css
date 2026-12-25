@@ -1210,6 +1210,18 @@ span.live.is-stale:before {
 .tk-items .tk-items-more {
   color: var(--color-muted);
 }
+.tk-items-act {
+  margin-left: -8px;
+}
+.tk-out small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-sm);
+}
+.wl-fail p.wl-why {
+  flex-basis: 100%;
+  font-weight: 400;
+}
 .tk-folded,
 .tk-none {
   margin-top: 10px;

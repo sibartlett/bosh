@@ -1911,7 +1911,7 @@
 
   /* ---------- Nudges, as the phone draws them (mockup only) ---------- */
   // ?nudge=ready|stalled|android: the server's push, at most one a device
-  // every few hours, none in quiet hours; tapping it opens Downloads, which
+  // every few hours, none while notifications are paused; tapping it opens Downloads, which
   // collects. The push only shows the notification, Android too: there,
   // Downloads' check-in hands the files to Background Fetch, so Bosh can be
   // closed at once and the browser shows its own progress.

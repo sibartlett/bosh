@@ -2548,13 +2548,14 @@ adds a test there. The mockup simulates verification and delivery locally.
   with their boxes below each kind, up to three across. Changes save in
   place. Downloads' switch controls just its Push box and can also turn
   on this browser's subscription.
-- **Timing**. Quiet hours start off. Turning them on reveals From and
-  Until in the profile's time zone. The list keeps filling. Held messages
-  go together at the end. Administrators can change the daily summary
+- **Timing**. **Pause notifications every day** starts off (never "Quiet
+  hours", which are the server's, in Settings). Turning it on reveals
+  From and Until in the profile's time zone. The list keeps filling. Held
+  messages go together at the end. Administrators can change the daily summary
   time (09:00 initially) for scan problems and invitations used.
 - **Server** follows Timing for administrators' main profiles. Backup
   failures and low disk space stay ticked in Bosh. After two days they
-  also pass through quiet hours. Both, playback failures and unhealthy
+  also come during the pause. Both, playback failures and unhealthy
   connections start on for verified email too.
 - **Follow** stays in More on a show and on its card (on TV open the
   show). Watching in the last 60 days or adding to My List follows it.
@@ -3177,9 +3178,9 @@ device, and what's converted for it."
 everywhere (an iPhone never does), so the server nudges the device that
 downloads wait for. It sends one when downloads are ready and the device
 hasn't checked in, or when a collection stalled; grouped per device, at
-most one a device every few hours, none in quiet hours, only to that
-device, and none once it checks in. Tapping it opens Bosh at Downloads,
-which collects.
+most one a device every few hours, none while notifications are paused,
+only to that device, and none once it checks in. Tapping it opens Bosh at
+Downloads, which collects.
 
 - **The ask** (`?dl=ask#title/…`): at a person's first download to this
   device, the menu stays open after Download and asks instead of
@@ -4334,8 +4335,9 @@ administrator who isn't the owner, who sees fewer sessions), a stop that
 fails, and someone starting to play.
 
 - **The head**: "Activity" at `heading` size (it's a tool, like
-  Settings' areas), a line on what it holds, and **Live** at the right, a
-  small `accent` dot breathing slowly (still with reduced motion; gray and
+  Settings' areas), with no line under it (the tabs say what it holds),
+  and **Live** at the right, a small `accent` dot breathing slowly
+  (still with reduced motion; gray and
   "Updated at 10:41 PM" once updates stop). Under it the tabs, as a
   library's sections: Now playing with its count, Tasks, Downloads with
   its count, Dashboard, History.
@@ -4400,8 +4402,9 @@ fails, and someone starting to play.
   with a `primary` check ("Read 2 new files", "418 MB, checked"), and an
   action at the right. A night's seek previews fold into one row ("132
   videos · Made, giving way once at 4:10 AM") with **Which** opening the
-  videos; runs that found nothing (scans, ordering) fold into a `muted`
-  line at each day's foot ("And 118 checks that found nothing new.").
+  first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
+  with a remote; focus goes to the first that came); runs that found
+  nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").
   Failures never fold: the title, its path in `mono` `text-xs` under it,
   the reason in plain words with a `caution` alert, and **Try again**,
   which gives way in the row to how it's going, with a spinner: "Trying
@@ -4734,7 +4737,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     `ink-soft`: "Trying 3 videos again" and under it which it's on and
     how far ("The X-Files S07E12 · "X-Cops": 38 %", or "next in line"),
     with See which. Those made leave the count; those that fail the same
-    way stay, and a polite line says how many.
+    way stay, and a polite line says how many. Any that couldn't be tried
+    are counted with why, `ink` `text-sm` at the box's foot: "2 couldn't
+    be tried: their folders are offline." With none tried, Try them again
+    stays, focus on it.
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
@@ -4767,7 +4773,9 @@ Settings keeps only settings; how the work goes is Activity → Tasks's.
   From and To selects over all 24 hours once chosen.
 - **Settings → Libraries** has one `ink-soft` line under its tabs, a clock
   (a check once all are made): "Seek previews: 941 of 7,162 made, about 47
-  nights to go." with **See Tasks**. The section at its foot is gone.
+  nights to go." with **See Tasks** (with one video, "Seek previews: the
+  one video has them."; with failures left, "7,160 of 7,162 made. 2 videos
+  couldn't be made."). The section at its foot is gone.
 - **A library's own kinds**: its Edit page
   (`index.html#settings/libraries/library`) gets **Background work**
   after the form, before Remove this library: a line on what it is ("What

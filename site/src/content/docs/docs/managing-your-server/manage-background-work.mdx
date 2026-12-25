@@ -47,10 +47,11 @@ To investigate a failure in **Activity → Tasks**, follow these steps.
      Bosh couldn’t read.
    - For **Seek previews**, look for a separate row with the video’s
      file path. On the nightly summary, **Which** lists only videos
-     whose previews Bosh made that night.
+     whose previews Bosh made that night. Choose **Show more** for the rest.
 3. Fix the cause, then choose **Try again** if it’s available beside
    the failed job or video. For **Reading files**, **Try them again**
    under **Which** retries all eligible files from that run together.
+   If a file can’t be tried yet, Bosh says why, such as an offline folder.
 4. Switch back to **Everything** to check the result.
 
 ## Choose server quiet hours
@@ -76,8 +77,8 @@ Choose one schedule for all libraries. **Each change saves immediately.**
 <figcaption>The sample server learns its schedule. Choose **These hours** to keep the same times as viewing habits change.</figcaption>
 </figure>
 
-The [quiet hours in Account → Notifications](/docs/using-bosh/manage-notifications/#set-quiet-hours)
-delay routine alerts outside Bosh. They don’t schedule server work.
+Quiet hours only schedule the server’s work. To hold your own alerts
+overnight, [pause notifications every day](/docs/using-bosh/manage-notifications/#pause-notifications-every-day).
 
 ## When will seek previews be ready?
 

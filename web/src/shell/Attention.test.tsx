@@ -101,7 +101,7 @@ test("Unread keeps the next action focused and opening a story follows its link"
   ]);
 });
 
-test("locked Bosh alerts, quiet hours and personal channels share the saved preferences", async () => {
+test("locked Bosh alerts, the daily pause and personal channels share the saved preferences", async () => {
   const both = { bosh: true, push: true };
   const prefs = { kinds: { backup_failed: both, new_episodes: both }, summary_at: 540 };
   let saved: unknown = prefs;
@@ -115,7 +115,7 @@ test("locked Bosh alerts, quiet hours and personal channels share the saved pref
   );
   expect(screen.getByRole("link", { name: "Review sessions" }).getAttribute("href")).toBe("/account/sessions");
   await userEvent.click(screen.getByRole("checkbox", { name: /New episodes.*Push/ }));
-  await userEvent.click(screen.getByRole("switch", { name: "Quiet hours" }));
+  await userEvent.click(screen.getByRole("switch", { name: "Pause notifications every day" }));
   expect(await screen.findByLabelText("From")).toBeTruthy();
   expect(sent.filter((r) => r.route.startsWith("PUT")).at(-1)?.body).toEqual({
     ...prefs,
