@@ -118,6 +118,56 @@ try {
   await topic("plex");
   await page.goBack();
   await topic("live-tv");
+  // Back from another filter returns to the topic that was followed, with the filter it had, and
+  // Forward to the other list.
+  const landed = async (id, status) => {
+    await topic(id);
+    assert.equal(await page.inputValue("#status-filter"), status, id);
+    const off = await page.locator("#" + id).evaluate((el) => {
+      const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+      return el.getBoundingClientRect().top - landing;
+    });
+    assert(Math.abs(off) <= 2, `${id} is ${off}px from where its link lands`);
+  };
+  await page.selectOption("#status-filter", "implemented");
+  await page.click('.checklist-index-wide a[href="#playback"]');
+  await topic("playback");
+  // Firefox does this when the link already in the address is followed again.
+  await page.evaluate(() => history.replaceState(null, ""));
+  await page.selectOption("#status-filter", "planned");
+  const groups = await topics();
+  await topic(groups[0]);
+  await page.click(`.checklist-index-wide a[href="#${groups[1]}"]`);
+  await topic(groups[1]);
+  await page.evaluate(() => history.go(-2));
+  await landed("playback", "implemented");
+  await page.goForward();
+  await topic(groups[0]);
+  assert.equal(await page.inputValue("#status-filter"), "planned");
+  await page.reload();
+  await topic(groups[0]);
+  await page.goBack();
+  await landed("playback", "implemented");
+  await page.goBack();
+  await topic(all[0]);
+  await page.goBack();
+  await landed("live-tv", "all");
+  // Two steps with the same address, with and without a topic, can still have different filters.
+  await page.goto(origin + checklist + "?steps");
+  await page.click('.checklist-index-wide a[href="#playback"]');
+  await landed("playback", "all");
+  await page.selectOption("#status-filter", "implemented");
+  await page.click('.checklist-index-wide a[href="#playback"]');
+  await landed("playback", "implemented");
+  await page.evaluate(() => history.go(-2));
+  await page.waitForFunction(() => document.querySelector("#status-filter").value === "all");
+  await landed("playback", "all");
+  await page.goForward();
+  await topic(all[0]);
+  assert.equal(await page.inputValue("#status-filter"), "implemented");
+  await page.evaluate(() => history.go(-2));
+  await page.waitForFunction(() => document.querySelector("#status-filter").value === "all");
+  await topic(all[0]);
   // The last topics can't reach the top of a tall window. Each is still current when its link is
   // followed, and the last one at the end of the page, even with another topic in the address.
   await page.setViewportSize({ width: 1280, height: 2400 });
