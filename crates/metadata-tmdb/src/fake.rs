@@ -231,6 +231,8 @@ struct State {
     movies: Vec<FakeMovie>,
     shows: Mutex<Vec<FakeShow>>,
     people: Mutex<Vec<FakePerson>>,
+    /// Requests read, and those of them answered.
+    arrived: AtomicUsize,
     requests: AtomicUsize,
     down: AtomicBool,
     /// The paths asked for, each with its query.
@@ -292,6 +294,7 @@ impl FakeTmdb {
             movies,
             shows: Mutex::new(Vec::new()),
             people: Mutex::new(Vec::new()),
+            arrived: AtomicUsize::new(0),
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
             asked: Mutex::new(Vec::new()),
@@ -322,6 +325,7 @@ impl FakeTmdb {
                         }
                     }
                     let head = String::from_utf8_lossy(&buf[..read]).into_owned();
+                    state.arrived.fetch_add(1, Ordering::SeqCst);
                     let delay = *state.delay.lock().unwrap();
                     if !delay.is_zero() {
                         tokio::time::sleep(delay).await;
@@ -443,6 +447,11 @@ impl FakeTmdb {
         let mut lists = self.state.lists.lock().unwrap();
         lists.retain(|(p, ..)| p != path);
         lists.push((path.to_owned(), titles.to_vec(), date));
+    }
+
+    /// How many requests have come, answered yet or not.
+    pub fn arrived(&self) -> usize {
+        self.state.arrived.load(Ordering::SeqCst)
     }
 
     /// From now on, each answer waits `delay` first.

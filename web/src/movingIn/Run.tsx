@@ -469,6 +469,8 @@ function problemsOf(progress: RunProgress) {
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
   // Said by the report whatever was chosen, so Done doesn't say everything came.
   const labelsLost = care.edits.not_kept?.labels ?? 0;
+  // A move that ended before matches came over says nothing of them.
+  const matchesLost = (care.matches?.not_kept ?? []).reduce((sum, lost) => sum + lost.count, 0);
   const picturesUnread = care.artwork.unreadable;
   const waitingLive = rules.filter((r) => r.why === "live_tv_not_set_up");
   return {
@@ -479,10 +481,11 @@ function problemsOf(progress: RunProgress) {
     rules,
     waitingLive,
     labelsLost,
+    matchesLost,
     picturesUnread,
     care: shortLists(care).length > 0 || Boolean(care.problems?.length),
     other:
-      libraries.length + asListedCount + rules.length + labelsLost + picturesUnread > 0 ||
+      libraries.length + asListedCount + rules.length + labelsLost + matchesLost + picturesUnread > 0 ||
       progress.titles.not_found > 0,
   };
 }
@@ -598,6 +601,14 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
             {problems.labelsLost > 0 && (
               <SumItem icon="tag" caution>
                 {t("done.labelsLost", { count: problems.labelsLost, n: count(problems.labelsLost) })}{" "}
+                <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
+                  {t("done.seeThem")}
+                </Link>
+              </SumItem>
+            )}
+            {problems.matchesLost > 0 && (
+              <SumItem icon="match" caution>
+                {t("done.matchesLost", { count: problems.matchesLost, n: count(problems.matchesLost) })}{" "}
                 <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
                   {t("done.seeThem")}
                 </Link>

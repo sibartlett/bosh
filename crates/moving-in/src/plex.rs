@@ -629,14 +629,16 @@ impl Item {
         self.media.iter().flat_map(|m| &m.parts).filter_map(|p| Some((p.file.clone()?, p.size.unwrap_or(-1)))).collect()
     }
 
-    /// Its provider ids, as `provider:value`: tmdb, tvdb, imdb.
+    /// Its provider ids, as `provider:value`: tmdb, tvdb, imdb, the first
+    /// of each.
     pub fn ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.guids.iter().filter_map(|g| provider_id(&g.id)).collect();
-        if let Some(guid) = &self.guid
-            && let Some(id) = legacy_id(guid)
-            && !ids.contains(&id)
-        {
-            ids.push(id);
+        let mut ids: Vec<String> = Vec::new();
+        let tags = self.guids.iter().filter_map(|g| provider_id(&g.id));
+        for id in tags.chain(self.guid.as_deref().and_then(legacy_id)) {
+            let provider = |id: &str| id.split(':').next().map(str::to_owned);
+            if !ids.iter().any(|known| provider(known) == provider(&id)) {
+                ids.push(id);
+            }
         }
         ids
     }
@@ -1349,6 +1351,16 @@ mod tests {
         assert_eq!(legacy_id("com.plexapp.agents.thetvdb://81189/1/2?lang=en"), None, "an episode's");
         assert_eq!(legacy_episode("com.plexapp.agents.thetvdb://81189/1/2?lang=en"), Some(("tvdb:81189".into(), 1, 2)));
         assert_eq!(legacy_id("com.plexapp.agents.hama://anidb-1"), None);
+    }
+
+    #[test]
+    fn a_title_has_one_id_of_each_provider() {
+        let item = serde_json::json!({
+            "ratingKey": "1", "title": "Arrival", "guid": "com.plexapp.agents.imdb://tt0000002?lang=en",
+            "Guid": [{ "id": "tmdb://1" }, { "id": "tmdb://2" }, { "id": "imdb://tt0000001" }, { "id": "tmdb://1" }],
+        });
+        let item: Item = serde_json::from_value(item).unwrap();
+        assert_eq!(item.ids(), ["tmdb:1", "imdb:tt0000001"]);
     }
 
     #[test]

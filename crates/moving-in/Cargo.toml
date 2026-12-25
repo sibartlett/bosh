@@ -15,6 +15,7 @@ backups.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+futures-util.workspace = true
 # Pictures chosen on Plex are checked as pictures, and their sizes read.
 image.workspace = true
 integrations.workspace = true
@@ -24,6 +25,8 @@ limits.workspace = true
 live.workspace = true
 # Pictures are kept in the blob store.
 metadata.workspace = true
+# What went wrong asking for a match.
+metadata-api.workspace = true
 # Plays older than History keeps aren't brought.
 playback.workspace = true
 # Plex's older answers (its users and their shares) are XML.
@@ -46,6 +49,7 @@ uuid = { workspace = true, features = ["serde"] }
 context = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
+metadata-tmdb = { workspace = true, features = ["test-util"] }
 moving-in = { path = ".", features = ["test-util"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

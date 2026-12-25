@@ -37,6 +37,12 @@ export const progress = (more: object = {}) => ({
     collections: [],
     playlists: [],
     recording_rules: [],
+    matches: {
+      matched: 0,
+      changed: 0,
+      kept_here: 0,
+      not_kept: [] as { why: string; count: number; titles: string[] }[],
+    },
     edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} },
     artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
     markers: { copies: 0, had_own: 0, parts: 0 },

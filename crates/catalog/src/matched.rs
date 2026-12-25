@@ -824,6 +824,22 @@ pub(crate) async fn owners_copies(tx: &mut Transaction<'static, Sqlite>, work: U
     Ok(())
 }
 
+/// Whether the ids of `work`, waiting for its match, were put on it
+/// ([`Catalog::put_match`]), rather than read from its files' names or an
+/// NFO: nothing else makes one still waiting the owner's, as a match the
+/// owner chooses is written at once.
+pub(crate) async fn ids_put(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<bool, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1
+             AND (match_by_owner = 1 OR EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1
+                                                  AND origin = 'scanned'))"#,
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
+}
+
 /// Whether `work` is still waiting to be identified as it was read: at its
 /// revision, with the same ids.
 pub(crate) async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Result<bool, CatalogError> {
@@ -892,6 +908,25 @@ async fn record_attempt(
         now,
         provider,
         candidates
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Puts the labels of the work `from` on `into` too, after its own.
+pub(crate) async fn labels_too(
+    tx: &mut Transaction<'static, Sqlite>,
+    from: Uuid,
+    into: Uuid,
+) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)
+         SELECT ?2, kind, value,
+                position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')
+         FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
+        from,
+        into
     )
     .execute(&mut **tx)
     .await?;
@@ -1009,16 +1044,7 @@ pub(crate) async fn merge(
     // The owner's labels go along: the same work, so a label hidden from a
     // profile keeps hiding it (accounts.md#limits). All of them, past 50 if
     // both had many: one dropped could show what it hid.
-    sqlx::query!(
-        "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)
-         SELECT ?2, kind, value,
-                position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')
-         FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
-        from,
-        into
-    )
-    .execute(&mut **tx)
-    .await?;
+    labels_too(tx, from, into).await?;
     crate::follows::merged(tx, from, into).await?;
     // A box set's poster chosen from it is the film it's merged into.
     sqlx::query!("UPDATE artwork SET film_id = ?2 WHERE film_id = ?1", from, into).execute(&mut **tx).await?;

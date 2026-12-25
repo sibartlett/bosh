@@ -823,6 +823,7 @@
           <li>${svg("film")}<span><strong>178 titles weren't found here</strong>, in 4 libraries: their files aren't in the folders Bosh reads, and Plex had no id for them. <a href="${at}/report" data-mv-jump-to="mv-r-libs">See which</a></span></li>
           <li>${svg("mvStack")}<span><strong>Recently rated by me</strong> came as an ordinary collection: its rule asks when you rated a title, which Bosh doesn't keep. <a href="${at}/report" data-mv-jump-to="mv-r-cols">See it</a></span></li>
           <li>${svg("mvTag")}<span><strong>2 titles had more labels than fit.</strong> Check them if a label hides them from someone. <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
+          <li>${svg("match")}<span><strong>2 titles couldn't take their matches from Plex.</strong> <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
           <li>${svg("mvPhoto")}<span><strong>Plex wouldn't give 3 pictures.</strong> <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
           <li>${svg("mvRec")}<span><strong>2 recording rules wait</strong> for BBC One HD, which isn't in Live TV here. <a href="${at}/report" data-mv-jump-to="mv-r-rules">See them</a></span></li>
         </ul></section>`
@@ -943,12 +944,14 @@
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>Recently rated by me</strong> came as an ordinary collection of the 40 titles Plex lists in it now: its rule asks when you rated a title, which Bosh doesn't keep. <a href="#library/collections">Make it smart again</a> with another rule.</span></li>` : ""}
         <li>${svg("list")}<span>14 playlists, each its owner's; 2 smart ones as rules</span></li></ul></section>
       <section class="pb-section mv-r" id="mv-r-edits" aria-labelledby="mv-r-edits-h"><h2 id="mv-r-edits-h">Matches and edits</h2>
-        <ul class="mv-sum-list"><li>${svg("match")}<span>23 titles matched to Plex's choice, as overrides you can clear on each title</span></li>
+        <ul class="mv-sum-list"><li>${svg("match")}<span>9,652 titles are matched as they were on Plex. 23 were matched to something else here before.</span></li>
+        <li>${svg("check")}<span>1 match made here was kept over Plex's.</span></li>
         <li>${svg("mvPen")}<span>418 edited details: titles, sort titles, summaries, years and content ratings</span></li>
         <li>${svg("image")}<span>49 chosen posters and backgrounds. 12 posters a tool drew on stayed behind: each title shows its own poster until the tool draws on it here.</span></li>
         <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li>${
           problems
             ? `<li class="is-look">${svg("alert", "mv-caution")}<span>2 titles had more labels than fit. Check them if a label hides them from someone.</span></li>
+        <li class="is-look">${svg("alert", "mv-caution")}<span>TMDB doesn't know what Plex matched 2 titles to. Check their matches here: A Trip Out West (2009), Night Shift.</span></li>
         <li class="is-look">${svg("alert", "mv-caution")}<span>3 pictures Plex wouldn't give.</span></li>`
             : ""
         }</ul></section>

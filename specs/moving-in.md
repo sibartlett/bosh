@@ -2,10 +2,9 @@
 
 Status: **draft**. Expect changes. Built, in `crates/moving-in` and the
 web client: moving in from Plex, every step of it (people and their
-limits and pictures, libraries, watch state, progress, ratings and watch
-history, the library's care, smart collections and playlists, recording
-rules, earlier dates added), the report, and moving in again. Not yet:
-matches Plex made differently (below).
+limits and pictures, libraries, matches, watch state, progress, ratings
+and watch history, the library's care, smart collections and playlists,
+recording rules, earlier dates added), the report, and moving in again.
 Meets LIB-9 in the [overview](overview.md#library-lib), and sketches LIB-10.
 Starts from Pley's Plex import (its `import` module and
 `docs/MOVING_FROM_PLEX.md`), which is brought over and adapted to this
@@ -22,6 +21,7 @@ Contents: [What comes over](#what-comes-over) ·
 [What stays behind](#what-stays-behind) · [The steps](#the-steps) ·
 [Finding Plex's folders](#finding-plexs-folders) ·
 [Finding Plex's titles](#finding-plexs-titles) ·
+[Matches](#matches) ·
 [People and limits](#people-and-limits) ·
 [Watch state and history](#watch-state-and-history) ·
 [Recording rules](#recording-rules) ·
@@ -44,7 +44,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Collections, with their order, sort titles and summaries | Collections, on the rows Plex promoted them to | Collections and playlists |
 | Smart collections | Smart collections, their filters translated ([Smart collections and playlists](#smart-collections-and-playlists)) | Collections and playlists |
 | Each person's video playlists, smart ones included | Their playlists | Collections and playlists |
-| Matches Plex made differently | The work matched to Plex's choice, as an override (not yet built) | Matches and edits |
+| Matches Plex made differently | The work matched to Plex's choice, as one made by hand ([Matches](#matches)) | Matches and edits |
 | Fields edited in Plex (which Plex locks) | Metadata overrides: titles, sort titles, original titles, summaries, taglines, release dates, content ratings, genres | Matches and edits |
 | Posters, backgrounds and logos chosen or uploaded in Plex (locked), of movies, shows and seasons | The work's artwork, as an override | Matches and edits |
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
@@ -177,7 +177,7 @@ each Plex title among the server's works:
 - With matches and edits brought, Plex's matches are put on the works
   before the fetch, so the server fetches them by Plex's ids rather than
   searching by name, and works Plex matched differently take Plex's
-  match.
+  match ([Matches](#matches)).
 - Titles found by their file show Plex's names, years and summaries until
   the server's own metadata arrives, and keep them when the server finds
   none.
@@ -187,6 +187,66 @@ each Plex title among the server's works:
   up to 12 hours, and once more after they end: a title placed by a scan
   running as a look begins or ends isn't missed.
 - Titles not found are listed in the report, by library.
+
+## Matches
+
+With matches and edits brought, each movie and show found here by its
+file takes the match Plex has for it. That happens once the titles are
+found, and before anything else is brought to them, so watch state,
+collections, edits and artwork go on the work each ends up in. A show's
+match is the show's: its seasons and episodes follow, by the numbers
+their files have here, whatever order Plex shows them in.
+
+What Plex matched a title to is its TMDB, IMDb and TheTVDB ids, as
+[above](#finding-plexs-titles). A title Plex has unmatched, or matched by
+an agent with none of these (`local://`, `none://`, personal media), is
+left to this server's own matching.
+
+| The work here | What happens |
+|---|---|
+| Shares any of the ids | Nothing: it's the same match |
+| Matched by someone here, or said to be in no provider | It stays as it is, also when another title's match joins it |
+| Still waiting for its match | It takes Plex's ids, and matching fetches it by them, not by its name |
+| Matched to something else | It's matched again to Plex's, as Fix the match does, by the first id TMDB knows: its own, TheTVDB's (shows only), then IMDb's |
+| A movie together with other Plex titles | Its copies leave for a work of their own, with Plex's ids and the labels it had here; the rest stay |
+| A movie Plex has whole, in several works here | Each takes the match, so they become one |
+
+- **As chosen by hand**: a match brought is the owner's
+  ([scanning.md](scanning.md#identifying)), so renaming the file or a
+  refresh doesn't change it, and Fix the match does.
+- **With no TMDB key**, the ids wait on the works until one is added. A
+  work already matched to something else keeps that match, and the report
+  says so.
+- **Two of one title** join, as in this server's own matching, unless
+  someone keeps the two apart. Where one title's match is on a work that is
+  itself to change, that one changes first. Where each waits for another,
+  as when two films' matches are swapped, all are fetched first and change
+  in one write, or none does: they never become one, and each keeps who
+  watched it here. A copy someone here matched stays, and a title with its
+  match joins it.
+- **TMDB away**: the move looks again every 30 seconds, while there's a
+  key, for as long as TMDB is still to be asked, up to 30 minutes, and
+  then goes on; longer while titles with no file found are still looked
+  for ([above](#finding-plexs-titles)). Until then what people have of a
+  title still to be matched waits with it, and the work keeps the match it
+  had. Stopping the move doesn't wait for TMDB's answer.
+- **Titles found by their ids** are looked for again once matches change,
+  as the ids are on other works then.
+- **Not kept**, listed in the report by why, with the first 20 titles of
+  each: TMDB doesn't know the ids (`unknown`), so a work waiting for its
+  match is looked for by name
+  ([scanning.md](scanning.md#identifying)) and another keeps its match, and
+  moving in again asks once more; the
+  title is kept apart here from the one that has the match (`apart`); Plex
+  has several shows that are one here, which isn't split, or several films
+  with one file, of which one's match is taken (`together`); or
+  TMDB couldn't be asked (`not_asked`). A movie known by TheTVDB's id alone
+  is `unknown`: TMDB doesn't look movies up by it.
+- **What's kept** of each match brought, by the title's Plex key: the ids,
+  the work, a movie's copies and the move, written with the match. The
+  owner's mark counts as the move's own only while the work still has what
+  was brought, and on those copies, so a match changed here since stays,
+  and one changed on Plex since comes when moving in again.
 
 ## People and limits
 
@@ -483,8 +543,8 @@ finds Plex's shows and seasons through their episodes found.
   markers of a title in two Plex libraries brought into one here are
   counted once. A stop ends the step between
   batches of titles.
-- **Matches** aren't built yet: a movie or show Plex matched to another
-  entry keeps this server's match.
+- **Matches** (matches and edits on) come before all of this
+  ([Matches](#matches)).
 
 ## Smart collections and playlists
 
@@ -567,7 +627,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   playlists; collections made, smart ones translated, and those brought
   as ordinary collections, with why; collections and playlists Plex
   wouldn't give the titles of, and those too full for all of them, each
-  playlist with whose it is; matches and edits brought; recording
+  playlist with whose it is; the titles matched as on Plex, how many of
+  them had another match here, those matched by someone here, and those
+  whose match couldn't be kept, by why; edits brought; recording
   rules; how long each step took. A step stopped partway through a
   library goes on from that library's start, finding what it made
   there as made, so nothing is counted twice: a collection or playlist
@@ -623,7 +685,9 @@ anything away:
 - Labels are only added; a date added only moves earlier; a work watched
   here stays watched; a resume point further on or newer than Plex's stays.
 - A play brought before isn't brought again.
-- Overrides made here, and matches fixed here, stay.
+- Overrides made here, and matches fixed here, stay; a match changed on
+  Plex since comes over the one an earlier move brought
+  ([Matches](#matches)).
 - A collection or playlist found again (the one an earlier move made from
   it, else one by its title) gets the titles it lacks; nothing is
   reordered or removed, and a row it was taken off stays as it is. A
