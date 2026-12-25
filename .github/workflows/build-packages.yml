@@ -353,6 +353,20 @@ jobs:
             fail "The server was built without the key it was given"
           { docker history --no-trunc bosh:local; docker inspect bosh:local; } > about.txt
           ! grep -Fq "$MADE_UP_KEY" about.txt || fail "The key is in the image's history or settings"
+      # The CPU's tone mapper (the transcoder's plan.rs): an FFmpeg update
+      # that drops it, or runs it to a black picture, would quietly slow HDR
+      # down, take profile 5's colors, or worse. A mid-gray, made SDR.
+      - name: Check the image's FFmpeg tone maps on the processor
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          for format in yuv420p10le:yuv420p p010le:nv12; do
+            luma=$(docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -loglevel error -f lavfi -i color=gray:s=160x120 \
+              -vf "format=${format%:*},setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc,tonemapx=tonemap=bt2390:desat=0:t=bt709:m=bt709:p=bt709:r=tv:peak=100:apply_dovi=0:format=${format#*:}" \
+              -frames:v 1 -pix_fmt gray -f rawvideo - | od -An -tu1 -N1 | tr -d ' ')
+            [ "${luma:-0}" -gt 100 ] || fail "tonemapx made mid-gray ${luma:-nothing} from ${format%:*}"
+          done
+          docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -version | head -1 | grep -q -- '-pley ' ||
+            fail "FFmpeg isn't Pley's, whose tonemapx reshapes Dolby Vision profile 5"
       # Rockchip's paths, which the transcoder uses on arm64 (its ffmpeg.rs):
       # an FFmpeg update that drops one would quietly leave Bosh on the
       # processor on Rockchip boards. Its decoders are jellyfin-ffmpeg's

@@ -53,7 +53,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{KEEP_FRESH, Lock, Locks, kept_fresh, pass_timeout};
 use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
-    PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, ZSCALE_TONEMAP, placebo_still_options, untagged_hdr_fix,
+    CpuTonemap, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, placebo_makes_stills, placebo_still_options,
+    untagged_hdr_fix,
 };
 use crate::probe::{Prober, Slots, Unread, Waits, probe_error};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch};
@@ -258,7 +259,7 @@ fn picture(caps: &Capabilities, video: &MediaStream, width: u32, height: u32, de
         return (format!("scale_vaapi=w={width}:h={height}:format=nv12,hwdownload,format=nv12"), false);
     }
     let range = video.dynamic_range();
-    if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Libplacebo) {
+    if range.is_hdr() && placebo_makes_stills(Some(video), caps) {
         // Handles Dolby Vision profile 5 too (its RPU is on every keyframe).
         // Tone mapped as the video is, by the stream's metadata.
         let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
@@ -268,9 +269,15 @@ fn picture(caps: &Capabilities, video: &MediaStream, width: u32, height: u32, de
         );
         (filter, true)
     } else if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Zscale) {
-        // zimg needs colors: Dolby Vision profile 5 frames have none.
+        // The CPU's tone mappers need colors: Dolby Vision profile 5 frames have none.
         let tags = untagged_hdr_fix(video).map(|f| format!("{f},")).unwrap_or_default();
-        (format!("{tags}scale={width}:{height}:flags=bilinear,{ZSCALE_TONEMAP}"), false)
+        (
+            format!(
+                "{tags}scale={width}:{height}:flags=bilinear,{}",
+                CpuTonemap::of(Some(video), caps).filters(None, false)
+            ),
+            false,
+        )
     } else {
         (format!("scale={width}:{height}:flags=bilinear"), false)
     }
@@ -1092,6 +1099,25 @@ mod tests {
         // 4:2:2 is another key, which the pipeline's test didn't try.
         let camera = MediaStream { pix_fmt: Some("yuv422p".into()), ..h264 };
         assert_eq!(Decoder::for_video(&vaapi, &camera), Decoder::Software);
+    }
+
+    /// Thumbnails of HDR are tone mapped as the CPU tone maps the video.
+    #[test]
+    fn thumbnails_of_hdr_are_tone_mapped_as_the_video_is() {
+        let mut caps = Capabilities { tonemappers: vec![Tonemapper::Zscale], ..Default::default() };
+        let mut hdr10 = crate::matroska::tests::stream(0, StreamKind::Video, "hevc");
+        hdr10.dynamic_range = Some(transcoder_api::DynamicRange::Hdr10);
+        let made = |caps: &Capabilities| picture(caps, &hdr10, 320, 180, Decoder::Software).0;
+        let scaled = "colorspace=bt2020nc,scale=320:180:flags=bilinear,";
+        assert!(made(&caps).ends_with(&format!("{scaled}{}", crate::plan::ZSCALE_TONEMAP)), "{}", made(&caps));
+        caps.tonemapx = true;
+        let curve = crate::plan::tonemapx(None, false, false);
+        assert!(made(&caps).ends_with(&format!("{scaled}{curve}")), "{}", made(&caps));
+        // By libplacebo on a GPU, not on a CPU's Vulkan, which is slower.
+        caps.tonemappers.push(Tonemapper::Libplacebo);
+        assert!(made(&caps).starts_with("libplacebo="), "{}", made(&caps));
+        caps.placebo_software = true;
+        assert!(made(&caps).contains("tonemapx="), "{}", made(&caps));
     }
 
     #[test]

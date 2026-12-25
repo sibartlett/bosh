@@ -629,8 +629,13 @@ Without a track asked for, the server chooses, as Pley does:
   the GPU, and Quick Sync on Windows tone maps HDR10 on
   OpenCL ([TRANSCODER.md](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs)).
   A Mac running Bosh from launchd gets that only where `BOSH_FFMPEG` and
-  `BOSH_FFPROBE` name Pley's FFmpeg for macOS; with Homebrew's, the
-  processor tone maps.
+  `BOSH_FFPROBE` name Pley's FFmpeg for macOS; with Homebrew's
+  `ffmpeg-full` the processor tone maps, and plain `ffmpeg` can't.
+- **On the processor**, Pley's FFmpeg (the Docker image's) tone maps HDR10
+  in 4K in about half the time the usual filters take, near the GPU's
+  brightness, and gives Dolby Vision profile 5 its colors. On a Mac
+  the processor taking over from the GPU makes the same picture
+  ([TRANSCODER.md](../docs/TRANSCODER.md#on-the-cpu)).
 - **Dolby Vision**: profile 5 only on devices that decode Dolby Vision,
   else converted; profiles 7 and 8 play as their base layer (HDR10 or HLG)
   where Dolby Vision isn't shown, and as Dolby Vision where it is and the

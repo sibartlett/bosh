@@ -26,8 +26,8 @@ use crate::matroska;
 use crate::metrics::Metrics;
 use crate::mks;
 use crate::plan::{
-    MAX_DURATION_MS, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, TextSource, ZSCALE_TONEMAP,
-    placebo_still_options, untagged_hdr_fix,
+    CpuTonemap, MAX_DURATION_MS, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, TextSource,
+    placebo_makes_stills, placebo_still_options, untagged_hdr_fix,
 };
 use crate::probe::{
     ASKED_AT_ONCE, Asks, Drive, Found, LookUpError, Prober, Reads, Slots, Unread, Waiting, Waits, probe_error,
@@ -3002,12 +3002,12 @@ impl Picture {
     }
 
     /// HDR tone-mapped to SDR the best way available. Dolby Vision without a
-    /// compatible base layer (profile 5) only gets its colors right through
-    /// libplacebo, which applies the RPU; other HDR is cheaper on the CPU with
-    /// zimg, given the color properties it needs. libplacebo tone maps as it
-    /// does the video ([`PLACEBO_FALLBACK_PEAK`]).
+    /// compatible base layer (profile 5) gets its colors right through
+    /// libplacebo, which applies the RPU, or else `tonemapx`; other HDR is
+    /// cheaper on the CPU ([`CpuTonemap`]), given the color properties it
+    /// needs. Either tone maps as it does the video ([`PLACEBO_FALLBACK_PEAK`]).
     fn hdr(width: u32, video: Option<&MediaStream>, caps: &Capabilities) -> Self {
-        let placebo = caps.tonemappers.contains(&Tonemapper::Libplacebo);
+        let placebo = placebo_makes_stills(video, caps);
         let zscale = caps.tonemappers.contains(&Tonemapper::Zscale);
         if placebo && (!zscale || video.is_some_and(MediaStream::is_dolby_vision_only)) {
             let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
@@ -3021,11 +3021,13 @@ impl Picture {
             };
         }
         if zscale {
-            let filters: Vec<String> = video
-                .and_then(untagged_hdr_fix)
-                .into_iter()
-                .chain([ZSCALE_TONEMAP.to_owned(), format!("scale={width}:-2:flags=bicubic")])
-                .collect();
+            let scale = format!("scale={width}:-2:flags=bicubic");
+            let cpu = CpuTonemap::of(video, caps);
+            let tonemap = cpu.filters(None, false);
+            // zimg's chain makes the whole picture linear before it is
+            // scaled; the others work on the picture's size.
+            let chain = if cpu == CpuTonemap::Zimg { [tonemap, scale] } else { [scale, tonemap] };
+            let filters: Vec<String> = video.and_then(untagged_hdr_fix).into_iter().chain(chain).collect();
             return Self { init: &[], vf: filters.join(","), tone_mapped: true };
         }
         Self::plain(width)
@@ -3289,6 +3291,7 @@ pub mod tests {
     use std::time::SystemTime;
 
     use super::*;
+    use crate::plan::{ZSCALE_TONEMAP, tonemapx};
     use crate::testing::{eventually, program};
     use crate::util::file_key;
 
@@ -3356,6 +3359,22 @@ pub mod tests {
         let picture = Picture::hdr(640, Some(&hdr10), &all);
         assert_eq!(picture.vf, format!("{ZSCALE_TONEMAP},scale=640:-2:flags=bicubic"));
         assert!(picture.init.is_empty() && picture.tone_mapped);
+        // With tonemapx where FFmpeg has it, on the scaled picture, profile
+        // 5 reshaped.
+        let pley =
+            |tonemappers| Capabilities { tonemapx: true, ffmpeg_version: Some("9.1-pley".into()), ..caps(tonemappers) };
+        let bright = MediaStream { hdr10_peak: Some(4000), ..hdr10.clone() };
+        let picture = Picture::hdr(640, Some(&bright), &pley(&[Tonemapper::Zscale]));
+        assert_eq!(picture.vf, format!("scale=640:-2:flags=bicubic,{}", tonemapx(Some(4000), false, false)));
+        let picture = Picture::hdr(640, Some(&p5), &pley(&[Tonemapper::Zscale]));
+        assert!(picture.vf.ends_with(&format!("scale=640:-2:flags=bicubic,{}", tonemapx(None, true, false))));
+        assert!(picture.vf.starts_with("setparams="), "{picture:?}");
+        // libplacebo on a CPU's Vulkan makes only what tonemapx can't.
+        let both = [Tonemapper::Zscale, Tonemapper::Libplacebo];
+        let picture = Picture::hdr(640, Some(&p5), &Capabilities { placebo_software: true, ..pley(&both) });
+        assert!(picture.vf.contains("tonemapx=") && picture.init.is_empty(), "{picture:?}");
+        let picture = Picture::hdr(640, Some(&p5), &Capabilities { placebo_software: true, ..caps(&both) });
+        assert!(picture.vf.starts_with("libplacebo="), "{picture:?}");
         // Without libplacebo, profile 5 frames are tagged for zimg: off
         // colors, but a picture.
         let picture = Picture::hdr(640, Some(&p5), &caps(&[Tonemapper::Zscale]));
