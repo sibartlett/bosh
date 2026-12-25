@@ -2290,7 +2290,8 @@ When Radarr or Sonarr doesn't open, the reason the server gives says which
 field to mark: the API key it refused, or an address where nothing, or
 something else, answered. The words stay under Test and describe the
 field, until the address or key changes. A reason that could be either, or
-neither, marks none.
+neither, marks none: "Radarr answered, but it's having trouble. Try again
+in a moment." when it answers that it's busy or failing.
 
 Add or Test pressed while Bosh still looks for tuners opens **Not listed?
 Enter its address** and asks for it. A tuner found after that is chosen,

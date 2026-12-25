@@ -482,8 +482,12 @@ want asks for what, and what's unmonitored or taken out when, are
 - **Progress** is a state, never the service's words: waiting,
   downloading with how much is done, importing, or failed with why
   (`download_failed`, `import_blocked`, `ignored`). Health is offline while
-  the service can't be reached or refuses the key, and degraded while the
-  root folder or quality profile chosen is gone, or the service reports
+  the service can't be reached (`cant_connect`), refuses the key
+  (`fulfiller.key_refused`) or answers that it's busy or failing (a 408, a
+  429 or a 5xx: `fulfiller.failing`, except a proxy's 502 or 504, which is a
+  service that can't be reached), and while something else answers
+  (`fulfiller.not_as_the_service`). It's degraded while the root folder or
+  quality profile chosen is gone, or the service reports
   errors of its own (`fulfiller.errors`, with their count).
 - **Sonarr 3** adds a series only with a language profile: its first.
   Sonarr 4 has none.

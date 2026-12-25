@@ -931,7 +931,7 @@ describe("why an automation service didn't answer marks the field it's about", (
     }
   });
 
-  test.each(["settings_invalid", "dns_down", "fulfiller.no_root_folders", "not_known_here"])(
+  test.each(["settings_invalid", "dns_down", "fulfiller.failing", "fulfiller.no_root_folders", "not_known_here"])(
     "%s, of neither alone, marks neither",
     async (reason) => {
       const { tested } = await adding();
@@ -940,6 +940,13 @@ describe("why an automation service didn't answer marks the field it's about", (
       expect(focused()).toBe(screen.getByRole("button", { name: "Test" }));
     },
   );
+
+  test("one that's busy or failing is said to have answered", async () => {
+    const { tested } = await adding();
+    await tested(because("fulfiller.failing"));
+    expect(screen.getByText("Radarr answered, but it’s having trouble. Try again in a moment.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing answered/)).toBeNull();
+  });
 
   test("someone who has gone on to something else isn't taken back, and the next Test forgets it", async () => {
     const { sent, answer, client } = await adding();

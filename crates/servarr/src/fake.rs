@@ -57,7 +57,7 @@ struct State {
     version: String,
     key: String,
     now: i64,
-    down: bool,
+    down: Option<StatusCode>,
     garbled: bool,
     nameless: bool,
     /// The name its status gives in place of its own.
@@ -108,7 +108,7 @@ impl FakeServarr {
             version: version.to_owned(),
             key: key.to_owned(),
             now,
-            down: false,
+            down: None,
             garbled: false,
             nameless: false,
             named: None,
@@ -170,7 +170,13 @@ impl FakeServarr {
 
     /// From now on every call fails, as a service that's down.
     pub fn set_down(&self, down: bool) {
-        self.state.lock().unwrap().down = down;
+        self.state.lock().unwrap().down = down.then_some(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    /// From now on every call answers `status`: a service that's busy (429,
+    /// 503) or failing.
+    pub fn set_failing(&self, status: u16) {
+        self.state.lock().unwrap().down = Some(StatusCode::from_u16(status).unwrap());
     }
 
     /// While set, every call answers something that can't be read.
@@ -280,8 +286,8 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
     if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(state.key.as_str()) {
         return (StatusCode::UNAUTHORIZED, "").into_response();
     }
-    if state.down {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "").into_response();
+    if let Some(status) = state.down {
+        return (status, "").into_response();
     }
     if state.garbled {
         return (StatusCode::OK, [("content-type", "application/json")], "{not json").into_response();

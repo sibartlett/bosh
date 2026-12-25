@@ -18,6 +18,7 @@
 //                 and Settings has no Automation.
 //   ?rq=radarr    Only Radarr: films can be requested, shows can't.
 //   ?rq=trouble   Radarr can't be reached.
+//   ?rq=failing   Radarr answers, but it's having trouble.
 //   ?rq=empty     Nobody has requested anything yet.
 //   ?rq=done      Nothing in progress: Simon's requests are watched or followed.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
@@ -100,7 +101,7 @@
               profile: "HD-1080p",
               profiles: ["Any", "SD", "HD-720p", "HD-1080p", "Ultra-HD", "HD - 720p/1080p"],
               version: "5.14",
-              health: rqMode === "trouble" ? "unreachable" : rqMode === "refused" ? "refused" : "ok",
+              health: { trouble: "unreachable", refused: "refused", failing: "failing" }[rqMode] ?? "ok",
               checked: "2 minutes ago",
             },
             ...(rqMode === "radarr"
@@ -1485,10 +1486,12 @@
   /* ---------- Settings → Automation ---------- */
 
   const A = () => window.boshAdmin;
+  /** Requests wait for it. */
+  const isDown = (c) => ["unreachable", "refused", "failing"].includes(c.health);
   const healthPill = (c) =>
     c.health === "ok"
       ? '<span class="pill ok">Connected</span>'
-      : c.health === "warning"
+      : c.health === "warning" || c.health === "failing"
         ? `<span class="pill caution-pill">Needs a look</span>`
         : c.health === "refused"
           ? '<span class="pill bad">Key refused</span>'
@@ -1512,6 +1515,7 @@
             <p class="rq-conn-line"><span class="mono">${esc(c.address)}</span> · <span class="mono">${esc(c.root)}</span></p>
             ${c.health === "unreachable" ? `<p class="rq-conn-why bad">Nothing answered at that address. Check the address and port, and that ${esc(kindName(c.kind))} is running. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
             ${c.health === "refused" ? `<p class="rq-conn-why bad">${esc(kindName(c.kind))} answered, but refused the key. Copy it again from ${esc(possessive(kindName(c.kind), "’"))} Settings → General. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
+            ${c.health === "failing" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} answered, but it’s having trouble. Requests for ${forWhat(c.kind)} wait until it’s working.</p>` : ""}
             ${c.health === "warning" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} reports a problem. Its System → Status says what.</p>` : ""}</div>
             <a class="btn secondary small" href="#settings/automation/${c.id}" aria-label="Edit ${esc(c.name)}">Edit</a>
           </li>`,
@@ -1531,8 +1535,8 @@
             const t = RQ.targets[l.id];
             const c = t && conn(t.connection);
             const choices = RQ.connections.filter((x) => x.kind === (l.kind === "shows" ? "sonarr" : "radarr"));
-            const down = c && (c.health === "unreachable" || c.health === "refused");
-            return `<li class="rq-target"><div><strong>${esc(l.name)}</strong><span>${c ? `${esc(c.name)} · <span class="mono">${esc(t.root)}</span>` : choices.length ? "Takes no requests" : `Needs ${l.kind === "shows" ? "Sonarr" : "Radarr"}`}</span>${down ? `<span class="rq-target-wait">Requests wait for ${esc(c.name)}</span>` : ""}</div>${choices.length ? `<button type="button" class="btn quiet small" data-rq-target="${l.id}" aria-label="Change where requests for ${esc(l.name)} go">Change</button>` : ""}</li>`;
+            const down = c && isDown(c);
+            return `<li class="rq-target"><div><strong>${esc(l.name)}</strong><span>${c ? `${esc(c.name)} · <span class="mono">${esc(t.root)}</span>` : choices.length ? "Takes no requests" : `Needs ${l.kind === "shows" ? "Sonarr" : "Radarr"}`}</span>${down ? `<span class="rq-target-wait${c.health === "failing" ? " warn" : ""}">Requests wait for ${esc(c.name)}</span>` : ""}</div>${choices.length ? `<button type="button" class="btn quiet small" data-rq-target="${l.id}" aria-label="Change where requests for ${esc(l.name)} go">Change</button>` : ""}</li>`;
           })
           .join("")}</ul>
       </section>`;
@@ -1662,15 +1666,13 @@
     // What needs an administrator (the bell, admin.js).
     // Other people's requests that couldn't be got, too: Everyone's is only on All requests.
     attention: () => [
-      ...RQ.connections
-        .filter((c) => c.health === "unreachable" || c.health === "refused")
-        .map((c) => ({
-          kind: "problem",
-          icon: "offline",
-          text: `${c.name} can’t be reached`,
-          sub: `Requests for ${forWhat(c.kind)} wait until it answers`,
-          href: `#settings/automation/${c.id}`,
-        })),
+      ...RQ.connections.filter(isDown).map((c) => ({
+        kind: "problem",
+        icon: "offline",
+        text: c.health === "failing" ? `${c.name} is having trouble` : `${c.name} can’t be reached`,
+        sub: `Requests for ${forWhat(c.kind)} wait until ${c.health === "failing" ? "it’s working" : "it answers"}`,
+        href: `#settings/automation/${c.id}`,
+      })),
       ...R.list
         .filter((r) => r.state === "failed" && !mine(r))
         .map((r) => ({
@@ -2082,6 +2084,7 @@
     <a href="${go("", "#settings/automation")}">Settings → Automation</a>
     <a href="${go("rq=trouble", "#settings/automation")}">Automation: Radarr can’t be reached</a>
     <a href="${go("rq=refused", "#settings/automation")}">Automation: Radarr refused the key</a>
+    <a href="${go("rq=failing", "#settings/automation")}">Automation: Radarr answers, but is having trouble</a>
     <a href="${go("", "#settings/automation/new/radarr")}">Adding a second Radarr: named Radarr 2</a>
     <a href="${go("", "#settings/automation/radarr")}">Edit Radarr</a>
     <a href="${go("rq=off", "#settings/connections")}">No connection yet: Connections offers the first</a>

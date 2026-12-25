@@ -2044,19 +2044,22 @@ request sees its Request.
   line "What fetches requested films and shows, and where they go.":
   - *Radarr and Sonarr*: a row each, the kind's icon in a 40px `well`
     square, the name and a health pill (Connected; Needs a look in
-    `caution`; "Can't reach it" in `danger`, or "Key refused" when Radarr
-    answers but refuses the key, `?rq=refused`), the address and root folder
+    `caution`, when it reports a problem or answers that it's busy or
+    failing, `?rq=failing`; "Can't reach it" in `danger`, or "Key refused"
+    when Radarr answers but refuses the key, `?rq=refused`), the address and root folder
     in `mono`, what's wrong in a line under them (why, in the same words a
     failed Test gives, "Radarr reports a problem. Its System → Status says
-    what." for its own problems, and "Requests for films wait until it
-    answers." when it can't be reached), and **Edit**. Then **Add Radarr** and **Add Sonarr** (quiet once
+    what." for its own problems, "Requests for films wait until it
+    answers." when it can't be reached, and "Radarr answered, but it's
+    having trouble. Requests for films wait until it's working." when it's
+    busy or failing), and **Edit**. Then **Add Radarr** and **Add Sonarr** (quiet once
     one of the kind exists). Can't reach it also appears under
     [Needs attention](#needs-attention).
   - *Where requests go*: each library that can take requests, with its
     connection and root folder ("Radarr · /kids"), "Takes no requests" or
     "Needs Radarr" when it has none, "Requests wait for Radarr" in `danger`
-    while it can't be reached, and **Change**, a dialog titled "Where
-    requests for Kids Movies go" with two selects
+    while it can't be reached (`caution` while it's busy or failing), and
+    **Change**, a dialog titled "Where requests for Kids Movies go" with two selects
     [saving in a dialog](#saving-in-a-dialog): **Send requests to** (Takes
     no requests, or a connection of its kind) and **Root folder** ("The
     connection's own (/movies)", or one of its folders), with "Choose the
@@ -2070,7 +2073,9 @@ request sees its Request.
     or key changes), there's no answer line, no Quality or Root folder,
     and **Add Radarr** is disabled. Tested, a line says what it found
     ("Radarr 5.14 answered."), or why not ("Radarr answered, but refused
-    the key. Copy it again from Radarr's Settings → General."); only then
+    the key. Copy it again from Radarr's Settings → General.", or "Radarr
+    answered, but it's having trouble. Try again in a moment.", which marks
+    no field); only then
     do Quality and Root folder appear, as selects filled from Radarr, and
     **Add Radarr** is enabled. A test that answers keeps the new
     connection, as it's what lists those folders and profiles; **Cancel**,

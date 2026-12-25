@@ -105,6 +105,9 @@ when they can’t search for new titles.
 
 - If nothing answers, check the address and port from the computer
   running Bosh. In Docker, `localhost` refers to the Bosh container.
+- If the service answers but is having trouble, it’s busy, starting up or
+  has a fault of its own. Wait a moment, then test it again. An existing
+  connection shows **Needs a look** until it’s working.
 - If the service refuses the key, copy the API key again from
   **Settings → General** in Radarr or Sonarr.
 - If a different service answers, such as Sonarr where you set up Radarr,

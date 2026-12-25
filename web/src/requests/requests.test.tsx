@@ -788,6 +788,32 @@ test("a connection Test kept goes when its page is left without Add, and a new o
   expect(screen.queryByText("Can’t reach it")).toBeNull();
 });
 
+const radarr = (id: string, name: string) => ({
+  id,
+  integration: "radarr",
+  name,
+  roles: ["fulfiller"],
+  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
+  secrets_set: ["api_key"],
+  secret_endings: {},
+  health: { state: "online" },
+});
+
+test.each([
+  [
+    "fulfiller.failing",
+    "Needs a look",
+    "Radarr answered, but it’s having trouble. Requests for films wait until it’s working.",
+  ],
+  ["cant_connect", "Can’t reach it", /Nothing answered at that address.* Requests for films wait until it answers\.$/],
+])("a Radarr that's %s says so in its row", async (reason, pill, why) => {
+  const down = { ...radarr("c0", "Radarr"), health: { state: "offline", reason } };
+  signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items: [down] } }) });
+  start("/settings/automation");
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.getByText(pill)).toBeTruthy();
+});
+
 test("a Test still asking when its page is left takes back what it kept once it answers", async () => {
   let answer: () => void = () => undefined;
   const asked = new Promise<void>((resolve) => (answer = resolve));
@@ -868,17 +894,6 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
-});
-
-const radarr = (id: string, name: string) => ({
-  id,
-  integration: "radarr",
-  name,
-  roles: ["fulfiller"],
-  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
-  secrets_set: ["api_key"],
-  secret_endings: {},
-  health: { state: "online" },
 });
 
 test("choosing where a library's requests go sets the folder too, so another connection's own folder can be saved", async () => {
