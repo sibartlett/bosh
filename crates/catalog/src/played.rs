@@ -539,15 +539,9 @@ impl Catalog {
         // play as one (catalog.md#next-up).
         let mut with = Vec::new();
         if kept == Kept::Watched {
-            with = sqlx::query_scalar!(
-                r#"SELECT DISTINCT b.work_id AS "work!: Uuid" FROM copies a JOIN copies b ON b.id <> a.id
-                     AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
-                   WHERE a.id = ?1 AND b.work_id <> ?2"#,
-                played.copy,
-                played.work
-            )
-            .fetch_all(&mut *tx)
-            .await?;
+            with = crate::double_files::in_file_of(&mut *tx, played.copy).await?;
+            // Its copy may be of a work merged into another meanwhile.
+            with.retain(|work| *work != played.work);
             if only_newer {
                 // Offline: an episode with something kept since is left as it is.
                 let mut older = Vec::with_capacity(with.len());

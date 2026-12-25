@@ -273,7 +273,8 @@ Parts cover the cases one file per copy doesn't:
   Jellyfin-compatible API's searches, a smart rule, Next up, a show's
   play queue and its watch counts have the same episodes for one
   profile, whichever library is browsed (`catalog::OWN_FILE_SQL`,
-  `catalog::FOLLOWS_SQL`).
+  `catalog::FOLLOWS_SQL`). One with a separate file is listed, but
+  [passed over](playback.md#the-queue) right after the double file plays.
 - **An album as one file with a cue sheet**: one copy per track, each a
   part of that file with its times.
 
@@ -996,7 +997,8 @@ places, show orders, Next up or Continue Watching is checked against it.
 ### How long a list runs
 
 The top of a collection's, a playlist's and a box set's page says how long
-what it holds runs, in whole minutes:
+what it holds runs, in whole minutes, and so does each row of the Playlists
+page:
 
 - **Only what the profile sees** in the list counts, as its count does, so
   the length tells nothing of the rest.
@@ -1008,16 +1010,15 @@ what it holds runs, in whole minutes:
   title with neither is left out.
 - **A show** counts for nothing: how much of it plays depends on who's
   watching. An episode counts as any title does, and two episodes in one
-  file count once, as they're one file.
+  file count once, as they're one file, wherever in the list they are.
 - **A title in a playlist twice** counts twice, as it does in its count.
 - **A smart one** is as long as what its rule finds now. A long list is
   added up whole: there's no size past which it says nothing.
 - With nothing to add up, nothing is said.
 
-It's worked out when one list is asked for by itself, not for the listings
-of many: the length DESIGN.md gives each of the Playlists page's rows isn't
-there yet.
-
+It's worked out when the lists are asked for, never kept. For all of a
+profile's playlists at once, each title's length is read once, however many
+of them it's in. The listings of collections don't say it.
 
 ### A collection's cover
 
