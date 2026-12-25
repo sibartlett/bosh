@@ -2096,8 +2096,8 @@ that went away, say), the frame is grabbed as it is.
     One a read error cut short serves the jobs that wait for it alone, until the
     third is kept as far as it goes, [as for players](#ffmpeg-fallback). Reads
     are counted no sooner after one another than players' are. When the file is
-    to be read again, a job has what is kept unless the Cues give the track, and
-    the read goes on as for a job that was given up.
+    to be read again, a job has what is kept unless the Cues give the track
+    within those 12 seconds, and the read goes on as for a job that was given up.
   - A failure isn't remembered: the next job starts another.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
@@ -2394,8 +2394,9 @@ FFmpeg's passes:
     more of it, for another week if it was cut short too.
   - It is read for sooner once FFmpeg has read the file to its end for another of its
     subtitle tracks. A file that changed has nothing kept.
-  - A download never has it for whole (`X-Bosh-Complete: 0`), and has the file read
-    again half an hour after the last read.
+  - After a restart, its Cues are tried once more.
+  - A text track asked for without `partial` (a download's) is never said to be whole
+    (`X-Bosh-Complete: 0`), and has the file read again half an hour after the last read.
 
 #### Subtitle files
 
@@ -2404,7 +2405,8 @@ FFmpeg's passes:
 - A file over 64 MB is refused (`400`) before it is read.
 - One whose read is cut short is served as far as it was read, and read again for the
   next request. The third time it is kept as far as it goes, for a week,
-  [as a track is](#ffmpeg-fallback). Reads soon after one another count as one.
+  [as a track is](#ffmpeg-fallback). Reads soon after one another count as one. The
+  first request after that week has what is kept, and the file is read again beside it.
 
 ## Audio fingerprints
 
