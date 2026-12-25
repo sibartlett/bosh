@@ -88,6 +88,12 @@ struct Server {
 /// A server with five films, scanned and probed, and the accounts and
 /// profiles of [`SAM`], [`KIM`], [`LEE`], [`OWNER`], [`ADA`] and [`MAY`].
 async fn server() -> Server {
+    server_reading(None).await
+}
+
+/// [`server`], whose playback reads the profiles' limits with `limits`
+/// in place of the server's own reader.
+async fn server_reading(limits: Option<Arc<dyn playback::LimitsNow>>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -182,6 +188,10 @@ async fn server() -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
+    if let Some(limits) = limits {
+        // The first set stays.
+        playback.set_limits(limits);
+    }
     let api = Api::new(
         context.clone(),
         db.clone(),
@@ -972,6 +982,76 @@ async fn a_lists_titles_arent_put_back_once_another_list_was_played() {
     assert_eq!(next(&refused["details"]["queue"]), [ronin, heat]);
     let mixed = json(back(&[brazil, alien], &[0]).await).await;
     assert_eq!(next(&mixed), [ronin, heat, alien], "what was added by hand alone");
+}
+
+/// Undo of a removal puts the title back where it was, in one step, by the
+/// entries it was between, whichever of them are still there (#482).
+#[tokio::test]
+async fn a_title_put_back_goes_where_it_was() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let at = format!("/api/v1/playback/{session}/queue");
+    let queue = json(s.add(&session, &[brazil, fargo, heat], "last").await).await;
+    let ids = [entry(&queue, 0), entry(&queue, 1), entry(&queue, 2)];
+    let gone = Uuid::from_u128(77);
+    let back = async |place: Value| {
+        let body = json!({ "works": [ronin], "at": "last", "place": place });
+        let answer = json(s.send(Method::POST, &at, Some(body)).await).await;
+        let put = next(&answer).iter().position(|work| *work == ronin).unwrap();
+        s.send(Method::DELETE, &format!("{at}/{}", entry(&answer, put)), None).await;
+        put
+    };
+    assert_eq!(back(json!({ "after": null, "before": ids[0] })).await, 0, "it was first");
+    assert_eq!(back(json!({ "after": ids[0], "before": ids[1] })).await, 1);
+    assert_eq!(back(json!({ "after": ids[2], "before": null })).await, 3, "it was last");
+    // The one before it was played or taken out meanwhile, and then both were.
+    assert_eq!(back(json!({ "after": gone, "before": ids[1] })).await, 1);
+    assert_eq!(back(json!({ "after": gone, "before": gone })).await, 3);
+    let body = json!({ "works": [ronin], "at": "next", "place": { "after": null } });
+    assert_eq!(s.send(Method::POST, &at, Some(body)).await.status(), StatusCode::BAD_REQUEST);
+}
+
+/// Limits read this many times more, holding nothing back, and then not.
+struct Unreadable(AtomicUsize);
+
+impl playback::LimitsNow for Unreadable {
+    fn access<'a>(&'a self, _: Uuid) -> Pin<Box<dyn Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        let left = self.0.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+        let read = left.map(|_| catalog::Access::everything()).map_err(|_| "the household can't be read".into());
+        Box::pin(std::future::ready(read))
+    }
+}
+
+/// Up next saved as a playlist while the profile's limits can't be read says
+/// that, as the queue's other actions do, not that it's gone (#482).
+#[tokio::test]
+async fn saving_up_next_says_when_limits_cant_be_read() {
+    let limits = Arc::new(Unreadable(AtomicUsize::new(usize::MAX)));
+    let s = server_reading(Some(limits.clone())).await;
+    let [alien, brazil, ..] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+    limits.0.store(0, Ordering::SeqCst);
+    let queue = format!("/api/v1/playback/{session}/queue");
+    let shuffled = s.send(Method::POST, &format!("{queue}/shuffle"), None).await;
+    let saved = s.send(Method::POST, &format!("{queue}/playlist"), None).await;
+    assert_eq!((saved.status(), shuffled.status()), (StatusCode::SERVICE_UNAVAILABLE, StatusCode::SERVICE_UNAVAILABLE));
+    let saved = json(saved).await;
+    assert_eq!(saved["details"]["why"], "limits_unreadable");
+    assert_eq!(saved["message"], json(shuffled).await["message"]);
+
+    // Nor is a change made that's then answered so: Up next is as it was.
+    let cleared = s.send(Method::DELETE, &queue, None).await;
+    assert_eq!(cleared.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // What an undo put back is never answered as refused, though they can't be read again.
+    let body = json!({ "works": [brazil], "at": "last", "place": { "after": null } });
+    let back = s.send(Method::POST, &queue, Some(body.clone())).await;
+    assert_eq!(back.status(), StatusCode::SERVICE_UNAVAILABLE);
+    limits.0.store(1, Ordering::SeqCst);
+    let back = s.send(Method::POST, &queue, Some(body)).await;
+    assert_eq!(back.status(), StatusCode::OK);
+    assert_eq!(next(&json(back).await), [brazil, brazil]);
 }
 
 /// A change sent just as another stream took the session's place (a

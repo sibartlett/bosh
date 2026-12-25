@@ -392,7 +392,8 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   goes on.
 - Channels cast to Google Cast and AirPlay devices only: the account's own
   Bosh players aren't offered one yet, so Watch plays here when Play goes
-  to one.
+  to one, or to a Jellyfin app, and the player says so once, until Play is
+  sent somewhere else or the page is loaded again.
 
 ## Copies on other servers
 

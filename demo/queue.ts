@@ -36,6 +36,16 @@ export function follow(queue: DemoQueue, works: string[], makeEntry: (work: stri
   queue.listed = ++queue.version;
 }
 
+/** Where a title put back goes: after the one it followed, else before the one that followed it, else last. */
+function placeAmong(next: Schema["EntryAnswer"][], place: Schema["PlaceBody"] | null | undefined): number {
+  if (!place) return next.length;
+  if (place.after == null) return 0;
+  const after = next.findIndex(({ id }) => id === place.after);
+  if (after >= 0) return after + 1;
+  const before = next.findIndex(({ id }) => id === place.before);
+  return before >= 0 ? before : next.length;
+}
+
 export function changeQueue(
   queue: DemoQueue,
   match: RegExpExecArray,
@@ -49,6 +59,8 @@ export function changeQueue(
   if (method === "POST" && !id) {
     if (!Array.isArray(body.works) || body.works.length > 100 || !body.works.every((work) => typeof work === "string"))
       return bad();
+    const place = body.place as Schema["PlaceBody"] | null | undefined;
+    if (place && body.at !== "last") return bad();
     if (body.at === "then") {
       follow(queue, body.works, makeEntry);
       return json(queueView(queue, autoplay));
@@ -57,17 +69,17 @@ export function changeQueue(
     const lists = Array.isArray(body.from_list) ? body.from_list : [];
     // Another list played since took their list's place.
     const late = typeof body.version === "number" && body.version < (queue.listed ?? 0);
-    const works = body.works.map((work, place) => ({ work, place }));
-    const kept = works.filter(({ place }) => !(late && lists.includes(place)));
+    const works = body.works.map((work, index) => ({ work, index }));
+    const kept = works.filter(({ index }) => !(late && lists.includes(index)));
     if (works.length && !kept.length) {
       const message = "The queue changed meanwhile. Here it is as it is now.";
       return json({ code: "conflict", message, details: { queue: queueView(queue, autoplay) } }, { status: 409 });
     }
-    const added = kept.flatMap(({ work, place }) => {
+    const added = kept.flatMap(({ work, index }) => {
       const entry = makeEntry(work);
-      return entry ? { ...entry, ...(lists.includes(place) && { from_list: true }) } : [];
+      return entry ? { ...entry, ...(lists.includes(index) && { from_list: true }) } : [];
     });
-    queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
+    queue.next.splice(body.at === "next" ? 0 : placeAmong(queue.next, place), 0, ...added);
   } else if (method === "DELETE" && !id) {
     queue.next = [];
   } else if (method === "POST" && id === "shuffle") {

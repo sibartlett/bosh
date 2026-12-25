@@ -4,6 +4,7 @@
 
 mod cast_device;
 mod channels;
+mod moving_off;
 mod transcoder;
 
 use std::collections::HashMap;
@@ -206,6 +207,31 @@ fn cast_device(address: SocketAddr, model: &str) -> Found {
     }
 }
 
+/// What a browser asks for to play `work`.
+fn browsers(work: Uuid) -> playback::PlayRequest {
+    playback::PlayRequest {
+        no_copy: playback::NoCopy::default(),
+        work,
+        copy: None,
+        profile: crate::profiles::Model::CastBasic.profile(),
+        start_ms: None,
+        audio: None,
+        asked: None,
+        replaces: None,
+        keep_previous: false,
+        carries: None,
+        quality: None,
+        choose_quality: false,
+        address: None,
+        subtitles: SubtitlesAsked::Off,
+        choose_subtitles: false,
+        direct_only: false,
+        client: playback::Client::default(),
+        limits: playback::PlayLimits::default(),
+        queued: Default::default(),
+    }
+}
+
 impl Setup {
     fn sees(&self, devices: Vec<Found>) {
         *self.seen.devices.lock().unwrap() = devices;
@@ -250,29 +276,8 @@ impl Setup {
 
     /// Plays the film in a browser of the owner's profile: its session.
     async fn in_a_browser(&self) -> playback::Played {
-        let request = playback::PlayRequest {
-            no_copy: playback::NoCopy::default(),
-            work: self.work,
-            copy: None,
-            profile: crate::profiles::Model::CastBasic.profile(),
-            start_ms: None,
-            audio: None,
-            asked: None,
-            replaces: None,
-            keep_previous: false,
-            carries: None,
-            quality: None,
-            choose_quality: false,
-            address: None,
-            subtitles: SubtitlesAsked::Off,
-            choose_subtitles: false,
-            direct_only: false,
-            client: playback::Client::default(),
-            limits: playback::PlayLimits::default(),
-            queued: Default::default(),
-        };
         let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
-        self.playback.play(who, request).await.unwrap()
+        self.playback.play(who, browsers(self.work)).await.unwrap()
     }
 
     /// Leaves a resume point at `position_ms`, from a session in a browser.
@@ -705,25 +710,9 @@ async fn a_device_is_added_by_address_once_it_answers_as_one() {
 async fn an_airplay_casts_playlists_name_its_subtitles() {
     let s = setup().await;
     let request = playback::PlayRequest {
-        no_copy: playback::NoCopy::default(),
-        work: s.work,
-        copy: None,
         profile: crate::profiles::Model::AirPlayOther.profile(),
-        start_ms: None,
-        audio: None,
-        asked: None,
-        replaces: None,
-        keep_previous: false,
-        carries: None,
-        quality: None,
-        choose_quality: false,
-        address: None,
         subtitles: SubtitlesAsked::Track(2),
-        choose_subtitles: false,
-        direct_only: false,
-        client: playback::Client::default(),
-        limits: playback::PlayLimits::default(),
-        queued: Default::default(),
+        ..browsers(s.work)
     };
     let played = s.playback.play(Who { profile: SAM.profile, device: Uuid::from_u128(5) }, request).await.unwrap();
     assert!(played.method.is_stream());

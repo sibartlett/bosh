@@ -277,6 +277,8 @@ struct Loaded {
     events: mpsc::Receiver<Event>,
     played: Played,
     left_out: bool,
+    /// What follows it in Up next, as it takes its queue.
+    then: Option<playback::ToFollow>,
 }
 
 impl Casting {
@@ -549,7 +551,7 @@ impl Casting {
                     menu::changed(&state, &key);
                     Err(Tried::Superseded)
                 }
-                Ok(loaded) => {
+                Ok(mut loaded) => {
                     // It plays: Stop is its follower's from here.
                     state.asked_for.remove(&asked.id);
                     if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
@@ -580,6 +582,9 @@ impl Casting {
                             channel: None,
                         },
                     );
+                    // Under this lock, as whoever finds it here may move it on
+                    // at once, and its list with it.
+                    self.inner.playback.queue_taken(played.session, loaded.then.take());
                     Ok(loaded)
                 }
                 Err(tried) => {
@@ -603,7 +608,7 @@ impl Casting {
             let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
             self.close_left_open(&device, launched, cast_id, given_up);
         }
-        let Loaded { player, events, played, left_out } = match tried {
+        let Loaded { player, events, played, left_out, .. } = match tried {
             Ok(loaded) => loaded,
             Err(_) if off => return Err(CastError::Failed("casting.failed.turnedOff")),
             Err(Tried::Superseded) => {
@@ -616,7 +621,12 @@ impl Casting {
                 return Err(CastError::Failed("casting.failed.didntPlay"));
             }
         };
-        self.inner.playback.queue_taken(played.session);
+        if cast.then.is_some() {
+            // The limits may have changed since the titles were read: what's no
+            // longer seen is hidden before anyone is told.
+            let _ = self.inner.playback.queue_held(played.session).await;
+        }
+        self.inner.playback.queue_changed(played.session);
         tracing::info!("a work is cast to a device ({:?})", device.protocol);
         let following = Following {
             casting: self.clone(),
@@ -629,21 +639,9 @@ impl Casting {
             cast_id,
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
-        if let Some(then) = &cast.then
-            && let Err(err) = self.follow(played.session, &device, then).await
-        {
-            tracing::debug!("titles after the one cast aren't queued: {err}");
-        }
         // Said once it has its queue, to be shown with it.
         menu::changed(&self.state(), &key);
         Ok(Started { session: played.session, device, method: played.method, subtitles_left_out: left_out })
-    }
-
-    /// Puts `then` after the title `session` plays on `device`: within its
-    /// caster's limits, as anything it queues.
-    async fn follow(&self, session: Uuid, device: &Found, then: &[Uuid]) -> Result<(), QueueError> {
-        let changer = playback::Changer::Own { device: device.name.clone() };
-        self.inner.playback.queue_then(session, &changer, then).await
     }
 
     /// Whether the title `cast` starts a list with plays on its device
@@ -666,8 +664,10 @@ impl Casting {
             (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), live.commands.clone()))
         });
         let Some((session, device, commands)) = playing else { return Ok(false) };
-        match self.follow(session, &device, then).await {
-            Ok(()) => {}
+        // Within its caster's limits, as anything it queues.
+        let changer = playback::Changer::Own { device: device.name };
+        match self.inner.playback.queue_then(session, &changer, then).await {
+            Ok(_) => {}
             // It ended meanwhile.
             Err(QueueError::NotFound | QueueError::Gone) => return Ok(false),
             Err(err) => return Err(queue_error(err)),
@@ -1226,12 +1226,20 @@ impl Attempt<'_> {
             fmp4: played.method.is_stream() && model.fmp4(),
             live: false,
         };
+        // Read before it plays: nothing waits between that and its being listed.
+        let then = match &self.cast.then {
+            Some(then) => {
+                let read = self.casting.inner.playback.queue_to_take(played.session, &device.name, then).await;
+                read.inspect_err(|err| tracing::debug!("titles after the one cast aren't queued: {err}")).ok()
+            }
+            None => None,
+        };
         let started = match self.casting.connect(device).await {
             Ok(connected) => connected.start(&media, self.launched).await,
             Err(failure) => Err(failure),
         };
         match started {
-            Ok((player, events)) => Ok(Loaded { player, events, played, left_out }),
+            Ok((player, events)) => Ok(Loaded { player, events, played, left_out, then }),
             Err(failure) => {
                 tracing::warn!("a cast didn't start: {failure:?}");
                 Err(match failure {

@@ -22009,7 +22009,7 @@
             }
           },
           "400": {
-            "description": "The body isn't an add, or names more than 100 titles",
+            "description": "The body isn't an add, gives a `place` without `last`, or names more than 100 titles",
             "content": {
               "application/json": {
                 "schema": {
@@ -22246,6 +22246,16 @@
           },
           "422": {
             "description": "Up next is empty, or the name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -30985,6 +30995,17 @@
             },
             "description": "The places in `works`, from 0, of those that were `from_list` before\nthey were taken out: an undo puts them back as they were. `then`\nmarks its own.",
             "uniqueItems": true
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceBody",
+                "description": "With `last`, where in Up next they were before they were taken out: an\nundo puts them back there, in the same step, rather than at its end."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": [
@@ -44690,6 +44711,29 @@
             "description": "The channel's place in the view, from 0; null when it isn't in it."
           }
         }
+      },
+      "PlaceBody": {
+        "type": "object",
+        "description": "Where in Up next a title was, by the entries it was between.",
+        "properties": {
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The entry it came after; null, it was first."
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The entry that came after it, which it goes before once the one it\nfollowed is gone; null, it was last. With both gone, it goes at the\nend."
+          }
+        },
+        "additionalProperties": false
       },
       "PlaceKind": {
         "type": "string",

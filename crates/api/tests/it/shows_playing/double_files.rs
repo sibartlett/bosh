@@ -252,14 +252,14 @@ async fn a_shuffled_list_plays_a_file_once_wherever_its_episodes_come() {
     assert_eq!(s.up_next(&session).await, [e5]);
 }
 
-/// Shuffled in Up next, nobody chose where they are; one moved since, somebody did.
+/// Shuffled in Up next, nobody chose where they are; one moved since, or put back by Undo, somebody did.
 #[tokio::test]
 async fn up_next_shuffled_plays_a_file_once_unless_someone_moved_the_other() {
     let s = server_with(&[FIRST, SECOND]).await;
     let [e1, e2, e3, e5] = s.first_season().await;
     let copy = s.copy_of(e1, true).await;
     let changer = playback::Changer::Own { device: "Sam's phone".into() };
-    for moved in [false, true] {
+    for (moved, put_back) in [(false, false), (true, false), (false, true)] {
         let session = s.plays(e3, json!({})).await;
         for work in [e1, e3, e5, e2, e5, e3] {
             s.queued(&session, json!({ "works": [work], "at": "last" })).await;
@@ -278,9 +278,17 @@ async fn up_next_shuffled_plays_a_file_once_unless_someone_moved_the_other() {
         if moved {
             s.playback.queue_move(id, &changer, entry(e2), Some(next.last().unwrap().id)).await.unwrap();
         }
+        if put_back {
+            let taken = playback::TakenOut { from_list: [0].into(), version: None };
+            let at = next.iter().position(|e| e.work == e2).unwrap();
+            let place = playback::Place { after: Some(next[at - 1].id), before: Some(next[at + 1].id) };
+            s.playback.queue_remove(id, &changer, entry(e2)).await.unwrap();
+            let back = s.playback.queue_put_back(id, &changer, &[e2], playback::At::Back(place), &taken).await.unwrap();
+            assert_eq!(back.next.iter().position(|e| e.work == e2), Some(at));
+        }
         s.clock.advance(Duration::from_secs(2));
         let session = s.plays(e1, json!({ "entry": entry(e1), "replaces": session, "copy": copy })).await;
-        assert_eq!(s.up_next(&session).await.contains(&e2), moved);
+        assert_eq!(s.up_next(&session).await.contains(&e2), moved || put_back);
         s.cleared(&session).await;
     }
 }

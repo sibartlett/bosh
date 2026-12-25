@@ -200,6 +200,16 @@ test("a playlist can be made and reordered, and its queue follows playback", asy
   const third = await play({ work: "spring", replaces: second.session, entry: next.next.entry.id });
   expect((await get(`/playback/${third.session}/queue`)).source.next.map(({ work }) => work)).toEqual(["charge"]);
 
+  // Undo of a title removed puts it back between the entries it was between, or before the one left of them.
+  const thirds = `/playback/${third.session}/queue`;
+  const { next: waiting } = await (await send(thirds, "POST", { works: ["sintel", "wing-it"], at: "last" })).json();
+  const [before, after] = waiting.map(({ id }) => id);
+  const place = async (at: string, place: object) =>
+    (await (await send(thirds, "POST", { works: ["charge"], at, place })).json()).next?.map(({ work }) => work);
+  expect(await place("last", { after: before, before: after })).toEqual(["sintel", "charge", "wing-it"]);
+  expect(await place("last", { after: "gone", before: after })).toEqual(["sintel", "charge", "charge", "wing-it"]);
+  expect(await place("next", { after: before })).toBeUndefined();
+
   const seed = await play({ work: "coffee-run", from: { kind: "playlist", id: "demo-animation", at: 0 } });
   expect((await get(`/playback/${seed.session}/queue`)).source.next[0].work).toBe("wing-it");
 
