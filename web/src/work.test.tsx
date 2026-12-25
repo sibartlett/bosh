@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { describedAs, focused, held, press, refused } from "./forms/testing";
 import { forgetReads } from "./player/ahead";
 import { setTvMode, startTv, stopTv } from "./shell/tv";
 import {
   at,
   DROPPED,
   events,
+  framesAtOnce,
   itemNames,
   me,
   nextFrame,
@@ -953,6 +955,38 @@ test("Edit details says why a value was refused, by its field, and saves nothing
   expect(title.getAttribute("aria-invalid")).toBe("true");
   // It stays open with the change kept.
   expect((title as HTMLInputElement).value).toBe("Tenet!");
+});
+
+test("Edit details takes focus to a refused field with its reason, whenever a frame comes, unless the person moved on", async () => {
+  const it = held();
+  signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+    "PATCH /api/v1/works/w1/fields": it.route,
+  });
+  const { client } = start("/works/w1");
+  await press("More");
+  await press(/Edit details/);
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const title = await within(dialog).findByRole("textbox", { name: "Title" });
+  framesAtOnce();
+  await userEvent.clear(title);
+  await press("Save", dialog);
+  expect(focused()).toBe(title);
+  expect(describedAs()).toMatch(/Give it a title\./);
+  await userEvent.type(title, "Tenet!");
+  await press("Save", dialog);
+  await it.answer(refused({ title: "A title can't be that long." }));
+  await settled(client);
+  expect(focused()).toBe(title);
+  expect(describedAs()).toMatch(/A title can't be that long\./);
+  await press("Save", dialog);
+  await it.sent();
+  const genres = within(dialog).getByRole("textbox", { name: "Genres" });
+  act(() => genres.focus());
+  await it.answer(refused({ title: "A title can't be that long." }));
+  await settled(client);
+  expect(title.getAttribute("aria-invalid")).toBe("true");
+  expect(focused()).toBe(genres);
 });
 
 test("backing out of a changed Edit details asks first, on every way out; unchanged, it closes at once", async () => {

@@ -16,7 +16,7 @@ import { api, call, Failure, type Me } from "../api";
 import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
-import { Button, buttonClass, Icon, Notice, useUntil } from "../ui";
+import { Button, buttonClass, Icon, Notice, useErrorFocus, useUntil } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, type Asked } from "./data";
 import { usePasskeysWhere } from "../passkeys/data";
@@ -61,6 +61,7 @@ export function SecondStep(props: {
     (me) => props.onSignedIn(me, taken.current),
   );
   const failure = take.error instanceof Failure ? take.error : null;
+  const [form, toError] = useErrorFocus(take);
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 401) return props.onGone(failure.message);
@@ -79,9 +80,10 @@ export function SecondStep(props: {
       setRecovery(true);
     }
     setCode("");
-    // Anything else is said once, above the form.
-    setProblem(codeProblem(failure, recovery) ?? (failure.status === 422 ? failure.message : undefined));
-    requestAnimationFrame(() => field.current?.focus());
+    const wrong = codeProblem(failure, recovery) ?? (failure.status === 422 ? failure.message : undefined);
+    setProblem(wrong);
+    // Anything else is said once, above the form, and the code is typed again.
+    if (!wrong) field.current?.focus();
     // Once for each answer.
   }, [failure]);
   useUntil(lock?.until ?? null, () => {
@@ -99,9 +101,11 @@ export function SecondStep(props: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (take.isPending || locked) return;
-    if (!recovery && !sixDigits(code)) return setProblem(t("twoStep.sixDigits"));
-    if (recovery && !sendable(code)) return setProblem(t("twoStep.enterRecovery"));
-    setProblem(undefined);
+    const missing = recovery
+      ? !sendable(code) && t("twoStep.enterRecovery")
+      : !sixDigits(code) && t("twoStep.sixDigits");
+    setProblem(missing || undefined);
+    if (missing) return toError();
     take.mutate({ code: sendable(code) });
   };
   const usePasskey = async () => {
@@ -184,7 +188,13 @@ export function SecondStep(props: {
         {lock && <Notice tone="problem" title={lockedWords(lock.wait)} live={false} />}
         {other && <Notice tone="problem" title={failure.message} live={false} />}
       </div>
-      <form noValidate onSubmit={submit} aria-busy={take.isPending || undefined} className="mt-6 flex flex-col gap-5">
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        aria-busy={take.isPending || undefined}
+        className="mt-6 flex flex-col gap-5"
+      >
         <CodeField
           ref={field}
           key={recovery ? "recovery" : "app"}

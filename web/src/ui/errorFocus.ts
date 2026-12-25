@@ -14,9 +14,26 @@ export function focusFirst(form: ParentNode | null) {
 }
 
 /**
+ * While something is asked of the server (`isPending`), remembers what had focus as it was sent.
+ * Once it's answered, says whether the person is still there, rather than moved on to something else.
+ */
+export function useStayed(isPending: boolean): () => boolean {
+  const from = useRef<Element | null>(null);
+  useEffect(() => {
+    if (isPending) from.current = document.activeElement;
+  }, [isPending]);
+  return () => {
+    const was = from.current;
+    from.current = null;
+    // A button that can't be pressed meanwhile may lose focus; one in a question goes with it.
+    return document.activeElement === was || unchosen() || !was?.isConnected;
+  };
+}
+
+/**
  * For a form: its ref, and what takes focus to the first field in error
  * when the form's own check finds one: an earlier refusal is forgotten then,
- * so a field put right since isn't the first. When `save` is refused, focus goes
+ * so a field put right since isn't the first (leave `reset` out where it must stay). When `save` is refused, focus goes
  * there by itself, unless the person moved to something else while they waited.
  */
 export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: {
@@ -25,21 +42,13 @@ export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: 
   reset?: () => void;
 }): [RefObject<Form | null>, () => void] {
   const form = useRef<Form>(null);
-  /** What had focus as it was sent. */
-  const from = useRef<Element | null>(null);
   const { error, isPending } = save;
+  const stayed = useStayed(isPending);
   // Counted, so the form is drawn again each time before focus moves: with the fields a refusal
   // is of, though the page notes them as it comes, or without what's forgotten.
   const [checks, setChecks] = useState(0);
   useEffect(() => {
-    if (isPending) from.current = document.activeElement;
-  }, [isPending]);
-  useEffect(() => {
-    if (!error) return;
-    const was = from.current;
-    from.current = null;
-    // A button that can't be pressed meanwhile may lose focus; one in a question goes with it.
-    if (document.activeElement === was || unchosen() || !was?.isConnected) setChecks((n) => n + 1);
+    if (error && stayed()) setChecks((n) => n + 1);
   }, [error]);
   useEffect(() => {
     if (checks) focusFirst(form.current);

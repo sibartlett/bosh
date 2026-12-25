@@ -23,6 +23,7 @@ import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { DialogHead } from "./DialogHead";
+import { useStayed } from "./errorFocus";
 import { Icon, type IconName } from "./Icon";
 import { closeModal, isOwn, showModal } from "./modal";
 
@@ -130,7 +131,8 @@ export function Dialog(props: {
     };
   }, []);
   // Save refused, by the form's own check or by the server: focus goes to
-  // the first field in error.
+  // the first field in error, unless the person moved to another meanwhile.
+  const stayed = useStayed(saving);
   const was = useRef(saving);
   const toError = () => {
     if (!was.current) dialog.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
@@ -138,7 +140,7 @@ export function Dialog(props: {
   useEffect(() => {
     const refused = was.current && !saving && props.open;
     was.current = saving;
-    if (refused) toError();
+    if (refused && stayed()) toError();
   }, [saving, props.open]);
   const backOut = editing ? out.backOut : props.onClose;
   return (

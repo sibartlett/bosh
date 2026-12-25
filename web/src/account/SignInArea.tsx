@@ -27,6 +27,7 @@ import {
   Notice,
   Problem,
   Skeleton,
+  useErrorFocus,
 } from "../ui";
 import { AccountHead } from "./parts";
 import { TailscalePart } from "./TailscalePart";
@@ -226,7 +227,6 @@ function PasswordPart({ me }: { me: Me }) {
   const passwordOff = options.data?.password === false;
   const [code, setCode] = useState("");
   const client = useQueryClient();
-  const form = useRef<HTMLFormElement>(null);
   const codeField = useRef<HTMLInputElement>(null);
   const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const rulesId = useId();
@@ -267,9 +267,10 @@ function PasswordPart({ me }: { me: Me }) {
         setCode("");
         setProblems({ code: wrongCode });
       } else setProblems({ current: error.message });
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
   });
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form, toError] = useErrorFocus({ error: change.error, isPending: change.isPending });
   /** What's missing before it's sent: the second step only when it's a code. */
   const missing = (withCode: boolean) => {
     const now: Problems = {
@@ -284,7 +285,7 @@ function PasswordPart({ me }: { me: Me }) {
     };
     setProblems(now);
     if (!now.current && !now.new && !now.code) return false;
-    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    toError();
     return true;
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {

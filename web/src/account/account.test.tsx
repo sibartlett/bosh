@@ -2,8 +2,9 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { i18n, setLanguage, shipForTests } from "../i18n";
+import { describedAs, focused, goElsewhere, held, press, refused, type } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
-import { at, lineBefore, serve, settled, start, type Handler } from "../testing";
+import { at, framesAtOnce, lineBefore, serve, settled, start, type Route } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
 import { emailLanding } from "./emailLink";
@@ -75,7 +76,7 @@ const sessions = [
 ];
 
 /** Signed in as `who`, with the shell's routes and Account's, and `more`. */
-function signedIn(more: Record<string, Handler> = {}, who: unknown = mainMe) {
+function signedIn(more: Record<string, Route> = {}, who: unknown = mainMe) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -597,6 +598,38 @@ test("a wrong current password, or a common new one, is said beside its field", 
   expect(await screen.findByText("That password is too common.")).toBeTruthy();
   expect(screen.getByLabelText("New password").getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByText("Not a common password").closest("li")?.className).toContain("text-danger");
+});
+
+test("changing the password: a refused field takes focus with its reason, whenever a frame comes, unless the person moved on", async () => {
+  const it = held();
+  signedIn({ "POST /api/v1/account/password": it.route });
+  const { client } = start("/account/sign-in");
+  const current = await screen.findByLabelText("Current password");
+  const next = screen.getByLabelText("New password");
+  framesAtOnce();
+  await press("Change password");
+  expect(focused()).toBe(current);
+  expect(describedAs()).toMatch(/Enter your current password\./);
+  await type("Current password", "wrong");
+  await type("New password", "password1");
+  await press("Change password");
+  await it.answer(refused({ password: "That password is too common." }));
+  await settled(client);
+  expect(focused()).toBe(next);
+  expect(describedAs()).toMatch(/That password is too common\./);
+  const wrong = { status: 422, body: { code: "wrong_password", message: "That isn't your password." } };
+  await press("Change password");
+  await it.answer(wrong);
+  await settled(client);
+  expect(focused()).toBe(current);
+  expect(describedAs()).toMatch(/That isn't your password\./);
+  await press("Change password");
+  await it.sent();
+  const elsewhere = goElsewhere();
+  await it.answer(wrong);
+  await settled(client);
+  expect(current.getAttribute("aria-invalid")).toBe("true");
+  expect(focused()).toBe(elsewhere);
 });
 
 test("sessions: where and when; one signed out, then everywhere else", async () => {
