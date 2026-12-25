@@ -1,5 +1,6 @@
 // "Stop recording Silo?", before what it recorded is deleted
-// (DESIGN.md#live-tv, "The live player"). It's about the recording, not the
+// (DESIGN.md#live-tv, "The live player"), in the player, a program's detail
+// and Recordings. It's about the recording, not the
 // program on now: it stays until it's answered, whatever is on, and says so
 // if the recording ends meanwhile.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,14 +8,14 @@ import { useTranslation } from "react-i18next";
 import { inTurn } from "../../askedAs";
 import { AskFirst } from "../../ui";
 import { useOutlives } from "../../ui/backOut";
-import { recordingsKey, rulesQuery, scheduleQuery, unrecord, type Recording } from "./data";
+import { hasEnded, recordingsKey, rulesQuery, scheduleQuery, unrecord, type Recording, type Rule } from "./data";
 
 export function StopQuestion(props: {
   recording: Recording;
   /** Stopped, or left to record. */
   onClose: () => void;
-  /** Stopped: what to say. */
-  onStopped: (words: string) => void;
+  /** Stopped: what to say, and its rule as it was, where it had one. */
+  onStopped: (words: string, rule: Rule | undefined) => void;
 }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -23,24 +24,28 @@ export function StopQuestion(props: {
   const rules = useQuery(rulesQuery);
   const recordingNow = (r: Recording) => r.id === recording.id && r.state === "recording";
   const stop = useMutation({
-    // The schedule is read again first: a recording that's ended by now is in the library, and this would delete it there.
+    // Its rule, or null for one that has ended. The schedule is read again first, so the rule of one that ended
+    // unheard stays too. The server refuses to stop one that ends after that.
     mutationFn: () =>
       inTurn([
         () => client.fetchQuery({ ...scheduleQuery, staleTime: 0 }),
         async ({ items }) => {
-          if (!items.some(recordingNow)) return false;
-          await unrecord(
-            recording,
-            rules.data?.items.find((r) => r.id === recording.rule),
-          );
-          return true;
+          if (!items.some(recordingNow)) return null;
+          const known = rules.data?.items.find((r) => r.id === recording.rule);
+          try {
+            return { rule: await unrecord(recording, known) };
+          } catch (error) {
+            if (hasEnded(error)) return null;
+            throw error;
+          }
         },
       ]),
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
   // Over a player, it stays as another channel, or another device's film, takes that one's place.
   useOutlives(true);
-  const ended = !stop.isPending && !stop.data && !!schedule.data && !schedule.data.items.some(recordingNow);
+  const gone = !!schedule.data && !schedule.data.items.some(recordingNow);
+  const ended = !stop.isPending && !stop.data && (stop.data === null || gone);
   return (
     <AskFirst
       title={t("rec.stopTitle", { title: recording.title })}
@@ -53,7 +58,7 @@ export function StopQuestion(props: {
           onSuccess: (stopped) => {
             if (!stopped) return;
             props.onClose();
-            props.onStopped(t("rec.stopped", { title: recording.title }));
+            props.onStopped(t("rec.stopped", { title: recording.title }), stopped.rule);
           },
         })
       }
