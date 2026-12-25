@@ -110,7 +110,7 @@
       title: item.parsed.title,
       year: item.parsed.year,
       path: item.path,
-      alike: item.alike,
+      files: item.files,
       kind: "match",
     });
   const fileName = (path) => path.split("/").pop();
@@ -130,7 +130,7 @@
           seasons: [
             {
               number: 1,
-              episodes: Array.from({ length: (raw.alike || 0) + 1 }, (_, i) => [
+              episodes: Array.from({ length: raw.files || 1 }, (_, i) => [
                 i + 1,
                 `Episode ${i + 1}`,
                 null,

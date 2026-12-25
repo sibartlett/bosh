@@ -34,7 +34,7 @@ pub struct Closed {
     pub year: Option<i64>,
     pub library: Uuid,
     pub library_name: String,
-    /// The copy's first file (for a show, its first copy's): the
+    /// The copy's first file (for a show, its episodes' first copy's): the
     /// location's root and the file's path in it; `None` for one without
     /// files now.
     pub root: Option<String>,
@@ -129,7 +129,9 @@ impl Catalog {
             let file = sqlx::query!(
                 r#"SELECT l.root, f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id
                    JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                   WHERE (c.id = ?1 OR (?1 IS NULL AND c.work_id = ?2)) AND l.library_id = ?3
+                   WHERE c.id IN (SELECT ?1 UNION ALL
+                                  SELECT s.id FROM works e JOIN visible_copies s ON s.work_id = e.id
+                                  WHERE ?1 IS NULL AND e.root_id = ?2) AND l.library_id = ?3
                    ORDER BY c.added, c.id, p.position LIMIT 1"#,
                 row.copy,
                 row.work,

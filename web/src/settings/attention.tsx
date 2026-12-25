@@ -6,7 +6,7 @@ export { problemsQuery };
 // its path and its best candidates, and the files it couldn't read, with
 // the reason. Under the works waiting, the close calls: works matched
 // without a clear lead, quiet, for a look.
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
@@ -15,7 +15,6 @@ import { useFocusNearby } from "../focusNearby";
 import { count, when } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
-import { librariesQuery } from "../shell";
 import { needsMatchKey } from "../waiting";
 import {
   Badge,
@@ -25,7 +24,6 @@ import {
   EmptyState,
   Field,
   Icon,
-  kindIcon,
   LoadMore,
   Notice,
   pagesItems,
@@ -161,6 +159,9 @@ function folderName(path: string): string {
   return parts.slice(-2).join(by) || by;
 }
 
+/** The icon of a movie or a show. */
+const kindOf = (of: { kind: string }) => (of.kind === "show" ? "tv" : "movie");
+
 /** The candidate list (DESIGN.md#the-candidate-list), best first. */
 export function CandidateList(props: {
   candidates: Candidate[];
@@ -188,7 +189,7 @@ export function CandidateList(props: {
               {candidate.poster ? (
                 <img src={candidate.poster} alt="" loading="lazy" className="size-full object-cover" />
               ) : (
-                <Icon name={candidate.kind === "show" ? "tv" : "movie"} className="size-6" />
+                <Icon name={kindOf(candidate)} className="size-6" />
               )}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -196,12 +197,7 @@ export function CandidateList(props: {
                 <bdi>{candidate.title}</bdi>
                 {candidate.year != null && <span className="ml-2 font-normal text-muted">{candidate.year}</span>}
               </h3>
-              <p className="text-sm text-muted">
-                {t("attention.candidateLine", {
-                  provider: candidate.provider === "tmdb" ? t("attention.tmdb") : candidate.provider,
-                  id: candidate.id,
-                })}
-              </p>
+              <p className="text-sm text-muted">{candidateLine(candidate)}</p>
               <p className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                 <span aria-hidden="true" className="block h-1.5 w-24 overflow-hidden rounded-full bg-well">
                   <span
@@ -250,6 +246,17 @@ export function CandidateList(props: {
         );
       })}
     </ol>
+  );
+}
+
+/** What a candidate is, and its id: "Movie · TMDB 949". */
+function candidateLine(candidate: Candidate): string {
+  return translate(
+    candidate.kind === "show" ? "settings:attention.candidateLineShow" : "settings:attention.candidateLine",
+    {
+      provider: candidate.provider === "tmdb" ? translate("settings:attention.tmdb") : candidate.provider,
+      id: candidate.id,
+    },
   );
 }
 
@@ -471,19 +478,14 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
         {item.chosen.poster ? (
           <img src={item.chosen.poster} alt="" loading="lazy" className="size-full object-cover" />
         ) : (
-          <Icon name="movie" className="size-5" />
+          <Icon name={kindOf(item.chosen)} className="size-5" />
         )}
       </span>
       <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
         <h3 className="text-md font-semibold">
           <bdi>{item.title}</bdi>
           {item.year != null && <span className="ml-2 font-normal text-muted">{item.year}</span>}
-          <span className="ml-2 text-sm font-normal text-muted">
-            {t("attention.candidateLine", {
-              provider: item.chosen.provider === "tmdb" ? t("attention.tmdb") : item.chosen.provider,
-              id: item.chosen.id,
-            })}
-          </span>
+          <span className="ml-2 text-sm font-normal text-muted">{candidateLine(item.chosen)}</span>
         </h3>
         <p className="text-sm text-pretty text-ink">{settledText(item)}</p>
         {item.path && (
@@ -623,9 +625,6 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
         : t("attention.found", { count: answer.items.length, shown: count(answer.items.length) }),
     );
   };
-
-  // A show's waiting work gets the TV's icon: its library's kind says which it is.
-  const libraryKind = useQuery(librariesQuery).data?.items.find((l) => l.id === item.library.id)?.kind;
   const parsed: [string, string][] = [
     [t("attention.parsed.title"), item.parsed.title],
     ...(item.parsed.year != null ? [[t("attention.parsed.year"), String(item.parsed.year)] as [string, string]] : []),
@@ -635,13 +634,16 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
       ? [[t("attention.parsed.tmdb"), String(item.parsed.tmdb_id)] as [string, string]]
       : []),
     ...(item.parsed.imdb_id ? [[t("attention.parsed.imdb"), item.parsed.imdb_id] as [string, string]] : []),
+    ...(item.parsed.tvdb_id != null
+      ? [[t("attention.parsed.tvdb"), String(item.parsed.tvdb_id)] as [string, string]]
+      : []),
   ];
 
   return (
     <li aria-labelledby={heading} className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-col gap-1.5">
         <h2 id={heading} className="flex flex-wrap items-center gap-2 font-display text-subheading">
-          <Icon name={kindIcon(libraryKind ?? "movies")} className="size-5 text-muted" />
+          <Icon name={kindOf(item)} className="size-5 text-muted" />
           <bdi>{item.title}</bdi>
           {item.year != null && <span className="font-sans text-md text-muted">{item.year}</span>}
         </h2>
@@ -702,7 +704,9 @@ function OtherWays(props: {
   const { t } = useTranslation("settings");
   const { item } = props;
   const id = useId();
-  const library = item.library.id;
+  // A show's candidates are shows, and TVDB knows them by id too.
+  const show = item.kind === "show";
+  const where = { library: item.library.id, ...(show ? { kind: "show" } : {}) };
   const [title, setTitle] = useState(item.parsed.title);
   const [year, setYear] = useState(item.parsed.year != null ? String(item.parsed.year) : "");
   const [provider, setProvider] = useState("tmdb");
@@ -712,12 +716,12 @@ function OtherWays(props: {
   // The same search and look-up as a work page's Fix the match.
   const search = useMutation({
     mutationFn: (query: { title: string; year?: number }) =>
-      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, library } } })),
+      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, ...where } } })),
     onSuccess: props.onFound,
   });
   const lookUp = useMutation({
     mutationFn: (query: { provider: string; id: string }) =>
-      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, library } } })),
+      call(api.GET("/api/v1/metadata/candidates", { params: { query: { ...query, ...where } } })),
     onSuccess: props.onFound,
   });
   const searchAgain = (event: FormEvent) => {
@@ -788,6 +792,7 @@ function OtherWays(props: {
               choices={[
                 { value: "tmdb", label: t("attention.tmdb") },
                 { value: "imdb", label: t("attention.imdb") },
+                ...(show ? [{ value: "tvdb", label: t("attention.tvdb") }] : []),
               ]}
               onChange={setProvider}
             />
@@ -797,7 +802,7 @@ function OtherWays(props: {
               value={entered}
               autoComplete="off"
               spellCheck={false}
-              hint={t("attention.other.idHint")}
+              hint={t(show ? "attention.other.idHintShow" : "attention.other.idHint")}
               error={fieldError(lookUp.error, "id")}
               onChange={(event) => setEntered(event.target.value)}
             />

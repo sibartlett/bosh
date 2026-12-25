@@ -78,7 +78,7 @@ administrators scanning or forgetting one of its folders
 (`/locations/{location}/scan`, `/forget`, `/forget-missing`), forgetting a
 title's files that can't play (`/api/v1/works/{id}/unplayable`, `/forget`;
 a copy and a file say why they can't play, `unavailable`: `missing` or
-`offline`), the works waiting for a match
+`offline`), the movies and shows waiting for a match
 and owning one (`/api/v1/libraries/needs-match`, `/{work}/own`; searching,
 looking up and choosing are the shared routes above; each says when it
 waits for a metadata provider, `waiting_for`), the close calls, each a

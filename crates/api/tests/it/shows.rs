@@ -27,6 +27,7 @@ use crate::Served;
 
 mod facts;
 mod following;
+mod waiting;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };

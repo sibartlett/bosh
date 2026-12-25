@@ -5080,6 +5080,11 @@ title and year, kind, id and runtime, a score bar, and the reasons it
 scored as it did (ticks and dashes), with **Choose**; then search again,
 enter an id, or Mark as your own.
 
+In Needs a match a movie's row has its file's path and a show's its
+folder's, once for all its episodes, with the show's icon and how many
+files it has. "Also match" is a movie's alone: a show's choice is the
+whole show's.
+
 ### Live TV
 
 `index.html#live` (the guide), `#live/day-2`, `#live/channels`,

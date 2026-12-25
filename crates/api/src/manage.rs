@@ -156,7 +156,7 @@ impl CandidateInfo {
     }
 
     /// One kept for a work waiting in Needs a match, or for a close call.
-    pub(crate) fn kept(provider: &str, c: MatchCandidate) -> Self {
+    pub(crate) fn kept(provider: &str, show: bool, c: MatchCandidate) -> Self {
         let years_off = c.reasons.iter().find_map(|r| match r.kind.as_str() {
             "year_same" => Some(0),
             "year_one_off" | "year_off" => r.years_off.and_then(|y| u32::try_from(y).ok()),
@@ -177,7 +177,7 @@ impl CandidateInfo {
                 })
                 .collect(),
             id: c.id,
-            kind: "movie".into(),
+            kind: if show { "show" } else { "movie" }.into(),
             title: c.title,
             original_title: None,
             year: c.year.and_then(|y| i32::try_from(y).ok()),

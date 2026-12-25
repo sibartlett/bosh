@@ -293,6 +293,7 @@
     "now": "Now matched to <work/>, TMDB <id/>. Another match replaces its details and artwork; your own edits stay.",
     "titleYear": "{{title}} ({{year}})",
     "none": "Bosh couldn't tell which film this is. The one you choose gives it its details and artwork.",
+    "noneShow": "Bosh couldn't tell which show this is. The one you choose gives it its details and artwork.",
     "cancel": "Cancel",
     "titleMatches": "The title matches",
     "titleDiffers": "The title differs",
@@ -305,6 +306,7 @@
     "noCandidates": "No candidates. Search with another title or year, or enter an id.",
     "candidates": "Candidates, best first",
     "meta": "Movie · {{provider}} {{id}}",
+    "metaShow": "Show · {{provider}} {{id}}",
     "score": "Score {{score, number}}",
     "outOf100": "out of 100",
     "best": "Best match",
@@ -323,6 +325,7 @@
     "provider": "Provider",
     "id": "Id",
     "idHint": "From the film's address on the provider's site, like 577922 on TMDB or tt6723592 on IMDb.",
+    "idHintShow": "From the show's address on the provider's site, like 1399 on TMDB, 121361 on TVDB or tt0944947 on IMDb.",
     "lookingUp": "Looking up…",
     "lookUp": "Look up"
   },

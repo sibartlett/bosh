@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.location_id AS \"location!: Uuid\", l.root, f.path\n           FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE c.work_id = ?1 AND l.library_id = ?2\n           ORDER BY c.added, c.id, p.position",
+  "query": "SELECT f.location_id AS \"location!: Uuid\", l.root, f.path\n           FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE w.root_id = ?1 AND l.library_id = ?2\n           ORDER BY c.added, c.id, p.position LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "38d72de7f0b02911e1e6ed7740784047a9337003f48e84270618010db2394b30"
+  "hash": "6ec999c50a6ff2d6656500094b691ce6f6e86a89b16dd6b748edf0ff1cd10dc9"
 }

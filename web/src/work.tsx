@@ -1598,7 +1598,7 @@ export function WorkManageDialog({
           ) : local ? (
             t("fix.local")
           ) : (
-            t("fix.none")
+            t(work.kind === "show" ? "fix.noneShow" : "fix.none")
           )
         }
         actions={<Button onClick={onClose}>{t("fix.cancel")}</Button>}
@@ -1743,7 +1743,7 @@ function FixBody({
                       {c.year != null && <span>{c.year}</span>}
                     </h3>
                     <p className="cand-meta">
-                      {t("fix.meta", { provider: providerName(c.provider), id: c.id })}
+                      {t(show ? "fix.metaShow" : "fix.meta", { provider: providerName(c.provider), id: c.id })}
                       {c.original_title && c.original_title !== c.title && ` · ${c.original_title}`}
                     </p>
                     <p className="cand-score">
@@ -1832,7 +1832,7 @@ function FixBody({
                 autoComplete="off"
                 spellCheck={false}
                 className="grow"
-                hint={t("fix.idHint")}
+                hint={t(show ? "fix.idHintShow" : "fix.idHint")}
                 error={asked === "id" ? idError : undefined}
               />
               <Button type="submit" busy={match.isPending && asked === "id" ? t("fix.lookingUp") : false}>

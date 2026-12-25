@@ -57,31 +57,74 @@ pub(crate) struct ParsedName {
     tmdb_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     imdb_id: Option<String>,
+    /// TheTVDB's, a show's alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tvdb_id: Option<i64>,
 }
 
-/// A work waiting for a match.
+/// Where a work is kept, by its first file at `path` under `root`, and what
+/// that says of it: a movie's file and its name; a show's folder, and its
+/// name there or, without one, in its episode's.
+fn named(state: &AppState, show: bool, root: &str, path: &str) -> (String, ParsedName) {
+    let max_year = context::time::max_year(state.context.clock().now());
+    if show {
+        let name = scan::episodes::parse_episode(path, max_year);
+        let parsed = ParsedName {
+            year: name.year,
+            edition: None,
+            part: None,
+            tmdb_id: name.tmdb_id,
+            imdb_id: name.imdb_id,
+            tvdb_id: name.tvdb_id,
+            title: name.show,
+        };
+        return (show_path(root, &name.show_folder), parsed);
+    }
+    let name = scan::names::parse_movie(path, max_year);
+    let parsed = ParsedName {
+        title: name.title,
+        year: name.year,
+        edition: name.edition,
+        part: name.part,
+        tmdb_id: name.tmdb_id,
+        imdb_id: name.imdb_id,
+        tvdb_id: None,
+    };
+    (whole_path(root, path), parsed)
+}
+
+/// The whole path of a show kept in `folder` of a location's `root`:
+/// without a folder of its own, the location is the show.
+pub fn show_path(root: &str, folder: &str) -> String {
+    if folder.is_empty() { root.to_owned() } else { whole_path(root, folder) }
+}
+
+/// A work waiting for a match: a movie, or a show, whole.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WaitingInfo {
     /// The work's id: it's in its library meanwhile, titled as its files'
     /// names say, and plays like any other.
     id: Uuid,
+    /// `movie` or `show`. More may come.
+    kind: String,
     library: LibraryName,
     /// As its files' names say.
     title: String,
     year: Option<i64>,
-    /// Its first file, by its whole path.
+    /// Its first file, by its whole path; a show's folder.
     path: String,
-    /// What that file's name says.
+    /// What that file's name, or that folder's, says.
     parsed: ParsedName,
-    /// How many files its copies have.
+    /// How many files its copies in that library have; a show's, its
+    /// episodes'.
     files: i64,
     /// When the provider was last asked.
     tried: String,
     /// The best candidates, best first; none when the provider found
     /// nothing like it.
     candidates: Vec<CandidateInfo>,
-    /// How many other works waiting are in the same folder, named alike: a
-    /// choice can be theirs too.
+    /// How many other movies waiting are in the same folder, named alike: a
+    /// choice can be theirs too. None for a show.
     alike: usize,
     /// What it waits for besides the owner's choice: `provider` while no
     /// metadata provider is set up (Settings → Connections), so nothing
@@ -146,25 +189,20 @@ pub fn path_in(root: &str, path: &str) -> String {
 }
 
 fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -> WaitingInfo {
-    let name = scan::names::parse_movie(&waiting.path, context::time::max_year(state.context.clock().now()));
+    let show = waiting.work.kind == "show";
+    let (path, parsed) = named(state, show, &waiting.root, &waiting.path);
     let provider = waiting.provider.clone();
     WaitingInfo {
         id: waiting.work.id,
+        kind: waiting.work.kind,
         library: LibraryName { id: waiting.library, name: waiting.library_name },
         title: waiting.work.title,
         year: waiting.work.year,
-        path: whole_path(&waiting.root, &waiting.path),
-        parsed: ParsedName {
-            title: name.title,
-            year: name.year,
-            edition: name.edition,
-            part: name.part,
-            tmdb_id: name.tmdb_id,
-            imdb_id: name.imdb_id,
-        },
+        path,
+        parsed,
         files: waiting.files,
         tried: rfc3339(waiting.tried),
-        candidates: waiting.candidates.into_iter().map(|c| CandidateInfo::kept(&provider, c)).collect(),
+        candidates: waiting.candidates.into_iter().map(|c| CandidateInfo::kept(&provider, show, c)).collect(),
         alike: waiting.alike.len(),
         waiting_for,
     }
@@ -227,11 +265,11 @@ pub(crate) struct CloseCallInfo {
     /// Its title and year, as matched.
     title: String,
     year: Option<i64>,
-    /// The copy's first file (a show's first), by its whole path, when it
-    /// has one.
+    /// The copy's first file, by its whole path, or a show's folder, when it
+    /// has a file.
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
-    /// What that file's name says.
+    /// What that file's name, or that folder's, says.
     #[serde(skip_serializing_if = "Option::is_none")]
     parsed: Option<ParsedName>,
     /// When it was matched.
@@ -262,29 +300,22 @@ pub(crate) struct CloseCallList {
 
 fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
     let provider = closed.provider.clone();
-    let parsed = closed.path.as_deref().map(|path| {
-        let name = scan::names::parse_movie(path, context::time::max_year(state.context.clock().now()));
-        ParsedName {
-            title: name.title,
-            year: name.year,
-            edition: name.edition,
-            part: name.part,
-            tmdb_id: name.tmdb_id,
-            imdb_id: name.imdb_id,
-        }
-    });
+    // A show is matched whole, a movie by its copy.
+    let show = closed.copy.is_none();
+    let (path, parsed) =
+        closed.root.as_deref().zip(closed.path.as_deref()).map(|(root, path)| named(state, show, root, path)).unzip();
     CloseCallInfo {
         call: closed.id,
         id: closed.work,
         library: LibraryName { id: closed.library, name: closed.library_name },
         title: closed.title,
         year: closed.year,
-        path: closed.root.as_deref().zip(closed.path.as_deref()).map(|(root, path)| whole_path(root, path)),
+        path,
         parsed,
         matched: rfc3339(closed.decided),
         settled: closed.call.settled,
-        chosen: CandidateInfo::kept(&provider, closed.call.chosen),
-        runners_up: closed.call.runners_up.into_iter().map(|c| CandidateInfo::kept(&provider, c)).collect(),
+        chosen: CandidateInfo::kept(&provider, show, closed.call.chosen),
+        runners_up: closed.call.runners_up.into_iter().map(|c| CandidateInfo::kept(&provider, show, c)).collect(),
     }
 }
 

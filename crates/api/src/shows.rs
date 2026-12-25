@@ -22,7 +22,7 @@ use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::formats::FormatsInfo;
 use crate::libraries::{ProviderId, ResumeInfo};
-use crate::needs_match::whole_path;
+use crate::needs_match::show_path;
 use crate::people::CreditInfo;
 use crate::works::{PageFactsInfo, WorkLibrary, internal};
 
@@ -324,8 +324,7 @@ async fn folder_of(state: &AppState, access: &Access, show: Uuid) -> Result<Opti
         return Ok(None);
     };
     let name = scan::episodes::parse_episode(&path, context::time::max_year(state.context.clock().now()));
-    // Without a folder of its own, the location is the show.
-    Ok(Some(if name.show_folder.is_empty() { root } else { whole_path(&root, &name.show_folder) }))
+    Ok(Some(show_path(&root, &name.show_folder)))
 }
 
 async fn show(

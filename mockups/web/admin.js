@@ -1100,10 +1100,10 @@
     const kind = n.library === "shows" ? "Show" : "Movie";
     return `<li class="match-item${done ? " is-done" : ""}" id="item-${n.id}">
       <div class="match-head">
-        <h2 class="match-name">${svg(kind === "Show" ? "tv" : "film")}${esc(n.parsed.title)}${n.parsed.year ? ` <span class="media-meta">${n.parsed.year}</span>` : ""}${n.parsed.season ? ` <span class="media-meta">S${n.parsed.season} E${n.parsed.episode}</span>` : ""}</h2>
+        <h2 class="match-name">${svg(kind === "Show" ? "tv" : "film")}${esc(n.parsed.title)}${n.parsed.year ? ` <span class="media-meta">${n.parsed.year}</span>` : ""}</h2>
         <p class="path"><span class="dir">${esc(folder)}</span>${esc(fileName)}</p>
         <p class="parsed" aria-label="Parsed from the path">${parsedBits}</p>
-        <p class="match-why">${esc(lib?.name || "")} · ${esc(waitingFor(sc))} Meanwhile it's in the library as “${esc(n.parsed.title)}”, marked as waiting, and plays like any other.</p>
+        <p class="match-why">${esc(lib?.name || "")} · ${(n.files || 1) === 1 ? "1 file" : `${n.files} files`} · ${esc(waitingFor(sc))} Meanwhile it's in the library as “${esc(n.parsed.title)}”, marked as waiting, and plays like any other.</p>
       </div>
       ${
         done
@@ -1121,7 +1121,7 @@
     const waiting = serverSample.needsMatch;
     return `${areaHead("libraries", { guide: "match", title: "Needs a match", back: ["#settings/libraries", "Libraries"] })}
       ${libTabs("match")}
-      <p class="area-line">Copies Bosh couldn't match with confidence, each with what it read from the path and its best candidates. A choice applies to other files in the folder named alike.</p>
+      <p class="area-line">Movies and shows Bosh couldn't match with confidence, each with what it read from the path and its best candidates. A choice for a movie can go to others in its folder named alike, and a show's goes to all its episodes.</p>
       ${waiting.length ? `<ol class="match-list">${waiting.map(matchItem).join("")}</ol>` : `<p class="empty-line">Nothing needs a match.</p>`}`;
   }
   function chooseMatch(ctx, candId, how) {
@@ -1133,7 +1133,7 @@
       text:
         how === "own"
           ? `<strong>${esc(n.parsed.title)}</strong> is now your own. It keeps the name from its path; fill in the rest on its page.`
-          : `Matched to <strong>${esc(c.title)} (${c.year})</strong>${alike ? `, with the ${n.alike} other episodes in its folder` : ""}. Bosh is fetching its details; it keeps playing meanwhile.`,
+          : `Matched to <strong>${esc(c.title)} (${c.year})</strong>${alike ? `, with the ${n.alike} other files named alike` : ""}. Bosh is fetching its details; it keeps playing meanwhile.`,
     };
     const li = document.getElementById("item-" + ctx);
     // Chosen from the work's own page: said there, under its title.
@@ -1743,7 +1743,9 @@
   const sameMeta = (a, b) => a.value === b.value && a.override === b.override;
   function metaSource(film, f, st, saved) {
     const [key, , , source] = f;
+    // A rating's names its country too: "TMDB, for the United States".
     const from = esc(source.split(",")[0]);
+    const country = source.slice(source.split(",")[0].length);
     if (st.override)
       return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}${esc(country)}. It replaced the value from ${from}: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${possessive(from)}</button>`;
     if (saved.override)

@@ -54,6 +54,7 @@ const idle = {
 
 const beast = {
   id: "w1",
+  kind: "movie",
   library: { id: "l1", name: "Movies" },
   title: "Beast",
   year: 2026,
@@ -391,13 +392,13 @@ test("one taken by its title alone says how far off its year is", async () => {
   };
   const said = (more: Record<string, unknown>) => settledText({ ...beast, ...more } as typeof wish);
   expect(said({ settled: "year" })).toBe(
-    "The year in the file name is 2026; this one is 2024. Of those with the same title, its year is nearest.",
+    "The year in the path is 2026; this one is 2024. Of those with the same title, its year is nearest.",
   );
   expect(said({ settled: "title" })).toBe(
-    "The year in the file name is 2026; this one is 2024. It's the only candidate with the same title.",
+    "The year in the path is 2026; this one is 2024. It's the only candidate with the same title.",
   );
   expect(said({ settled: "year", parsed: undefined })).toBe(
-    "Its year is 2 years off the file name's. Of those with the same title, its year is nearest.",
+    "Its year is 2 years off the path's. Of those with the same title, its year is nearest.",
   );
   expect(settledText({ ...wish, settled: "title" } as typeof wish)).toBe(
     "It's the only candidate with the same title.",
@@ -1355,27 +1356,60 @@ test("a folder on a share has the disk's icon", async () => {
   expect(row.querySelector("svg path")?.getAttribute("d")).toBe(drawn("disk"));
 });
 
-test("a show waiting for a match has the TV's icon, a film the movie's", async () => {
-  const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+const severance = {
+  id: "w2",
+  kind: "show",
+  library: { id: "l2", name: "TV Shows" },
+  title: "Severence",
+  path: "/media/TV/Severence {tvdb-371980}",
+  parsed: { title: "Severence", tvdb_id: 371980 },
+  files: 9,
+  alike: 0,
+  tried: "2026-11-24T09:31:00Z",
+  candidates: [{ provider: "tmdb", id: "95396", kind: "show", title: "Severance", year: 2022, score: 52, reasons: [] }],
+};
+
+test("a show waiting for a match is one row, by its folder, and a film's is the film's", async () => {
   signedIn({
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
-    "GET /api/v1/libraries/needs-match": () =>
-      waiting([
-        { ...beast, candidates: [] },
-        {
-          ...beast,
-          id: "w2",
-          title: "Severance",
-          library: { id: "l2", name: "TV Shows" },
-          path: "/media/TV/Severance/Season 1/Severance.S01E01.mkv",
-          candidates: [],
-        },
-      ]),
+    "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, candidates: [] }, severance]),
   });
+  const [tv, movie] = [drawn("tv"), drawn("movie")];
   start("/settings/libraries/match");
-  const show = await screen.findByRole("heading", { level: 2, name: /Severance/ });
-  await waitFor(() => expect(show.querySelector("path")?.getAttribute("d")).toBe(drawn("tv")));
-  expect(screen.getByRole("heading", { level: 2, name: /Beast/ }).querySelector("path")?.getAttribute("d")).toBe(
-    drawn("movie"),
-  );
+  const show = await screen.findByRole("listitem", { name: /Severence/ });
+  const icon = (name: RegExp) =>
+    screen.getByRole("heading", { level: 2, name }).querySelector("path")?.getAttribute("d");
+  expect(icon(/Severence/)).toBe(tv);
+  expect(icon(/Beast/)).toBe(movie);
+  expect(within(show).getByText("Severence {tvdb-371980}", { exact: false }).textContent).toBe(severance.path);
+  expect(within(show).getByLabelText("Parsed from the path").textContent).toBe("Title SeverenceTVDB id 371980");
+  expect(within(show).getByText(/TV Shows · 9 files · Looked up/)).toBeTruthy();
+  expect(within(show).getByText("Show · TMDB 95396")).toBeTruthy();
+  expect(within(show).queryByRole("checkbox")).toBeNull();
+});
+
+test("a show waiting is searched for and looked up among shows, by TVDB's id too", async () => {
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([beast, severance]),
+    "GET /api/v1/metadata/candidates": (_, url) => {
+      asked.push(url.search);
+      return { status: 200, body: { items: [] } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/libraries/match");
+  const show = await screen.findByRole("listitem", { name: /Severence/ });
+  await user.click(within(show).getByText(/Not these\?/));
+  await user.click(within(show).getByRole("button", { name: "Search" }));
+  await user.selectOptions(within(show).getByRole("combobox", { name: "Provider" }), "tvdb");
+  await user.type(within(show).getByRole("textbox", { name: "Id" }), "371980");
+  await user.click(within(show).getByRole("button", { name: "Look up" }));
+  await waitFor(() => expect(asked).toHaveLength(2));
+  expect(asked.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([
+    { title: "Severence", library: "l2", kind: "show" },
+    { provider: "tvdb", id: "371980", library: "l2", kind: "show" },
+  ]);
+  const film = screen.getByRole("listitem", { name: /Beast/ });
+  await user.click(within(film).getByText(/Not these\?/));
+  expect(within(film).queryByRole("option", { name: "TVDB" })).toBeNull();
 });

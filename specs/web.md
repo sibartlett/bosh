@@ -2543,7 +2543,8 @@ See [notifier settings](notifications.md#the-notifier-role).
   scan and files, and, offline, since when, with Check again and Forget
   for files gone for good, which asks first; a folder holding its missing
   files says how many, with Forget for those alone. Needs a match lists each
-  work waiting with its path, what was read from it, and the candidate
+  movie or show waiting with its path (a show's folder, one row for all its
+  episodes), what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
   where the work was. A work to be looked up again (its library changed
