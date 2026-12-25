@@ -1,5 +1,7 @@
 //! What a request asks of a list of items (jellyfin.md#browsing): the kinds
-//! of items, the filters on their names and watch state, and the page.
+//! of items, the filters on their names and watch state, and the page. Its
+//! sorts and the filters only the catalog's query answers are read in
+//! [`crate::browse`].
 
 use std::collections::HashMap;
 
