@@ -143,14 +143,7 @@
 }
 /* Back to the menu's list, in the chooser opened from it. */
 .dl-menu.more-menu .dl-back {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  min-height: 36px;
   margin: -4px 0 -4px -8px;
-  padding: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-ink-soft);
 }
 .dl-menu.more-menu .dl-back .icon {
   margin: 0;
@@ -158,12 +151,6 @@
 }
 [dir="rtl"] .dl-back .icon {
   transform: scaleX(-1);
-}
-@media (pointer: coarse) {
-  .dl-menu.more-menu .dl-back {
-    width: 44px;
-    height: 44px;
-  }
 }
 .dl-subject {
   margin: 0 4px 8px;
@@ -420,7 +407,7 @@
   gap: 4px;
   margin-right: -4px;
 }
-.dl-menu.more-menu .dl-where-end .dl-x {
+.dl-menu.more-menu :is(.dl-where-end .dl-x, .dl-back) {
   display: grid;
   place-items: center;
   width: 36px;
@@ -429,7 +416,7 @@
   border-radius: var(--radius-full);
   color: var(--color-ink-soft);
 }
-.dl-menu.more-menu .dl-where-end .dl-x:hover {
+.dl-menu.more-menu :is(.dl-where-end .dl-x, .dl-back):hover {
   color: var(--color-ink);
 }
 .dl-menu.more-menu .dl-where-end .dl-small-button {
@@ -475,7 +462,7 @@
   color: var(--color-muted);
 }
 @media (pointer: coarse) {
-  .dl-menu.more-menu .dl-where-end .dl-x {
+  .dl-menu.more-menu :is(.dl-where-end .dl-x, .dl-back) {
     width: 44px;
     height: 44px;
   }

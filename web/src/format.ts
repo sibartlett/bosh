@@ -257,13 +257,18 @@ export function when(time: string | null | undefined, now: Date = new Date()): s
     : date(then, { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** How long something has left, as it's rounded to be said: minutes up to 90, then hours. */
+function roughly(ms: number): { unit: "underAMinute" } | { unit: "minutes" | "hours"; count: number } {
+  if (ms < 60_000) return { unit: "underAMinute" };
+  const minutes = Math.round(ms / 60_000);
+  return minutes < 90 ? { unit: "minutes", count: minutes } : { unit: "hours", count: Math.round(minutes / 60) };
+}
+
 /** About how long a scan has left: "About 4 minutes left"; "Working out the time left…" until it's known. */
 export function scanLeft(seconds: number | null | undefined): string {
   if (seconds == null) return t("scanLeft.unknown");
-  if (seconds < 60) return t("scanLeft.underAMinute");
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 90) return t("scanLeft.minutes", { count: minutes });
-  return t("scanLeft.hours", { count: Math.round(minutes / 60) });
+  const left = roughly(seconds * 1000);
+  return left.unit === "underAMinute" ? t("scanLeft.underAMinute") : t(`scanLeft.${left.unit}`, { count: left.count });
 }
 
 /**
@@ -272,10 +277,8 @@ export function scanLeft(seconds: number | null | undefined): string {
  */
 export function aboutLeft(ms: number | null | undefined): string | null {
   if (ms == null) return null;
-  if (ms < 60_000) return t("duration.underAMinute");
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 90) return t("aboutLeft.minutes", { minutes });
-  return t("aboutLeft.hours", { hours: Math.round(minutes / 60) });
+  const left = roughly(ms);
+  return left.unit === "underAMinute" ? t("duration.underAMinute") : t(`aboutLeft.${left.unit}`, { n: left.count });
 }
 
 /** How long ago a time was, as people say it: "2 hours ago", "3 weeks ago", "yesterday". */

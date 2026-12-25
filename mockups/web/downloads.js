@@ -879,7 +879,7 @@
     const note = twin
       ? `<p class="dl-where-twin"><span id="${id}-t">${esc(twin[0].toUpperCase() + twin.slice(1))}</span>${rename}</p>`
       : "";
-    return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
+    return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${state === "failed" ? went(line) : line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
   };
   // What went wrong, in a failed one's line, behind the alert icon.
   const went = (line) => `${ic("alert", "dl-icon dl-went")}${line}`;
@@ -914,7 +914,7 @@
             : `${esc(elsewhereWords(d))} · ${d.quality}`;
     return whereRow(target(d), mine, {
       state: d.state,
-      line: d.state === "failed" ? went(line) : line,
+      line,
       bar,
       end: end.join(""),
       under: d.tried ? `<p class="dl-refused">${ic("alert")}<span>${d.refused}</span></p>` : "",
@@ -958,7 +958,7 @@
             : "";
           return whereRow(x.device, x.mine, {
             state: "failed",
-            line: went(`${x.ds.length} failed`),
+            line: `${x.ds.length} failed`,
             end: `${again}<button type="button" class="dl-x" data-dl-clear-season="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Clear Season ${s.season} for ${where}" title="Clear">${ic("close")}</button>`,
             under,
           });
@@ -983,6 +983,11 @@
     return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
   }
+  // The menu's list, for the control that opened it.
+  const listOf = (key) =>
+    key.split("/").length === 2
+      ? seasonStatus(key)
+      : status(key, trigger.getAttribute("aria-label").replace(/^(.*?): /, ""));
   function openMenu(btn, mode) {
     const key = btn.dataset.dlOpen;
     trigger = btn;
@@ -991,11 +996,10 @@
     const parts = key.split("/");
     const isSeason = parts.length === 2;
     const any = isSeason ? shares(key).length : entries(key).length;
-    const label = btn.getAttribute("aria-label").replace(/^(.*?): /, "");
     choice = null;
     refusal = "";
     skipping = [];
-    m.innerHTML = mode === "choose" || !any ? chooser(key) : isSeason ? seasonStatus(key) : status(key, label);
+    m.innerHTML = mode === "choose" || !any ? chooser(key) : listOf(key);
     m.dataset.key = key;
     m.showPopover();
     place();
@@ -1014,10 +1018,7 @@
     const key = m.dataset.key;
     skipping = [];
     refusal = "";
-    m.innerHTML =
-      key.split("/").length === 2
-        ? seasonStatus(key)
-        : status(key, trigger.getAttribute("aria-label").replace(/^(.*?): /, ""));
+    m.innerHTML = listOf(key);
     place();
     m.querySelector("[data-dl-another]")?.focus();
   }
@@ -1094,7 +1095,7 @@
         const m = again.closest("#dl-menu");
         if (!m) return;
         d.tried = true;
-        m.innerHTML = status(d.key, trigger.getAttribute("aria-label").replace(/^(.*?): /, ""));
+        m.innerHTML = listOf(d.key);
         place();
         m.querySelector(`[data-dl-again="${d.id}"]`).focus();
         return;

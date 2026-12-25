@@ -443,8 +443,8 @@ describe("a film's Download menu", () => {
   });
 
   test("while it converts, its row says about how long is left, once the server knows: not the control, nor a live region", async () => {
-    const converting = (id: string, on: string, left?: number | null) =>
-      download(id, on, "converting", { progress: 0.42, ...(left === undefined ? {} : { left_ms: left }) });
+    const converting = (id: string, on: string, left: number | null) =>
+      download(id, on, "converting", { progress: 0.42, left_ms: left });
     signedIn([
       converting("x1", IPAD, 12 * 60_000),
       converting("x2", IPHONE, 20_000),
