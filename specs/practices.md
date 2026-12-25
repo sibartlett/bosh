@@ -103,7 +103,8 @@ mirrors Pley's layout, and the mockups are exempt.
   is built in that version's own image: `bun scripts/pin-images.mjs` moves
   it after a change, and a test fails until it does.
 - **Lints**: `cargo clippy --workspace --all-targets` with warnings as
-  errors in CI; `cargo fmt` at a width of 120.
+  errors in CI, then `cargo clippy -p bosh`, which finds code that only
+  tests still use; `cargo fmt` at a width of 120.
 - **No `unsafe`**: `unsafe_code = "forbid"` for the workspace, allowed
   only in a crate that names why (a platform call with no safe wrapper),
   each block with a comment saying why it's sound.
@@ -299,7 +300,8 @@ Checked by hand, in two tiers:
   phone when the change is to the public website and nothing the client shows). Reviewers check the
   content and coverage. They also run on `main`, where two pull requests that passed alone can break a
   link between them. The job checks [file sizes](#the-repository) too. The rules check migration numbers
-  against the base, commit and pull request attribution lines, and emoji in client and website sources.
+  against the base, commit and pull request attribution lines, and emoji in client and website sources, and refuse a
+  [test Cargo wouldn't build](#testing).
   They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
   paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
   containing only `@AGENTS.md`, including at the root.

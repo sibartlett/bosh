@@ -77,6 +77,9 @@ jobs:
           cache-generation: v1-lint
       - run: cargo fmt --all --check
       - run: mbx clippy --workspace --all-targets --locked -- -D warnings
+      # The server alone, without the crates' `test-util` features, which
+      # hide code that only tests still use.
+      - run: mbx clippy -p bosh --locked -- -D warnings
       # The action's default arguments (--all-features) would override
       # deny.toml's graph, so CI checks what a local `cargo deny check` does.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1

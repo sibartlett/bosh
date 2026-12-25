@@ -56,7 +56,7 @@ test("migration order and uniqueness compare numbers, including leading zeros", 
 test("a test is refused in a library whose tests aren't built", () => {
   const files = {
     "crates/a/Cargo.toml": '[package]\nname = "a"\n\n[lib]\n# Why.\ntest = false\n\n[dependencies]\n',
-    "crates/a/src/lib.rs": "#[cfg(feature = \"test-util\")]\npub mod testing;\n",
+    "crates/a/src/lib.rs": '#[cfg(feature = "test-util")]\npub mod testing;\n',
     "crates/a/src/deep/unit.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n}\n",
     "crates/a/src/slow.rs": "    #[tokio::test(start_paused = true)]\n",
     "crates/a/tests/it/main.rs": "#[test]\nfn a() {}\n",

@@ -1,5 +1,5 @@
 //! Which of a page's choices of appearance came last
-//! (api.md#state-and-preferences), for [`crate::settings`].
+//! (accounts.md#appearance), for [`crate::household`].
 
 use std::collections::{BTreeMap, HashMap};
 

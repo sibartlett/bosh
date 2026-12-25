@@ -53,6 +53,8 @@ export function runChecks(selected, run) {
     const offline = { SQLX_OFFLINE: "true" };
     check("cargo fmt --all --check");
     check("cargo clippy --workspace --all-targets --all-features -- -D warnings", ".", offline);
+    // Without the crates' `test-util` features, which hide code that only tests still use.
+    check("cargo clippy -p bosh -- -D warnings", ".", offline);
     // Only migrate our own throwaway database, even with DATABASE_URL set.
     const temp = mkdtempSync(join(tmpdir(), "bosh-check-"));
     try {

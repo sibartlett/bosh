@@ -72,7 +72,7 @@ test = false
 
 [dev-dependencies]
 # Itself, with the tests' way in to what it keeps private (src/testing.rs).
-api = { path = ".", features = ["test-util"] }
+api = { path = ".", default-features = false, features = ["test-util"] }
 # A browser's side of web push, for the fake push service: its keys, and
 # reading what was sent to it.
 base64 = "0.22.1"
