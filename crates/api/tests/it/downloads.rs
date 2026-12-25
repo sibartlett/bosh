@@ -731,12 +731,16 @@ async fn add_german_pictures(s: &Server) {
     .await;
 }
 
-/// Asks as Sam, on his phone for it, for the film with `more`: the
-/// download's id, once it failed.
-async fn asked_and_failed(s: &Server, more: Value) -> String {
+/// Asks as Sam, on his phone for it, for the film with `more`.
+async fn ask_with(s: &Server, more: Value) -> Response {
     let mut body = json!({ "works": [s.work], "size": "720p", "device": SAMS_PHONE, "from": SAMS_PHONE });
     body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await
+}
+
+/// [`ask_with`]: the download's id, once it failed.
+async fn asked_and_failed(s: &Server, more: Value) -> String {
+    let answer = ask_with(s, more).await;
     assert_eq!(answer.status(), StatusCode::CREATED);
     let id = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
     s.until(&id, "ready").await;
@@ -950,6 +954,31 @@ async fn a_failed_download_its_device_has_still_to_remove_goes_as_its_asked_for_
     assert_ne!(told[0]["download"]["id"], first.as_str());
     // Not to be asked for a second time.
     assert_eq!(again(&s, "sam", &first, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_with_the_audio_asked_for_is_taken_over_the_usual_one_without_it() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // The usual copy, for its being newer, is in English alone.
+    add_a_newer_copy(&s).await;
+    let copy_of = async |answer: Response| {
+        assert_eq!(answer.status(), StatusCode::CREATED);
+        json(answer).await["downloads"][0]["copy"].clone()
+    };
+    assert_eq!(copy_of(ask_with(&s, json!({ "audio": "fr" })).await).await, json!(s.copy));
+    // Only audio that's asked for: the profile's own language makes no copy win.
+    s.execute("UPDATE profiles SET audio_language = 'fr'").await;
+    assert_eq!(copy_of(ask_with(&s, json!({})).await).await, json!(Uuid::from_u128(0xd3)));
+    s.execute("UPDATE profiles SET audio_language = NULL; DELETE FROM downloads").await;
+
+    // The subtitles said beforehand are those over it.
+    let english = json!({ "subtitles": { "language": "eng", "forced": false, "burned": false } });
+    assert_eq!(usual(&s, "sam", &s.work.to_string(), "size=720p&audio=fr").await, (StatusCode::OK, english));
+
+    // Asked for again, it's the same.
+    let first = asked_and_failed(&s, json!({ "audio": "fr" })).await;
+    assert_eq!(copy_of(again(&s, "sam", &first, SAMS_PHONE).await).await, json!(s.copy));
 }
 
 /// What `who` is told of the usual subtitles of downloads of `works`, `asked` for so.

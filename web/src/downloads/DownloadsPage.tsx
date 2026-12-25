@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
-import { api, call, usesServerTransport, workQuery } from "../api";
+import { api, call, Failure, usesServerTransport, workQuery } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
 import { PlayMark } from "../browse";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
@@ -41,6 +41,7 @@ import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
   cancelDownload,
+  downloadsQuery,
   forHere,
   hasTwin,
   keepers,
@@ -789,14 +790,22 @@ function KeptComingRow({ kept }: { kept: Kept }) {
   );
 }
 
-/** Try again, for a failed row: under way meanwhile, so a second press doesn't ask for one that's gone. */
+/**
+ * Try again, for a failed row: under way meanwhile, so a second press
+ * doesn't ask for one that's gone. Refused, why shows in its line until
+ * it's pressed again, or the row changes or is cleared.
+ */
 function useRetry(download: Download, title: string) {
   const { t } = useTranslation("downloads");
   const client = useQueryClient();
   const [retrying, setRetrying] = useState(false);
+  const [refused, setRefused] = useState<{ why: string; of: string } | null>(null);
+  // What the row says it is: a refusal of it as it was isn't one of it now.
+  const now = `${download.state} ${download.error ?? ""}`;
   const retry = async () => {
     if (retrying) return;
     setRetrying(true);
+    setRefused(null);
     // Refused, too: it may be gone, asked for again or cleared elsewhere.
     const listed = () => client.invalidateQueries({ queryKey: ["downloads"] });
     try {
@@ -804,13 +813,21 @@ function useRetry(download: Download, title: string) {
       await listed();
       announce(t("said.again", { title }));
     } catch (error) {
-      announce((error as Error).message);
-      void listed();
+      const why = (error as Error).message;
+      announce(why);
+      const refresh = listed();
+      if (error instanceof Failure && error.status === 404) {
+        // Gone, its row goes with the list, and it's only said; still listed, its title or its device is what's gone.
+        await refresh;
+        const list = client.getQueryData<{ downloads: Download[] }>(downloadsQuery.queryKey);
+        if (!list?.downloads.some((d) => d.id === download.id)) return;
+      }
+      setRefused({ why, of: now });
     } finally {
       setRetrying(false);
     }
   };
-  return { retrying, retry };
+  return { retrying, retry, refused: refused?.of === now ? refused.why : null, forget: () => setRefused(null) };
 }
 
 /** Failed for this device: why; Try again (the profile's own), and × to clear it. */
@@ -825,7 +842,7 @@ function FailedRow(props: {
   const info = useInfo(s.kept, s.download);
   const w = wordsOf(s, undefined, null);
   const name = named(info, s.owner);
-  const { retrying, retry } = useRetry(s.download, name);
+  const { retrying, retry, refused } = useRetry(s.download, name);
   return (
     <Row
       info={info}
@@ -833,7 +850,7 @@ function FailedRow(props: {
       withShow
       me={props.me}
       owner={s.owner}
-      line={<span className="dl-row-state is-failed">{w.line}</span>}
+      line={<span className="dl-row-state is-failed">{refused ?? w.line}</span>}
       end={
         <>
           {props.askable && (
@@ -1391,7 +1408,7 @@ function ElsewhereRow(props: {
   const info = useInfo(null, s.download);
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
-  const { retrying, retry } = useRetry(s.download, name);
+  const { retrying, retry, refused, forget } = useRetry(s.download, name);
   if (props.gone)
     return (
       <Row
@@ -1422,6 +1439,7 @@ function ElsewhereRow(props: {
       />
     );
   const said = () => {
+    forget();
     props.onGone(true);
     announce(
       s.shown === "failed"
@@ -1440,7 +1458,7 @@ function ElsewhereRow(props: {
       pctLabel={elsewhereWords(s)}
       me={props.me}
       owner={s.owner}
-      line={<span className={`dl-row-state is-${s.shown}`}>{elsewhereWords(s)}</span>}
+      line={<span className={`dl-row-state is-${s.shown}`}>{refused ?? elsewhereWords(s)}</span>}
       end={
         s.shown === "failed" ? (
           <>
@@ -1449,7 +1467,7 @@ function ElsewhereRow(props: {
                 type="button"
                 className="dl-small-button is-secondary"
                 aria-label={t("end.againFor", { title: name, device: props.device })}
-                disabled={retrying}
+                aria-disabled={retrying}
                 onClick={() => void retry()}
               >
                 {t("tryAgain")}

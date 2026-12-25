@@ -8395,7 +8395,7 @@
           {
             "name": "size",
             "in": "query",
-            "description": "The size they'd be asked for at, which decides each one's copy.",
+            "description": "The size they'd be asked for at, which decides each one's copy, with\nthe audio.",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/DownloadSize"
@@ -36496,7 +36496,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The copy, for one work; left out, the newest offered."
+            "description": "The copy, for one work; left out, the one the server takes for the\nsize, among those with the `audio` asked for where any has it."
           },
           "device": {
             "type": "string",
@@ -36653,7 +36653,7 @@
           "copy": {
             "type": "string",
             "format": "uuid",
-            "description": "The copy it's made of, where the request names none."
+            "description": "The copy it's made of, where the request names none, nor audio it\nhasn't."
           },
           "kbps": {
             "type": "integer",

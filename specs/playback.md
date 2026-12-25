@@ -1615,7 +1615,15 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   makes it (a download is never larger than its copy), else the largest;
   for the original, the largest up to 1080p (what it's made at where it
   can't be copied), of those one whose video is copied as it is, then
-  the smallest. Then the newest. A work says all of this before it's
+  the smallest. Then the newest. Where that copy hasn't the audio
+  language asked for, one that has it comes first (decided by the owner,
+  #492), in the same order, though it's too small to make the size asked
+  for; but not one to wait for, where that copy can be read now. Only
+  commentary in the language isn't having it, and any region's counts.
+  With no copy that has it, it's the usual copy and the usual audio. So
+  each episode of a season comes in the audio picked where one of its
+  copies has it. The profile's own languages, with no audio asked for,
+  change no copy, nor do subtitles. A work says all of this before it's
   asked for: `downloads` lists the sizes it can be made at, each with the
   copy it takes and its bitrate, picture and sound (stereo AAC's 192
   kbit/s) together; and each copy lists the languages a download of it

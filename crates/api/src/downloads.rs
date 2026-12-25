@@ -44,7 +44,8 @@ const FILES: &str = "/api/v1/downloads";
 pub(crate) struct DownloadAskBody {
     /// A work, or a season's or a playlist's episodes: 1 to 100.
     works: Vec<Uuid>,
-    /// The copy, for one work; left out, the newest offered.
+    /// The copy, for one work; left out, the one the server takes for the
+    /// size, among those with the `audio` asked for where any has it.
     copy: Option<Uuid>,
     /// The size, from the ladder, never bigger than the copy; or
     /// `original`, the copy's video as it is, where it can be copied (else
@@ -430,7 +431,8 @@ fn made(asked: Result<Vec<Download>, DownloadError>) -> Response {
 pub(crate) struct UsualSubtitlesQuery {
     /// The works, 1 to 100, their ids with commas between.
     works: String,
-    /// The size they'd be asked for at, which decides each one's copy.
+    /// The size they'd be asked for at, which decides each one's copy, with
+    /// the audio.
     size: DownloadSize,
     /// The audio's language they'd be asked for with; left out, the usual.
     audio: Option<String>,

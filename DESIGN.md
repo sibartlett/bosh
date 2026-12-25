@@ -2898,7 +2898,8 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   `danger`, then **Try again** (secondary, small) and ×; another
   profile's, in Everyone, × alone, as asking again is its own. On Other
   devices, **Try again** stays in the row while the profile can still
-  send to that device. It keeps the destination and quality.
+  send to that device. It keeps the destination and quality. Refused,
+  the server's reason takes the failure's place in the row.
 - **Remove downloads once watched**: a switch in the storage panel,
   under Notify me, off unless turned on (`?watched=remove`), for a
   profile that manages. It's this device's, kept by the server with the

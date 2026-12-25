@@ -449,6 +449,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device. Wherever it's offered, the server asks for the same again
   (`POST /api/v1/conversions/{id}/again`): the destination, quality,
   audio and subtitles first asked for, whatever this device kept.
+  Refused, on this page, the server's reason (or that it can't be
+  reached) takes the place of why it failed, in its row on either tab,
+  and is announced once: until Try again is pressed again, or the row
+  changes or is cleared (decided by the owner, #492). Focus stays on Try
+  again. One that's gone goes from the list, and that is
+  only announced.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
@@ -507,13 +513,18 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   picked is sent: left alone, the server chooses for each episode; Off
   sends none (`subtitles: []`), also where it shows because the server
   couldn't be asked.
-- **Audio picked at Original** that would come with burned-in subtitles
-  leaves Original for the size suggested, and stays picked: where a
-  size's copy doesn't have the language, the download is asked for from
-  the original's copy (`copy`), at any size. For several episodes at
-  once, whose copies the server chooses, the size is instead the one
-  suggested where its copy has the language, else the largest whose copy
-  does, going by the first episode; with none, the audio is the usual.
+- **Picture subtitles picked at Original**, or audio that would come
+  with some burned in, leave Original for the size suggested, and what
+  was picked stays: where a size's copy doesn't have the audio and the
+  subtitles picked, the download is asked for from the original's copy
+  (`copy`), at any size. For several episodes at once, whose copies the
+  server chooses, the size is instead the one suggested where its copy
+  has both, else the largest whose copy does, going by the first
+  episode. Where none has both, it's one whose copy has the audio, found
+  the same way, without the subtitles; with none of those either, one
+  whose copy has the subtitles, with the usual audio; else the size
+  suggested, with the usual of each. Text subtitles aren't burned in, and
+  leave Original as it is.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server

@@ -11,7 +11,7 @@ import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from ".
 import { movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
-import { languageName } from "../names";
+import { languageCode, languageName } from "../names";
 import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
@@ -766,7 +766,7 @@ function Chooser(props: {
   const sizes: { size: Size; copy?: string; kbps: number }[] = detail.data?.downloads.length
     ? detail.data.downloads
     : sizesFor(first?.width, first?.height).map((size) => ({ size, copy: first?.id, kbps: rungKbps(size) }));
-  // The original's copy, once audio picked there needs it (`leaveOriginal`): it makes every size, and is named in the
+  // The original's copy, once what's picked there needs it (`leaveOriginal`): it makes every size, and is named in the
   // ask. Kept to from then on, so the languages listed stay whichever is picked next.
   const [stay, setStay] = useState<string | null>(null);
   const stayed = copies.find((c) => c.id === stay) ?? null;
@@ -826,14 +826,27 @@ function Chooser(props: {
     ].join(" · ");
   const usualNamed = best?.download_subtitles.find((s) => languageName(s.language) === usualName)?.language;
   // Pictures come with what's picked, so no longer the original: a size chosen after it, not it again. The audio
-  // picked there stays: where a size comes of a copy without it, all are made of the original's copy, or, for
-  // several works, whose copies the server chooses, it's a size whose copy has it, whatever's suggested next.
+  // and subtitles picked there stay: where a size comes of a copy without them, all are made of the original's copy,
+  // or, for several works, whose copies the server chooses, it's a size whose copy has them, whatever's suggested
+  // next: the audio alone where none has both, else the subtitles alone.
   const leaveOriginal = (language: string | null, over: string | null) => {
-    if (chosen !== "original" || !best || !burnsIn(best, language, over)) return;
+    if (chosen !== "original" || !best || !burnsIn(best, language === USUAL ? null : language, over)) return;
     const speaks = (size: Size) => !over || spokenAs(over, copyFor(size)?.audio_tracks ?? []) !== null;
-    if (rungs.every(speaks)) setPicked(null);
-    else if (subject.works.length > 1) setPicked(speaks(suggested) ? suggested : (rungs.find(speaks) ?? null));
-    else {
+    const usualOf = (copy: CopyInfo | null) => {
+      const usual = copy && usualSubtitles(copy, over && spokenAs(over, copy.audio_tracks));
+      return usual && `${languageCode(usual.language ?? "")} ${usual.forced}`;
+    };
+    const shows = (size: Size) => {
+      const copy = copyFor(size);
+      if (language === USUAL) return usualOf(copy) === usualOf(best);
+      return !language || spokenAs(language, copy?.download_subtitles ?? []) !== null;
+    };
+    const both = (size: Size) => speaks(size) && shows(size);
+    if (rungs.every(both)) setPicked(null);
+    else if (subject.works.length > 1) {
+      const nearest = [suggested, ...rungs];
+      setPicked(nearest.find(both) ?? nearest.find(speaks) ?? nearest.find(shows) ?? null);
+    } else {
       setStay(best.id);
       setPicked(null);
     }
@@ -1107,9 +1120,8 @@ function Chooser(props: {
               ...(usualSubs && !usualNamed ? [{ value: USUAL, label: usualName! }] : []),
             ],
             (value) => {
-              const language = value === USUAL ? null : value;
-              setSubs(language);
-              leaveOriginal(language, audio);
+              setSubs(value === USUAL ? null : value);
+              leaveOriginal(value, audio);
             },
           )}
         </div>
