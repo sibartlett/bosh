@@ -488,7 +488,7 @@ const touched = (browser, options, pages) =>
 /**
  * What focus goes to is clear of the bars over the page: as Tab reaches something behind a phone's bottom bar or a
  * page's own foot, as Shift+Tab reaches something behind the top bar, and as a dialog gives it back, closed with the
- * keyboard or a controller.
+ * keyboard or a controller. Back returns to where the page was scrolled instead.
  */
 const inSight = async (browser) => {
   const labels = "main button:has-text('Edit labels')";
@@ -519,6 +519,21 @@ const inSight = async (browser) => {
       "": { "Shift+Tab": card },
     },
   );
+  const wide = { viewport: { width: 1366, height: 600 } };
+  await look(browser, "in sight", wide, [["libraries/movies", "main .poster-grid a"]], async (page, path) => {
+    const poster = page.locator("main .poster-grid a").nth(6);
+    await poster.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 30));
+    assert.ok(await poster.evaluate(covered), path + ": a poster starts behind the bar");
+    const left = await page.evaluate(() => scrollY);
+    await poster.evaluate((el) => el.click());
+    await page.locator("main h1").waitFor();
+    // Focus shows, as after a key.
+    await page.keyboard.press("Shift");
+    await page.goBack();
+    await page.waitForFunction(() => document.activeElement.matches("main .poster-grid a:focus-visible"));
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => scrollY), left, path + ": Back returns to where it was");
+  });
 };
 const clearOfBars = async (browser, options, ways) => {
   const { width } = options.viewport;

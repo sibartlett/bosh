@@ -3,6 +3,7 @@
 // (DESIGN.md#focus-and-keyboard). The bars are found as they're drawn, so a new one needs nothing here.
 import { matches, PHONE } from "../ui";
 import { remote, topOfPage } from "../ui/focusable";
+import { isRestoring } from "./scrollPlace";
 import { directional, onTv, ringOf } from "./tv";
 
 /** Frames a page's own scrolling holds still for before it counts as over. */
@@ -41,7 +42,8 @@ export function keepClearOfBars(): () => void {
     const back = event.target === left;
     left = null;
     // A TV keeps focus in sight its own way, and arrows bring what they reach into sight themselves (tv.ts).
-    if (back || onTv() || (last === "arrow" && directional())) return;
+    // Back returns to where the page was scrolled, wherever that leaves what had focus.
+    if (back || onTv() || isRestoring() || (last === "arrow" && directional())) return;
     const el = drawnOf(event.target as HTMLElement);
     // What was pressed stays under the pointer, and in a wider window a click moves nothing. On a phone, a field that
     // a tap elsewhere opened comes clear. A controller used since has no press of its own.

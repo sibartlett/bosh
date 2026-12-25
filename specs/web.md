@@ -3012,7 +3012,8 @@ confirmed web-client session:
   small player over it, as far as the guide's times let them. At every width, what
   Tab moves to, and what a dialog gives focus back to, stops clear of the bars
   over the page, and of the small player. What's clicked or tapped stays under
-  the pointer. While the
+  the pointer, in a wider window than a phone's a click never moves the page,
+  and Back returns to where it was scrolled. While the
   arrows or a controller move focus, the title under a pointer left resting
   isn't underlined, until the pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.

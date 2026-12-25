@@ -6603,7 +6603,8 @@ What the mockup uses, and the rules for the client:
   holds in place itself, such as Save for a collection or Logs' filters. So
   it is whether Tab takes focus there or a closed dialog gives it back, to a
   keyboard or a controller. What's clicked or tapped stays under the
-  pointer. A TV keeps focus in sight its own way.
+  pointer, in a wider window than a phone's a click never moves the page, and
+  Back returns to where it was scrolled. A TV keeps focus in sight its own way.
   [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
   drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close

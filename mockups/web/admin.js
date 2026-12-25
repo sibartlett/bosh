@@ -481,7 +481,7 @@
             kind: "problem",
             icon: "offline",
             text: `${esc(l.lib.name)}: a folder is offline`,
-            sub: `${l.path} · its copies show as unavailable`,
+            sub: `${esc(l.path)} · its copies show as unavailable`,
             href: "#settings/libraries",
           }),
         );

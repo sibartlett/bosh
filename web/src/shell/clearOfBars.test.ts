@@ -2,6 +2,7 @@
 // site/capture/navigation.mjs; here, when it moves and when it must not.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { PHONE } from "../ui";
+import * as scrollPlace from "./scrollPlace";
 import { keepClearOfBars } from "./clearOfBars";
 
 const [TOP, JUMP, FOOT, WINDOW, RAIL] = [52, 716, 783, 844, 232];
@@ -191,6 +192,14 @@ test("the person's own scrolling, right after, is left alone, and a key without 
   document.body.dispatchEvent(new Event("keydown", { bubbles: true }));
   window.removeEventListener("error", error);
   expect(error).not.toHaveBeenCalled();
+});
+
+test("nothing moves as Back returns to where the page was", () => {
+  vi.spyOn(scrollPlace, "isRestoring").mockReturnValue(true);
+  key("Escape");
+  put("<input>", 20).focus();
+  frames(20);
+  expect(scrolled).toBe(0);
 });
 
 test("nothing moves as the window has focus again", () => {
