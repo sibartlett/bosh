@@ -109,13 +109,13 @@
       "backups": "backups",
       "none": "Bosh couldn't read its disks.",
       "low": "Space is low. What counts as low is set in Settings → Playback.",
-      "lowData": "Background work pauses until there's room.",
-      "lowTranscoding": "The transcoder clears old segments first.",
-      "lowBackups": "Backups older than the newest three are removed.",
+      "lowData": "New downloads wait until there's room.",
+      "lowTranscoding": "Conversions may not fit: make room.",
+      "lowBackups": "Backups may not fit: make room, or keep them on a bigger disk.",
       "lowLibrary": "New files may not fit: make room, or move the library to a bigger disk.",
       "lowTitle_one": "Space is low on the disk with {{names}}.",
       "lowTitle_other": "Space is low on the disks with {{names}}.",
-      "lowLine": "What counts as low is set in Settings → Playback. Each disk's row in Free space says what Bosh does about it."
+      "lowLine": "What counts as low is set in Settings → Playback. Each disk's row in Free space says what that affects."
     }
   },
   "history": {
@@ -338,7 +338,8 @@
       "guide": "updated the guide",
       "lineup": "updated the lineup",
       "download": "converted",
-      "someFailed": "{{shown}} failed"
+      "someFailed": "{{shown}} failed",
+      "because": "{{what}}. {{why}}."
     },
     "counts": {
       "previews": {

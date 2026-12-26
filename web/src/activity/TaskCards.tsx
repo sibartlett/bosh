@@ -47,6 +47,7 @@ import {
   runWords,
   settle,
   upToDateBut,
+  wholeFailure,
   workName,
   WORK,
   type KindStats,
@@ -248,7 +249,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
             of: "run" as const,
             count: 1,
             // The row already says the run failed; the box says why.
-            words: run.error ?? run.summary ?? tr("tasks.fails.noReason"),
+            words: wholeFailure(run) ?? tr("tasks.fails.noReason"),
             retry: false,
           }
         : run && run.failed > 0

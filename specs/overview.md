@@ -644,7 +644,11 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   count still has its run, with its timing and outcome. A run's
   **failures** are its own (failed, gave up) or its items' (a backup that
   couldn't be made, a file whose previews couldn't be made, a guide that
-  couldn't be read). A run of a kind that works through files (seek
+  couldn't be read, a download that couldn't be made). A guide's, a lineup's
+  and a download's run keeps why as a fixed key (`live.not_found`,
+  `conversion`), never the source's own words, which could hold its address
+  or key; the client words it. Runs recorded before that say only what
+  failed. A run of a kind that works through files (seek
   previews, probing) keeps which it did and which failed, with why (the
   first 10,000 done and 500 failed), and a kind that can try one of them again does so from
   the run, in Waiting; a scan's failures are folders that have just

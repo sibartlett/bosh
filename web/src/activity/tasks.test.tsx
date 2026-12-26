@@ -207,6 +207,26 @@ test.each<[string, Partial<Run>, string]>([
   ["live.guide", { done: 1 }, "updated the guide"],
   ["live.refresh", { done: 1 }, "updated the lineup"],
   ["live.guide", { failed: 1 }, "it failed"],
+  // With why, where the run kept it, in the words of the guide's or the download's own page.
+  [
+    "live.guide",
+    { failed: 1, summary: "The guide couldn't be read", error: "live.not_found" },
+    "The guide couldn't be read. There's nothing at its address or path.",
+  ],
+  [
+    "live.refresh",
+    { failed: 1, summary: "The lineup couldn't be read", error: "dns_down" },
+    "The lineup couldn't be read. This server's DNS isn't answering. Check its network settings, then try again.",
+  ],
+  // A key this client has no words for is never shown.
+  [
+    "live.guide",
+    { failed: 1, summary: "The guide couldn't be read", error: "live.new_one" },
+    "The guide couldn't be read",
+  ],
+  ["playback.downloads", { failed: 1, error: "conversion" }, "The server couldn’t convert it."],
+  ["playback.downloads", { failed: 1, error: "no_room" }, "The server’s disk doesn’t have room for it."],
+  ["playback.downloads", { failed: 1 }, "it failed"],
   ["backups.now", { failed: 1, summary: "The backup failed: no folder" }, "The backup failed: no folder"],
   ["playback.downloads", { done: 1 }, "converted"],
   // A kind with no words of its own names nothing it can't be sure of.
@@ -216,6 +236,7 @@ test.each<[string, Partial<Run>, string]>([
   ["metadata.artwork", { done: 1 }, "fetched 1 picture"],
   ["metadata.match", { done: 1 }, "identified 1 title"],
   ["metadata.refresh", { done: 1234 }, "refreshed 1,234 titles"],
+  ["metadata.refresh", { summary: "1 box set read again" }, "1 box set read again"],
   ["playback.previews", {}, "nothing new"],
   ["playback.previews", { skipped: 2 }, "nothing new"],
   ["playback.previews", { outcome: "stopped", stopped_for: "playback" }, "stopped partway"],
@@ -243,7 +264,7 @@ test("a last run that made none says what failed, in Tasks as in Past runs", asy
 });
 
 test("a guide or a backup that failed says what failed once, under its row, with no count", async () => {
-  const guide = run("live.guide", { failed: 1, summary: "The guide couldn't be read" });
+  const guide = run("live.guide", { failed: 1, summary: "The guide couldn't be read", error: "live.guide_cut_off" });
   const backup = run("backups.daily", { failed: 1, summary: "The backup failed: the backups folder isn't there" });
   signedIn({
     "GET /api/v1/jobs/kinds": () => ({
@@ -261,7 +282,7 @@ test("a guide or a backup that failed says what failed once, under its row, with
     within(guides)
       .getAllByText(/couldn't/)
       .map((p) => p.textContent),
-  ).toEqual(["The guide couldn't be read"]);
+  ).toEqual(["The guide couldn't be read. Its guide stopped part way."]);
   expect(within(guides).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
   expect(within(guides).getByText(/^Next /)).toBeTruthy();
   expect(within(backups).getByText("The backup failed: the backups folder isn't there")).toBeTruthy();

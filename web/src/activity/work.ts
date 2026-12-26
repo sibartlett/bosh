@@ -7,7 +7,9 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date, dayKey, timeOfDay } from "../format";
+import { whyFailed } from "../downloads/data";
 import { i18n, locale, t } from "../i18n";
+import { knownTrouble } from "../live/data";
 import type { components } from "../schema";
 
 export type KindSummary = components["schemas"]["KindSummaryView"];
@@ -310,11 +312,28 @@ export function endedFailed(run: Run): boolean {
   return run.outcome === "failed" || run.outcome === "gave_up";
 }
 
+/** The queue's kind that makes a download: it has no card, so no kind of work says how it counts. */
+const DOWNLOAD = "playback.downloads";
+
 /** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't. */
 export function failedWhole(run: Run): boolean {
   if (endedFailed(run)) return true;
   const work = workOf(run.kind);
-  return !!work && !counted(work) && run.failed > 0 && run.done === 0;
+  return (work ? !counted(work) : run.kind === DOWNLOAD) && run.failed > 0 && run.done === 0;
+}
+
+/**
+ * Why a run failed as a whole, or null where it didn't say: "The guide couldn't be read. There's nothing at its address
+ * or path." One that finished keeps why as a key (none before that was kept), worded as the guide's or the download's
+ * own page words it.
+ */
+export function wholeFailure(run: Run): string | null {
+  const { kind, summary, error } = run;
+  if (endedFailed(run)) return error ?? null;
+  if (kind === DOWNLOAD) return error ? whyFailed({ error, collected: null }) : null;
+  const why = knownTrouble(error);
+  if (!summary || !why) return summary ?? null;
+  return t("activity:tasks.did.because", { what: summary, why: why.replace(/\.$/, "") });
 }
 
 /** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
@@ -357,11 +376,11 @@ function doneWords({ kind, done }: Run): string {
 
 /** What a run did, in the server's own line or by its count; null for nothing. One that did none says only what failed. */
 function didWords(run: Run): string | null {
+  if (failedWhole(run)) return wholeFailure(run) ?? t("activity:tasks.did.failed");
   // The server's own line says what failed itself: "The guide couldn't be read". Identifying's is a list of all
   // it changed: the titles it identified are enough.
   if (run.summary && !(run.kind === "metadata.match" && run.done > 0)) return run.summary;
   if (run.done > 0) return butFailed(doneWords(run), run);
-  if (failedWhole(run)) return t("activity:tasks.did.failed");
   return run.failed > 0 ? failsWords(workOf(run.kind), run.failed) : null;
 }
 

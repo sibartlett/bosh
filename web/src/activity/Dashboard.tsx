@@ -515,7 +515,7 @@ function LowDisks({ disks }: { disks?: Disk[] }) {
   );
 }
 
-/** Free space, a row per disk, a disk under its threshold in caution with what Bosh does about it. */
+/** Free space, a row per disk, a disk under its threshold in caution with what that affects. */
 function FreeSpace({ disks, error }: { disks?: Disk[]; error: Error | null }) {
   const { t } = useTranslation("activity");
   return (

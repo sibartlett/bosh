@@ -162,7 +162,7 @@ test("the dashboard's charts say what matters, read out under the arrow keys, an
   expect(at.current).toBe("/activity/dashboard?range=7d");
 });
 
-test("free space names what each disk holds, and a low one says what Bosh does about it", async () => {
+test("free space names what each disk holds, and a low one says what that affects", async () => {
   signedIn();
   start("/activity/dashboard");
   const free = await screen.findByRole("region", { name: "Free space" });
@@ -174,6 +174,21 @@ test("free space names what each disk holds, and a low one says what Bosh does a
     /Movies.*3\.0\sGB free of 8\.0\sTB.*Space is low\. What counts as low is set in Settings → Playback\..*New files may not fit/,
   );
   expect(screen.getByText("Space is low on the disk with Movies.")).toBeTruthy();
+});
+
+test("a low disk's row says only what happens there, or what to do", async () => {
+  const holds = ["data", "transcoding", "backups"].map((what) => ({ what, path: `/${what}` }));
+  const disks = holds.map((hold) => ({ free_bytes: 3e9, total_bytes: 5e11, low: true, holds: [hold] }));
+  signedIn({ "GET /api/v1/activity/server": () => ({ status: 200, body: { ...numbers, disks } }) });
+  start("/activity/dashboard");
+  const free = await screen.findByRole("region", { name: "Free space" });
+  await waitFor(() => expect(within(free).getAllByRole("listitem")).toHaveLength(3));
+  const low = "Space is low. What counts as low is set in Settings → Playback.";
+  expect([...free.querySelectorAll(".m-warn")].map((line) => line.textContent)).toEqual([
+    `${low} New downloads wait until there's room.`,
+    `${low} Conversions may not fit: make room.`,
+    `${low} Backups may not fit: make room, or keep them on a bigger disk.`,
+  ]);
 });
 
 test("History lists plays by day, filters them in the address, shows earlier ones and says how long they're kept", async () => {

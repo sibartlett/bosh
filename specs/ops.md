@@ -882,7 +882,8 @@ out. Each answer says whether it's built:
   low the setting: 5% of a 10 GB disk is 500 MB, and with the share set to
   1% it's low at 500 MB still.
 - Activity shows each disk's free space, and a folder below its first
-  threshold with what it does about it ([web.md](web.md#activity)).
+  threshold with what that affects, or what to do: only what's built
+  ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the
   error says the disk is full (the words aren't built yet).
 

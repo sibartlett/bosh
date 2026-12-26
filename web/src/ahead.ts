@@ -42,7 +42,7 @@ const settings = once(() =>
     "movingIn",
   ]),
 );
-const activity = once(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "movingIn"]));
+const activity = once(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "movingIn", "live"]));
 const account = once(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings", "live"]));
 const live = once(() => withWords(import("./live/LivePage"), ["live", "settings"]));
 const player = once(() =>
