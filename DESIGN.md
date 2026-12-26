@@ -3259,7 +3259,7 @@ or iPad), so each device's line says so.
   canceled can only be asked for again. One canceled that reaches its
   device before the page is left stays there: its row is back as
   Downloaded, its trash can taking focus from Undo, and "Nothing was still
-  on its way to iPad." is announced. A title's Download menu closes
+  on its way to iPad." is announced; one that fails is cleared. A title's Download menu closes
   once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:
   where this device can't keep any, the panel stays and one `muted` line

@@ -1485,11 +1485,13 @@ function ElsewhereRow(props: {
     pressed.current = true;
     props.onGone(gone, under ? props.device : null);
   };
-  // Canceled, but it got there (or failed) first: it stays, put back before this is seen. Focus is the row's only
-  // where it was on Undo.
+  // Canceled, but it got there first: it stays, put back before this is seen. Focus is the row's only where it was
+  // on Undo. One that failed first is only cleared.
   const canceled = (props.gone?.comingTo ?? null) !== null;
   useLayoutEffect(() => {
-    if (!canceled || under || props.fixed) return;
+    if (!canceled || props.fixed) return;
+    if (s.shown === "failed") return props.onGone(true);
+    if (s.shown !== "on_device") return;
     pressed.current = row.current?.contains(document.activeElement) ?? false;
     props.onGone(false);
     announce(noneComing(props.device));

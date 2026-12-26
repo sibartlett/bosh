@@ -534,7 +534,7 @@ test("canceling another device's download goes through the API transport when le
 /** Alex's Arrival on its way to the iPhone, canceled on Other devices with Undo still offered; `arrive` has it get there. */
 async function canceledArrival() {
   let arrival = download("x1", IPHONE, "Arrival", "collecting");
-  const arrive = () => void (arrival = { ...arrival, state: "on_device" });
+  const arrive = (state: typeof arrival.state = "on_device") => void (arrival = { ...arrival, state });
   const sent = signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [arrival], others: [] } }),
     "DELETE /api/v1/conversions/x1": (_, url) => {
@@ -586,6 +586,18 @@ test("one that arrives while Undo is offered takes no focus that wasn't on Undo"
   await act(() => client.invalidateQueries({ queryKey: ["downloads"] }));
   await screen.findByRole("button", { name: /^Remove Arrival from iPhone/ });
   expect(document.activeElement).toBe(document.body);
+});
+
+test("canceled there, one that fails while Undo is offered is cleared, not listed as failed", async () => {
+  const { client, arrive, said, canceled } = await canceledArrival();
+  arrive("failed");
+  await act(() => client.invalidateQueries({ queryKey: ["downloads"] }));
+  await screen.findByRole("button", { name: "Undo removing Arrival" });
+  await userEvent.click(
+    within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+  );
+  await waitFor(() => expect(canceled()).toEqual([""]));
+  expect(said()).not.toMatch(NONE_COMING);
 });
 
 test("one its device is to remove says when it goes, with nothing more to do", async () => {
