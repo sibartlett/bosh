@@ -388,7 +388,7 @@ pub struct JobManager {
     /// while [`OPENCL_FAILURES`] of them are within [`LATCH_HOLDS`], no job
     /// goes there. A file that can't be read fails there too.
     opencl_failed: Mutex<HashMap<String, Instant>>,
-    /// Whether the video of files probed before probes looked for HDR10's
+    /// Whether the video of files whose media info doesn't say HDR10's
     /// static metadata carries it, and the peak it gives, as their first
     /// frames said, by path, size and time of change: read once a file rather
     /// than at each job's start.

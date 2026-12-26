@@ -232,6 +232,11 @@ CREATE INDEX works_by_seq ON works (seq);
 -- (scanning.md#names) and for what airs next.
 CREATE INDEX works_by_root_date ON works (root_id, date) WHERE kind = 'episode';
 
+-- Matched movies and shows whose related lists their provider's answer left
+-- out: matching asks for them (scanning.md#providers).
+CREATE INDEX works_without_related ON works (id)
+WHERE origin = 'provider' AND related_fetched IS NULL AND kind IN ('movie', 'show');
+
 
 -- Text in languages other than the work's own (catalog.md#languages).
 CREATE TABLE work_texts (

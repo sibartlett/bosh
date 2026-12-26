@@ -1030,20 +1030,36 @@ async fn like(s: &Setup, work: Uuid) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn tmdbs_related_titles_come_with_a_match() {
+async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_where_an_answer_left_them_out() {
     let s = setup().await;
-    s.fake.set_related("movie", 949, &[194, 841], &[1]);
+    s.fake.set_related("movie", 949, &[841, 1], &[194]);
     let heat = s.add("heat", Some(1995), &[]).await;
     s.add("dune", Some(1984), &[]).await;
     s.run().await;
     let kept = |list: &str, position, id: &str| (list.to_owned(), position, id.to_owned());
     assert_eq!(
         related_of(&s, heat).await,
-        [kept("recommended", 0, "194"), kept("recommended", 1, "841"), kept("similar", 0, "1")],
+        [kept("recommended", 0, "841"), kept("recommended", 1, "1"), kept("similar", 0, "194")],
         "appended to the call that matched it, in TMDB's order",
     );
     assert!(s.fake.paths().iter().all(|path| !path.contains("recommendations")), "no call of their own");
     assert_eq!(like(&s, heat).await, ["Dune"], "of those TMDB relates it to, the one here");
+
+    // Left out of the answer: the next run asks for them, a call
+    // a work, and once only.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM work_related").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET related_fetched = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.fake.set_related("movie", 949, &[194, 841], &[]);
+    let asked = s.fake.requests();
+    let matched = s.run().await;
+    assert_eq!(matched.related, 2, "{matched:?}");
+    assert_eq!(s.fake.requests() - asked, 2);
+    assert_eq!(related_of(&s, heat).await, [kept("recommended", 0, "194"), kept("recommended", 1, "841")]);
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await.related, 0);
+    assert_eq!(s.fake.requests(), asked, "nothing asked again");
 
     // A title TMDB relates it to that's added later takes its place,
     // without asking for Heat's again.
@@ -1051,7 +1067,53 @@ async fn tmdbs_related_titles_come_with_a_match() {
     s.run().await;
     assert_eq!(like(&s, heat).await, ["Amélie", "Dune"]);
     let heats = s.fake.paths().iter().filter(|path| *path == "/3/movie/949").count();
-    assert_eq!(heats, 1, "once, when matched");
+    assert_eq!(heats, 2, "once when matched, once for its lists");
+}
+
+#[tokio::test]
+async fn the_backfill_keeps_lists_written_meanwhile_and_a_failure_ends_only_it() {
+    let s = setup().await;
+    let heat = s.add("heat", Some(1995), &[]).await;
+    s.run().await;
+    let forget = || async {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("DELETE FROM work_related").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE works SET related_fetched = NULL").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    forget().await;
+
+    // Asked about as 949, then matched to another film meanwhile: what
+    // that match wrote stays.
+    let asked = s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap();
+    assert_eq!(asked.len(), 1);
+    let found = catalog::Related { recommended: vec!["841".into()], similar: Vec::new(), titles: Vec::new() };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET value = '4000' WHERE work_id = ?1 AND provider = 'tmdb'")
+        .bind(heat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked[0].clone(), found.clone())]).await.unwrap(), 0);
+    assert!(related_of(&s, heat).await.is_empty(), "not another film's lists");
+    // Already written by a match meanwhile: kept too.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE work_ids SET value = '949' WHERE work_id = ?1 AND provider = 'tmdb'")
+        .bind(heat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE works SET related_fetched = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.write_related_asked("tmdb", &[(asked[0].clone(), found)]).await.unwrap(), 0);
+
+    // TMDB failing ends the backfill, not the run; the next asks again.
+    forget().await;
+    s.fake.fail("949");
+    let matched = s.matcher.match_library(s.library, || false).await.unwrap();
+    assert_eq!(matched.related, 0, "{matched:?}");
+    assert_eq!(s.catalog.works_without_related(s.library, "tmdb", None, 10).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

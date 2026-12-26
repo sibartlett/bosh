@@ -35,7 +35,7 @@ pub struct Variant {
     /// `CLOSED-CAPTIONS=NONE`, as Apple's HLS authoring rules ask, so AVKit
     /// offers no captions menu of its own beside the player's subtitles.
     /// Captions in the frames (a TV recording's) survive copying and
-    /// encoding, so a video with them, or probed before probes said, says
+    /// encoding, so a video with them, or whose probe couldn't tell, says
     /// nothing, and players look for them.
     pub no_closed_captions: bool,
     /// Bits per second.

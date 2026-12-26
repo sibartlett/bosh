@@ -236,7 +236,7 @@ A file is a media file in a location, as a `Source` reported it:
 | `source_file` | The source's own id where it has one (a source server's file id) |
 | `size`, `modified`, `version` | As the source reports them |
 | `fingerprint` | Size plus a checksum of its first and last 64 KiB (the OpenSubtitles hash); none for a `.strm` file |
-| `probe` | The transcoder's probe result, whole, as JSON, with what a job read of the file's video since, which only Rockchip's encoder needs (its pixels' shape, whether a turned picture is mirrored: [TRANSCODER.md](../docs/TRANSCODER.md#rockchip)) |
+| `probe` | The transcoder's probe result, whole, as JSON |
 | `media` | What listings filter and sort on, from the probe: duration, container, video codec, width, height, HDR format, Dolby Vision profile, audio codecs, channels and languages, subtitle languages, bitrate |
 | `sidecars` | NFOs, artwork and subtitles next to it |
 | `address` | For a `.strm` file: the address it holds and its headers, kept as a secret, and whether it answers ranges (learned at the first play) ([scanning.md](scanning.md#strm-files)) |
@@ -1728,7 +1728,9 @@ query on the indexes credits and genres already have.
 - **TMDB's lists** come with the movie or show, appended to the request
   matching and refreshing make already (a page of 20 each), and are kept
   as TMDB's ids in its order, not as works: a title added to the library
-  later takes its place once it's matched, without asking TMDB again.
+  later takes its place once it's matched, without asking TMDB again. A
+  work whose answer left them out is asked for them on its own
+  ([scanning.md](scanning.md#providers)).
 - **TMDB's ahead of the score**: its recommendations come from what
   people watched, which nothing in the catalog shows. The score fills
   what they leave short (a small library, or a work TMDB knows little

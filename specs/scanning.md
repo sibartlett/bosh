@@ -930,8 +930,8 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
 - **Related titles**: a movie or show is asked for with TMDB's
   recommendations and similar titles appended (`append_to_response`,
   no request of their own), kept by TMDB's ids for More like this
-  ([catalog.md](catalog.md#more-like-this)). Works matched before they
-  were kept are asked for them by matching's runs, a request each, once:
+  ([catalog.md](catalog.md#more-like-this)). A work whose answer
+  left them out is asked for them by matching's runs, a request each, once:
   a refresh runs only when a library's language or country changes, and
   never for shows, so it couldn't be waited for.
 
@@ -1336,8 +1336,7 @@ its first episode.
   running side by side, and none while any of them can't tell yet. A
   location no scan has yet read to the end is having its first, said once
   its listing has found it (one offline at each try isn't), and Home
-  shows its library filling ([web.md](web.md#home)). Locations walked
-  before `scanned_at` was kept count as scanned.
+  shows its library filling ([web.md](web.md#home)).
 - A scan counts every file it finds, whatever work each turns out to be,
   so a profile whose limits hide works (an age limit or labels) is told
   only of the files of works it sees, as found and grouped (they're in

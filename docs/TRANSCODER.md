@@ -1417,18 +1417,13 @@ the start-up test.
   and the stream's display matrix is set aside
   (`-display_rotation:<index> 0`), so FFmpeg neither turns the frames
   again nor tells players to. Not where the matrix mirrors the picture as
-  well (`MediaStream.mirrored`, which media info from before it was read
-  gets from the file, as the pixel shape below), whose mirroring only
+  well (`MediaStream.mirrored`), whose mirroring only
   FFmpeg's turning follows. Elsewhere turned video is decoded on the CPU,
   which turns it ([Turned pictures](#turned-pictures)). RGA's limits apply
   to the frames as decoded, before they turn. A process whose RGA turning
   fails before it made anything (FFmpeg names `vpp_rkrga`) is taken for
   MPP's decoder failing, a guess as a crash is: the CPU decodes and turns
-  for the next one. Whether the picture is mirrored is read again from the
-  file for a job that converts it on such a board where RGA could turn it
-  (a quarter or a half, a codec MPP brings to memory), a software encoder
-  standing in included; for a conversion, for any turned picture on such
-  a board.
+  for the next one.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits, 8-bit ones included
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
@@ -1577,7 +1572,6 @@ the start-up test.
   bits, as is HEVC otherwise. The server's playback decisions, the depth
   the Jellyfin-compatible API gives, HLS's name for HEVC and the probe's
   rule that untagged 10-bit BT.2020 is HDR10 all start from this depth.
-  A file probed before keeps its stored range until it is probed again.
   A Rockchip job whose HDR goes by a key RGA's 10-bit test doesn't run
   for (8-bit or 4:2:2 HEVC, H.264, VP9) says the test runs for `hevc10`
   and `av1` alone.
@@ -2361,7 +2355,7 @@ decodes its first frames' side data and records:
 
 These are absent when the frames can't be read, and for other streams. The
 job's video plan repeats `dv_el` and `hdr10plus`. A job whose caller sent
-media info from before `hdr10_metadata` was read has its first frames read
+media info that doesn't say `hdr10_metadata` has its first frames read
 when it is made, where Quick Sync's tone mapping or OpenCL's HDR10 route
 passed its start-up test, or where its plan tone maps with OpenCL or on
 NVIDIA's GPU (which take 1000 cd/m² for HDR10 that says nothing of its

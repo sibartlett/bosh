@@ -635,6 +635,30 @@ mod tests {
         db.close().await;
     }
 
+    /// A copy that goes to another work leaves its close call behind.
+    #[tokio::test]
+    async fn a_close_call_goes_as_its_copy_goes_to_another_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = migrated(&dir.path().join("bosh.db")).await;
+        let mut tx = db.write().await.unwrap();
+        for sql in [
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (X'01', 'movie', X'01', 'en', 'W', 'w', 'provider', 0), (X'02', 'movie', X'02', 'en', 'W', 'w', 'provider', 0)",
+            "INSERT INTO copies (id, work_id, origin, work_by_owner, added, seq)
+             VALUES (X'0A', X'01', 'scanned', 0, 0, 0), (X'0B', X'01', 'scanned', 0, 0, 0)",
+            "INSERT INTO match_close_calls (id, copy_id, decided, provider, settled, chosen, asked_title, revisit)
+             VALUES (X'0A', X'0A', 1, 'tmdb', 'votes', '{}', 'W', 1), (X'0B', X'0B', 1, 'tmdb', 'votes', '{}', 'W', 1)",
+            "UPDATE copies SET work_id = X'02' WHERE id = X'0A'",
+        ] {
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        }
+        let left: Vec<Vec<u8>> =
+            sqlx::query_scalar("SELECT id FROM match_close_calls").fetch_all(&mut *tx).await.unwrap();
+        assert_eq!(left, [[0x0B]]);
+        drop(tx);
+        db.close().await;
+    }
+
     #[tokio::test]
     async fn a_copy_is_checked_and_holds_what_was_committed() {
         let dir = tempfile::tempdir().unwrap();

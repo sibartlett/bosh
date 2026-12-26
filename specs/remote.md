@@ -498,11 +498,6 @@ home from one away, so the check doesn't run and can't pass.
   again, else a new one. The 10 minutes start again only when the owner
   trusts the proxy that code's own phone came through, and once for each
   phone that does.
-- **A pass kept from before** this was built doesn't say how its phone
-  arrived. While an unnamed proxy is noticed, it's shown as proving
-  nothing. Trusting any proxy in Settings drops it for good, as its phone
-  may have come through that one; so does a configured list that names one
-  noticed since (the last eight are kept).
 - **Outside taken for home** is a different failure: that request carries
   no forwarded header and comes from an address at home, such as Docker
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.

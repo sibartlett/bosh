@@ -338,7 +338,7 @@ impl Catalog {
     ) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        if !crate::related::still_asked(&mut tx, work, "tmdb", value).await? {
+        if !crate::related::still_asked(&mut tx, work, "tmdb", value, false).await? {
             return Ok(false);
         }
         crate::related::write(&mut tx, work, "tmdb", related, now, Kept::Replaced).await?;
@@ -348,12 +348,19 @@ impl Catalog {
 
     /// Marks `work`'s lists as asked for now, keeping them: for an answer
     /// that couldn't be read, asked again in a week, not at each showing.
-    /// Only while it still has TMDB's id `value`.
+    /// Only while it still has TMDB's id `value` and its lists (a match
+    /// meanwhile asks for its own).
     pub async fn related_tried(&self, work: Uuid, value: &str) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        if crate::related::still_asked(&mut tx, work, "tmdb", value).await? {
-            sqlx::query!("UPDATE works SET related_fetched = ?2 WHERE id = ?1", work, now).execute(&mut *tx).await?;
+        if crate::related::still_asked(&mut tx, work, "tmdb", value, false).await? {
+            sqlx::query!(
+                "UPDATE works SET related_fetched = ?2 WHERE id = ?1 AND related_fetched IS NOT NULL",
+                work,
+                now
+            )
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
         }
         Ok(())

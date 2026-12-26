@@ -49,6 +49,16 @@ pub enum BoxSetFilms {
     LeftOut,
 }
 
+/// A matched movie or show whose related lists its provider's answer left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithoutRelated {
+    pub id: Uuid,
+    /// `movie` or `show`.
+    pub kind: String,
+    /// The provider's own id for it.
+    pub value: String,
+}
+
 /// Writes `related`, from `provider`, as `work`'s lists in place of those
 /// it had, as asked for `now`, and keeps its recommendations' references
 /// as `kept` says; references no one was shown go once they're a week old
@@ -87,16 +97,24 @@ pub(crate) async fn write(
 }
 
 /// Whether `work` still has `provider`'s id `value` of its kind, as when
-/// its lists were asked for.
-pub(crate) async fn still_asked(tx: &mut Tx, work: Uuid, provider: &str, value: &str) -> Result<bool, CatalogError> {
+/// its lists were asked for: and, when `waiting`, is still waiting for
+/// them. Lists written meanwhile (a match, a refresh, a merge) are kept.
+pub(crate) async fn still_asked(
+    tx: &mut Tx,
+    work: Uuid,
+    provider: &str,
+    value: &str,
+    waiting: bool,
+) -> Result<bool, CatalogError> {
     let found = sqlx::query_scalar!(
         r#"SELECT 1 AS "one!: i64" FROM works w
-           WHERE w.id = ?1
+           WHERE w.id = ?1 AND (NOT ?4 OR w.related_fetched IS NULL)
              AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = ?2
                          AND i.kind = w.kind AND i.value = ?3)"#,
         work,
         provider,
-        value
+        value,
+        waiting
     )
     .fetch_optional(&mut **tx)
     .await?;
@@ -104,8 +122,7 @@ pub(crate) async fn still_asked(tx: &mut Tx, work: Uuid, provider: &str, value: 
 }
 
 /// Forgets `work`'s lists, as when it's matched to another work with no
-/// lists given: they're asked for when what it recommends is next shown
-/// ([`Catalog::recommended_not_here`]).
+/// lists given: matching asks for the new one's.
 pub(crate) async fn forget(tx: &mut Tx, work: Uuid) -> Result<(), CatalogError> {
     sqlx::query!("DELETE FROM work_related WHERE work_id = ?1", work).execute(&mut **tx).await?;
     sqlx::query!("UPDATE works SET related_fetched = NULL WHERE id = ?1", work).execute(&mut **tx).await?;
@@ -113,6 +130,65 @@ pub(crate) async fn forget(tx: &mut Tx, work: Uuid) -> Result<(), CatalogError> 
 }
 
 impl Catalog {
+    /// Movies and shows in `library` matched to `provider` whose related
+    /// lists its answer left out, after `after`, in the order of their ids.
+    pub async fn works_without_related(
+        &self,
+        library: Uuid,
+        provider: &str,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<WithoutRelated>, CatalogError> {
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind AS "kind!: String", i.value AS "value!: String"
+               FROM works w INDEXED BY works_without_related
+               JOIN work_ids i ON i.work_id = w.id AND i.provider = ?2 AND i.kind = w.kind
+               WHERE w.origin = 'provider' AND w.related_fetched IS NULL AND w.kind IN ('movie', 'show')
+                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
+                 AND (?3 IS NULL OR w.id > ?3)
+               ORDER BY w.id LIMIT ?4"#,
+            library,
+            provider,
+            after,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        // A work with two of the provider's ids (merged) is asked for once.
+        let mut seen = HashSet::new();
+        Ok(rows
+            .into_iter()
+            .filter(|r| seen.insert(r.id))
+            .map(|r| WithoutRelated { id: r.id, kind: r.kind, value: r.value })
+            .collect())
+    }
+
+    /// Writes what `provider` said each work asked for in the background
+    /// relates it to ([`Self::works_without_related`]), in place of what it
+    /// had (empty lists for one it has nothing for, so it isn't asked
+    /// again until it's matched or refreshed), in one transaction: only for those
+    /// still waiting for their lists and still with the id asked about, so
+    /// a match or refresh meanwhile (or a merge) keeps what it wrote. How
+    /// many were written.
+    pub async fn write_related_asked(
+        &self,
+        provider: &str,
+        written: &[(WithoutRelated, Related)],
+    ) -> Result<usize, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let mut count = 0;
+        for (asked, related) in written {
+            if still_asked(&mut tx, asked.id, provider, &asked.value, true).await? {
+                write(&mut tx, asked.id, provider, related, now, crate::not_here::Kept::Known).await?;
+                count += 1;
+            }
+        }
+        tx.commit().await?;
+        Ok(count)
+    }
+
     /// Up to `limit` works like `work` that `access` sees, best first
     /// (catalog.md#more-like-this): the films of its box set, in release
     /// order (one with only a year after that year's dated films; one with
