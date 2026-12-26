@@ -522,6 +522,10 @@
 .lv-cell.is-now:hover {
   background: light-dark(var(--color-tint), color-mix(in oklab, var(--color-tint), var(--color-primary) 18%));
 }
+/* Dark mode's is lighter than muted words can sit on. */
+.lv-cell.is-now:hover small {
+  color: light-dark(var(--color-muted), var(--color-ink-soft));
+}
 .lv-cell.is-now strong {
   color: var(--color-primary-strong);
 }

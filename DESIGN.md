@@ -5239,7 +5239,9 @@ ways inside itself, up to the window's height less the head.
   so a half hour keeps its words; New and Live
   as outline tags at the right. On now: `tint-soft` (`tint` in dark mode, where
   `tint-soft` reads weaker than the cells after it), the title in
-  `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
+  `primary-strong`, and a 3px `accent` progress bar along its foot; pointed
+  at in dark mode, its small words go from `muted` to `ink-soft`, since the
+  fill gets lighter. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   keeps its words (title, time line and tags) beside the channels, at the
   width they had, until 72px of the cell is left, when they leave with it;
