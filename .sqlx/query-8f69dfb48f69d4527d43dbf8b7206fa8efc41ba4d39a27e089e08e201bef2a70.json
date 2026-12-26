@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id!: Uuid\", r.job_id AS \"job_id!: Uuid\", r.kind AS \"kind!\", r.subject AS \"subject!\",\n                  r.class AS \"class!\", r.started AS \"started!\", r.ended AS \"ended!\", r.outcome AS \"outcome!\",\n                  r.stopped_for, r.done AS \"done!\", r.failed AS \"failed!\", r.skipped AS \"skipped!\", r.summary, r.error,\n                  r.tried_again AS \"tried_again!: bool\", r.waiting_for\n           FROM json_each(?2) AS s\n           JOIN job_runs r ON r.id = (SELECT id FROM job_runs\n                                      WHERE kind = ?1 AND subject = s.value AND outcome <> 'canceled'\n                                      ORDER BY ended DESC, id DESC LIMIT 1)\n           ORDER BY r.ended DESC, r.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "job_id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "subject!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "class!",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "class"
+          }
+        }
+      },
+      {
+        "name": "started!",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "started"
+          }
+        }
+      },
+      {
+        "name": "ended!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "outcome!",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "name": "stopped_for",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "stopped_for"
+          }
+        }
+      },
+      {
+        "name": "done!",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "done"
+          }
+        }
+      },
+      {
+        "name": "failed!",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "failed"
+          }
+        }
+      },
+      {
+        "name": "skipped!",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "skipped"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "tried_again!: bool",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "tried_again"
+          }
+        }
+      },
+      {
+        "name": "waiting_for",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "waiting_for"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "8f69dfb48f69d4527d43dbf8b7206fa8efc41ba4d39a27e089e08e201bef2a70"
+}

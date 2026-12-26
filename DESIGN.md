@@ -5009,6 +5009,13 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     a guide is one thing, so one that couldn't be made or read says so here,
     never as a count, a guide with why, in the words Guides uses where they
     follow on: "The guide couldn't be read. There's nothing at its address or path."
+    Each guide and each lineup is read by itself, so one that couldn't be stays
+    here until it's read again or removed, though others were read since: the
+    last run then says "updated the guide, but 1 failed". A connection's guide
+    and lineup are one thing, said with the later one's why; several are
+    counted, "2 failed", and See which lists them. While a run of another waits
+    to try again, both are said: "The lineup couldn't be read. 1 run failed and
+    waits to try again."
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what

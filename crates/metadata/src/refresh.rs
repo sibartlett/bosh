@@ -157,8 +157,9 @@ impl Refresher {
                 // The box sets its films named follow them.
                 let written = &mut refreshed.box_sets;
                 let read = crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop, &self.announcer, written);
-                if let Err(err) = read.await {
-                    tracing::warn!(%library, "box sets can't be read from the provider: {err}");
+                match read.await {
+                    Ok(stopped) => refreshed.stopped |= stopped,
+                    Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
                 }
                 return Ok(());
             };

@@ -259,8 +259,9 @@ impl Matcher {
         if title.is_none() {
             let written = &mut matched.box_sets;
             let read = box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer, written);
-            if let Err(err) = read.await {
-                tracing::warn!(%library, "box sets can't be read from the provider: {err}");
+            match read.await {
+                Ok(stopped) => matched.stopped |= stopped,
+                Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
             }
         }
         if matched.changes() > before {

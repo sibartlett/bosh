@@ -648,7 +648,11 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   and a download's run that finished without making or reading it keeps why
   as a fixed key (`live.not_found`, `conversion`), never the source's own
   words, which could hold its address or key; the client words it. Runs
-  recorded before that say only what failed. A run of a kind that works through files (seek
+  recorded before that say only what failed. Each guide and each lineup is
+  read by runs of its own, so its kind is summed up with the last run of
+  each that couldn't be read, not its last run alone: one stays until it's
+  read again or removed, whichever others were read since (a canceled run
+  changes nothing). A run of a kind that works through files (seek
   previews, probing) keeps which it did and which failed, with why (the
   first 10,000 done and 500 failed), and a kind that can try one of them again does so from
   the run, in Waiting; a scan's failures are folders that have just
@@ -671,7 +675,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   minute at a time for its new libraries counts as checks, and its own
   page says what it waits for. A run that did something before it
   waited is kept, with what it waits for (`files`, `plex`, `sign_in`,
-  `backup`, `provider`, `sources`). Tasks'
+  `backup`, `provider`, `sources`, `disk_space`). Tasks'
   Coming up leaves checks out, and shows instead when the kind next does
   something worth saying: the daily backup's time, quiet hours' start for
   seek previews, Live TV's next lineup or guide refresh, a schedule that

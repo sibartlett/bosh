@@ -96,6 +96,10 @@ pub(crate) struct RunView {
     kind: String,
     class: ClassName,
     subject: Option<SubjectView>,
+    /// For a run that read a Live TV guide or lineup, the connection it
+    /// read: one may have both. Left out for every other kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connection: Option<Uuid>,
     /// When it started and ended (RFC 3339).
     started: String,
     ended: String,
@@ -125,8 +129,9 @@ pub(crate) struct RunView {
     /// For `waiting`, what it waits for, as its kind names it: `files`
     /// (new libraries' files to be scanned), `plex` (to answer), `sign_in` (to
     /// Plex), `backup` (another to finish), `provider` (a metadata
-    /// provider to be set up), `sources` (artwork sites to answer); none
-    /// where it said nothing.
+    /// provider to be set up), `sources` (artwork sites to answer),
+    /// `disk_space` (room on the server's disk), `space_for_downloads` (room
+    /// in the space for downloads); none where it said nothing.
     waiting_for: Option<String>,
 }
 
@@ -135,6 +140,9 @@ fn run_view(run: Run, subjects: &Subjects) -> RunView {
         id: run.id,
         job: run.job,
         subject: subjects.of(&run.kind, &run.subject),
+        connection: matches!(run.kind.as_str(), live::GUIDE | live::REFRESH)
+            .then(|| run.subject.parse().ok())
+            .flatten(),
         kind: run.kind,
         class: run.class.into(),
         started: rfc3339(run.started),
@@ -187,6 +195,13 @@ pub(crate) struct KindSummaryView {
     state: KindStateName,
     /// Its last run kept, if any is.
     last_run: Option<RunView>,
+    /// For a kind that reads each of its sources with runs of its own (Live
+    /// TV's guides, and its lineups): the last run of each source that
+    /// couldn't be read, the latest first, empty when all could. A source is
+    /// here until it's read again or removed, whichever others were read
+    /// since. Left out for every other kind, whose `last_run` says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failing: Option<Vec<RunView>>,
     /// Its last check that found nothing to do (RFC 3339): such checks
     /// aren't kept as runs.
     last_checked: Option<String>,
@@ -237,6 +252,7 @@ pub(crate) async fn kinds(State(state): State<AppState>, headers: HeaderMap) -> 
             kind: k.kind,
             state: k.state.into(),
             last_run: k.last_run.map(|r| run_view(r, &subjects)),
+            failing: k.failing.map(|runs| runs.into_iter().map(|r| run_view(r, &subjects)).collect()),
             last_checked: k.last_checked.map(rfc3339),
             next: k.next.map(rfc3339),
             next_check: k.next_check.map(rfc3339),

@@ -40649,6 +40649,16 @@
           "state"
         ],
         "properties": {
+          "failing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, and its lineups): the last run of each source that\ncouldn't be read, the latest first, empty when all could. A source is\nhere until it's read again or removed, whichever others were read\nsince. Left out for every other kind, whose `last_run` says it."
+          },
           "kind": {
             "type": "string"
           },
@@ -50813,6 +50823,14 @@
           "class": {
             "$ref": "#/components/schemas/ClassName"
           },
+          "connection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a run that read a Live TV guide or lineup, the connection it\nread: one may have both. Left out for every other kind."
+          },
           "done": {
             "type": "integer",
             "format": "int64",
@@ -50908,7 +50926,7 @@
               "string",
               "null"
             ],
-            "description": "For `waiting`, what it waits for, as its kind names it: `files`\n(new libraries' files to be scanned), `plex` (to answer), `sign_in` (to\nPlex), `backup` (another to finish), `provider` (a metadata\nprovider to be set up), `sources` (artwork sites to answer); none\nwhere it said nothing."
+            "description": "For `waiting`, what it waits for, as its kind names it: `files`\n(new libraries' files to be scanned), `plex` (to answer), `sign_in` (to\nPlex), `backup` (another to finish), `provider` (a metadata\nprovider to be set up), `sources` (artwork sites to answer),\n`disk_space` (room on the server's disk), `space_for_downloads` (room\nin the space for downloads); none where it said nothing."
           }
         }
       },
