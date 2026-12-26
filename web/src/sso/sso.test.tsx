@@ -532,16 +532,17 @@ describe("where the question before a change of how they sign in opens", () => {
     await press("Unlink…");
     const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });
     await userEvent.paste("not this one");
-    const out = within(dialog).getByRole("checkbox");
+    const show = within(dialog).getByRole("button", { name: /show/i });
     for (const given of [wrongPassword, throughProvider]) {
       await userEvent.click(within(dialog).getByLabelText("Your password"));
       await userEvent.paste("not this one");
       await press("Unlink", dialog);
       await it.sent();
-      act(() => out.focus());
+      act(() => show.focus());
       await it.answer(given);
       await settled(client);
-      expect(focused()).toBe(out);
+      // Going to the provider takes the password's place, and its button with it.
+      if (given === wrongPassword) expect(focused()).toBe(show);
     }
     expect(within(dialog).getByRole("button", { name: "Continue with Authentik" })).toBeTruthy();
   });

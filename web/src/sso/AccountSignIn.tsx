@@ -1,11 +1,12 @@
 // Account → Sign-in's single sign-on parts (DESIGN.md#single-sign-on,
 // mockups/web/sign-on.js `accountSections`, `noPassword`): the provider's
 // section, linked or not, and the Password section of an account with
-// none. Each change asks first that it's them: the password, or, for an
-// account with none, the provider again. Linking and confirming go
+// none. Each change asks first that it's them: the password, with the
+// second step where two-step is on, or, for an account with none, the
+// provider again. Linking and confirming go
 // through the provider only from the saved address; elsewhere the section
 // says where to open Bosh.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -14,6 +15,19 @@ import { inTurn } from "../askedAs";
 import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
+import { meQuery } from "../signin/session";
+import {
+  aboutProof,
+  codeProblem,
+  lockedFor,
+  lockedWords,
+  ownTwoStepQuery,
+  sendable,
+  useCodeNowNeeded,
+  useLockedFor,
+  wrongPassword,
+} from "../twoStep/data";
+import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import { asError, Badge, Button, Dialog, DialogFoot, Field, Notice, Problem, useErrorFocus, useStayed } from "../ui";
 import type { Said } from "./answers";
 import { goThrough, useShownAgain, type Link as SsoLink, type Purpose, type Way } from "./data";
@@ -137,7 +151,7 @@ function Unlink(props: {
       line={t("sso.unlinkLine", { provider: props.way.name })}
       action={t("sso.unlinkAction")}
       busy={t("sso.unlinking")}
-      extra={<SignOutToo count={props.link.sessions} checked={out} onChange={setOut} />}
+      extra={(off) => <SignOutToo count={props.link.sessions} checked={out} off={off} onChange={setOut} />}
       then={async () => {
         const answer = await call(
           api.DELETE("/api/v1/account/sign-in/links/{provider}", {
@@ -239,8 +253,8 @@ export function NoPasswordSection(props: { way: Way | undefined; said: Said | nu
 }
 
 /**
- * Asks first that it's them, in a dialog: the password (confirming it in
- * this session), or, without one, the provider again, which leaves the
+ * Asks first that it's them, in a dialog: the password, with the second
+ * step where two-step is on (confirming it in this session), or, without a password, the provider again, which leaves the
  * page and comes back to it (`purpose`), the dialog opening again
  * `confirmed`, asking nothing. Then `then`, which may leave too (`leaves`:
  * the dialog stays busy while the browser goes).
@@ -254,7 +268,8 @@ function AskAgain(props: {
   line: string;
   action: string;
   busy: string;
-  extra?: ReactNode;
+  /** What else it asks, `off` once it's sent. */
+  extra?: (off: boolean) => ReactNode;
   /** What the password allows; none when the provider is the only way. */
   then?: () => Promise<unknown>;
   purpose: Purpose;
@@ -263,19 +278,35 @@ function AskAgain(props: {
   onLeave?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation(["account", "confirm"]);
+  const { t } = useTranslation(["account", "confirm", "signin"]);
   const [typed, setTyped] = useState("");
-  const [fieldError, setFieldError] = useState<string | undefined>();
+  const [code, setCode] = useState("");
+  const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   // Some accounts confirm only through the provider (administrators by its group).
   const [throughProvider, setThroughProvider] = useState(!props.password && !props.confirmed);
-  const asks = !props.confirmed;
+  // Confirmed here, though what it was for then failed: it isn't asked again, as a code works once.
+  const done = useRef(false);
+  const [proved, setProved] = useState(false);
+  const asks = !props.confirmed && !proved;
+  const account = useQuery({ ...meQuery, enabled: false }).data?.account;
+  const second = asks && !throughProvider && (account?.two_step ?? false);
+  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
+  // Passkeys only, or the app stopped: a recovery code in place of the app's.
+  // Still being read, the app's; not read, a recovery code (which works either way).
+  const appWorks = twoStep.data ? !twoStep.data.stopped && twoStep.data.app_added != null : !twoStep.isError;
+  const step = usePasskeyStep(account?.passkeys ?? false);
   const go = useMutation({
-    mutationFn: async () => {
+    networkMode: "always",
+    mutationFn: async (passkey: PasskeyAnswer | null) => {
       if (throughProvider) {
         props.onLeave?.();
         return goThrough(props.way.provider, props.purpose, { returnTo: "/account/sign-in" });
       }
-      const confirm = () => call(api.POST("/api/v1/auth/confirm", { body: { password: typed } }));
+      const given = passkey ? { passkey } : second ? { code: sendable(code) } : {};
+      const confirm = async () => {
+        await call(api.POST("/api/v1/auth/confirm", { body: { password: typed, ...given } }));
+        done.current = true;
+      };
       await inTurn([...(asks ? [confirm] : []), ...(props.then ? [props.then] : [])]);
     },
     // Done here (an unlink), it closes, and the page says what changed; going to the provider, it waits.
@@ -283,39 +314,67 @@ function AskAgain(props: {
       if (!props.leaves && !throughProvider) props.onClose();
     },
     onError: (error) => {
-      if (!(error instanceof Failure)) return;
-      if (error.status === 422) {
+      if (done.current) return setProved(true);
+      codeNowNeeded(error);
+      const wrongCode = codeProblem(error, !appWorks) ?? passkeyProblem(error);
+      if (wrongPassword(error)) {
         setTyped("");
-        setFieldError(t("confirm:wrong"));
-      } else if (error.reason === "confirm_through_provider") setThroughProvider(true);
+        setProblems({ password: t("confirm:wrong") });
+      } else if (wrongCode) {
+        setCode("");
+        setProblems({ code: wrongCode });
+      } else if (error instanceof Failure && error.reason === "confirm_through_provider") setThroughProvider(true);
     },
   });
   useShownAgain(go.reset);
   const held = useHeldOpen(go.isPending, props.onClose);
-  const [form, toError] = useErrorFocus({ error: go.error, isPending: go.isPending });
-  const stayed = useStayed(go.isPending);
+  const asking = go.isPending || step.busy;
+  const [form, toError] = useErrorFocus({ error: go.error, isPending: asking, reset: go.reset });
+  const stayed = useStayed(asking);
+  const codeField = useRef<HTMLInputElement>(null);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, asking);
+  const locked = useLockedFor(go.error, go.reset, () => setCode(""));
   const password = useRef<HTMLInputElement>(null);
   const onward = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Once the dialog is open, which puts focus on its first control: to what proves it's them, the password, or
   // going to the provider in its place, now or once only that will do. Proved already, it's a question: Cancel.
   useEffect(() => {
-    if (stayed()) (throughProvider ? onward : asks ? password : cancel).current?.focus();
-  }, [throughProvider, held.key]);
+    if (stayed()) (throughProvider || proved ? onward : asks ? password : cancel).current?.focus();
+  }, [throughProvider, proved, held.key]);
   const busy = go.isPending || (go.isSuccess && (props.leaves || throughProvider));
+  /** What's missing before it's sent: the second step only when it's a code. */
+  const missing = (withCode: boolean) => {
+    if (!asks || throughProvider) return false;
+    const now = {
+      password: typed ? undefined : t("confirm:enterPassword"),
+      code:
+        !withCode || !second || sendable(code)
+          ? undefined
+          : appWorks
+            ? t("signin:twoStep.sixDigits")
+            : t("signin:twoStep.enterRecovery"),
+    };
+    setProblems(now);
+    if (!now.password && !now.code) return false;
+    toError();
+    return true;
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
-    if (asks && !throughProvider && !typed) {
-      setFieldError(t("confirm:enterPassword"));
-      return toError();
-    }
-    setFieldError(undefined);
-    go.mutate();
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (busy || step.busy || missing(locked === null) || (second && locked !== null)) return;
+    step.clear();
+    go.mutate(null);
   };
-  // What went wrong that isn't the password's field: too many tries, or the call itself.
+  const usePasskey = () => {
+    if (busy || step.busy || missing(false)) return;
+    step.ask((passkey) => go.mutate(passkey));
+  };
+  // What went wrong that isn't a field's: too many tries, or the call itself.
   const failure = go.error instanceof Failure ? go.error : null;
-  const other = go.error && failure?.status !== 422 && failure?.reason !== "confirm_through_provider";
+  const other =
+    go.error && !aboutProof(go.error) && lockedFor(failure) === null && failure?.reason !== "confirm_through_provider";
   const wait = failure?.status === 429 ? failure.retryAfter : undefined;
   return (
     <Dialog
@@ -327,7 +386,7 @@ function AskAgain(props: {
       narrow
     >
       <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
-        {props.extra}
+        {props.extra?.(busy)}
         {asks && !throughProvider && (
           <Field
             ref={password}
@@ -337,13 +396,29 @@ function AskAgain(props: {
             autoComplete="current-password"
             value={typed}
             readOnly={busy}
-            error={fieldError}
+            error={problems.password}
             onChange={(event) => {
               setTyped(event.target.value);
-              setFieldError(undefined);
+              setProblems((was) => ({ ...was, password: undefined }));
             }}
           />
         )}
+        {second && (
+          <SecondStepPart
+            fieldRef={codeField}
+            appWorks={appWorks}
+            passkey={{ ...step, onUse: usePasskey }}
+            value={code}
+            error={problems.code}
+            locked={locked !== null}
+            busy={busy}
+            onChange={(value) => {
+              setCode(value);
+              setProblems((was) => ({ ...was, code: undefined }));
+            }}
+          />
+        )}
+        {second && locked !== null && <Notice tone="problem" title={lockedWords(locked)} alert />}
         {other &&
           (wait ? (
             <Notice tone="problem" title={t("confirm:tooMany", { wait: tryAgainIn(wait) })} alert />
@@ -356,6 +431,7 @@ function AskAgain(props: {
             type="submit"
             kind="primary"
             icon={throughProvider ? "enter" : undefined}
+            aria-disabled={(second && locked !== null) || undefined}
             busy={busy && (throughProvider ? t("sso.opening", { provider: props.way.name }) : props.busy)}
           >
             {throughProvider ? t("sso.continueWith", { provider: props.way.name }) : props.action}
