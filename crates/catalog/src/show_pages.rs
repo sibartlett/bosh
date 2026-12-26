@@ -547,8 +547,53 @@ impl Catalog {
         if episodes.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = self.episodes(access, crate::EpisodesOf::Ids(episodes), false, None, None).await?;
-        Ok(rows.into_iter().filter_map(|e| Some((e.id, e.follows?))).collect())
+        let wanted = crate::ids_json(episodes);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // A search asks for the few it found: each by its id, as a list of
+        // episodes would read every one there is.
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", (SELECT m.work_id
+  FROM copies f JOIN copies m ON m.id = f.part_of
+  WHERE f.work_id = w.id AND f.part_of IS NOT NULL
+    AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = f.part_of OR y.part_of = IFNULL(f.part_of, f.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+    AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+         AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+         FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+         WHERE p.copy_id = f.id)
+    AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id
+         AND o.part_of IS NULL
+         AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = o.part_of OR y.part_of = IFNULL(o.part_of, o.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+         AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+              AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+              WHERE p.copy_id = o.id))
+  ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid"
+               FROM json_each(?1) x CROSS JOIN works w ON w.id = unhex(x.value)"#,
+            wanted,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().filter_map(|r| Some((r.id, r.follows?))).collect())
     }
 }
 

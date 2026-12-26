@@ -32,6 +32,10 @@ pub struct Access {
     /// `None`: every library, and new ones as they're added.
     libraries: Option<Vec<Uuid>>,
     rules: Vec<Rule>,
+    /// Where the files of an episode in one with others are looked for: all
+    /// the libraries the profile sees, though it's of some of them alone
+    /// ([`Access::narrowed`]).
+    files_in: Option<Vec<Uuid>>,
 }
 
 /// One limit set's rule of ages and labels (accounts.md#age-limits).
@@ -163,7 +167,7 @@ impl Access {
 
     /// No library: nothing is seen.
     pub fn nothing() -> Self {
-        Self { libraries: Some(Vec::new()), rules: Vec::new() }
+        Self::new(Some(Vec::new()), Vec::new())
     }
 
     /// `libraries` (`None` for all) and `rules`, each of which must allow a
@@ -174,7 +178,16 @@ impl Access {
             ids.sort();
             ids.dedup();
         }
-        Self { libraries, rules: rules.into_iter().filter_map(Rule::normal).collect() }
+        let files_in = libraries.clone();
+        Self { libraries, rules: rules.into_iter().filter_map(Rule::normal).collect(), files_in }
+    }
+
+    /// The same profile's in `libraries` alone, some of those it sees, for a
+    /// page or row of them. An episode it sees by a file in another library
+    /// is seen in these too, as it is everywhere.
+    #[must_use]
+    pub fn narrowed(&self, libraries: Vec<Uuid>) -> Self {
+        Self { files_in: self.files_in.clone(), ..Self::new(Some(libraries), self.rules.clone()) }
     }
 
     /// Whether it sees every library and every work in them.
@@ -205,14 +218,18 @@ impl Access {
     /// both's rules allow.
     #[must_use]
     pub fn and(&self, other: &Self) -> Self {
-        let libraries = match (&self.libraries, &other.libraries) {
+        let both = |own: &Option<Vec<Uuid>>, other: &Option<Vec<Uuid>>| match (own, other) {
             (None, None) => None,
             (Some(ids), None) | (None, Some(ids)) => Some(ids.clone()),
             (Some(own), Some(theirs)) => Some(own.iter().filter(|l| theirs.contains(l)).copied().collect()),
         };
         let mut rules = self.rules.clone();
         rules.extend(other.rules.iter().filter(|r| !self.rules.contains(r)).cloned());
-        Self { libraries, rules }
+        Self {
+            libraries: both(&self.libraries, &other.libraries),
+            rules,
+            files_in: both(&self.files_in, &other.files_in),
+        }
     }
 
     /// Whether it sees no more than `than`: no other library, and no work
@@ -232,12 +249,18 @@ impl Access {
         self.libraries.as_deref().map(crate::ids_json)
     }
 
+    /// Whether an episode's files in `library` count for whether it's seen:
+    /// a library the profile sees, narrowed or not.
+    pub(crate) fn files_in(&self, library: Uuid) -> bool {
+        self.files_in.as_ref().is_none_or(|ids| ids.contains(&library))
+    }
+
     /// The rules, bound to a query: NULL for none. The first has the
-    /// libraries too, as [`RULES_SQL`] looks for a file of an episode's
-    /// among those seen.
+    /// libraries the profile sees too, where [`RULES_SQL`] looks for an
+    /// episode's files.
     pub(crate) fn rules_json(&self) -> Option<String> {
         let mut rules: Vec<Value> = self.rules.iter().map(Rule::to_json).collect();
-        let ids = self.libraries.as_ref().map(|ids| ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>());
+        let ids = self.files_in.as_ref().map(|ids| ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>());
         rules.first_mut()?["libraries"] = json!(ids);
         Some(Value::Array(rules).to_string())
     }
@@ -332,6 +355,13 @@ mod tests {
         for (name, source) in sources().into_iter().filter(|(name, _)| name != "access.rs") {
             // The texts of double_files.rs name their parameters by letter.
             let source = squashed(source.split("#[cfg(test)]").next().unwrap()).replace("?R", "?1").replace("?L", "?2");
+            // A copy gone counts for the day its record is kept, in the
+            // queries that count it.
+            let source = match name.as_str() {
+                "labels.rs" => source.replacen("OR MAX(h.seen), 1)", "OR MAX(h.seen AND h.here), 1)", 1),
+                "played.rs" => source.replacen("AND (h.here OR ?4)), 1)", "AND h.here), 1)", 1),
+                _ => source,
+            };
             // From the parenthesis before the parameter.
             let opens = |at: usize| source[..at].rfind('(').unwrap();
             let mut known = 0;

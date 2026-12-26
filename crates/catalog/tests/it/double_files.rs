@@ -147,7 +147,8 @@ impl Fixture {
         // By its id, one not seen is as one that isn't there.
         let seen: HashSet<Uuid> = rows.iter().map(|(id, _)| *id).collect();
         assert_eq!(catalog.sees_all(access, &ids).await.unwrap(), seen);
-        assert_eq!(catalog.keeps_all(access, &ids).await.unwrap(), seen);
+        // Nor one hidden as gone, but that its record is kept for a day.
+        assert!(catalog.keeps_all(access, &ids).await.unwrap().is_superset(&seen));
         for id in ids {
             assert_eq!(catalog.sees(access, id).await.unwrap(), seen.contains(&id), "{id}");
             assert_eq!(catalog.work_to_play(access, id).await.unwrap().is_some(), seen.contains(&id), "{id}");
@@ -368,7 +369,10 @@ async fn a_file_is_hidden_with_any_one_of_its_episodes() {
             let own = |id: &Uuid| if *id == THIRD { !three } else { access.sees_library(APART) };
             let seen = [FIRST, SECOND, THIRD].into_iter().filter(|id| *id != hidden && own(id));
             let rows: Vec<_> = seen.map(|id| (id, None)).collect();
-            f.lists_as(&under(access, rule), &rows).await;
+            let access = under(access, rule);
+            f.lists_as(&access, &rows).await;
+            let kept = f.catalog.keeps_all(&access, &[FIRST, SECOND, THIRD]).await.unwrap();
+            assert_eq!(kept, rows.iter().map(|(id, _)| *id).collect());
         }
     }
 }
@@ -394,6 +398,12 @@ async fn an_episodes_own_file_shows_it_only_while_its_there() {
     f.lists_as(&access, &[(SECOND, None), (THIRD, None)]).await;
     f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
     f.lists_as(&access, &[(THIRD, None)]).await;
+    // For the day its record is kept, what was downloaded from it stays.
+    let kept = f.catalog.keeps_all(&access, &[FIRST, SECOND, THIRD]).await.unwrap();
+    assert_eq!(kept, [SECOND, THIRD].into());
+    let plays = f.catalog.work_to_play_kept(&access, SECOND).await.unwrap().unwrap();
+    assert_eq!(plays.copies.iter().map(|c| c.id).collect::<Vec<_>>(), [SECOND_FILE]);
+    assert!(f.catalog.work_to_play_kept(&access, FIRST).await.unwrap().is_none());
     f.catalog.files_returned(&[SECOND_FILE]).await.unwrap();
     f.lists_as(&access, &[(SECOND, None), (THIRD, None)]).await;
     // It plays by that file alone, and with no other.
@@ -402,6 +412,48 @@ async fn an_episodes_own_file_shows_it_only_while_its_there() {
     assert!(with.values().all(Vec::is_empty), "{with:?}");
     let plays = f.catalog.work_to_play(&access, SECOND).await.unwrap().unwrap();
     assert_eq!(plays.copies.iter().map(|c| c.id).collect::<Vec<_>>(), [SECOND_FILE]);
+}
+
+/// A library's own row has an episode seen by its file in another, as Home
+/// and the show's page do.
+#[tokio::test]
+async fn a_librarys_row_has_an_episode_seen_by_a_file_in_another() {
+    let f = fixture(APART).await;
+    let [rule, _] = hide(&f, FIRST).await;
+    let access = under(&Access::new(Some(vec![DOUBLE, APART]), Vec::new()), &rule);
+    f.play(SECOND, SECOND_FILE, HOUR / 2).await;
+    for here in [access.clone(), access.narrowed(vec![DOUBLE]), access.narrowed(vec![APART])] {
+        let cards = f.catalog.continue_watching(&here, &access, PROFILE, 10).await.unwrap();
+        assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(SECOND, false)], "{here:?}");
+    }
+}
+
+/// The counts kept for a show go once a file of its own that shows an
+/// episode goes, or comes back, though its library keeps the hidden one.
+#[tokio::test]
+async fn kept_counts_follow_an_episodes_own_file() {
+    let f = fixture(DOUBLE).await;
+    // The file's first is the one with a file of its own.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET location_id = ?1 WHERE id = ?2")
+        .bind(DOUBLE)
+        .bind(FIRST_FILE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.catalog.files_returned(&[FIRST_FILE]).await.unwrap();
+    let [rule, _] = hide(&f, SECOND).await;
+    let access = under(&Access::new(Some(vec![DOUBLE]), Vec::new()), &rule);
+    let counted = async || {
+        f.keep(&access).await;
+        f.catalog.show_watch(&access, PROFILE, &[SHOW]).await.unwrap()[&SHOW].episodes
+    };
+    assert_eq!(counted().await, 2);
+    f.catalog.files_missing(&[FIRST_FILE]).await.unwrap();
+    assert_eq!(counted().await, 1);
+    f.catalog.files_returned(&[FIRST_FILE]).await.unwrap();
+    assert_eq!(counted().await, 2);
 }
 
 /// One of three that has a file of its own leaves the others in one row.

@@ -371,7 +371,7 @@ impl Catalog {
     AND (w.kind <> 'episode'
       OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
                      AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
-      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND (h.here OR ?4)), 1) FROM (
           SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
     WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
       AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (

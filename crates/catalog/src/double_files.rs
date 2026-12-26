@@ -165,7 +165,7 @@ impl Files {
         self.episodes.get(&copy.file).into_iter().flatten().copied().filter(move |other| *other != work)
     }
 
-    /// `work`'s copies in the libraries `access` sees, each with whether
+    /// `work`'s copies in the libraries the profile sees, each with whether
     /// its file is seen: every episode in it is in `allowed`, those its
     /// rules let through.
     fn seen<'a>(
@@ -176,7 +176,7 @@ impl Files {
     ) -> impl Iterator<Item = (&'a HeldCopy, bool)> {
         self.copies(work)
             .iter()
-            .filter(|c| c.library.is_none_or(|library| access.sees_library(library)))
+            .filter(|c| c.library.is_none_or(|library| access.files_in(library)))
             .map(move |c| (c, self.others(work, c).all(|other| allowed.contains(&other))))
     }
 
@@ -191,7 +191,8 @@ impl Files {
         let mut row = None;
         for (copy, seen) in self.seen(access, allowed, work) {
             // A copy without files is in no library, so only for every one.
-            if !seen || !copy.here || (copy.library.is_none() && access.libraries().is_some()) {
+            let listed = copy.library.map_or(access.libraries().is_none(), |library| access.sees_library(library));
+            if !seen || !copy.here || !listed {
                 continue;
             }
             // A file of its own: it's its own row.
@@ -321,7 +322,7 @@ mod tests {
         }
         // The watch states' text and its six queries, two lists of works,
         // the filters, a season's watch state and a rule's library; and an
-        // episode's three lists.
-        assert_eq!(found, [12, 3]);
+        // episode's three lists and those a search found.
+        assert_eq!(found, [12, 4]);
     }
 }

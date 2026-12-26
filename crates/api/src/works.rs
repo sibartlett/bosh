@@ -266,7 +266,7 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: &Access) -> Acc
         return access.clone();
     }
     let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
-    Access::new(Some(shown.collect()), access.rules().to_vec())
+    access.narrowed(shown.collect())
 }
 
 async fn home_features(
@@ -595,7 +595,7 @@ pub(crate) async fn library_home(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let here = Access::new(Some(vec![library]), effective.access.rules().to_vec());
+    let here = effective.access.narrowed(vec![library]);
     let access = RowAccess { here, all: effective.access };
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
         Ok(rows) => Json(Home { rows, featured: Vec::new(), moving_in: None }).into_response(),
