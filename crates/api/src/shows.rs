@@ -75,13 +75,13 @@ pub(crate) struct ShowDetail {
     /// administrator may choose among, where there's more than one.
     episode_orders: Vec<String>,
     /// When it first aired, its own date (what Edit details changes) or else
-    /// its first episode's, and its last aired so far, specials aside,
-    /// `YYYY-MM-DD`.
+    /// the first episode's the profile sees, and the last it sees aired so
+    /// far, specials aside, `YYYY-MM-DD`.
     #[serde(skip_serializing_if = "Option::is_none")]
     first_aired: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_aired: Option<String>,
-    /// When its next episode airs, after today.
+    /// When the next episode it sees airs, after today.
     #[serde(skip_serializing_if = "Option::is_none")]
     next_aired: Option<String>,
     /// Whether one of its episodes plays now.

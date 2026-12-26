@@ -90,7 +90,7 @@ impl Catalog {
         let today = self.context.today();
         let genre = filter.genre.as_deref();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let silent = if filter.available { self.silent_episodes(access, None).await? } else { Vec::new() };
+        let silent = if filter.available { self.silent_episodes(access, None, None).await? } else { Vec::new() };
         let silent = crate::ids_json(&silent);
         let mut rows = sqlx::query_as!(WorksAfter,
             r#"WITH watch_shows AS MATERIALIZED (SELECT lw.work_id AS id FROM library_works lw

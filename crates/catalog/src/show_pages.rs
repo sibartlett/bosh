@@ -234,7 +234,7 @@ impl Catalog {
     ) -> Result<Vec<SeasonListed>, CatalogError> {
         let today = self.context.today();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let silent = crate::ids_json(&self.silent_episodes(access, Some(&[show])).await?);
+        let silent = crate::ids_json(&self.silent_episodes(access, Some(&[show]), None).await?);
         Ok(sqlx::query!(
             r#"WITH seen AS (
                    SELECT w.id, w.parent_id, w.date,

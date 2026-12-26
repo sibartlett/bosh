@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT v.work_id AS \"work!: Uuid\" FROM (SELECT unhex(value) AS id FROM json_each(?1)) s\n                       CROSS JOIN libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root\n                         ON v.library_id = b.id AND v.root_id = s.id AND v.kind = 'episode'\n                       WHERE (?2 IS NULL OR v.library_id = ?2) GROUP BY v.work_id\n                       HAVING SUM(v.reachable) > 0 AND (?2 IS NOT NULL OR SUM(v.copies) > SUM(v.reachable))",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb662799c722945e44489aaa974180f3ea16cdd8460de63ac5ca1d3fd7af4703"
+}

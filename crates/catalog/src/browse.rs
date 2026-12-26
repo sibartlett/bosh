@@ -24,8 +24,8 @@ pub struct LibraryChanges {
     /// Whether something changed that isn't listed: a movie, show, season
     /// or episode left it or lost a copy there (what left isn't kept), one
     /// that `access` doesn't see changed (it may have just been hidden), a
-    /// show or season changed with only episodes it doesn't see, or a
-    /// collection of it changed or went.
+    /// show or season may have changed only with episodes it doesn't see, or
+    /// a collection of it changed or went.
     pub unlisted: bool,
 }
 
@@ -36,10 +36,11 @@ struct TreeChanged {
     before: bool,
     /// Whether it sees one added since.
     since: bool,
-    /// Whether one has the show's or season's own number, taken since, and
-    /// whether one the profile sees has.
-    moved: bool,
-    moved_seen: bool,
+    /// Whether one changed with the show or season, itself changed since, or
+    /// after it.
+    changed: bool,
+    /// Whether one the profile sees changed since.
+    changed_seen: bool,
 }
 
 impl TreeChanged {
@@ -53,10 +54,11 @@ impl TreeChanged {
         self.since && !self.before
     }
 
-    /// Whether the show or season has the number of an episode the profile
-    /// doesn't see, and of none it does: it moved with that one.
-    fn moved_unseen(&self) -> bool {
-        self.moved && !self.moved_seen
+    /// Whether the show or season may have changed only with an episode the
+    /// profile doesn't see: its number is that change's, and can't say
+    /// whether it changed itself before.
+    fn changed_unseen(&self) -> bool {
+        self.changed && !self.changed_seen
     }
 }
 
@@ -353,7 +355,7 @@ impl Catalog {
         shows: &[(i64, Uuid)],
     ) -> Result<Vec<HomeArrival>, CatalogError> {
         let shows: Vec<Uuid> = shows.iter().map(|(_, show)| *show).collect();
-        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows)).await?);
+        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows), Some(library)).await?);
         let shows = crate::ids_json(&shows);
         let (rules, today) = (access.rules_json(), self.context.today());
         let rows = sqlx::query!(
@@ -571,7 +573,7 @@ impl Catalog {
         }
         let ids: Vec<Uuid> = shows.iter().map(|w| w.id).collect();
         let (wanted, libraries) = (crate::ids_json(&ids), access.libraries_json());
-        let (rules, silent) = (Some(rules), crate::ids_json(&self.silent_episodes(access, Some(&ids)).await?));
+        let (rules, silent) = (Some(rules), crate::ids_json(&self.silent_episodes(access, Some(&ids), None).await?));
         let counts: HashMap<Uuid, (i64, i64)> = sqlx::query!(
             r#"SELECT v.root_id AS "show!: Uuid", SUM(v.copies > 0) AS "copies!: i64",
                       SUM(v.reachable > 0 AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?4)))
@@ -796,16 +798,17 @@ impl Catalog {
             asked.extend(&above);
             trees = self.trees_changed(access, library, since, &asked).await?;
         }
-        // Each work and whether it was added.
-        let mut told: Vec<(Uuid, bool)> = Vec::new();
+        // Each work and whether it was added, those a first episode seen adds
+        // before their episodes.
+        let first = above.into_iter().filter(|id| trees.get(id).is_some_and(TreeChanged::added));
+        let mut told: Vec<(Uuid, bool)> = first.map(|id| (id, true)).collect();
         for row in rows {
             match trees.get(&row.id) {
                 Some(tree) if tree.added() || (row.added && tree.seen()) => told.push((row.id, true)),
-                Some(tree) if !tree.seen() || tree.moved_unseen() => changes.unlisted = true,
+                Some(tree) if !tree.seen() || tree.changed_unseen() => changes.unlisted = true,
                 _ => told.push((row.id, row.added)),
             }
         }
-        told.extend(above.into_iter().filter(|id| trees.get(id).is_some_and(TreeChanged::added)).map(|id| (id, true)));
         changes.more |= told.len() > listed;
         for (work, added) in told.into_iter().take(listed) {
             if added { changes.added.push(work) } else { changes.updated.push(work) }
@@ -828,12 +831,12 @@ impl Catalog {
         // are slow to check, and a show may have a thousand.
         Ok(sqlx::query!(
             r#"WITH asked (which, by_rules) AS (
-                   VALUES ('here', 0), ('before', 1), ('since', 1), ('moved', 0), ('moved_seen', 1))
+                   VALUES ('here', 0), ('before', 1), ('since', 1), ('changed', 0), ('changed_seen', 1))
                SELECT t.id AS "tree!: Uuid", MAX(asked.which = 'before') AS "before!: bool",
-                      MAX(asked.which = 'since') AS "since!: bool", MAX(asked.which = 'moved') AS "moved!: bool",
-                      MAX(asked.which = 'moved_seen') AS "moved_seen!: bool"
+                      MAX(asked.which = 'since') AS "since!: bool", MAX(asked.which = 'changed') AS "changed!: bool",
+                      MAX(asked.which = 'changed_seen') AS "changed_seen!: bool"
                FROM json_each(?1) x CROSS JOIN works t ON t.id = unhex(x.value) CROSS JOIN asked
-               WHERE (asked.which NOT IN ('moved', 'moved_seen') OR t.seq > ?3)
+               WHERE (asked.which NOT IN ('changed', 'changed_seen') OR t.seq > ?3)
                  AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_parent
                              CROSS JOIN works w ON w.id = v.work_id
                              WHERE v.library_id = ?2 AND v.kind = 'episode'
@@ -842,7 +845,8 @@ impl Catalog {
                                AND CASE asked.which WHEN 'here' THEN 1
                                         WHEN 'before' THEN IFNULL(v.added_seq, 0) <= ?3
                                         WHEN 'since' THEN v.added_seq > ?3
-                                        ELSE w.seq = t.seq END
+                                        WHEN 'changed' THEN w.seq >= t.seq
+                                        ELSE w.seq > ?3 END
                                AND (asked.by_rules = 0 OR (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -882,7 +886,7 @@ impl Catalog {
         .into_iter()
         .map(|r| {
             let changed =
-                TreeChanged { before: r.before, since: r.since, moved: r.moved, moved_seen: r.moved_seen };
+                TreeChanged { before: r.before, since: r.since, changed: r.changed, changed_seen: r.changed_seen };
             (r.tree, changed)
         })
         .collect())

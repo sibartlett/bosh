@@ -622,6 +622,12 @@ async fn an_episode_plays_by_the_copies_a_profile_gets() {
     for access in &limited {
         assert_eq!(plays(access).await, (vec![false; 4], 0, None));
     }
+    // With the second's folder back, it plays from there: the show isn't new
+    // in the library whose own copy of it is hidden.
+    f.catalog.set_reachable(APART, true).await.unwrap();
+    for access in &limited {
+        assert_eq!(plays(access).await, (vec![true; 4], 1, None));
+    }
 }
 
 /// The counts, kept or worked out, are of the episodes in the files seen.

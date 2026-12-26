@@ -181,6 +181,15 @@ async fn a_show_changes_with_the_episodes_a_profile_sees() {
     let since = s.mark().await;
     moved(&[seen, hidden, season, show]).await;
     assert_eq!(s.told(&limited(), since).await, (NONE, sorted([seen, season, show]), true));
+    // Whether that episode changed again since, or one it sees before.
+    let since = s.mark().await;
+    moved(&[hidden, season, show]).await;
+    moved(&[hidden]).await;
+    assert_eq!(s.told(&limited(), since).await, (NONE, NONE, true));
+    let since = s.mark().await;
+    moved(&[seen, season, show]).await;
+    moved(&[hidden, season, show]).await;
+    assert_eq!(s.told(&limited(), since).await, (NONE, sorted([seen, season, show]), true));
     let since = s.mark().await;
     moved(&[show]).await;
     assert_eq!(s.told(&limited(), since).await, (NONE, vec![show], false));

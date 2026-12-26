@@ -767,7 +767,7 @@ impl Catalog {
         if shows.is_empty() {
             return Ok(playing);
         }
-        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows)).await?);
+        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows), None).await?);
         let (asked, libraries, rules) = (crate::ids_json(&shows), access.libraries_json(), Some(rules));
         // Each up to the first of its episodes that plays.
         let seen: HashSet<Uuid> = sqlx::query_scalar!(
