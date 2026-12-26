@@ -235,6 +235,7 @@ function PasswordPart({ me }: { me: Me }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
+    networkMode: "always",
     mutationFn: (body: {
       current: string;
       new: string;
@@ -319,6 +320,7 @@ function PasswordPart({ me }: { me: Me }) {
           name="current"
           autoComplete="current-password"
           value={current}
+          readOnly={change.isPending}
           error={problems.current}
           onChange={(event) => {
             setCurrent(event.target.value);
@@ -347,6 +349,7 @@ function PasswordPart({ me }: { me: Me }) {
             name="new"
             autoComplete="new-password"
             value={next}
+            readOnly={change.isPending}
             error={problems.new}
             describedBy={rulesId}
             onChange={(event) => {
@@ -360,6 +363,7 @@ function PasswordPart({ me }: { me: Me }) {
           label={t("signIn.signOutElsewhere")}
           hint={t("signIn.signOutElsewhereHint")}
           checked={out}
+          off={change.isPending}
           onChange={setOut}
         />
         <div role="status" className="empty:absolute">

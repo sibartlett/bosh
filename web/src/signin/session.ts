@@ -88,11 +88,13 @@ export type SignedOutState = { signedOut: string | true };
 
 /**
  * Sends a form's fields; once signed in, keeps who it is, then `done`,
- * which may take a while (it's still signing in until it's done).
+ * which may take a while (it's still signing in until it's done). Offline
+ * it fails at once, never held to be sent later.
  */
 export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) => void | Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: send,
     onSuccess: (me) => {
       // First, so a profile this page had in use before isn't taken as chosen again.

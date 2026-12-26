@@ -426,6 +426,7 @@ function Prove(props: {
         autoComplete="current-password"
         autoFocus
         value={password}
+        readOnly={prove.isPending}
         error={problems.password}
         onChange={(event) => {
           setPassword(event.target.value);
@@ -581,6 +582,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
             autoComplete="current-password"
             autoFocus
             value={password}
+            readOnly={turnOn.isPending}
             error={problem}
             onChange={(event) => {
               setPassword(event.target.value);
