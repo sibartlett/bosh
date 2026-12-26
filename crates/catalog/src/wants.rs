@@ -422,12 +422,7 @@ impl Catalog {
 
 /// Meets every want of `work` still open (a failed one too): its copy
 /// arrived, by any means (automation.md#wants).
-pub(crate) async fn meet(
-    tx: &mut Transaction<'static, Sqlite>,
-    work: Uuid,
-    now: i64,
-    seq: i64,
-) -> Result<(), CatalogError> {
+async fn meet(tx: &mut Transaction<'static, Sqlite>, work: Uuid, now: i64, seq: i64) -> Result<(), CatalogError> {
     sqlx::query!(
         "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?2, seq = ?3
          WHERE work_id = ?1 AND state NOT IN ('met', 'missed')",

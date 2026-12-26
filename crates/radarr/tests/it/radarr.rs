@@ -94,6 +94,10 @@ impl Fixture for RadarrFixture {
         let date = jiff::Timestamp::from_millisecond(at).unwrap().to_string();
         self.fake.add_history(json!({"movieId": title, "eventType": "grabbed", "date": date, "downloadId": "SAB_1"}));
     }
+
+    fn finish(&self) {
+        self.fake.finish_commands();
+    }
 }
 
 #[tokio::test]

@@ -35,6 +35,7 @@
     "importing": "Adding to {{library}}",
     "almost": "Almost ready",
     "ready": "Ready to watch",
+    "cantPlay": "Can’t play right now",
     "failed": "Couldn’t get it",
     "out": "Out {{date}}",
     "asEach": "As each one airs",
@@ -52,6 +53,7 @@
       "import_blocked": "The file was downloaded, but couldn’t be added. Its queue says why.",
       "ignored": "The copy found was ignored, and no other turned up.",
       "removed": "It was taken out of Radarr or Sonarr.",
+      "not_searched": "Radarr or Sonarr couldn’t look for it.",
       "other": "It stopped before the file arrived."
     },
     "plain": {
@@ -59,6 +61,7 @@
       "import_blocked": "The copy found couldn’t be added.",
       "ignored": "No copy turned up in the quality this server takes.",
       "removed": "It’s no longer being looked for.",
+      "not_searched": "It couldn’t be looked for.",
       "other": "It stopped before it arrived."
     }
   },
@@ -118,6 +121,7 @@
     "failed": "Couldn’t get",
     "going": "On the way",
     "ready": "Ready to watch",
+    "gone": "Not here",
     "following": "Following"
   },
   "row": {

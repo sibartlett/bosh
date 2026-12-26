@@ -185,7 +185,7 @@ test("a film that isn't here is requested from its page, and the request removed
 });
 
 test("a film that has gone since it was ready is requested again, on the request there is", async () => {
-  let requests = [asked("available", { gone: [{ season: null, waiting: false }] })];
+  let requests = [asked("gone", { gone: [{ season: null, waiting: false }] })];
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
     "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
@@ -250,6 +250,7 @@ test("what's asked for is offered again by what has gone of it", () => {
   expect(told([own("requested", { seasons: [2] })])).toEqual(["r1", false]);
   expect(told([own("available", { seasons: [2] })])).toEqual([undefined, false]);
   expect(told([own("available", { seasons: [2], ...gone(false) })])).toEqual([undefined, true]);
+  expect(told([own("gone", { seasons: [2], ...gone(false) })])).toEqual([undefined, true]);
   expect(told([own("requested", { episodes: "all", ...gone(false) })])).toEqual([undefined, true]);
   expect(told([own("requested", { episodes: "all", ...gone(true) })])).toEqual(["r1", true]);
   expect(told([own("requested", { episodes: "all", ...gone(true) })], 1)).toEqual(["r1", false]);
@@ -452,6 +453,136 @@ test("All requests groups every request, Following too; a watched one leaves You
   expect(rows.getAllByRole("link", { name: "Play" }).length).toBe(2);
 });
 
+/** A film's request that came, and was deleted since. */
+const gone = (more: Record<string, unknown> = {}) =>
+  asked("gone", { gone: [{ season: null, waiting: false }], watched_by: [], ...more });
+
+test("a request whose title has gone isn't ready: Your requests and All requests offer Request", async () => {
+  let requests = [
+    gone(),
+    asked("available", { id: "r2", work: "w2", title: "Tron", plays: true, watched_by: [], here: 1 }),
+  ];
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
+    "POST /api/v1/requests": () => {
+      requests = [asked("requested", { watched_by: [] }), requests[1]!];
+      return { status: 201, body: requests[0] };
+    },
+  });
+  start("/requests");
+  const yours = (await screen.findByRole("heading", { level: 2, name: "Your requests" })).closest("section")!;
+  // After what's ready; its caption says it once, as other cards that aren't here do.
+  expect([...yours.querySelectorAll(".rq-card strong")].map((title) => title.textContent)).toEqual(["Tron", "Heat"]);
+  expect(within(yours).getByRole("link", { name: /^Heat/ }).textContent).toBe("Heat 1995 · Not here");
+  expect(within(yours).queryByRole("link", { name: "Play Heat" })).toBeNull();
+  expect(await within(yours).findByRole("button", { name: "Request Heat" })).toBeTruthy();
+
+  await userEvent.click(within(yours).getByRole("link", { name: "All requests" }));
+  const group = (await screen.findByRole("heading", { level: 2, name: "Not here1" })).closest("section")!;
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+    "Ready to watch1",
+    "Not here1",
+  ]);
+  expect(within(group).queryByRole("link", { name: "Play" })).toBeNull();
+  expect(within(group).getByRole("button", { name: "Remove the request for Heat" })).toBeTruthy();
+  await userEvent.click(within(group).getByRole("button", { name: "Request Heat" }));
+  expect(await screen.findByRole("heading", { level: 2, name: "On the way1" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 2, name: /Not here/ })).toBeNull();
+  expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({ work: "w1", library: "l1" });
+});
+
+test("a show with a season gone is ready for the rest, and offers Request for that season", async () => {
+  const show = { kind: "show", episodes: "seasons", seasons: [1, 2], wanted: 4, here: 2, plays: true };
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: {
+        requests: [
+          asked("available", {
+            ...show,
+            gone: [{ season: 2, waiting: false }],
+            ready_at: Date.now() - 4 * 86_400_000,
+            watched_by: [],
+          }),
+        ],
+      },
+    }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { ...options, libraries: [{ library: "l1", name: "Shows", kind: "shows" }] },
+    }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
+    "POST /api/v1/requests": () => ({ status: 201, body: asked("requested", show) }),
+  });
+  start("/requests");
+  expect((await screen.findByRole("link", { name: /^Heat/ })).textContent).toBe(
+    "Heat 1995 · Seasons 1 and 2 · Partly here",
+  );
+  expect(screen.getByRole("link", { name: "Play Heat" })).toBeTruthy();
+  cleanup();
+  start("/requests/all");
+  const ready = (await screen.findByRole("heading", { level: 2, name: "Ready to watch1" })).closest("section")!;
+  expect(within(ready).getByText("Partly here · Since 4 days ago")).toBeTruthy();
+  expect(within(ready).getByRole("link", { name: "Play" })).toBeTruthy();
+  await userEvent.click(within(ready).getByRole("button", { name: "Request Heat" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
+      work: "w1",
+      seasons: [2],
+      library: "l1",
+    }),
+  );
+});
+
+test("a request whose files can't be reached for now says so, without Play or Request", async () => {
+  signedIn({
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [asked("available", { plays: false, ready_at: Date.now(), watched_by: [] })] },
+    }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
+  });
+  for (const page of ["/requests", "/requests/all"]) {
+    start(page);
+    expect(await screen.findByText("Can’t play right now", { selector: ".rq-line *" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Play( Heat)?$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Request Heat" })).toBeNull();
+    cleanup();
+  }
+});
+
+test("an administrator asks for what someone else's request lost as their own", async () => {
+  const alexs = { id: "r9", profile: "m", by: ["m"], names: ["Alex"] };
+  let requests = [gone(alexs)];
+  signedIn({ "GET /api/v1/requests": () => ({ status: 200, body: { requests } }) });
+  start("/requests/all/everyone");
+  expect(await screen.findByRole("button", { name: "Request Heat" })).toBeTruthy();
+  cleanup();
+  // Once theirs is on its way, Alex's has nothing more to offer.
+  requests = [asked("requested", { watched_by: [] }), gone(alexs)];
+  start("/requests/all/everyone");
+  await screen.findByRole("heading", { level: 2, name: "Not here1" });
+  expect(screen.queryByRole("button", { name: "Request Heat" })).toBeNull();
+  cleanup();
+  // Nor does a member's page, once they may make no more.
+  requests = [gone(alexs)];
+  signedIn(
+    {
+      "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+      "GET /api/v1/requests/options": () => ({
+        status: 200,
+        body: { may: false, not_here: "off", libraries: [], requests: true },
+      }),
+      "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
+    },
+    member,
+  );
+  start("/requests");
+  expect(await screen.findByText("Not here", { selector: ".rq-line *" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Request Heat" })).toBeNull();
+});
+
 test.each([
   ["sees everything", "on", 0],
   ["sees everything, with no TMDB key", "no_tmdb", 0],
@@ -521,7 +652,21 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   expect(within(yours).getByText("Arrival")).toBeTruthy();
   expect(within(region).getByRole("link", { name: "Arrival 2026 Requested" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows").length).toBe(1);
-  // Removed elsewhere: the card offers Request again.
+  // Come and deleted since, or removed elsewhere: the card offers Request again.
+  requests = [
+    asked("gone", {
+      work: "w9",
+      title: "Arrival",
+      tmdb: "1",
+      gone: [{ season: null, waiting: false }],
+      watched_by: [],
+    }),
+  ];
+  await client.invalidateQueries({ queryKey: ["requests", "list"] });
+  expect(await within(region).findByRole("button", { name: "Request Arrival" })).toBeTruthy();
+  requests = [asked("requested", { work: "w9", title: "Arrival", tmdb: "1" })];
+  await client.invalidateQueries({ queryKey: ["requests", "list"] });
+  expect(await within(region).findByRole("link", { name: "Arrival 2026 Requested" })).toBeTruthy();
   requests = [];
   await client.invalidateQueries({ queryKey: ["requests", "list"] });
   expect(await within(region).findByRole("button", { name: "Request Arrival" })).toBeTruthy();
@@ -1176,5 +1321,45 @@ test("in All requests, each name written right to left has its own direction, an
   await screen.findByRole("link", { name: new RegExp(`^${HEBREW}`) });
   const main = screen.getByRole("main");
   await waitFor(() => expect(main.textContent).toContain(`Adding to ${ARABIC}`));
+  expect(leftToRight(main)).toEqual([]);
+});
+
+test("what has gone, partly or for now, keeps each name written right to left in its own direction", async () => {
+  const day = 86_400_000;
+  const came = { by: ["p", "m"], names: ["Sam", ARABIC], watched_by: ["m"], plays: true, ready_at: Date.now() - day };
+  const requests = [
+    gone({ ...came, title: HEBREW }),
+    asked("available", {
+      ...came,
+      id: "r2",
+      work: "w2",
+      kind: "show",
+      title: ARABIC,
+      episodes: "seasons",
+      seasons: [1, 2],
+      gone: [{ season: 2, waiting: false }],
+    }),
+    asked("available", { ...came, id: "r3", work: "w3", title: HEBREW, plays: false }),
+  ];
+  const libraries = ["movies", "shows"].map((kind) => ({
+    library: kind === "movies" ? "l1" : "l2",
+    name: HEBREW,
+    kind,
+  }));
+  signedIn({
+    "GET /api/v1/requests/options": () => ({ status: 200, body: { ...options, libraries } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start("/requests");
+  await screen.findByText(/Partly here/);
+  const main = screen.getByRole("main");
+  await waitFor(() => expect(main.textContent).toContain("Not here"));
+  expect(leftToRight(main)).toEqual([]);
+
+  act(() => at.navigate("/requests/all/everyone"));
+  await screen.findByRole("heading", { level: 2, name: "Not here1" });
+  await waitFor(() => expect(main.textContent).toContain(`For ${HEBREW}`));
+  expect(main.textContent).toContain(`Partly here · Since yesterday · Watched by ${ARABIC}`);
   expect(leftToRight(main)).toEqual([]);
 });

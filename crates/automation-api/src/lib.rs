@@ -92,6 +92,9 @@ pub enum Kind {
 /// A title, by the fulfiller's own id for it.
 pub type TitleId = i64;
 
+/// Something the fulfiller was told to do, by its own id for it.
+pub type CommandId = i64;
+
 /// An episode, by the fulfiller's own id for it.
 pub type EpisodeId = i64;
 
@@ -338,6 +341,15 @@ pub trait Fulfiller: Send + Sync {
     /// Looks for `part` of a title now. Nothing still to air is looked
     /// for.
     fn search<'a>(&'a self, title: TitleId, part: &'a Part) -> BoxFuture<'a, Result<()>>;
+
+    /// Has the service look at a title's files again, which takes it a
+    /// while: it says it has one deleted outside it until then, and looks
+    /// for nothing it has. It may stop monitoring what it finds gone.
+    fn rescan(&self, title: TitleId) -> BoxFuture<'_, Result<CommandId>>;
+
+    /// Whether a command is still queued or running: not once it's done,
+    /// has failed, or is one the service doesn't know (any more).
+    fn running(&self, command: CommandId) -> BoxFuture<'_, Result<bool>>;
 
     /// Takes a title out of the fulfiller. Its files stay where they are:
     /// they're never deleted from here.

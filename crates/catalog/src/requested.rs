@@ -227,7 +227,8 @@ impl From<StoredRequest> for RequestRow {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RequestsFilter<'a> {
     /// Only those in this state, as their wants have it: `requested`,
-    /// `searching`, `downloading`, `importing`, `available` or `failed`.
+    /// `searching`, `downloading`, `importing`, `available` or `failed`; or
+    /// `gone`, as what they got has since.
     pub state: Option<&'a str>,
     /// Only those their profile hasn't watched all of
     /// ([`Catalog::requests_watched`], whose rule this is too).
@@ -242,9 +243,10 @@ pub const RELEASE_RETRY_FIRST_MS: i64 = 5 * 60 * 1000;
 /// days of tries.
 pub const RELEASE_TRIES_AT_MOST: i64 = 10;
 
-/// The states a request may be in, by its wants
+/// The states a request may be in, by its wants and what's here
 /// ([`RequestsFilter::state`]).
-pub const REQUEST_STATES: [&str; 6] = ["requested", "searching", "downloading", "importing", "available", "failed"];
+pub const REQUEST_STATES: [&str; 7] =
+    ["requested", "searching", "downloading", "importing", "available", "gone", "failed"];
 
 /// Where a page of requests ends: the last one's `made`, and its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +361,9 @@ pub struct WantListed {
     /// Whether it airs after today, or has no date yet, as `Asked::asks_for`
     /// tells what's still to come.
     pub to_air: bool,
+    /// Whether a copy of its work is here, one whose file is only missing
+    /// for now included.
+    pub here: bool,
     pub library: Uuid,
     pub reason: String,
     pub state: String,
@@ -755,11 +760,9 @@ impl Catalog {
         Ok(rows.into_iter().map(RequestRow::from).collect())
     }
 
-    /// A page of requests, newest first, after `after`: a profile's, or
-    /// everyone's (`None`), only those `access` sees now (their library,
-    /// and their work by its rules), at most `limit`; as `filter` narrows
-    /// them, by the episodes `access`'s rules allow.
-    pub async fn requests_page(
+    /// [`Self::requests_page`], by the requests' wants alone: `available`
+    /// is every one whose wants are all met, gone since or not.
+    pub(crate) async fn requests_by_wants(
         &self,
         profile: Option<Uuid>,
         access: &crate::Access,
@@ -1498,7 +1501,7 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         let wants: Vec<Uuid> = pairs.iter().map(|p| p.want).collect();
-        let listed = self.wants_of(&wants).await?;
+        let listed = self.wants_seen(&wants, access.libraries_json()).await?;
         let mut out: HashMap<Uuid, Vec<WantListed>> = HashMap::new();
         for pair in pairs {
             if let Some(want) = listed.get(&pair.want) {
@@ -1645,6 +1648,15 @@ impl Catalog {
 
     /// Each of `wants` still kept, as listed.
     pub async fn wants_of(&self, wants: &[Uuid]) -> Result<HashMap<Uuid, WantListed>, CatalogError> {
+        self.wants_seen(wants, None).await
+    }
+
+    /// The same, `here` being in one of `libraries` alone (`None`: any).
+    async fn wants_seen(
+        &self,
+        wants: &[Uuid],
+        libraries: Option<String>,
+    ) -> Result<HashMap<Uuid, WantListed>, CatalogError> {
         if wants.is_empty() {
             return Ok(HashMap::new());
         }
@@ -1655,6 +1667,12 @@ impl Catalog {
                       w.title, r.title AS "root_title!: String",
                       COALESCE(n.season, s."index") AS "season?: i64", COALESCE(n.number, w."index") AS "number?: f64",
                       coalesce(w.date > ?2, 1) AS "to_air!: bool",
+                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                                AND (?3 IS NULL OR EXISTS (
+                                    SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                    JOIN locations l ON l.id = f.location_id
+                                    WHERE p.copy_id = c.id
+                                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?3))))) AS "here!: bool",
                       d.library_id AS "library!: Uuid", d.reason, d.state, d.note, d.progress, d.done_at,
                       d.since, d."until" AS "until?: i64", d.ended
                FROM wants d JOIN works w ON w.id = d.work_id JOIN works r ON r.id = w.root_id
@@ -1662,7 +1680,8 @@ impl Catalog {
                LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'
                WHERE d.id IN (SELECT unhex(value) FROM json_each(?1))"#,
             ids,
-            today
+            today,
+            libraries
         )
         .fetch_all(self.db.read())
         .await?;
@@ -1682,6 +1701,7 @@ impl Catalog {
                     season: r.season,
                     number,
                     to_air: r.to_air,
+                    here: r.here,
                     library: r.library,
                     reason: r.reason,
                     state: r.state,
@@ -1784,6 +1804,25 @@ async fn want_for(
         .execute(&mut **tx)
         .await?;
         sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut **tx).await?;
+        // Its copy came as it was being asked for, before there was a want to meet.
+        // As a scan meets it: into its own library, its files not missing.
+        sqlx::query!(
+            "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?3
+             WHERE id = ?1 AND EXISTS (
+                 SELECT 1 FROM visible_copies c
+                 WHERE c.work_id = ?2
+                   AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                               JOIN locations l ON l.id = f.location_id
+                               WHERE p.copy_id = c.id AND l.library_id = ?4)
+                   AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                   WHERE p.copy_id = c.id AND f.missing_since IS NOT NULL))",
+            want,
+            work,
+            now,
+            library
+        )
+        .execute(&mut **tx)
+        .await?;
         if !changed.contains(&want) {
             changed.push(want);
         }
