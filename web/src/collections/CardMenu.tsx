@@ -457,6 +457,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const { start, status } = usePlayWhere({
     work: work.id,
     title: work.title,
+    show: show ? work.id : undefined,
     available: show || work.available,
     sayWhy: true,
   });

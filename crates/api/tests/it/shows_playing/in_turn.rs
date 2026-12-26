@@ -14,10 +14,6 @@ fn entry(entry: &Value, session: &str) -> Value {
     json!({ "entry": entry["id"], "replaces": session })
 }
 
-async fn session(s: &Server, work: Uuid, more: Value) -> String {
-    s.play(work, more).await["session"].as_str().unwrap().to_owned()
-}
-
 impl Server {
     /// Sam saw S1E1 and S1E3, and stopped S1E3 part way through again at
     /// 200 s: the first and the third.
@@ -46,27 +42,27 @@ async fn a_queue_begins_an_episode_its_shows_page_would_begin() {
     assert_eq!((next["id"].clone(), next.get("resume")), (json!(third), None), "{next}");
 
     // Going on by itself, from the show.
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let near = s.report(&playing, LENGTH - 20_000).await;
     let mut body = entry(&near["next"]["entry"], &playing);
     body["autoplayed"] = json!(true);
     assert_eq!(s.play(third, body).await["start_ms"], 0);
 
     // Next, or a jump, to it in the source.
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let source = s.queue(&playing).await["source"]["next"][0].clone();
     assert_eq!(works(&json!([source])), [third]);
     assert_eq!(s.play(third, entry(&source, &playing)).await["start_ms"], 0);
 
     // The same from Up next, during something else.
     let other = s.episode(0, 1).await;
-    let playing = session(&s, other, json!({})).await;
+    let playing = session_of(&s, other, json!({})).await;
     let next = s.add_next(&playing, &[third]).await["next"][0].clone();
     assert_eq!(s.play(third, entry(&next, &playing)).await["start_ms"], 0);
 
     // Chosen itself, its row still offers its place, as asking for a place does.
     assert_eq!(s.play(third, json!({})).await["start_ms"], 200_000);
-    let playing = session(&s, other, json!({})).await;
+    let playing = session_of(&s, other, json!({})).await;
     let next = s.add_next(&playing, &[third]).await["next"][0].clone();
     let mut body = entry(&next, &playing);
     body["start_ms"] = json!(150_000);
@@ -79,7 +75,7 @@ async fn a_queue_begins_an_episode_its_shows_page_would_begin() {
 async fn an_episode_only_now_finished_makes_the_nexts_place_an_old_one() {
     let s = server().await;
     let [first, third] = s.seen_again().await;
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let near = s.report(&playing, LENGTH - 20_000).await;
     assert_eq!(s.play(third, entry(&near["next"]["entry"], &playing)).await["start_ms"], 0);
 
@@ -87,7 +83,7 @@ async fn an_episode_only_now_finished_makes_the_nexts_place_an_old_one() {
     // another id since.
     let s = server().await;
     let [first, third] = s.seen_again().await;
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let near = s.report(&playing, LENGTH - 20_000).await;
     let mut body = entry(&near["next"]["entry"], &playing);
     let uri = format!("/api/v1/playback/{playing}/report");
@@ -99,7 +95,7 @@ async fn an_episode_only_now_finished_makes_the_nexts_place_an_old_one() {
     // Left before its end, it isn't: the third's place is this viewing's still.
     let s = server().await;
     let [first, third] = s.seen_again().await;
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     s.report(&playing, 100_000).await;
     let next = s.queue(&playing).await["source"]["next"][0].clone();
     assert_eq!(s.play(third, entry(&next, &playing)).await["start_ms"], 200_000);
@@ -112,7 +108,7 @@ async fn an_entry_asked_for_again_goes_on_from_where_it_got_to() {
     let s = server().await;
     let [first, third] = s.seen_again().await;
     s.watched(SAM.profile, first).await;
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let next = s.queue(&playing).await["source"]["next"][0].clone();
     let ask = entry(&next, &playing);
     let mut again = s.play(third, ask.clone()).await;
@@ -135,7 +131,7 @@ async fn a_queue_resumes_an_episode_left_part_way_the_first_time() {
     let s = server().await;
     let [first, third] = [s.episode(1, 1).await, s.episode(1, 3).await];
     s.played(SAM.profile, third, 200_000).await;
-    let playing = session(&s, first, from_show(&s)).await;
+    let playing = session_of(&s, first, from_show(&s)).await;
     let near = s.report(&playing, LENGTH - 20_000).await;
     assert_eq!(works(&json!([near["next"]["entry"]])), [third]);
     assert_eq!(s.play(third, entry(&near["next"]["entry"], &playing)).await["start_ms"], 200_000);
@@ -189,7 +185,7 @@ async fn a_list_begins_its_shows_episode_as_the_shows_page_does() {
     let from = json!({ "from": { "kind": "playlist", "id": playlist, "at": 0 } });
 
     // The rewatch the last thing played: the show's page resumes it, and so does the list.
-    let playing = session(&s, special, from.clone()).await;
+    let playing = session_of(&s, special, from.clone()).await;
     let next = s.queue(&playing).await["source"]["next"][0].clone();
     assert_eq!(works(&json!([next])), [third]);
     assert_eq!(s.show_page("sam").await["next"]["resume"]["position_ms"], 200_000);
@@ -197,7 +193,7 @@ async fn a_list_begins_its_shows_episode_as_the_shows_page_does() {
 
     // The first seen again since.
     s.watched(SAM.profile, first).await;
-    let playing = session(&s, special, from).await;
+    let playing = session_of(&s, special, from).await;
     let next = s.queue(&playing).await["source"]["next"][0].clone();
     assert_eq!(works(&json!([next])), [third]);
     assert_eq!(s.play(third, entry(&next, &playing)).await["start_ms"], 0);

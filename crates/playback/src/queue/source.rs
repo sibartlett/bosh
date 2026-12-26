@@ -9,11 +9,54 @@ use catalog::{Access, ListKind, QueueTitle};
 use uuid::Uuid;
 
 use super::files::InTurn;
-use super::{QueueError, SOURCE_SHOWN, Source, SourceKind, queueable, today};
+use super::{Queue, QueueError, SOURCE_SHOWN, Source, SourceKind, SourceRef, Takeover, queueable, today};
 use crate::sessions::Playback;
 
 /// Titles asked for at once at most.
 const PAGE_AT_MOST: usize = 500;
+
+/// What a title is played from, with its title.
+#[derive(Debug, Clone)]
+pub(crate) struct StartedFrom {
+    pub source: SourceRef,
+    pub title: String,
+    /// The request named it; else it's the show of the episode played.
+    pub named: bool,
+}
+
+impl Queue {
+    /// Its source once `takeover` plays; `carries_on`, the title that played
+    /// (another quality, a reload), or the one an extra interrupted.
+    ///
+    /// A title played from somewhere named (Play on another page) changes it.
+    /// One nothing is named for keeps it as it carries on or plays an entry,
+    /// and an extra or a trailer only interrupts it; else an episode's is its
+    /// show, unless a list's titles wait in Up next (Play shuffled's first
+    /// title), and a film has none. Up next stays.
+    pub(super) fn starts_from(&mut self, takeover: &mut Takeover, carries_on: bool) {
+        let from = takeover.from.take();
+        let keeps = if takeover.entry.is_some() {
+            // An entry of a queue that's gone (forgotten, a restart) starts afresh.
+            self.now.is_some()
+        } else {
+            (carries_on || takeover.extra) && !from.as_ref().is_some_and(|from| from.named)
+        };
+        if keeps {
+            return;
+        }
+        let in_list = self.visible(&self.next).any(|entry| entry.from_list);
+        self.source = from.filter(|from| from.named || !in_list).map(|from| Source {
+            kind: from.source.kind,
+            id: from.source.id,
+            title: from.title,
+            last: Some((takeover.work, from.source.at)),
+            last_with: Vec::new(),
+            last_since: takeover.at_ms,
+            shown: Vec::new(),
+            shown_at: Vec::new(),
+        });
+    }
+}
 
 impl Playback {
     /// The next titles of `source` after its last played, as `access` sees

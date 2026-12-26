@@ -14,6 +14,7 @@ import { useBesideSubtitles } from "./beside";
 import { keepCuesClear } from "./cueLift";
 import { answers, decodeFailure, saysNothing, type Failed } from "./failures";
 import type { Handle } from "./media";
+import { whyNotLoaded } from "./notLoaded";
 import { canLeaveOut } from "./refused";
 import { notePosition } from "./store";
 
@@ -105,7 +106,7 @@ export function Playing(props: {
   onChange: (change: Change) => void;
   /** What a report's answer says plays next, and where the report was. */
   onNext: (next: NextUp | null, at: number) => void;
-  /** Someone touched the player since the last report: said in the next, and forgotten. */
+  /** Someone touched the player since the last report the server took: said in the next. */
   touched: { current: boolean };
   /** Made ready beside the one playing, it can play now. */
   onReady: () => void;
@@ -203,7 +204,9 @@ export function Playing(props: {
         { once: true },
       );
     };
-    seekTo.current = (ms: number, own = false) => {
+    seekTo.current = (to: number, own = false) => {
+      // Whole, as the server takes them: a point on the seek bar isn't.
+      const ms = Math.round(to);
       if (own) placed = ms;
       else sought = true;
       if (!parts && video.readyState < HTMLMediaElement.HAVE_METADATA) {
@@ -226,24 +229,25 @@ export function Playing(props: {
       }
     };
     const shown = () => on.current.active && !document.hidden;
-    // Said once, in the next report but a stop's, then forgotten.
-    const touch = (state: State) => {
-      if (state === "stopped" || !on.current.touched.current) return {};
-      on.current.touched.current = false;
-      return { touched: true };
-    };
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active) return;
       const measures =
         (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       const at = position();
+      // Someone there is said once, in the next report but a stop's: again
+      // only where that one didn't get through. It's of this title alone:
+      // the next has a `touched` of its own.
+      const { touched } = on.current;
+      const said = state !== "stopped" && touched.current;
+      if (said) touched.current = false;
       void api
         .POST("/api/v1/playback/{id}/report", {
           params: { path: { id: decision.session } },
-          body: { position_ms: at, state, ...measures, ...touch(state) },
+          body: { position_ms: at, state, ...measures, ...(said ? { touched: true } : {}) },
           keepalive,
         })
         .then(({ data, error, response }) => {
+          if (said && !response.ok) touched.current = true;
           // The player may already have unmounted. The page behind it still
           // needs the final position, even during the progress event throttle.
           // What plays next here can have ended this one first.
@@ -259,7 +263,9 @@ export function Playing(props: {
           if (data?.change) on.current.onChange(data.change);
           on.current.onNext(data?.next ?? null, at);
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (said) touched.current = true;
+        });
     };
 
     let destroy = () => {};
@@ -279,6 +285,11 @@ export function Playing(props: {
       let cancelled = false;
       destroy = () => {
         cancelled = true;
+      };
+      // Its code didn't come: said, rather than tried again as a stream that fails is.
+      const notLoaded = async () => {
+        const why = await whyNotLoaded();
+        if (!cancelled) on.current.onFailed(position(), { decode: false, track: null, notLoaded: why });
       };
       void import("hls.js").then(({ default: Hls }) => {
         if (cancelled) return;
@@ -328,7 +339,7 @@ export function Playing(props: {
         hls.loadSource(url);
         hls.attachMedia(video);
         destroy = () => hls.destroy();
-      });
+      }, notLoaded);
     }
 
     // Read: it goes where it was sought to meanwhile, else where it starts

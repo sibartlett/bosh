@@ -59,6 +59,7 @@
     "cantStart": "{{name}} can't start right now",
     "noTranscoder": "This copy needs converting for this browser, and the transcoder isn't answering.",
     "tooMany": "Too many streams",
+    "notLoaded": "Part of the player couldn't load. If trying again doesn't help, reload the page: the server may have been updated since it opened.",
     "cantPlayNow": "This can't play now",
     "this": "This",
     "finishedTitle": "You've finished <title/>",

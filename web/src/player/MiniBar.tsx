@@ -10,6 +10,8 @@ export function MiniBar(props: {
   /** What's said under the title, as while it moves to a device. */
   line: Sentence | null;
   paused: boolean;
+  /** Nothing to play or pause yet: its button says so, and does nothing. */
+  waits: boolean;
   /** How much of it has played, in percent. */
   share: number;
   onExpand: () => void;
@@ -29,6 +31,7 @@ export function MiniBar(props: {
         type="button"
         className="p-button"
         aria-label={paused ? t("player:ui.play") : t("player:ui.pause")}
+        aria-disabled={props.waits || undefined}
         onClick={props.onToggle}
       >
         <PIcon name={paused ? "play" : "pause"} />

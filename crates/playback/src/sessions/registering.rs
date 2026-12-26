@@ -77,7 +77,7 @@ impl Playback {
         who: Who,
         request: &PlayRequest,
         mut session: Session,
-        from: Option<(crate::queue::SourceRef, String)>,
+        from: Option<crate::queue::StartedFrom>,
         seen: Option<Mark<'_>>,
         unheld: &mut Unheld,
     ) -> Result<Played, NotHeld> {

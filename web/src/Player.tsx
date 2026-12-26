@@ -46,6 +46,7 @@ import { MiniBar } from "./player/MiniBar";
 import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
 import { useHiding } from "./player/hiding";
+import { NotLoaded } from "./player/notLoaded";
 import { usePip } from "./player/pip";
 import { loadStyle, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -333,6 +334,18 @@ export function PlayerPage(props: {
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
   const failed = (position: number, d: Decision, why?: Failed) => {
+    // A browser's own failure sends no stop to answer.
+    const stopped = () => {
+      setDecision(null);
+      setNext(null);
+      setHandle(null);
+      void playEnded(me);
+    };
+    if (why?.notLoaded !== undefined) {
+      setError(new NotLoaded(why.notLoaded, position, d.copy));
+      stopped();
+      return;
+    }
     const copy = info.data?.copies.find((c) => c.id === d.copy);
     // A codec left out changes what's sent next, so it isn't the same
     // failure again and doesn't count: the server gets to AAC and H.264
@@ -340,13 +353,9 @@ export function PlayerPage(props: {
     // once, and an audio codec once between two of them, so this ends.
     if (!(why?.decode && refuse(refused.current, d, why, copy, position, sourceAt(d, position)))) failures.current += 1;
     if (failures.current > RETRIES) {
-      setDecision(null);
-      setNext(null);
-      setHandle(null);
       endedOn.current = null;
       setEnded({ at: position, why: "failing" });
-      // A browser's own failure sends no stop to answer.
-      void playEnded(me);
+      stopped();
     } else {
       again(position, d.session);
     }
@@ -728,7 +737,8 @@ export function PlayerPage(props: {
         owner={me?.server?.owner}
         onRetry={() => {
           failures.current = 0;
-          setAsk(ask ? { ...ask } : firstAsk(opened));
+          if (error instanceof NotLoaded) again(error.at, undefined, error.copy);
+          else setAsk(ask ? { ...ask } : firstAsk(opened));
         }}
         onBack={props.onClose}
       />
@@ -750,16 +760,18 @@ export function PlayerPage(props: {
       />
     );
   const blocked = card !== null || !decision;
+  /** Neither playing nor starting: Play and Pause have nothing to act on. */
+  const nothingPlays = !handle || (blocked && !starting);
 
   // ---- The controls hide while it plays ----
   const mayHide = !mini && !panel && !details && !help && !queueOpen && !blocked;
-  const { hovering, dragging, poke } = useHiding(mayHide, handle, media.paused, setIdle);
+  const { hovering, dragging, poke } = useHiding(mayHide, media.paused, setIdle);
 
   // ---- Doing what's asked ----
   const toggle = () => {
     if (cast.play()) return;
-    const video = handle?.video;
-    if (!video || (blocked && !starting)) return;
+    if (nothingPlays) return;
+    const { video } = handle;
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -942,6 +954,9 @@ export function PlayerPage(props: {
     if (!mini) return;
     closeAll();
     setIdle(false);
+    // The bars went from under the pointer: nothing says it left them.
+    hovering.current = false;
+    dragging.current = false;
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
   }, [mini, keepable]);
@@ -1019,7 +1034,7 @@ export function PlayerPage(props: {
     touched.current = true;
     switch (command.type) {
       case "pause":
-        if (!handle || (blocked && !starting)) return false;
+        if (nothingPlays) return false;
         sessionActions.pause?.();
         return true;
       case "resume":
@@ -1642,6 +1657,7 @@ export function PlayerPage(props: {
           title={title}
           line={cast.line}
           paused={paused}
+          waits={!cast.card && nothingPlays}
           share={share}
           onExpand={() => props.onExpand(title ?? undefined)}
           onToggle={toggle}

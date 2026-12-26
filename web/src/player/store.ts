@@ -76,8 +76,8 @@ function choosesOther(opened: Opened | null, was: Opened | Choice | null): boole
   if (!opened) return false;
   // An entry of the queue plays anew, even what plays now.
   if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
-  // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest.
-  if (opened.from || opened.then) return true;
+  // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest. From its show, it plays on.
+  if ((opened.from && opened.from.kind !== "show") || opened.then) return true;
   return otherTracks(opened, was);
 }
 

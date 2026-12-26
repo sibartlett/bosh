@@ -354,6 +354,7 @@ function EpisodeRow(props: {
   const { start, status } = usePlayWhere({
     work: episode.id,
     title: playTitle,
+    show: show.id,
     available: episode.available,
     sayWhy: true,
   });

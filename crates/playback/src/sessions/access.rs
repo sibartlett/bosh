@@ -111,7 +111,7 @@ impl Playback {
         request: &PlayRequest,
         work: Uuid,
         mut session: Session,
-        from: &Option<(crate::queue::SourceRef, String)>,
+        from: &Option<crate::queue::StartedFrom>,
         waits: &LimitsWait,
     ) -> Result<Played, NotWithin> {
         // Until it's held, its jobs end if it's dropped.

@@ -4,6 +4,8 @@
 // over, HLS when that doesn't hold), or the transcoder's HLS through hls.js
 // where the browser doesn't play HLS itself.
 
+import { whyNotLoaded } from "../../player/notLoaded";
+
 /** A cushion of this much buffered before the first play, in seconds. */
 export const START_CUSHION_S = 2;
 /** After a stall, this much. */
@@ -109,6 +111,12 @@ export class FreezeWatch {
   }
 }
 
+/** The code that plays it didn't come: said as a stream that fails is, unless it's `closed` by then. */
+const saysNotLoaded = (events: StreamEvents, closed: () => boolean) => async () => {
+  const why = await whyNotLoaded();
+  if (!closed()) events.onFailed(why);
+};
+
 /** Plays a raw MPEG-TS stream through mpegts.js. `wanted` says whether the person wants it playing. */
 export function playTs(
   video: HTMLVideoElement,
@@ -184,40 +192,43 @@ export function playTs(
   const ticks = setInterval(tick, 250);
   const looks = setInterval(look, 1000);
   events.onWaiting(true);
-  void import("mpegts.js").then(({ default: mpegts }) => {
-    if (closed) return;
-    const player = mpegts.createPlayer(
-      { type: "mpegts", isLive: true, url: new URL(url, globalThis.location.origin).href },
-      {
-        // No worker: the page's policy runs only the server's own scripts.
-        enableWorker: false,
-        enableStashBuffer: false,
-        lazyLoad: false,
-        liveBufferLatencyChasing: false,
-        liveSync: false,
-        autoCleanupSourceBuffer: true,
-      },
-    );
-    player.on(mpegts.Events.ERROR, (_type: string, detail: string) => {
+  void import("mpegts.js").then(
+    ({ default: mpegts }) => {
       if (closed) return;
-      events.onFailed(detail);
-    });
-    player.on(mpegts.Events.STATISTICS_INFO, (info: { speed?: number }) => {
-      if ((info?.speed ?? 0) > 0) bytes = true;
-    });
-    player.attachMediaElement(video);
-    player.load();
-    destroy = () => {
-      try {
-        player.pause();
-        player.unload();
-        player.detachMediaElement();
-        player.destroy();
-      } catch {
-        // Gone already.
-      }
-    };
-  });
+      const player = mpegts.createPlayer(
+        { type: "mpegts", isLive: true, url: new URL(url, globalThis.location.origin).href },
+        {
+          // No worker: the page's policy runs only the server's own scripts.
+          enableWorker: false,
+          enableStashBuffer: false,
+          lazyLoad: false,
+          liveBufferLatencyChasing: false,
+          liveSync: false,
+          autoCleanupSourceBuffer: true,
+        },
+      );
+      player.on(mpegts.Events.ERROR, (_type: string, detail: string) => {
+        if (closed) return;
+        events.onFailed(detail);
+      });
+      player.on(mpegts.Events.STATISTICS_INFO, (info: { speed?: number }) => {
+        if ((info?.speed ?? 0) > 0) bytes = true;
+      });
+      player.attachMediaElement(video);
+      player.load();
+      destroy = () => {
+        try {
+          player.pause();
+          player.unload();
+          player.detachMediaElement();
+          player.destroy();
+        } catch {
+          // Gone already.
+        }
+      };
+    },
+    saysNotLoaded(events, () => closed),
+  );
   return {
     close: () => {
       closed = true;
@@ -316,35 +327,38 @@ export function playHls(
     if (behindMs > 0) video.addEventListener("loadedmetadata", () => !closed && seekBehind(behindMs), { once: true });
     if (wanted()) playVideo(video, events);
   } else {
-    void import("hls.js").then(({ default: Hls }) => {
-      if (closed) return;
-      const hls = new Hls({ enableWorker: false, liveDurationInfinity: true });
-      edge = () =>
-        hls.liveSyncPosition ?? (video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : null);
-      let recovered = false;
-      hls.on(Hls.Events.ERROR, (_, data) => {
-        if (!data.fatal || closed) return;
-        // A media error is recovered once; the recovery leaves the video
-        // paused without a `pause`, so it's played again.
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered && !NOT_RECOVERED.has(data.details)) {
-          recovered = true;
-          hls.recoverMediaError();
+    void import("hls.js").then(
+      ({ default: Hls }) => {
+        if (closed) return;
+        const hls = new Hls({ enableWorker: false, liveDurationInfinity: true });
+        edge = () =>
+          hls.liveSyncPosition ?? (video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : null);
+        let recovered = false;
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (!data.fatal || closed) return;
+          // A media error is recovered once; the recovery leaves the video
+          // paused without a `pause`, so it's played again.
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered && !NOT_RECOVERED.has(data.details)) {
+            recovered = true;
+            hls.recoverMediaError();
+            if (wanted()) playVideo(video, events);
+            return;
+          }
+          hls.destroy();
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && UNDECODABLE.has(data.details))
+            events.onUndecodable(data.details);
+          else events.onFailed(data.details);
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (behindMs > 0) seekBehind(behindMs);
           if (wanted()) playVideo(video, events);
-          return;
-        }
-        hls.destroy();
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && UNDECODABLE.has(data.details))
-          events.onUndecodable(data.details);
-        else events.onFailed(data.details);
-      });
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (behindMs > 0) seekBehind(behindMs);
-        if (wanted()) playVideo(video, events);
-      });
-      hls.loadSource(href);
-      hls.attachMedia(video);
-      destroy = () => hls.destroy();
-    });
+        });
+        hls.loadSource(href);
+        hls.attachMedia(video);
+        destroy = () => hls.destroy();
+      },
+      saysNotLoaded(events, () => closed),
+    );
   }
   return {
     close: () => {

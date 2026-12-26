@@ -42,7 +42,12 @@ export interface PlayChoice {
   copy?: string;
   audio?: number;
   subtitles?: number | null;
+  /** The show it's played from, whose next episode follows it. */
+  from?: { kind: "show"; id: string };
 }
+
+/** The copy and tracks a page chose. */
+type Tracks = Pick<PlayChoice, "copy" | "audio" | "subtitles">;
 
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
@@ -87,8 +92,14 @@ export interface DownloadedChoice {
 export function usePlayWhere(props: {
   work: string;
   title: string;
+  /**
+   * The show whose page Play is on, or whose card: it plays on through it.
+   * Named by nobody, an episode keeps what it was last played from, else
+   * the server plays it from its show (specs/playback.md#the-queue).
+   */
+  show?: string;
   available: boolean;
-  choice?: Omit<PlayChoice, "title" | "start_ms">;
+  choice?: Tracks;
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
   sayWhy?: boolean;
   /**
@@ -167,6 +178,7 @@ export function usePlayWhere(props: {
       return;
     }
     const choice = props.choice ?? {};
+    const follows = props.show === undefined ? {} : { from: { kind: "show" as const, id: props.show } };
     if (why && !here) {
       // As the remote was: worded again from it as it's drawn.
       const was = remote;
@@ -185,6 +197,7 @@ export function usePlayWhere(props: {
         ...(choice.copy ? { copy: choice.copy } : {}),
         ...(typeof choice.audio === "number" ? { audio: choice.audio } : {}),
         ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
+        ...follows,
       }).then(
         () => setSaid(sentence((t) => t("player:play.playingOn", { title, name: target.name }))),
         (failed: Error) => {
@@ -206,7 +219,7 @@ export function usePlayWhere(props: {
     }
     setSaid(null);
     const place = start_ms === undefined ? { resume: true } : { start_ms };
-    play({ title: props.title, ...choice, ...place }, false, work);
+    play({ title: props.title, ...choice, ...place, ...follows }, false, work);
   };
   const words = said.to === to && said.words;
   // It plays there already, moved from the player here, say: Play's own line says so too.
@@ -238,10 +251,7 @@ export function usePlayWhere(props: {
  * Reads ahead what Play plays from `start_ms` (left out: the place), when
  * it plays here (specs/playback.md#reading-ahead).
  */
-function useAhead(
-  props: { work: string; available: boolean; choice?: Omit<PlayChoice, "title" | "start_ms"> },
-  where: string | null | undefined,
-) {
+function useAhead(props: { work: string; available: boolean; choice?: Tracks }, where: string | null | undefined) {
   return (start_ms?: number) => {
     if (!props.available || where) return;
     const { copy, audio, subtitles } = props.choice ?? {};
@@ -266,13 +276,15 @@ export function WhyBelow({ children }: { children: ReactNode }) {
 export function PlayButton(props: {
   work: string;
   title: string;
+  /** The show whose page it's on. */
+  show?: string;
   resume?: { position_ms: number; duration_ms?: number | null } | null;
   /** Whether a copy plays now; else Play says why and stays focusable. */
   available: boolean;
   /** On art (the hero, a banner) or on paper. */
   onArt?: boolean;
   /** What the page chose to play: copy, audio, subtitles. */
-  choice?: Omit<PlayChoice, "title" | "start_ms">;
+  choice?: Tracks;
   /** A show's episode, named after the verb: "Resume S5 E4". */
   code?: string;
   /**
@@ -451,9 +463,11 @@ function OtherWay(props: { kept: Kept; downloaded: boolean; verb: string; onChoo
 export function FromTheStart(props: {
   work: string;
   title: string;
+  /** The show whose page it's on. */
+  show?: string;
   label: string;
   available: boolean;
-  choice?: Omit<PlayChoice, "title" | "start_ms">;
+  choice?: Tracks;
 }) {
   const { t } = useTranslation("player");
   const { start, where, status } = usePlayWhere(props);
