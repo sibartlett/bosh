@@ -463,7 +463,7 @@ describe("a switch here", () => {
     act(() => here.current.gone[1]("d2", true));
     act(() => here.current.gone[1]("d2", false));
     // Canceled on its way: apart, as one that arrives first stays.
-    act(() => here.current.gone[1]("d3", true, "iPad"));
+    act(() => here.current.gone[1]("d3", true, { title: "Tenet", device: "iPad" }));
     await act(() => here.current.switching.mutateAsync({ profile: "kid" }));
     expect(removedWith(asked)).toEqual(["d1"]);
     expect(canceledWith(asked)).toEqual(["d3"]);

@@ -2834,7 +2834,8 @@ Downloads**, its states by `?dl=…`).
     above 1080p's. It's ready in a minute or two, as only the audio is
     converted. It's the one suggested where it's no larger than the size
     that would be (`?copy=small`; the iPhone's 720p is smaller there),
-    and its copy has the languages picked, or the profile's usual.
+    its copy has the languages picked, or the profile's usual, and this
+    device, where it's for this one, plays its picture's size smoothly.
     Choosing a picture subtitle takes it out of the list, and back once another is
     chosen (in the mockup, Español is pictures). A film in HEVC
     (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
@@ -3259,8 +3260,8 @@ or iPad), so each device's line says so.
   none). A TV's remote presses OK easily, and a download
   canceled can only be asked for again. One canceled that reaches its
   device before the page is left stays there: its row is back as
-  Downloaded, its trash can taking focus from Undo, and "Nothing was still
-  on its way to iPad." is announced; one seen to fail
+  Downloaded, its trash can taking focus from Undo, and "Tenet had already
+  reached iPad." is announced; one seen to fail
   is cleared. A title's Download menu closes
   once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:

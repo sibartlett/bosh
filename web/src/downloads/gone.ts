@@ -4,16 +4,22 @@
 // that profile's with it (signin/session.ts); one made in another tab drops
 // them, as they can't be sent as that profile any more.
 import { useSyncExternalStore } from "react";
-import { fetchApi, refusedWith } from "../api";
+import { api, call, fetchApi, refusedWith } from "../api";
 import { begunFor, isSwitching, movedOnFrom, onSwitching, profileNow } from "../askedAs";
 import { t } from "../i18n";
 import { announce } from "../ui";
 
+/** A download on its way: its title and its device's name, as they're said. */
+export interface Coming {
+  title: string;
+  device: string;
+}
+
 export interface Gone {
   /** The profile that removed it. */
   by: string | null;
-  /** Its device's name, for one canceled on its way there: it stays if it arrives first. Null for one removed. */
-  comingTo: string | null;
+  /** For one canceled on its way, which stays if it arrives first: what's said of it then. Null for one removed. */
+  comingTo: Coming | null;
 }
 
 /** Each download removed. A new map on each change. */
@@ -30,6 +36,17 @@ const watch = (changed: () => void) => {
 
 /** What's said where nothing on its way to `device` was canceled: it had all arrived, failed or gone. */
 export const noneComing = (device: string) => t("downloads:said.canceledNone", { device });
+
+/** What's said where one title canceled on its way had arrived. */
+export const alreadyThere = (coming: Coming) => t("downloads:said.alreadyThere", { ...coming });
+
+/** Whether a download is on its device, as the server lists it: one it won't cancel may have failed instead. False where it can't be told. */
+export const hasArrived = (id: string): Promise<boolean> =>
+  call(api.GET("/api/v1/conversions")).then(
+    ({ downloads, others }) =>
+      [...downloads, ...others.map((o) => o.download)].some((d) => d.id === id && d.state === "on_device"),
+    () => false,
+  );
 
 /**
  * Carries out what was removed, Undo no longer offered, each as the profile
@@ -48,9 +65,10 @@ export function carryOut(leaving: boolean): Promise<unknown> | null {
       keepalive: leaving,
     });
     const answer = await begunFor(by, () => fetchApi(request)).catch(() => undefined);
-    // It got there first, and stays. A switch of profile refuses with a 409 of its own.
-    if (comingTo !== null && answer && (await refusedWith(answer, 409, "conflict")) && !movedOnFrom(by))
-      announce(noneComing(comingTo));
+    // It got there first, or failed, and stays. A switch of profile refuses with a 409 of its own.
+    if (comingTo === null || !answer || !(await refusedWith(answer, 409, "conflict")) || movedOnFrom(by)) return;
+    const arrived = await begunFor(by, () => hasArrived(id));
+    if (!movedOnFrom(by)) announce(arrived ? alreadyThere(comingTo) : noneComing(comingTo.device));
   });
   setGoneNow(new Map());
   return Promise.all(told);
@@ -76,7 +94,7 @@ export function forgetGone(): boolean {
  * for, the server has been told what to remove and may have the next profile
  * already, so nothing's removed or put back until it's answered.
  */
-export function useGone(): [typeof goneNow, (id: string, on: boolean, comingTo?: string | null) => void, boolean] {
+export function useGone(): [typeof goneNow, (id: string, on: boolean, comingTo?: Coming | null) => void, boolean] {
   const gone = useSyncExternalStore(watch, () => goneNow);
   const fixed = useSyncExternalStore(onSwitching, isSwitching);
   return [

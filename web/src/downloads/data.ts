@@ -15,6 +15,7 @@ import { deviceName, keepsNone } from "./device";
 import { smooth } from "./smooth";
 import type { components } from "../schema";
 import type { Here } from "./collector";
+import { hasArrived } from "./gone";
 import { keptById, type Kept, type Rung, type Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
@@ -92,13 +93,16 @@ export const endDownload = (d: Pick<Download, "id">) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
+/** Whether it's whole on this device, though the server may still have to be told. */
+const isWholeHere = async (d: Pick<Download, "id" | "device">) =>
+  forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device";
+
 /** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
 export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<boolean> {
   const cancel = forNow(() =>
     call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })),
   );
-  // Whole here, though the server may still have to be told.
-  if (forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device") return false;
+  if (await isWholeHere(d)) return false;
   return cancel().then(
     () => true,
     (error: unknown) => {
@@ -107,6 +111,13 @@ export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<
       throw error;
     },
   );
+}
+
+/** Cancels one title's as `cancelComing` does; "arrived" where it stays as it's on its device. */
+export async function cancelOneComing(d: Pick<Download, "id" | "device">): Promise<boolean | "arrived"> {
+  const arrived = forNow(() => hasArrived(d.id));
+  if (await cancelComing(d)) return true;
+  return ((await isWholeHere(d)) || (await arrived())) && "arrived";
 }
 
 /** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */

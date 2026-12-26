@@ -58,6 +58,7 @@ import {
   type AccountDevice,
   cancelDownload,
   cancelComing,
+  cancelOneComing,
   endDownload,
   usualOfSeveralQuery,
   usualSubtitles,
@@ -82,7 +83,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
-import { noneComing } from "./gone";
+import { alreadyThere, noneComing } from "./gone";
 import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -857,9 +858,10 @@ function Chooser(props: {
       (subsOf(laddered) !== null && subsOf(originalCopy) === null)
     );
   };
-  // The original instead, where it can be had with what's picked and is no larger.
+  // The original instead, where it can be had with what's picked, is no larger and plays smoothly here.
   const likely =
     originalCopy !== null &&
+    !(device === me && smooth && !smooth.has(sizesFor(originalCopy.width, originalCopy.height)[0]!)) &&
     !loses() &&
     !burnsIn(originalCopy, subsIn(pickedSubs, originalCopy), audioIn(pickedAudio, originalCopy)) &&
     kbpsOf("original") <= kbpsOf(rung)
@@ -1560,8 +1562,12 @@ function Entry(props: {
   // One that reaches its device meanwhile stays, as a season's does.
   const cancelOnWay = () =>
     act(
-      () => cancelComing(d),
-      (canceled) => (canceled ? ended : noneComing(inSentence(d.device, props.devices))),
+      () => cancelOneComing(d),
+      (canceled) => {
+        const to = inSentence(d.device, props.devices);
+        if (canceled === "arrived") return alreadyThere({ title, device: to });
+        return canceled ? ended : noneComing(to);
+      },
     );
   const ended = endedWords(
     s.shown === "on_device" && s.kept ? "removed" : endsAs(s),

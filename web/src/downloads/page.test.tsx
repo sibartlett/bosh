@@ -538,7 +538,7 @@ async function canceledArrival() {
   const sent = signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [arrival], others: [] } }),
     "DELETE /api/v1/conversions/x1": (_, url) => {
-      if (url.searchParams.get("coming") === "true" && arrival.state === "on_device")
+      if (url.searchParams.get("coming") === "true" && ["on_device", "failed"].includes(arrival.state))
         return { status: 409, body: { code: "conflict", message: "That can't change now." } };
       arrival = { ...arrival, removing: true };
       return { status: 204 };
@@ -551,12 +551,24 @@ async function canceledArrival() {
   const canceled = () => sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.url.search);
   return { client, arrive, said, canceled };
 }
+const ARRIVED = /^Arrival had already reached iPhone/;
 const NONE_COMING = /^Nothing was still on its way to iPhone/;
 
 test("canceled there but arrived before the page is left, it stays, and that's said", async () => {
   const { arrive, said, canceled } = await canceledArrival();
   // The page hasn't heard.
   arrive();
+  await userEvent.click(
+    within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+  );
+  await waitFor(() => expect(said()).toMatch(ARRIVED));
+  expect(canceled()).toEqual(["?coming=true"]);
+});
+
+test("canceled there but failed before the page is left, it isn't said to have arrived", async () => {
+  const { arrive, said, canceled } = await canceledArrival();
+  // The page hasn't heard.
+  arrive("failed");
   await userEvent.click(
     within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
   );
@@ -570,7 +582,7 @@ test("canceled there, one that arrives while Undo is offered is listed as downlo
   await act(() => client.invalidateQueries({ queryKey: ["downloads"] }));
   const remove = await screen.findByRole("button", { name: /^Remove Arrival from iPhone/ });
   expect(remove.closest("li")!.textContent).toContain("Downloaded · 720p");
-  await waitFor(() => expect(said()).toMatch(NONE_COMING));
+  await waitFor(() => expect(said()).toMatch(ARRIVED));
   expect(document.activeElement).toBe(remove);
   await userEvent.click(
     within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
@@ -597,6 +609,7 @@ test("canceled there, one that fails while Undo is offered is cleared, not liste
     within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
   );
   await waitFor(() => expect(canceled()).toEqual([""]));
+  expect(said()).not.toMatch(ARRIVED);
   expect(said()).not.toMatch(NONE_COMING);
 });
 
