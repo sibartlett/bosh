@@ -39,7 +39,7 @@ import {
   type NotHerePage as Page,
   type RequestView,
 } from "./data";
-import { CardBar, RequestButton, RequestLine } from "./Request";
+import { Asks, CardBar, RequestButton, RequestLine } from "./Request";
 import "../work.css";
 
 /** A poster through the server, at a card's width. */
@@ -149,7 +149,6 @@ function Loaded({ page }: { page: Page }) {
       void client.invalidateQueries({ queryKey: ["home"] });
       void client.invalidateQueries({ queryKey: [REQUESTS, "not-here"] });
     },
-    onError: (error: Error) => announce(error.message),
   });
   // Requested, its work is here: its page follows it, from its library.
   if (made) return <Navigate to={`/works/${made.work}`} replace state={searchFrom ? { searchFrom } : null} />;
@@ -172,15 +171,17 @@ function Loaded({ page }: { page: Page }) {
         show={page.kind === "show" ? { seasons: page.seasons ?? [] } : undefined}
         onRequested={setMade}
       />
-      <BareButton
-        className="sheet-secondary"
-        aria-pressed={listed}
-        disabled={list.isPending}
-        onClick={() => list.mutate(!listed)}
-      >
-        <Icon name={listed ? "check" : "plus"} />
-        {listed ? t("list.inMyList") : t("list.myList")}
-      </BareButton>
+      <Asks error={list.error?.message}>
+        <BareButton
+          className="sheet-secondary"
+          aria-pressed={listed}
+          disabled={list.isPending}
+          onClick={() => list.mutate(!listed)}
+        >
+          <Icon name={listed ? "check" : "plus"} />
+          {listed ? t("list.inMyList") : t("list.myList")}
+        </BareButton>
+      </Asks>
     </div>
   );
   const poster = page.poster

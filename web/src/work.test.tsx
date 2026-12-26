@@ -18,6 +18,8 @@ import {
   twoTabs,
   type Handler,
   type Route,
+  noConnection,
+  UNREACHABLE,
 } from "./testing";
 
 // The player isn't tested here.
@@ -2205,7 +2207,7 @@ test("saving labels keeps another administrator's change, made since the page wa
 
 test("a label typed before the server's list comes takes its spelling, and a refusal gives focus back", async () => {
   let refuse = true;
-  let listed: () => void = () => {};
+  const listed: (() => void)[] = [];
   const put = vi.fn((body: unknown) =>
     refuse
       ? { status: 500, body: { code: "internal", message: "Something went wrong." } }
@@ -2214,7 +2216,7 @@ test("a label typed before the server's list comes takes its spelling, and a ref
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: [] } }),
     "GET /api/v1/labels": async () => {
-      await new Promise<void>((done) => (listed = done));
+      await new Promise<void>((done) => listed.push(done));
       return { status: 200, body: { items: ["Family"] } };
     },
     "PUT /api/v1/works/w1/labels": put,
@@ -2225,7 +2227,7 @@ test("a label typed before the server's list comes takes its spelling, and a ref
   const input = screen.getByRole("textbox", { name: "New label" });
   await user.type(input, "family{Enter}");
   expect(put).not.toHaveBeenCalled();
-  listed();
+  for (const answer of listed) answer();
   expect(await screen.findByText("Something went wrong.")).toBeTruthy();
   expect(put).toHaveBeenCalledWith({ labels: ["Family"] }, expect.anything());
   await waitFor(() => expect(document.activeElement).toBe(input));
@@ -2331,4 +2333,22 @@ test("labels saved as another tab switches profile, read but not sent yet, say t
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done.filter((change) => change.endsWith("/labels"))).toEqual([]);
+});
+
+test("with no connection, saving labels says so in the dialog, and isn't sent later", async () => {
+  const put = vi.fn(() => ({ status: 200, body: { items: ["Family"] } }));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: [] } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: ["Family"] } }),
+    "PUT /api/v1/works/w1/labels": put,
+  });
+  const { client } = start("/works/w1");
+  await userEvent.click(await screen.findByRole("button", { name: "Add labels" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Labels for Tenet" }));
+  await userEvent.click(await dialog.findByRole("checkbox", { name: "Family" }));
+  const { back } = noConnection(client);
+  await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(await dialog.findByText(UNREACHABLE)).toBeTruthy();
+  await back();
+  expect(put).not.toHaveBeenCalled();
 });

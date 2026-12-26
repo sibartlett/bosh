@@ -128,9 +128,12 @@
 }
 
 /* A request's state, in the hero: where it is, how far, who asked. */
-.rq-status {
+.rq-status,
+.rq-status-said {
   display: grid;
   gap: 8px;
+}
+.rq-status {
   min-width: min(100%, 320px);
   max-width: 440px;
 }
@@ -232,7 +235,7 @@
 .sheet-actions > .rq-state-slot .rq-status {
   max-width: none;
 }
-.sheet-actions > .rq-state-slot .rq-status > :is(progress, .rq-busy) {
+.sheet-actions > .rq-state-slot .rq-status :is(progress, .rq-busy) {
   max-width: 440px;
 }
 
@@ -678,11 +681,23 @@ a.rq-line.rq-why span {
   position: relative;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   /* Room for Request again and Remove on every row, so the state column
      lines up from group to group. */
   min-width: 17rem;
+}
+/* Its buttons in one line, and why one wasn't done under them both, no wider than they are. */
+.rq-row-actions .rq-control {
+  display: contents;
+}
+.rq-row-actions .rq-problem {
+  order: 1;
+  width: 0;
+  min-width: 100%;
+  margin-top: 0;
+  text-align: end;
 }
 @media (max-width: 860px) {
   .rq-row {
@@ -696,6 +711,10 @@ a.rq-line.rq-why span {
     justify-content: flex-start;
     min-width: 0;
     margin-left: -12px;
+  }
+  .rq-row-actions .rq-problem {
+    padding-left: 12px;
+    text-align: start;
   }
   .rq-row-actions:empty {
     display: none;
@@ -722,7 +741,7 @@ html.tv .rq-menu {
 }
 @media (pointer: coarse) {
   .rq-form-actions > *,
-  .rq-row-actions > *,
+  .rq-row-actions :is(a, button),
   .rq-season button {
     min-height: 44px;
   }

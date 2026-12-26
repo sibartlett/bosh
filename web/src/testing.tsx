@@ -1,6 +1,6 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, onTestFinished, vi } from "vitest";
@@ -99,7 +99,7 @@ export function start(
   const url = new URL(path, "http://x");
   const Wrap = strict ? StrictMode : Fragment;
   const client = newQueryClient();
-  client.setDefaultOptions({ queries: { retry: false } });
+  client.setDefaultOptions({ ...client.getDefaultOptions(), queries: { retry: false } });
   at.visited = [];
   // The page goes with its test: a change queued behind another isn't sent to the next test's server.
   onTestFinished(() => client.getMutationCache().clear());
@@ -388,3 +388,24 @@ export function textTracks() {
 /** A frame comes at once, before what it was asked for with is on the page: focus must not count on one. */
 export const framesAtOnce = () =>
   vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+
+export const UNREACHABLE = "Can't reach the server. Check that it's running, then try again.";
+
+/**
+ * The connection goes, as the browser hears it: no request gets out. `back`
+ * brings it again, and gives anything held meanwhile its chance to be sent.
+ */
+export function noConnection(client: QueryClient) {
+  const others = globalThis.fetch;
+  vi.stubGlobal("fetch", (...asked: Parameters<typeof fetch>) =>
+    onlineManager.isOnline() ? others(...asked) : Promise.reject(new TypeError("Failed to fetch")),
+  );
+  onTestFinished(() => onlineManager.setOnline(true));
+  act(() => onlineManager.setOnline(false));
+  return {
+    back: async () => {
+      act(() => onlineManager.setOnline(true));
+      await settled(client);
+    },
+  };
+}

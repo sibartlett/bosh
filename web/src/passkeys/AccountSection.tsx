@@ -314,7 +314,6 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const ask = useMutation({
     mutationKey: ADDING,
-    networkMode: "always",
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) =>
       call(api.POST("/api/v1/account/passkeys/options", { body })),
     onSuccess: props.onProved,
@@ -446,7 +445,6 @@ function NameForm(props: {
   };
   const add = useMutation({
     mutationKey: ADDING,
-    networkMode: "always",
     mutationFn: async (named: string) => {
       const already = await found(named);
       if (already) return already;

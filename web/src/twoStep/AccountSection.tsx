@@ -340,7 +340,6 @@ function Prove(props: {
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const prove = useMutation({
     mutationKey: CHANGING,
-    networkMode: "always",
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) => {
       switch (props.doing) {
         case "move":
@@ -520,7 +519,6 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
   const step = usePasskeyStep(true);
   const [codes, setCodes] = useState<string[] | null>(null);
   const turnOn = useMutation({
-    networkMode: "always",
     mutationFn: (body: { password: string; passkey: PasskeyAnswer }) =>
       call(api.POST("/api/v1/account/two-step/passkeys", { body })),
     onSuccess: (answer) => {

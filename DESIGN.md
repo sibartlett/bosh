@@ -2148,7 +2148,9 @@ request sees its Request.
   Remove only when it's followed, or the profile may not request or its
   limits keep some titles from it. The whole row opens
   the title; on touch screens its buttons are 44px. Remove is immediate,
-  announced, with no confirmation: asking again undoes it. Under 860px
+  announced, with no confirmation: asking again undoes it. Why Request
+  again or Remove didn't go through is said in `danger` under the buttons,
+  as under Request on a title's page. Under 860px
   the row stacks: poster and words, then the state, then the actions.
   Empty: "Nothing requested yet" (Everyone's:
   "Nobody has requested anything") and Go to Requests. Other people's
@@ -4520,7 +4522,10 @@ two-step sign-in** (`#two-step/setup`): "This server requires a second
 step after your password, so set one up to go on.", the QR code and key (Copy, and Open in your authenticator app on a
 touch screen), the first code, Continue, and, where passkeys work, **Use a passkey
 instead** (`#two-step/setup-passkey`: name it, **Add the passkey**). The
-aside is Sign out. Then the recovery codes, whose aside says the
+aside is Sign out. While the first code or the passkey is saved, the
+other way and the aside are off, as in [every form that asks it's
+you](#signing-in-safely): the codes its answer brings are shown only then.
+Then the recovery codes, whose aside says the
 Jellyfin apps were signed out too and to sign them in again with Quick
 Connect.
 

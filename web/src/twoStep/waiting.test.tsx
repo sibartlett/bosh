@@ -5,13 +5,24 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { broken, describedAs, focused, held, ok, paste, press, type, wrongCode } from "../forms/testing";
 import { limitsServer } from "../limits/testing";
-import { app, both, accountServer, challenge, heldWindow, macBook, sentTo, signInServer } from "../passkeys/testing";
+import {
+  accountServer,
+  app,
+  both,
+  challenge,
+  heldWindow,
+  macBook,
+  makingOptions,
+  meWith,
+  sentTo,
+  signInServer,
+} from "../passkeys/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, nextFrame, settled, start, type Route } from "../testing";
+import { at, nextFrame, noConnection, settled, start, type Route, UNREACHABLE } from "../testing";
 
 beforeEach(() => {
   forgetDoorShown();
@@ -169,6 +180,179 @@ describe("sign-in's second step, sent", () => {
     await it.answer(wrongCode);
     await settled(client);
     expect(sentTo(sent, SIGN_OUT)).toHaveLength(0);
+  });
+});
+
+describe("setting two-step up on the way in, sent", () => {
+  const APP = "PUT /api/v1/account/two-step/app";
+  const ADD = "POST /api/v1/account/passkeys";
+  const newApp = ok({ secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/x", password_needed: false });
+  const CODE = "The code your app shows";
+  const codes = { recovery_codes: ["aaaa-bbbb", "cccc-dddd"] };
+  const kept = "Keep these recovery codes";
+  const controls = (...names: string[]) => names.map((name) => screen.getByRole("button", { name }));
+
+  /** Required, with the app's code answered by `code` and a passkey by `passkey`. */
+  function required(more: Record<string, Route>) {
+    const browser = heldWindow();
+    const sent = accountServer(
+      {},
+      [],
+      {
+        "POST /api/v1/account/two-step/app": newApp,
+        "POST /api/v1/account/passkeys/options": makingOptions,
+        ...more,
+      },
+      meWith({ two_step_setup_needed: true }),
+    );
+    return { browser, sent, ...start("/") };
+  }
+
+  test("the app's first code: a passkey instead and Sign out wait, so its recovery codes are shown", async () => {
+    const it = held();
+    const { sent, client } = required({ [APP]: it.route });
+    await paste(await screen.findByLabelText(CODE), "111111");
+    await press("Continue");
+    await it.sent();
+    const others = controls("Use a passkey instead", "Sign out");
+    for (const other of others) {
+      expect(off(other), other.textContent ?? "").toBe(true);
+      await userEvent.click(other);
+    }
+    expect(sentTo(sent, SIGN_OUT)).toHaveLength(0);
+    await it.answer(wrongCode);
+    await settled(client);
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(false);
+    await paste(screen.getByLabelText(CODE), "222222");
+    await press("Continue");
+    await it.answer({ status: 200, body: codes });
+    expect(await screen.findByRole("heading", { name: kept })).toBeTruthy();
+  });
+
+  test("a passkey: the app instead and Sign out wait once the browser has made it", async () => {
+    const it = held();
+    const { browser, sent, client } = required({ [ADD]: it.route });
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    const others = controls("Use an authenticator app instead", "Sign out");
+    // Only the browser's window so far: another way still closes it.
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(false);
+    await browser.answer();
+    await it.sent();
+    for (const other of others) {
+      expect(off(other), other.textContent ?? "").toBe(true);
+      await userEvent.click(other);
+    }
+    expect(sentTo(sent, SIGN_OUT)).toHaveLength(0);
+    await it.answer(broken);
+    await settled(client);
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(false);
+    await press("Add the passkey");
+    await browser.opened(2);
+    await browser.answer();
+    await it.answer({ status: 200, body: codes });
+    expect(await screen.findByRole("heading", { name: kept })).toBeTruthy();
+  });
+
+  test("a passkey, tried again after a lost answer: they wait while the list is read for it too", async () => {
+    const it = held();
+    const list = held();
+    const { browser, client } = required({ [ADD]: it.route, "GET /api/v1/account/passkeys": list.route });
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    await browser.answer();
+    await it.answer(broken);
+    await list.sent();
+    const others = controls("Use an authenticator app instead", "Sign out");
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(true);
+    await list.answer(broken);
+    await settled(client);
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(false);
+    await press("Add the passkey");
+    await list.sent();
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(true);
+    // It isn't there: only the browser's window again.
+    await list.answer({ status: 200, body: { passkeys: [], at_most: 10, address: "x", name: "x" } });
+    await browser.opened(2);
+    for (const other of others) expect(off(other), other.textContent ?? "").toBe(false);
+  });
+
+  test("signing out closes the browser's window, and sends no code or passkey after", async () => {
+    const it = held();
+    const { browser, sent, client } = required({ [SIGN_OUT]: it.route });
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    await press("Sign out");
+    await it.sent();
+    expect(browser.stopped()).toBe(true);
+    expect(screen.queryByText("No passkey was made")).toBeNull();
+    await press("Add the passkey");
+    expect(browser.windows).toHaveLength(1);
+    await press("Use an authenticator app instead");
+    await paste(await screen.findByLabelText(CODE), "111111");
+    await press("Continue");
+    expect(sentTo(sent, APP)).toHaveLength(0);
+    // Not signed out after all, it goes on.
+    await it.answer(broken);
+    await settled(client);
+    await press("Continue");
+    await waitFor(() => expect(sentTo(sent, APP)).toHaveLength(1));
+    expect(sentTo(sent, ADD)).toHaveLength(0);
+  });
+
+  test("not signed out after all, the window it closed isn't said to have made no passkey", async () => {
+    const { browser, client } = required({ [SIGN_OUT]: () => broken });
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    await press("Sign out");
+    await settled(client);
+    expect(browser.stopped()).toBe(true);
+    expect(screen.queryByText("No passkey was made")).toBeNull();
+    await press("Add the passkey");
+    await browser.opened(2);
+  });
+
+  test("a passkey made as the connection goes is forgotten: it was never sent", async () => {
+    const { browser, sent, client } = required({});
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    noConnection(client);
+    await browser.answer();
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+    expect(browser.forgotten).toHaveBeenCalledTimes(1);
+    expect(sentTo(sent, ADD)).toHaveLength(0);
+  });
+
+  test("only offered: Not now waits", async () => {
+    const it = held();
+    signInServer({
+      [SIGN_IN]: ok(meWith({ two_step_offer: true })),
+      "POST /api/v1/account/two-step/app": newApp,
+      [APP]: it.route,
+    });
+    const { client } = start("/sign-in");
+    await type("Sign-in name", "simon");
+    await type("Password", "a long password");
+    await press("Sign in");
+    await press("Set it up");
+    await paste(await screen.findByLabelText(CODE), "111111");
+    await press("Continue");
+    await it.sent();
+    const [notNow] = controls("Not now");
+    expect(off(notNow!)).toBe(true);
+    await userEvent.click(notNow!);
+    await it.answer(wrongCode);
+    await settled(client);
+    expect(off(notNow!)).toBe(false);
+    await paste(screen.getByLabelText(CODE), "222222");
+    await press("Continue");
+    await it.answer({ status: 200, body: codes });
+    expect(await screen.findByRole("heading", { name: kept })).toBeTruthy();
   });
 });
 
@@ -338,11 +522,8 @@ describe.each(forms)("$form", (row) => {
   });
 
   test("offline, it fails at once, keeps what was typed, and sends nothing once it's back", async () => {
-    onTestFinished(() => onlineManager.setOnline(true));
-    const { client, scope, fields, tries } = await opened(row, {
-      route: () => Promise.reject(new TypeError("Failed to fetch")),
-    });
-    act(() => onlineManager.setOnline(false));
+    const { client, scope, fields, tries } = await opened(row, held());
+    noConnection(client);
     await userEvent.click(scope().getByRole("button", { name: row.send }));
     // Beside the form, not only over the page.
     await waitFor(() =>
@@ -350,7 +531,6 @@ describe.each(forms)("$form", (row) => {
     );
     // The code goes once it's been used; the password is there to be sent again.
     expect(fields[0]!.value).toBe("a long password");
-    const before = tries();
     // None waits for the network, to go by itself.
     expect(
       client
@@ -360,7 +540,7 @@ describe.each(forms)("$form", (row) => {
     ).toEqual([]);
     act(() => onlineManager.setOnline(true));
     await nextFrame();
-    expect(tries()).toBe(before);
+    expect(tries()).toBe(0);
   });
 });
 

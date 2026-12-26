@@ -7,7 +7,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { lost } from "../focusNearby";
 import { count, date, dayKey, percent, timeOfDay } from "../format";
 import { t } from "../i18n";
@@ -477,6 +477,8 @@ type Tried = {
 function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: boolean; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
+  // Why its job wasn't tried again, as it was asked to be.
+  const [refused, setRefused] = useState<Error | null>(null);
   const whichButton = useRef<HTMLButtonElement>(null);
   useLeaves(row.key, tried.left);
   if (row.type === "file") return <FileRow row={row} zone={zone} />;
@@ -539,6 +541,9 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   // A run whose files failed opens to them, and can try them again.
   const which = !failed && run.failed > 0 && NAMES_ITEMS.has(run.kind);
   const acts = which || (failed && retryable);
+  // Not that the server couldn't be reached, once the job has gone on without it.
+  const stale = !retryable && refused instanceof Failure && refused.status === 0;
+  const why = failed && !stale && !tried.run(run.id) ? refused : null;
   const listId = `tk-${run.id}-items`;
   return (
     <li className={failed ? "tk-row is-failed" : "tk-row"} data-row={row.key} tabIndex={-1}>
@@ -559,11 +564,16 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           name={failed || run.failed ? "alert" : run.outcome === "waiting" ? "clock" : "check"}
           className={failed || run.failed ? "tk-caution" : undefined}
         />
-        <span>{failed ? (run.error ?? t("tasks.history.failedPlain")) : runWords(run)}</span>
+        <span>
+          {failed ? (run.error ?? t("tasks.history.failedPlain")) : runWords(run)}
+          {why && <small>{why.message}</small>}
+        </span>
       </span>
       {acts && (
         <span className="tk-act">
-          {failed && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
+          {failed && (
+            <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} onRefused={setRefused} />
+          )}
           {which && (
             <Button
               ref={whichButton}
@@ -812,7 +822,20 @@ function TryAgain({
 }
 
 /** Try again on a run whose job waits to try again: it runs next. */
-function RetryJob({ job, run, what, tried }: { job: string; run: string; what: string; tried: Tried }) {
+function RetryJob({
+  job,
+  run,
+  what,
+  tried,
+  onRefused,
+}: {
+  job: string;
+  run: string;
+  what: string;
+  tried: Tried;
+  /** Why it wasn't, to be shown in its row; `null` as it's asked again. */
+  onRefused: (why: Error | null) => void;
+}) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
@@ -821,7 +844,10 @@ function RetryJob({ job, run, what, tried }: { job: string; run: string; what: s
   const place = useGivesWay(trying);
   const retry = useMutation({
     mutationFn: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: job } } })),
-    onMutate: () => tried.onRun(run, "asking"),
+    onMutate: () => {
+      onRefused(null);
+      tried.onRun(run, "asking");
+    },
     onSuccess: () => {
       if (!place.here()) say(t("tasks.history.tryingSaid"));
       tried.onRun(run, "tried");
@@ -829,6 +855,7 @@ function RetryJob({ job, run, what, tried }: { job: string; run: string; what: s
     },
     onError: (error) => {
       tried.onRun(run, null);
+      onRefused(error);
       say(error.message);
     },
   });

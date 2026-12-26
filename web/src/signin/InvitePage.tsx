@@ -571,7 +571,6 @@ function ContinueWith({
 }) {
   const { t } = useTranslation("signin");
   const start = useMutation({
-    networkMode: "always",
     mutationFn: () =>
       goThrough(way.provider, "invitation", { invitation: code, prefill: token, returnTo: `/invite/${code}` }),
   });
@@ -765,7 +764,6 @@ function AlreadyHere({
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
   const again = useMutation({
-    networkMode: "always",
     mutationFn: (provider: string) =>
       goThrough(provider, "invitation", { invitation: code, prefill: token, returnTo: `/invite/${code}`, again: true }),
   });

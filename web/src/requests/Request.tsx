@@ -137,7 +137,7 @@ export function RequestButton(props: {
   const busy = ask.isPending;
   const named = props.size === "card" ? t("requestTitle", { title: subject.title }) : undefined;
   return (
-    <div className={cx("rq-control", props.className)}>
+    <Asks error={problem} className={props.className}>
       {choosing ? (
         <>
           <button
@@ -188,12 +188,7 @@ export function RequestButton(props: {
           {label}
         </BareButton>
       )}
-      {problem && (
-        <p className="rq-problem" role="alert">
-          {problem}
-        </p>
-      )}
-    </div>
+    </Asks>
   );
 }
 
@@ -363,19 +358,21 @@ export function RequestState(props: {
   const where = many && library ? t("forLibrary", { library }) : null;
   const tail = [asked, who, where].filter(Boolean).join(" · ");
   return (
-    <div className={`rq-status is-${words.tone}`} role="status">
-      <p className="rq-status-head">
-        <Icon name={words.icon} className="rq-icon" />
-        <span>{words.head}</span>
-      </p>
-      <StateBar request={request} label={words.head} />
-      {(words.sub || tail) && (
-        <p className="rq-status-sub">
-          {words.sub}
-          {words.sub && tail && <br />}
-          {tail}
+    <div className={`rq-status is-${words.tone}`}>
+      <div className="rq-status-said" role="status">
+        <p className="rq-status-head">
+          <Icon name={words.icon} className="rq-icon" />
+          <span>{words.head}</span>
         </p>
-      )}
+        <StateBar request={request} label={words.head} />
+        {(words.sub || tail) && (
+          <p className="rq-status-sub">
+            {words.sub}
+            {words.sub && tail && <br />}
+            {tail}
+          </p>
+        )}
+      </div>
       {request.state === "failed" && mayAgain && request.work && request.kind && (
         <div className="rq-status-actions">
           <AgainButton
@@ -392,6 +389,20 @@ export function RequestState(props: {
 /** Whether Request again is offered: only while the profile may request, as its page stays for the requests it made while it could. */
 export function useMayAskAgain(): boolean {
   return !!useRequestOptions()?.may;
+}
+
+/** A button beside a title, and why what it asked for wasn't done, under it. */
+export function Asks(props: { error?: string | null; className?: string; children: ReactNode }) {
+  return (
+    <div className={cx("rq-control", props.className)}>
+      {props.children}
+      {props.error && (
+        <p className="rq-problem" role="alert">
+          {props.error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Request again: the failed request sent again as it was asked. */
@@ -426,20 +437,21 @@ export function AgainButton({
       announce(t("requestedSaid", { title }));
       after();
     },
-    onError: (error: Error) => announce(error.message),
   });
   useFocusNearby(again.isPending);
   return (
-    <BareButton
-      className={className}
-      data-page-start={pageStart ? "" : undefined}
-      aria-label={label ? t("row.againLabel", { title }) : undefined}
-      busy={again.isPending}
-      onClick={() => again.mutate()}
-    >
-      <Icon name="again" />
-      {label ?? t("requestAgain")}
-    </BareButton>
+    <Asks error={again.error?.message}>
+      <BareButton
+        className={className}
+        data-page-start={pageStart ? "" : undefined}
+        aria-label={label ? t("row.againLabel", { title }) : undefined}
+        busy={again.isPending}
+        onClick={() => again.mutate()}
+      >
+        <Icon name="again" />
+        {label ?? t("requestAgain")}
+      </BareButton>
+    </Asks>
   );
 }
 
@@ -503,19 +515,20 @@ export function RemoveRequest({
       after();
       onRemoved?.();
     },
-    onError: (error: Error) => announce(error.message),
   });
   useFocusNearby(remove.isPending);
   if (!mayRemove) return null;
   return (
-    <BareButton
-      className={className}
-      aria-label={label ? t("row.removeLabel", { title }) : undefined}
-      busy={remove.isPending}
-      onClick={() => remove.mutate()}
-    >
-      <Icon name="close" />
-      {label ?? t("remove")}
-    </BareButton>
+    <Asks error={remove.error?.message}>
+      <BareButton
+        className={className}
+        aria-label={label ? t("row.removeLabel", { title }) : undefined}
+        busy={remove.isPending}
+        onClick={() => remove.mutate()}
+      >
+        <Icon name="close" />
+        {label ?? t("remove")}
+      </BareButton>
+    </Asks>
   );
 }

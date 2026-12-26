@@ -1,14 +1,14 @@
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, within, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
 import { held } from "../forms/testing";
-import { at, events, me, serve, settled, start, type Route } from "../testing";
+import { at, events, me, noConnection, serve, settled, start, type Route, UNREACHABLE } from "../testing";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
@@ -213,6 +213,28 @@ test("Sign out keeps focus while it works, and once it couldn't", async () => {
   answer();
   expect(await screen.findByText("Something went wrong.")).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign out" }));
+});
+
+test("with no connection, Sign out says so, and leaves this browser's notifications on", async () => {
+  const unsubscribe = vi.fn(async () => true);
+  vi.stubGlobal("PushManager", class {});
+  vi.stubGlobal("Notification", { permission: "granted" });
+  const registration = { pushManager: { getSubscription: async () => ({ unsubscribe }) } };
+  const serviceWorker = {
+    getRegistration: async () => registration,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
+  localStorage.setItem("bosh.downloads.push", "on");
+  signedIn({ "POST /api/v1/auth/sign-out": () => ({ status: 204 }) });
+  const { client } = start();
+  await userEvent.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+  noConnection(client);
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(unsubscribe).not.toHaveBeenCalled();
 });
 
 test("a local server answering while the browser still says offline unpauses the session check", async () => {

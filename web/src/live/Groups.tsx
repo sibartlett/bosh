@@ -4,7 +4,7 @@
 // more merges them. A large provider's groups by region instead, shown or
 // hidden a region or a group at a time, with Start here (up to 8). Under
 // it, Providers' order: Sort a provider's groups A to Z.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -42,35 +42,66 @@ import { NoProvider } from "./NoProvider";
 
 type Change = { hidden?: boolean; name?: string; seen?: boolean; start_here?: boolean };
 
+type Groups = { items: GroupEdit[] };
+
+/** The changes shown ahead of their answers, the first first: what each makes, and what its groups were `before`. */
+const ahead: { to: Partial<GroupEdit>; before: Map<string, GroupEdit> }[] = [];
+
+/**
+ * Shows `ids` as a change makes them (`to`), ahead of its answer. Gives
+ * what's called once it's answered, or `failed`: then what it changed is put
+ * back, but what a later change has made of that stays: saved, or to be put
+ * back to the same if that fails too.
+ */
+async function showAhead(client: QueryClient, ids: string[], to: Partial<GroupEdit>) {
+  const { queryKey } = adminGroupsQuery;
+  await client.cancelQueries({ queryKey });
+  const items = client.getQueryData<Groups>(queryKey)?.items ?? [];
+  const mine = { to, before: new Map(items.filter((g) => ids.includes(g.id)).map((g) => [g.id, g])) };
+  const show = (change: (g: GroupEdit) => GroupEdit) =>
+    client.setQueryData<Groups>(queryKey, (now) => now && { ...now, items: now.items.map(change) });
+  show((g) => (mine.before.has(g.id) ? { ...g, ...to } : g));
+  ahead.push(mine);
+  return (failed: boolean) => {
+    const at = ahead.indexOf(mine);
+    ahead.splice(at, 1);
+    const later = ahead.slice(at);
+    if (!failed) {
+      // The server has it now, whatever comes of those before.
+      for (const { before } of ahead.slice(0, at))
+        for (const [id, was] of before) if (mine.before.has(id)) before.set(id, { ...was, ...to });
+      return;
+    }
+    for (const [id, was] of mine.before)
+      for (const key of Object.keys(to) as (keyof GroupEdit)[]) {
+        const since = later.find((change) => key in change.to && change.before.has(id));
+        if (since) since.before.set(id, { ...since.before.get(id)!, [key]: was[key] });
+        else show((g) => (g.id === id ? { ...g, [key]: was[key] } : g));
+      }
+  };
+}
+
 /** Changing groups, read again after: the lineup and the groups list follow them. */
 function useGroupChange() {
   const client = useQueryClient();
+  const say = useSay();
   return useMutation({
-    mutationFn: ({ id, change }: { id: string; change: Change }) =>
+    mutationFn: ({ id, change }: { id: string; change: Change; said?: string }) =>
       call(api.PATCH("/api/v1/live/admin/groups/{id}", { params: { path: { id } }, body: change })),
-    onMutate: async ({ id, change }) => {
-      await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
-      const before = client.getQueryData<{ items: GroupEdit[] }>(adminGroupsQuery.queryKey);
-      if (before) {
-        client.setQueryData(adminGroupsQuery.queryKey, {
-          items: before.items.map((g) =>
-            g.id === id
-              ? {
-                  ...g,
-                  ...(change.hidden !== undefined && { hidden: change.hidden }),
-                  ...(change.name && { name: change.name, renamed: true }),
-                  ...(change.start_here !== undefined && { start_here: change.start_here }),
-                  ...(change.seen && { is_new: false }),
-                }
-              : g,
-          ),
-        });
-      }
-      return { before };
+    onMutate: ({ id, change }) =>
+      showAhead(client, [id], {
+        ...(change.hidden !== undefined && { hidden: change.hidden }),
+        ...(change.name && { name: change.name, renamed: true }),
+        ...(change.start_here !== undefined && { start_here: change.start_here }),
+        ...(change.seen && { is_new: false }),
+      }),
+    onSuccess: (_answer, { said }) => {
+      if (said) say(said);
     },
-    // No rollback to the snapshot: other changes may have come since. The
-    // groups read again set it right.
-    onSettled: () => void client.invalidateQueries({ queryKey: liveKey }),
+    onSettled: (_answer, error, _change, answered) => {
+      answered?.(!!error);
+      void client.invalidateQueries({ queryKey: liveKey });
+    },
   });
 }
 
@@ -85,29 +116,19 @@ function useGroupsChange() {
         api.POST("/api/v1/live/admin/groups/bulk", { body: { ids, hidden: change.hidden, seen: change.seen } }),
       );
     },
-    onMutate: async ({ ids, hidden, seen }) => {
-      await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
-      const before = client.getQueryData<{ items: GroupEdit[] }>(adminGroupsQuery.queryKey);
-      const changing = new Set(ids);
-      if (before) {
-        client.setQueryData(adminGroupsQuery.queryKey, {
-          items: before.items.map((g) =>
-            changing.has(g.id)
-              ? {
-                  ...g,
-                  ...(hidden !== undefined && { hidden, is_new: false }),
-                  ...(hidden && { start_here: false }),
-                  ...(seen && { is_new: false }),
-                }
-              : g,
-          ),
-        });
-      }
-    },
+    onMutate: ({ ids, hidden, seen }) =>
+      showAhead(client, ids, {
+        ...(hidden !== undefined && { hidden, is_new: false }),
+        ...(hidden && { start_here: false }),
+        ...(seen && { is_new: false }),
+      }),
     onSuccess: (_answer, { said }) => {
       if (said) say(said);
     },
-    onSettled: () => void client.invalidateQueries({ queryKey: liveKey }),
+    onSettled: (_answer, error, _change, answered) => {
+      answered?.(!!error);
+      void client.invalidateQueries({ queryKey: liveKey });
+    },
   });
 }
 
@@ -335,9 +356,12 @@ function Ordered({
               checked={!g.hidden}
               labelClass="text-sm"
               onChange={(on) => {
-                change.mutate({ id: g.id, change: { hidden: !on } });
                 const name = said(g);
-                say(on ? t("groups.shownSaid", { name }) : t("groups.hiddenSaid", { name }));
+                change.mutate({
+                  id: g.id,
+                  change: { hidden: !on },
+                  said: on ? t("groups.shownSaid", { name }) : t("groups.hiddenSaid", { name }),
+                });
               }}
             />
             <MoveButtons

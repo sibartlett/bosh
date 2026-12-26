@@ -294,7 +294,6 @@ function AskAgain(props: {
   const appWorks = useAppWorks(second);
   const step = usePasskeyStep(account?.passkeys ?? false);
   const go = useMutation({
-    networkMode: "always",
     mutationFn: async (passkey: PasskeyAnswer | null) => {
       if (throughProvider) {
         props.onLeave?.();

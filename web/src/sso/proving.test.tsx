@@ -3,8 +3,7 @@
 // every other question that it's them.
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { onlineManager } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   broken,
   describedAs,
@@ -30,7 +29,7 @@ import {
   usedAnswer,
 } from "../passkeys/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { settled, start, type Route } from "../testing";
+import { noConnection, settled, start, type Route } from "../testing";
 import { browser as page, forgetArrival } from "./data";
 
 const PROVIDER = "f0000000-0000-4000-8000-000000000001";
@@ -242,18 +241,13 @@ test("the password refused is said at its field, and the code stays to be sent a
 });
 
 test("offline, it fails at once and keeps what was typed, and nothing is sent once it's back", async () => {
-  onTestFinished(() => onlineManager.setOnline(true));
-  const { sent, client, dialog, password } = await asked("unlink", {
-    [CONFIRM]: () => Promise.reject(new TypeError("Failed to fetch")),
-  });
+  const { sent, client, dialog, password } = await asked("unlink", { [CONFIRM]: held().route });
   const code = await codeIn(dialog);
   await paste(code, "111111");
-  act(() => onlineManager.setOnline(false));
+  const { back } = noConnection(client);
   await press("Unlink", dialog);
   expect(await within(dialog).findByText(/Can't reach the server/)).toBeTruthy();
   expect(password.value).toBe("a long password");
-  const tries = sentTo(sent, CONFIRM).length;
-  act(() => onlineManager.setOnline(true));
-  await settled(client);
-  expect(sentTo(sent, CONFIRM)).toHaveLength(tries);
+  await back();
+  expect(sentTo(sent, CONFIRM)).toHaveLength(0);
 });

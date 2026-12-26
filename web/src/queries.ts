@@ -221,6 +221,10 @@ export function newQueryClient(): QueryClient {
       // minute: a TV or a tab left a while catches up; one glanced away
       // from asks for nothing.
       queries: { retry, staleTime: FRESH_FOR, refetchOnWindowFocus: true },
+      // Pressed with no connection, a change fails at once, where it can be
+      // seen: held until there's one, it would be sent later by itself. One
+      // meant to wait says so (`networkMode: "online"`), and why.
+      mutations: { networkMode: "always" },
     },
   });
   for (const first of LIVE) client.setQueryDefaults([first], { staleTime: 0 });

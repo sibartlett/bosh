@@ -6,7 +6,19 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp } from "../askedAs";
 import { held } from "../forms/testing";
-import { alex, DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import {
+  alex,
+  DROPPED,
+  kid,
+  me,
+  noConnection,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  UNREACHABLE,
+  type Route,
+} from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -422,4 +434,17 @@ test("another one tested in its place, what was picked of the first is let go", 
   expect(await screen.findByText("Where requests go")).toBeTruthy();
   expect(kept.get("c1")?.config).toMatchObject({ root_folder: "/films" });
   expect(kept.get("c1")?.config).not.toHaveProperty("quality_profile");
+});
+
+test("with no connection as it's added, it says so, Cancel goes back, and nothing's added later", async () => {
+  const { done, kept } = household();
+  const client = await tested();
+  const { back } = noConnection(client);
+  await press("Add Radarr");
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  await back();
+  expect(done).toEqual([`Sam: ${TEST}`]);
+  expect(kept.size).toBe(0);
 });
