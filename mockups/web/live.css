@@ -965,6 +965,7 @@ dialog.lv-dialog p {
   padding: 20px clamp(20px, 3vw, 28px) 24px;
 }
 .lv-dlg-body h2 {
+  text-align: left;
   font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
   letter-spacing: calc(-0.03em * var(--font-display-tracking));
   overflow-wrap: anywhere;
@@ -1107,6 +1108,10 @@ dialog.lv-dialog p {
   padding: 12px;
   border-radius: var(--radius-md);
   background: var(--color-sunken);
+}
+.lv-rule-what strong,
+.lv-clash-list strong {
+  text-align: left;
 }
 .lv-rule-what span {
   display: grid;
@@ -1266,6 +1271,7 @@ dialog.lv-dialog p {
 }
 .lv-swhat strong {
   display: block;
+  text-align: left;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1825,6 +1831,28 @@ dialog.lv-dialog p {
   overflow: hidden;
   white-space: nowrap;
 }
+/* A line with a name written right to left: the words keep their order, and the name is cut at its own end. */
+.lv-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  height: 1lh;
+  overflow: hidden;
+  white-space: pre;
+}
+/* The words after a name take their room first; with too little for all, the last wrap out of sight. */
+.lv-names > * {
+  flex: 9999 1 3em;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lv-names > [dir] {
+  flex-grow: 1;
+}
+.lv-names > :first-child:not([dir]) {
+  flex: 0 1 auto;
+}
 .lv-pg-name {
   min-width: 0;
   overflow: hidden;
@@ -1848,6 +1876,7 @@ dialog.lv-dialog p {
   min-width: 0;
 }
 .lv-pg-now strong {
+  text-align: left;
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -3268,7 +3297,7 @@ dialog.lv-picker-dlg:not([open]) {
 .lv-start-pop .lv-logo {
   flex: none;
 }
-.lv-start-pop span {
+.lv-start-pop a > span {
   min-width: 0;
   display: grid;
 }
@@ -3280,6 +3309,7 @@ dialog.lv-picker-dlg:not([open]) {
   white-space: nowrap;
 }
 .lv-start-pop small {
+  text-align: left;
   font-size: var(--text-xs);
   color: var(--color-ink-soft);
   overflow: hidden;
