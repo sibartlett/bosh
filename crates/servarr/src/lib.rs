@@ -25,8 +25,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use automation_api::{
-    Event, EventKind, Failure, Fulfiller, FulfillerError, HISTORY_AT_MOST, QUEUE_AT_MOST, QualityProfile, QueueState,
-    Queued, RootFolder, Searching, TEXT_AT_MOST,
+    CommandId, Event, EventKind, Failure, Fulfiller, FulfillerError, HISTORY_AT_MOST, QUEUE_AT_MOST, QualityProfile,
+    QueueState, Queued, RootFolder, Searching, TEXT_AT_MOST,
 };
 use integrations::{
     BoxFuture, Call, Config, Connection, ConnectionContext, Fact, HeaderValue, Health, Limits, Method, OpenError,
@@ -496,6 +496,8 @@ struct WireEvent {
 #[serde(rename_all = "camelCase")]
 struct WireCommand {
     #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
     name: Option<String>,
     #[serde(default)]
     status: Option<String>,
@@ -581,8 +583,13 @@ impl WireEvent {
 }
 
 impl WireCommand {
+    /// Neither finished nor given up.
+    fn is_running(&self) -> bool {
+        matches!(self.status.as_deref(), Some("queued" | "started"))
+    }
+
     fn read(self) -> Vec<Searching> {
-        if !matches!(self.status.as_deref(), Some("queued" | "started")) {
+        if !self.is_running() {
             return Vec::new();
         }
         let body = self.body.unwrap_or_default();
@@ -785,6 +792,21 @@ impl Client {
     /// Queues a command: `{ "name": "MoviesSearch", "movieIds": [1] }`.
     pub async fn command(&self, body: &Value) -> Result<(), FulfillerError> {
         self.send_only(Method::POST, &["command"], body).await
+    }
+
+    /// Queues a command, to follow with [`Self::running`]: its id.
+    pub async fn command_id(&self, body: &Value) -> Result<CommandId, FulfillerError> {
+        let queued: WireCommand = self.send(Method::POST, &["command"], body).await?;
+        queued.id.ok_or_else(|| FulfillerError::Malformed("command".into()))
+    }
+
+    /// Whether a command is queued or running: not one it has forgotten.
+    pub async fn running(&self, command: CommandId) -> Result<bool, FulfillerError> {
+        match self.get::<WireCommand>(&["command", &command.to_string()], &[], ANSWER_AT_MOST).await {
+            Ok(command) => Ok(command.is_running()),
+            Err(FulfillerError::NotFound) => Ok(false),
+            Err(err) => Err(err),
+        }
     }
 
     /// The searches it has queued or is running.

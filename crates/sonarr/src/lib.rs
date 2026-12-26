@@ -14,8 +14,9 @@
 use std::sync::Arc;
 
 use automation_api::{
-    Add, EPISODES_AT_MOST, EpisodeId, EpisodeState, Event, Fulfiller, FulfillerError, Kind, Part, QualityProfile,
-    Queued, Result, RootFolder, Searching, SeasonState, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId, TitleIds,
+    Add, CommandId, EPISODES_AT_MOST, EpisodeId, EpisodeState, Event, Fulfiller, FulfillerError, Kind, Part,
+    QualityProfile, Queued, Result, RootFolder, Searching, SeasonState, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId,
+    TitleIds,
 };
 use integrations::{
     BoxFuture, Config, ConnectionContext, Integration, Limits, Method, OpenError, Opened, Reason, Role, Secrets,
@@ -458,6 +459,14 @@ impl Fulfiller for Shows {
                 Part::Coming => Ok(()),
             }
         })
+    }
+
+    fn rescan(&self, title: TitleId) -> BoxFuture<'_, Result<CommandId>> {
+        Box::pin(async move { self.client.command_id(&json!({ "name": "RescanSeries", "seriesId": title })).await })
+    }
+
+    fn running(&self, command: CommandId) -> BoxFuture<'_, Result<bool>> {
+        Box::pin(self.client.running(command))
     }
 
     fn remove(&self, title: TitleId) -> BoxFuture<'_, Result<()>> {

@@ -27,6 +27,9 @@ pub trait Fixture: Send + Sync {
     /// bytes still to come, and a grab of it in its history at `at`
     /// (milliseconds since 1970).
     fn downloading(&self, title: TitleId, size: u64, left: u64, at: i64);
+
+    /// The fake finishes what it was told to do.
+    fn finish(&self);
 }
 
 /// Runs the suite.
@@ -61,6 +64,12 @@ pub async fn run(fixture: &dyn Fixture) {
     fulfiller.monitor(added.id, &Part::Whole, true).await.unwrap();
     assert!(fulfiller.title(&ids).await.unwrap().unwrap().monitored, "monitored again");
     fulfiller.search(added.id, &Part::Whole).await.unwrap();
+
+    let rescan = fulfiller.rescan(added.id).await.unwrap();
+    assert!(fulfiller.running(rescan).await.unwrap(), "rescanning");
+    fixture.finish();
+    assert!(!fulfiller.running(rescan).await.unwrap(), "rescanned");
+    assert!(!fulfiller.running(rescan + 1_000).await.unwrap(), "one it doesn't know");
 
     fixture.downloading(added.id, 1000, 400, 5_000);
     let queue = fulfiller.queue().await.unwrap();

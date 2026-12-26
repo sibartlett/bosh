@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pending FROM automation_titles WHERE connection_id = ?1 AND title_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "pending",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "automation_titles",
+            "name": "pending"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e0c6ff74bd6a529418384d2576cc6bb2920d466b744c2f8ff36b46b0dec4a1d4"
+}

@@ -326,6 +326,10 @@ impl Setup {
     /// The automation as the server makes it again on starting: what it
     /// kept in memory gone, the database as it was.
     pub(crate) fn restarted(&mut self) {
+        self.restarted_with(Timings::default());
+    }
+
+    pub(crate) fn restarted_with(&mut self, timings: Timings) {
         self.automation = Automation::new(
             Context::new(self.clock.clone(), Arc::new(SeededRandom::new(6))),
             self.db.clone(),
@@ -333,7 +337,7 @@ impl Setup {
             self.connections.clone(),
             None,
             Hooks::new(Context::new(self.clock.clone(), Arc::new(SeededRandom::new(7))), self.db.clone()),
-            Timings::default(),
+            timings,
         );
     }
 

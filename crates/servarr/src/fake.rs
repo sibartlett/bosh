@@ -6,7 +6,7 @@
 //!
 //! - both: `system/status`, `config/naming`, `rootfolder`, `qualityprofile`, `health`,
 //!   `queue`, `history` (by page, newest first), `command`
-//!   (listing and queuing);
+//!   (listing, by id and queuing);
 //! - Radarr: `movie` (listing, by `tmdbId`, by id, adding, taking out),
 //!   `movie/lookup/tmdb`, `movie/editor`;
 //! - Sonarr: `series` (listing, by `tvdbId`, by id, adding, changing,
@@ -28,6 +28,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use url::Url;
 
 use crate::App;
@@ -65,6 +66,14 @@ struct State {
     unread: bool,
     /// How many changes it answers with a status yet.
     refusing: (usize, StatusCode),
+    /// A call it answers with a status alone: which, how many of it go
+    /// through first, and what the next gets.
+    refused: Option<(&'static str, usize, StatusCode)>,
+    /// Files deleted outside it, that it hasn't noticed: a movie's, or a
+    /// series's episode.
+    deleted: Vec<(i64, Option<(u32, u32)>)>,
+    /// It stops monitoring what it finds deleted.
+    unmonitors: bool,
     root_folders: Vec<String>,
     unreachable: Vec<String>,
     profiles: Vec<(i64, String)>,
@@ -79,6 +88,30 @@ struct State {
     commands: Vec<Value>,
     next_id: i64,
     requests: Vec<String>,
+    /// The next call it doesn't answer yet.
+    held: Option<(&'static str, Arc<Gate>)>,
+}
+
+#[derive(Default)]
+struct Gate {
+    reached: Notify,
+    released: Notify,
+}
+
+/// A call held ([`FakeServarr::hold`]); released when dropped.
+pub struct Held(Arc<Gate>);
+
+impl Held {
+    /// Waits until the call has come.
+    pub async fn reached(&self) {
+        self.0.reached.notified().await;
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.released.notify_one();
+    }
 }
 
 /// The fake service; it stops when dropped (with the test's runtime).
@@ -114,6 +147,9 @@ impl FakeServarr {
             named: None,
             unread: false,
             refusing: (0, StatusCode::OK),
+            refused: None,
+            deleted: Vec::new(),
+            unmonitors: false,
             unreachable: Vec::new(),
             root_folders: vec!["/media/one".into(), "/media/two".into()],
             profiles: vec![(1, "Any".into()), (4, "HD-1080p".into())],
@@ -128,11 +164,24 @@ impl FakeServarr {
             commands: Vec::new(),
             next_id: 1,
             requests: Vec::new(),
+            held: None,
         }));
         let serving = state.clone();
         let router = axum::Router::new().fallback(move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
             let state = serving.clone();
-            async move { answer(&state, &method, &uri, &headers, &body) }
+            async move {
+                let gate = {
+                    let mut state = state.lock().unwrap();
+                    let path = uri.path().split_once("/api/v3/").map_or("", |(_, path)| path);
+                    let call = format!("{method} /{path}");
+                    state.held.take_if(|(held, _)| *held == call).map(|(_, gate)| gate)
+                };
+                if let Some(gate) = gate {
+                    gate.reached.notify_one();
+                    gate.released.notified().await;
+                }
+                answer(&state, &method, &uri, &headers, &body)
+            }
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -238,11 +287,47 @@ impl FakeServarr {
         self.state.lock().unwrap().queue.clear();
     }
 
-    /// Marks every command it has done.
+    /// A movie's file is deleted outside it: it says it has the file until
+    /// it has rescanned the movie.
+    pub fn delete_movie_file(&self, movie: i64) {
+        self.state.lock().unwrap().deleted.push((movie, None));
+    }
+
+    /// An episode's file is deleted outside it, as [`Self::delete_movie_file`].
+    pub fn delete_episode_file(&self, series: i64, season: u32, number: u32) {
+        self.state.lock().unwrap().deleted.push((series, Some((season, number))));
+    }
+
+    /// From now on it stops monitoring what it finds deleted, as it can be
+    /// set to.
+    pub fn stop_monitoring_deleted(&self) {
+        self.state.lock().unwrap().unmonitors = true;
+    }
+
+    /// Marks every command it has done, its rescans having found what was
+    /// deleted.
     pub fn finish_commands(&self) {
-        for command in &mut self.state.lock().unwrap().commands {
-            command["status"] = json!("completed");
+        let mut state = self.state.lock().unwrap();
+        for at in 0..state.commands.len() {
+            if state.commands[at]["status"] == "queued" {
+                let body = state.commands[at]["body"].clone();
+                state.rescanned(&body);
+            }
+            state.commands[at]["status"] = json!("completed");
         }
+    }
+
+    /// Every command it has fails, having done nothing.
+    pub fn fail_commands(&self) {
+        for command in &mut self.state.lock().unwrap().commands {
+            command["status"] = json!("failed");
+        }
+    }
+
+    /// Answers one `call` (`POST /command`) with `status` alone, once
+    /// `after` more have been let through.
+    pub fn refuse(&self, call: &'static str, after: usize, status: u16) {
+        self.state.lock().unwrap().refused = Some((call, after, StatusCode::from_u16(status).unwrap()));
     }
 
     /// An episode is monitored no more, as when its file is deleted and it's
@@ -256,6 +341,15 @@ impl FakeServarr {
         }
     }
 
+    /// It lists an episode no more, having read its show again.
+    pub fn forget_episode(&self, series: i64, season: u32, number: u32) {
+        self.state
+            .lock()
+            .unwrap()
+            .episodes
+            .retain(|e| e["seriesId"] != series || e["seasonNumber"] != season || e["episodeNumber"] != number);
+    }
+
     /// Whether an episode is monitored.
     pub fn is_monitored(&self, series: i64, season: u32, number: u32) -> bool {
         self.state.lock().unwrap().episodes.iter().any(|e| {
@@ -264,6 +358,16 @@ impl FakeServarr {
                 && e["episodeNumber"] == number
                 && e["monitored"] == true
         })
+    }
+
+    /// It has no file of an episode any more, and knows.
+    pub fn stop_having(&self, series: i64, season: u32, number: u32) {
+        for episode in &mut self.state.lock().unwrap().episodes {
+            if episode["seriesId"] == series && episode["seasonNumber"] == season && episode["episodeNumber"] == number
+            {
+                episode["hasFile"] = json!(false);
+            }
+        }
     }
 
     /// An episode's file arrives.
@@ -282,6 +386,15 @@ impl FakeServarr {
     /// for one it refuses, 500 for one it fails at.
     pub fn refuse_changes(&self, changes: usize, status: u16) {
         self.state.lock().unwrap().refusing = (changes, StatusCode::from_u16(status).unwrap());
+    }
+
+    /// The next `call` (`POST /command`) isn't answered until what this
+    /// returns is dropped: what a test does meanwhile happens at that very
+    /// moment.
+    pub fn hold(&self, call: &'static str) -> Held {
+        let gate = Arc::new(Gate::default());
+        self.state.lock().unwrap().held = Some((call, gate.clone()));
+        Held(gate)
     }
 
     /// The calls it was sent, as `METHOD /path?query`, without the URL
@@ -324,6 +437,16 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
     if *method == Method::PUT && state.refusing.0 > 0 {
         state.refusing.0 -= 1;
         return (state.refusing.1, axum::Json(json!([]))).into_response();
+    }
+    let call = format!("{method} /{path}");
+    match &mut state.refused {
+        Some((refused, after, _)) if *refused == call && *after > 0 => *after -= 1,
+        Some((refused, _, status)) if *refused == call => {
+            let status = *status;
+            state.refused = None;
+            return (status, "").into_response();
+        }
+        _ => {}
     }
     let app = state.app;
     match (method.as_str(), segments.as_slice()) {
@@ -369,6 +492,10 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
             ok(json!({"page": page, "pageSize": size, "totalRecords": total, "records": records}))
         }
         ("GET", ["command"]) => ok(Value::Array(state.commands.clone())),
+        ("GET", ["command", id]) => match state.commands.iter().find(|c| c["id"].as_i64() == id.parse::<i64>().ok()) {
+            Some(command) => ok(command.clone()),
+            None => missing(),
+        },
         ("POST", ["command"]) => {
             let id = state.take_id();
             let name = body["name"].clone();
@@ -601,6 +728,31 @@ impl State {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    /// Notices what was deleted of the title a rescan is `body`'s.
+    fn rescanned(&mut self, body: &Value) {
+        let title = match body["name"].as_str() {
+            Some("RescanMovie") => body["movieId"].as_i64(),
+            Some("RescanSeries") => body["seriesId"].as_i64(),
+            _ => None,
+        };
+        let Some(title) = title else { return };
+        for (_, episode) in self.deleted.extract_if(.., |(of, _)| *of == title) {
+            let had = match episode {
+                None => self.movies.iter_mut().find(|m| m["id"] == title),
+                Some((season, number)) => self
+                    .episodes
+                    .iter_mut()
+                    .find(|e| e["seriesId"] == title && e["seasonNumber"] == season && e["episodeNumber"] == number),
+            };
+            if let Some(had) = had {
+                had["hasFile"] = json!(false);
+                if self.unmonitors {
+                    had["monitored"] = json!(false);
+                }
+            }
+        }
     }
 
     /// A series with its seasons' statistics, as Sonarr counts them: an

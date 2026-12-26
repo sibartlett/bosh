@@ -401,6 +401,7 @@ dependencies = [
  "jobs",
  "radarr",
  "scan",
+ "serde",
  "serde_json",
  "servarr",
  "sonarr",
