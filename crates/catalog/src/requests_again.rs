@@ -22,9 +22,10 @@ pub struct RequestGone {
 impl Catalog {
     /// What of each of `requests` can be asked for again, of what `access`'s
     /// rules allow, seasons in order: not an episode listed since it was
-    /// made, which it wants by itself within the hour. A copy whose file is only missing for
-    /// now counts as here: one its location can't reach or holds, and one
-    /// whose record is still kept (scanning.md#finding-changes).
+    /// made, which it wants by itself within the hour, unless its connection
+    /// has been deleted. A copy whose file is only missing for now counts as
+    /// here: one its location can't reach or holds, and one whose record is
+    /// still kept (scanning.md#finding-changes).
     pub async fn requests_gone(
         &self,
         requests: &[RequestRow],

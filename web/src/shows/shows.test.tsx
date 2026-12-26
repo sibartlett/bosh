@@ -1251,6 +1251,40 @@ test.each([
   expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
 });
 
+// Season 2 was asked for into 4K TV and has gone since; the rest is here.
+test.each([
+  ["4K TV takes no more requests: the show's own library", false, tv.id],
+  ["alone in the hero's choice, as coming ones go where the show is", true, "l9"],
+])("a season that went to another library is asked for again: %s", async (_, takes, library) => {
+  const gone = [{ season: 2, waiting: false }];
+  const asked = showRequest({ library: "l9", episodes: "seasons", seasons: [2], state: "available", gone });
+  const options = requestOptions(true);
+  const others = [
+    { library: "l8", name: "Kids TV", kind: "shows" },
+    ...(takes ? [{ library: "l9", name: "4K TV", kind: "shows" }] : []),
+  ];
+  const sent = signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [season(1, { copied: 3 }), season(2, { copied: 2, missing: 1 })] },
+    }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { ...options, libraries: [...others, ...options.libraries] },
+    }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked] } }),
+    "POST /api/v1/requests": () => ({ status: 201, body: asked }),
+  });
+  start("/works/s1/season-2");
+  await userEvent.click(await screen.findByRole("button", { name: "Request" }));
+  const offered = screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).value);
+  expect(offered).toEqual(takes ? ["season-2"] : ["season-2", "coming"]);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(screen.getByRole("button", { name: /Request season 2/ }));
+  const body = () => sent.find((s) => s.route === "POST /api/v1/requests")?.body;
+  await waitFor(() => expect(body()).toEqual({ work: "s1", library, seasons: [2] }));
+});
+
 test("the hero's Request asks for a season where it's meant to go, not where another went", async () => {
   // Season 2 went to 4K TV and has gone since; season 1 was never asked for.
   const gone = [{ season: 2, waiting: false }];

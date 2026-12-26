@@ -110,8 +110,25 @@ struct Sending {
     /// number, as Sonarr can stop monitoring one whose file is deleted.
     again: Vec<(u32, u32)>,
     /// What it looks for instead of `parts`, where some of those are only
-    /// gone for now.
+    /// gone for now, or needn't be looked for.
     search: Option<Vec<Part>>,
+}
+
+impl Sending {
+    /// All the request asks for, of a Sonarr that wasn't asked for it: what
+    /// it asked for `before` is monitored too, and `open`, still on their
+    /// way, looked for.
+    fn with_before(mut self, before: &Asked, open: Vec<(u32, u32)>) -> Self {
+        let mut search = self.search.take().unwrap_or_else(|| self.parts.clone());
+        self.parts.extend(parts_of(before));
+        if !open.is_empty() {
+            self.again.extend(&open);
+            self.parts.push(Part::Episodes(open.clone()));
+            search.push(Part::Episodes(open));
+        }
+        self.search = Some(search);
+        self
+    }
 }
 
 impl From<Vec<Part>> for Sending {
@@ -155,8 +172,10 @@ impl Automation {
         // all of the request that failed: what neither brings now (seasons
         // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
+        // Those still on their way that a search for what's asked passes by.
+        let mut open = Vec::new();
         // And whether one its profile sees failed: only then is it asked again.
-        let (wants, failed_seen, sending) = match target.kind {
+        let (wants, failed_seen, mut sending) = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
                     return Err(RequestError::AlreadyHere);
@@ -196,6 +215,13 @@ impl Automation {
                 // A season's search would look for those gone for now too:
                 // the rest of theirs is looked for by number.
                 let by_number: BTreeSet<u32> = episodes.iter().filter(|e| held(e)).map(|e| e.season).collect();
+                open.extend(
+                    episodes
+                        .iter()
+                        .filter(|e| going.contains(&e.id))
+                        .filter(|e| by_number.contains(&e.season) || !target.asked.asks_season(e.season))
+                        .map(|e| (e.season, e.number)),
+                );
                 let search = by_number.iter().any(|n| target.asked.asks_season(*n)).then(|| {
                     let (some, whole): (Vec<_>, Vec<_>) = episodes
                         .iter()
@@ -222,6 +248,13 @@ impl Automation {
             Some(own) if self.kind_of(own.connection).await == Some(target.kind) => own.connection,
             _ => import.connection,
         };
+        if let Some(own) = &own
+            && own.connection != connection
+            && target.kind == Kind::Shows
+        {
+            // That one was asked for nothing yet.
+            sending = sending.with_before(&own.asked, open);
+        }
         let root_folder = (connection == import.connection).then_some(import.root_folder).flatten();
         // One request at a time through each connection too: two works of
         // one title (before the catalog merges them) share its title there.

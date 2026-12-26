@@ -215,8 +215,8 @@ export interface AskedFor {
   asked: RequestView | undefined;
   /** Whether Request is offered for what of it isn't here, beside `asked` where there's one. */
   offered: boolean;
-  /** The library the profile's request for what has gone went to: Request sends it there again. */
-  library?: string;
+  /** The library the profile's request for what has gone (any of a show's, `season` null) went to. */
+  wentTo?: string;
 }
 
 /**
@@ -237,15 +237,15 @@ export function askedFor(requests: RequestView[], season: number | null, me: Me 
   );
   const own = covering.filter(isOwn);
   const beside = (r: RequestView) => r.episodes !== "seasons" && season !== null && r.seasons.includes(season);
-  const library = own.find(goneOf)?.library;
+  const wentTo = own.find((r) => (season === null ? r.gone.length > 0 : goneOf(r)))?.library;
   // Request again brings back what has gone too, but of the seasons asked for beside the show or its coming episodes.
   if (asked)
     return {
       asked,
       offered: isOwn(asked) && !!goneOf(asked) && (asked.state !== "failed" || beside(asked)),
-      library,
+      wentTo,
     };
-  return { asked, offered: own.length === 0 || !!library, library };
+  return { asked, offered: own.length === 0 || own.some(goneOf), wentTo };
 }
 
 /** The open request a work's card shows, if any: a card draws again only when its own changes. */

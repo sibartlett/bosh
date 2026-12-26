@@ -339,8 +339,9 @@ What building phase 7's requests settled, beyond the above:
 - **Removing** with the service down answers `connection_down` and
   changes nothing. If the connection was deleted, the request is removed
   in Bosh only. A request is undone through the connection it was sent
-  to, as asking again widens it there (its open wants follow it if that
-  connection is gone). A request that fails part-way (the service
+  to, as asking again widens it there. If that connection is gone, all it
+  asks for is monitored in the library's new one, which looks for what's
+  asked now and for its open wants. A request that fails part-way (the service
   refuses a season after adding the show) undoes what it did: it takes
   out a title it added, or gives one back as it was, unless another
   request is for the title; then it unmonitors only what it alone asked
@@ -433,8 +434,9 @@ What building phase 7's requests settled, beyond the above:
     movie, or each season with such episodes that the viewer sees, out by
     now or without a date, and whether others of that season are still on
     their way. An episode the request will want by itself, listed since it
-    was made and never here for it, isn't among them. The web client asks
-    into the library the request went to.
+    was made and never here for it, isn't among them, unless its Radarr or
+    Sonarr is no longer set up, as then nothing wants it. The web client
+    asks into the library the request went to, while that takes requests.
     Someone else who asked keeps their request as it was.
   - **Only gone for now**: a copy in a folder that can't be reached, or
     whose missing file is still kept on record

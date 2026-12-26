@@ -512,6 +512,36 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   expect(within(region).getByRole("link", { name: "Arrival 2026" })).toBeTruthy();
 });
 
+test("a show's card asks into the library its request went to, once it has gone", async () => {
+  const titles = [{ kind: "show", tmdb: "1", title: "Silo", year: 2023 }];
+  const gone = [1, 2].map((season) => ({ season, waiting: false }));
+  const silo = asked("available", { work: "s1", kind: "show", title: "Silo", tmdb: "1", library: "l9", gone });
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [silo] } }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { ...options, libraries: ["l8", "l9"].map((library) => ({ library, name: library, kind: "shows" })) },
+    }),
+    "GET /api/v1/requests/rows": () => ({
+      status: 200,
+      body: { rows: [{ kind: "trending", title: "Trending this week", more: false, titles }] },
+    }),
+    "POST /api/v1/requests": () => ({ status: 201, body: silo }),
+  });
+  start("/requests");
+  await userEvent.click(await screen.findByRole("button", { name: "Request Silo" }));
+  const choice = await screen.findByRole("dialog", { name: "Request Silo" });
+  await userEvent.click(within(choice).getByRole("button", { name: "Request" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
+      tmdb: "1",
+      kind: "show",
+      library: "l9",
+      episodes: "all",
+    }),
+  );
+});
+
 test("each row's See all opens its whole list as a grid, and one requested there keeps its card", async () => {
   const card = (tmdb: string, title: string, out?: string) => ({ kind: "movie", tmdb, title, year: 2026, out });
   const sent = signedIn({

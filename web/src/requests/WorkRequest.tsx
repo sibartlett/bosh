@@ -14,6 +14,7 @@ import {
   askedFor,
   follows,
   goingOfWants,
+  placesFor,
   stateWords,
   whoAsked,
   useMe,
@@ -48,8 +49,8 @@ export interface WorkRequestParts {
 export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkRequestParts {
   const film = work.kind === "movie";
   const options = useRequestOptions();
-  const { asked: own, offered, library } = askedFor(useRequestsOf(work.id, me), null, me);
-  const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: library ?? work.library?.id };
+  const { asked: own, offered, wentTo } = askedFor(useRequestsOf(work.id, me), null, me);
+  const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: work.library?.id, wentTo };
   const absent = film && work.copies.length === 0;
   const wants = useQuery({ ...wantedQuery(work.id), enabled: absent && !own && options !== undefined });
   const going = own ? null : goingOfWants(wants.data?.wants ?? []);
@@ -100,18 +101,22 @@ function whatElseAsked(asked: RequestView): string | null {
 export function ShowRequest({ show }: { show: ShowDetail }) {
   const me = useMe();
   const requests = useRequestsOf(show.id, me);
+  const places = placesFor(useRequestOptions(), "show");
+  const home = show.library?.id;
   const offered = missingSeasons(show).flatMap((s) => {
-    const { offered, library = show.library?.id } = askedFor(requests, s.number, me);
-    return offered ? [{ ...s, library }] : [];
+    const { offered, wentTo } = askedFor(requests, s.number, me);
+    return offered ? [{ ...s, library: places.some((p) => p.library === wentTo) ? wentTo : home }] : [];
   });
   // One choice goes to one library: a season that went to another is asked for in its own box.
-  const library = (offered.find((s) => s.library === show.library?.id) ?? offered[0])?.library;
+  const library = offered.some((s) => s.library === home) ? home : offered[0]?.library;
   const missing = offered.filter((s) => s.library === library);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library };
   if (missing.length === 0) return null;
-  // Its coming episodes are on their way with a request that follows it.
+  // Its coming episodes are on their way with a request that follows it, or go where the show is.
   const following = requests.some((r) => r.profile === me?.profile.id && follows(r));
-  return <RequestButton subject={subject} size="quiet" show={{ missing, following }} />;
+  return (
+    <RequestButton subject={subject} size="quiet" show={{ missing, withoutComing: following || library !== home }} />
+  );
 }
 
 /**
@@ -146,8 +151,8 @@ export function useSeasonBox(show: ShowDetail, number: number) {
   const me = useMe();
   const season = show.seasons.find((s) => s.number === number);
   const requests = useRequestsOf(show.id, me);
-  const { asked, offered: again, library = show.library?.id } = askedFor(requests, number, me);
-  const subject: Subject = { work: show.id, kind: "show", title: show.title, library };
+  const { asked, offered: again, wentTo } = askedFor(requests, number, me);
+  const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id, wentTo };
   const missing = !!season && season.missing > 0;
   const offered = useCanRequest(subject) && again;
   return { number, season, asked, offered, subject, shown: missing && (!!asked || offered) };

@@ -2073,7 +2073,9 @@ request sees its Request.
     since reads as one not asked for. With only some of it gone, and the
     rest on its way, the box keeps the state and adds **Request season 2**
     before Remove request. The hero lists both, without "Only what's still to
-    come" where the person's request follows the show
+    come" where the person's request follows the show. Its choice goes to one
+    library, so a season that was asked for into another is requested only from
+    its own box
     (`?rq=gone#show/show-silo/season-2`). Specials with episodes missing get
     the box too, with **Request specials**, even with the whole show asked for (which
     leaves them out); their tile is marked only once they're asked for, and

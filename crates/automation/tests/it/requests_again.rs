@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::requests::{hidden, set_wants};
 use crate::requests_ended::{status, third_season, upkeep_on};
-use crate::requests_merged::{coming, monitored, seasons};
+use crate::requests_merged::{coming, monitored, next_sonarr, seasons};
 use crate::{ALEX, HEAT, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, movies, season_of, shows, sql};
 
 fn everything() -> Access {
@@ -374,4 +374,34 @@ async fn an_episode_sonarr_stopped_monitoring_as_it_was_deleted_is_monitored_aga
     setup.fake.stop_monitoring(series, 2, 1);
     asks(&setup, &sam, &seasons(SHOW, &[2])).await;
     assert!(setup.fake.is_monitored(series, 2, 1), "or its season's search passes it by");
+}
+
+#[tokio::test]
+async fn a_request_whose_sonarr_was_deleted_goes_to_the_next_with_all_it_asks_for() {
+    // The next has the show already, or it's added there.
+    for there in [false, true] {
+        let setup = shows().await;
+        let sam = asker(SAM);
+        let made = asks(&setup, &sam, &whole()).await;
+        arrives(&setup, episode(2, 1), 1).await;
+        leaves(&setup, episode(2, 1)).await;
+        let (second, connection) = next_sonarr(&setup).await;
+        if there {
+            asks(&setup, &asker(ALEX), &seasons(SHOW, &[2])).await;
+            assert_eq!(monitored(&second), [2]);
+        }
+        setup.connections.store().delete(setup.connection).await.unwrap();
+        setup.connections.close(setup.connection).await;
+        let sent = second.commands().len();
+
+        assert_eq!(asks(&setup, &sam, &seasons(SHOW, &[2])).await, made);
+        setup.automation.read(connection, true).await.unwrap();
+        assert_eq!(monitored(&second), [1, 2], "season 1 too, still on its way: {there}");
+        assert_eq!(second.series()[0]["monitorNewItems"], "all", "and those to come: {there}");
+        let commands = second.commands().split_off(sent);
+        let names: Vec<_> = commands.iter().map(|c| c["name"].as_str().unwrap()).collect();
+        // Added, it looks for the season asked for, which is all it monitors then.
+        assert_eq!(names, [if there { "SeasonSearch" } else { "SeriesSearch" }, "EpisodeSearch"], "{commands:?}");
+        assert_eq!(ids(&commands[1]["body"]), 1, "{commands:?}");
+    }
 }
