@@ -18,8 +18,6 @@ use crate::{Access, Catalog, CatalogError};
 pub struct ShowOwnFacts {
     /// `aired`, `dvd` or `absolute`; `aired` until the owner chooses.
     pub episode_order: String,
-    /// `continuing`, `ended` or `canceled`, once matched.
-    pub status: Option<String>,
     /// Its own date, else the first episode's the profile sees, and the
     /// last one's, specials aside.
     pub first_aired: Option<String>,
@@ -95,7 +93,7 @@ impl Catalog {
         // Each date from its end of the index to the first episode the rules
         // allow: they're slow to check, and a show may have a thousand.
         let Some(row) = sqlx::query!(
-            r#"SELECT sh.episode_order, sh.status,
+            r#"SELECT sh.episode_order,
                       COALESCE(sh.date, (SELECT w.date FROM works w INDEXED BY works_by_root_date
                                           WHERE w.root_id = sh.id AND w.kind = 'episode' AND w.date IS NOT NULL
                                             AND (SELECT s."index" FROM works s WHERE s.id = w.parent_id) <> 0
@@ -212,7 +210,6 @@ impl Catalog {
         Ok(Some(ShowOwnFacts {
             episode_orders,
             episode_order: row.episode_order.unwrap_or_else(|| "aired".to_owned()),
-            status: row.status,
             first_aired: row.first_aired,
             last_aired: row.last_aired,
             next_aired: row.next_aired,

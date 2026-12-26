@@ -4,17 +4,14 @@
 #![allow(clippy::unwrap_used)]
 
 use catalog::{
-    Access, Catalog, EpisodeGuess, FileFacts, Guess, LibraryChanges, NewLibrary, NewLocation, NewPart, Rule, Search,
+    Access, Catalog, EpisodeGuess, FileFacts, Guess, LibraryChanges, NewLibrary, NewLocation, NewPart, Search,
     ShowOwnFacts,
 };
 use uuid::Uuid;
 
+use crate::newest_seen::limited;
 use crate::tmdb_lists::Bind::{Id, Text};
 use crate::tmdb_lists::{Fixture, fixture};
-
-fn limited() -> Access {
-    Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }])
-}
 
 impl Fixture {
     /// The first, last and next dates of `show`, as `access` has them.
@@ -22,10 +19,6 @@ impl Fixture {
         let ShowOwnFacts { first_aired, last_aired, next_aired, .. } =
             self.catalog.show_facts(access, show).await.unwrap().unwrap();
         [first_aired, last_aired, next_aired]
-    }
-
-    async fn label(&self, work: Uuid) {
-        self.catalog.set_work_labels(work, &["Scary".to_owned()]).await.unwrap().unwrap();
     }
 }
 
@@ -45,12 +38,12 @@ async fn a_shows_dates_are_of_the_episodes_a_profile_sees() {
         assert_eq!(f.aired(access, show).await, of(["2020-01-01", "2023-01-01", "2027-01-01"]));
     }
     for hidden in [0, 3, 4] {
-        f.label(episodes[hidden]).await;
+        f.scary(episodes[hidden]).await;
     }
     assert_eq!(f.aired(&limited(), show).await, of(["2021-01-01", "2022-01-01", "2028-01-01"]));
     assert_eq!(f.aired(&all, show).await, of(["2020-01-01", "2023-01-01", "2027-01-01"]));
     for hidden in [1, 2, 5] {
-        f.label(episodes[hidden]).await;
+        f.scary(episodes[hidden]).await;
     }
     assert_eq!(f.aired(&limited(), show).await, of(["", "", ""]));
     // Its provider's own date is the show's, whichever episodes are seen.
@@ -145,7 +138,7 @@ async fn a_show_is_added_with_the_first_episode_a_profile_sees() {
     let all = Access::everything();
     let start = s.mark().await;
     let [first, season, show] = s.found("Tide Table", 1, 1).await;
-    s.f.label(first).await;
+    s.f.scary(first).await;
     assert_eq!(s.told(&all, start).await, (sorted([first, season, show]), NONE, false));
     assert_eq!(s.told(&limited(), start).await, (NONE, NONE, true));
 
@@ -173,7 +166,7 @@ async fn a_show_changes_with_the_episodes_a_profile_sees() {
     let all = Access::everything();
     let [seen, season, show] = s.found("Low Water", 1, 1).await;
     let [hidden, _, _] = s.found("Low Water", 1, 2).await;
-    s.f.label(hidden).await;
+    s.f.scary(hidden).await;
     let moved = async |works: &[Uuid]| {
         s.f.exec("UPDATE catalog_seq SET value = value + 1 WHERE id = 1", &[]).await;
         for work in works {
@@ -192,7 +185,7 @@ async fn a_show_changes_with_the_episodes_a_profile_sees() {
     moved(&[show]).await;
     assert_eq!(s.told(&limited(), since).await, (NONE, vec![show], false));
     // With every episode of it hidden, the library is read again instead.
-    s.f.label(seen).await;
+    s.f.scary(seen).await;
     let since = s.mark().await;
     moved(&[show]).await;
     assert_eq!(s.told(&all, since).await, (NONE, vec![show], false));
@@ -206,7 +199,7 @@ async fn shows_added_by_a_first_episode_seen_count_among_those_listed() {
     let s = Scanned::new().await;
     for show in ["One", "Two"] {
         let [first, _, _] = s.found(show, 1, 1).await;
-        s.f.label(first).await;
+        s.f.scary(first).await;
     }
     let since = s.mark().await;
     for show in ["One", "Two"] {
@@ -225,7 +218,7 @@ async fn a_search_puts_the_shows_that_play_for_a_profile_first() {
     let s = Scanned::new().await;
     let [hidden, _, first] = s.found("Harbour Lights", 1, 1).await;
     let [_, _, second] = s.found("Harbour Nights", 1, 1).await;
-    s.f.label(hidden).await;
+    s.f.scary(hidden).await;
     let search = Search::new(s.catalog().clone(), jobs::CpuPool::new(1));
     search.build().await.unwrap();
     // As typed, and alike enough through slips.

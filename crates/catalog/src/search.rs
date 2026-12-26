@@ -310,26 +310,21 @@ impl Search {
         let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
         // The index may be older than the names: each work is kept only if
         // a name it has now is alike enough, so a name gone finds nothing.
-        let ranked = |names: Vec<NameRow>| {
-            let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
-            for row in names {
-                let theirs: Vec<char> =
-                    fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
-                let Some(share) = alike_share(&ours, &theirs) else {
-                    continue;
-                };
-                if best.get(&row.work).is_none_or(|(had, _)| *had < share) {
-                    best.insert(row.work, (share, row));
-                }
+        let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
+        for row in self.inner.catalog.names_of(&ids, year, profile, access).await? {
+            let theirs: Vec<char> =
+                fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
+            let Some(share) = alike_share(&ours, &theirs) else {
+                continue;
+            };
+            if best.get(&row.work).is_none_or(|(had, _)| *had < share) {
+                best.insert(row.work, (share, row));
             }
-            let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
-            rows.sort_by(|(a, x), (b, y)| {
-                b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work))
-            });
-            rows.into_iter().map(|(_, row)| row.found()).collect()
-        };
-        let names = self.inner.catalog.names_of(&ids, year, profile, access).await?;
-        self.inner.catalog.best_of(names, ranked, asking).await
+        }
+        let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
+        rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
+        let found = rows.into_iter().map(|(_, row)| row.found()).collect();
+        self.inner.catalog.by_row_as_seen(found, asking).await
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -722,48 +717,47 @@ impl Catalog {
         Ok(rows)
     }
 
-    /// The most asked for of what `names` belong to, as `ranked` puts them:
-    /// available where a copy or an episode the access gets plays, which
-    /// ranks first among equals. A word or two may find a thousand, and the
-    /// rules are slow to check, so the most asked for alone are checked: only
-    /// when one of them doesn't play, and so would come later, is each worked
-    /// out and ranked again.
+    /// The most asked for of what `names` belong to, best first by `ranked`,
+    /// which has what's available first among equals. A word or two may find
+    /// a thousand, and the rules are slow to check, so the most asked for
+    /// alone are: only when one of them doesn't play for the access, and so
+    /// would come later, is each looked at and all ranked again.
     async fn best_of(
         &self,
-        names: Vec<NameRow>,
+        mut names: Vec<NameRow>,
         ranked: impl Fn(Vec<NameRow>) -> Vec<Found>,
         asking: Asking<'_>,
     ) -> Result<Vec<Found>, CatalogError> {
         if asking.access.rules().is_empty() {
-            return self.by_row(ranked(names), asking).await;
+            return self.by_row_as_seen(ranked(names), asking).await;
         }
-        let found = self.by_row(ranked(names.clone()), asking).await?;
-        let available: Vec<_> = found.iter().filter(|f| f.available).map(|f| (f.id, f.kind.as_str())).collect();
-        if self.playing(asking.access, &available).await?.len() == available.len() {
+        let found = self.by_row_as_seen(ranked(names.clone()), asking).await?;
+        let silent: HashSet<Uuid> = found.iter().filter(|f| !f.available).map(|f| f.id).collect();
+        if !names.iter().any(|n| n.available && silent.contains(&n.work)) {
             return Ok(found);
         }
-        let names = self.available_as_seen(names, asking.access).await?;
-        self.by_row(ranked(names), asking).await
-    }
-
-    /// `names`, available as [`Self::playing`] has it.
-    async fn available_as_seen(&self, mut names: Vec<NameRow>, access: &Access) -> Result<Vec<NameRow>, CatalogError> {
-        let available: Vec<_> = names.iter().filter(|n| n.available).map(|n| (n.work, n.kind.as_str())).collect();
-        let playing = self.playing(access, &available).await?;
+        let playing = self.playing(asking.access, names.iter().map(|n| (n.work, n.kind.as_str()))).await?;
         for name in &mut names {
             name.available &= playing.contains(&name.work);
         }
-        Ok(names)
+        self.by_row_as_seen(ranked(names), asking).await
     }
 
-    /// Those of `works`, each of its kind and with a copy that plays, that
-    /// `access` can play: a show by an episode it sees, and an episode by a
-    /// copy it gets. Their own rows in `library_works`, which the names are
-    /// read with, count every episode and copy.
-    async fn playing(&self, access: &Access, works: &[(Uuid, &str)]) -> Result<HashSet<Uuid>, CatalogError> {
-        let mut playing: HashSet<Uuid> = works.iter().map(|(work, _)| *work).collect();
+    /// Those of `works`, each with its kind, but the shows with no episode
+    /// that `access` sees playing, and the episodes that play by no copy it
+    /// gets. Their own rows in `library_works`, which the names are read
+    /// with, count every episode and copy. [`Catalog::work_summaries`] counts
+    /// how many of a show's play by the same rule.
+    async fn playing<'a>(
+        &self,
+        access: &Access,
+        works: impl Iterator<Item = (Uuid, &'a str)>,
+    ) -> Result<HashSet<Uuid>, CatalogError> {
+        // Each once, though it may have several names.
+        let works: HashMap<Uuid, &str> = works.collect();
+        let mut playing: HashSet<Uuid> = works.keys().copied().collect();
         let Some(rules) = access.rules_json() else { return Ok(playing) };
-        let of = |kind: &str| works.iter().filter(|(_, k)| *k == kind).map(|(work, _)| *work).collect::<Vec<_>>();
+        let of = |kind: &str| works.iter().filter(|(_, k)| **k == kind).map(|(work, _)| *work).collect::<Vec<_>>();
         let (shows, episodes) = (of("show"), of("episode"));
         for (episode, (_, plays)) in self.copies_seen(access, &episodes).await? {
             if plays == 0 {
@@ -826,6 +820,16 @@ impl Catalog {
         Ok(playing)
     }
 
+    /// [`Self::by_row`], each available as [`Self::playing`] has it.
+    async fn by_row_as_seen(&self, found: Vec<Found>, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
+        let mut rows = self.by_row(found, asking).await?;
+        let playing = self.playing(asking.access, rows.iter().map(|f| (f.id, f.kind.as_str()))).await?;
+        for row in &mut rows {
+            row.available &= playing.contains(&row.id);
+        }
+        Ok(rows)
+    }
+
     /// The most asked for of `found`, as lists have them: a double file's
     /// episode as the one whose row it's in, once, where the first of them
     /// was found. One that row doesn't name (it's of another season) stays
@@ -847,8 +851,7 @@ impl Catalog {
             if !follows.is_empty() {
                 let firsts: Vec<Uuid> = follows.values().copied().collect();
                 let also = self.also_in_row(access, &firsts).await?;
-                let names = self.names_of(&firsts, None, profile, access).await?;
-                for row in self.available_as_seen(names, access).await? {
+                for row in self.names_of(&firsts, None, profile, access).await? {
                     let first = row.found();
                     let named = also.get(&first.id).into_iter().flatten();
                     row_of.extend(named.map(|also| (also.id, first.clone())));

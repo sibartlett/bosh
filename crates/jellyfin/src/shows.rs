@@ -575,7 +575,6 @@ mod tests {
             date: None,
             runtime: None,
             copies: 1,
-            reachable: 1,
             duration: None,
             added: None,
             to_air: false,

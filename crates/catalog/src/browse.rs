@@ -23,21 +23,41 @@ pub struct LibraryChanges {
     pub more: bool,
     /// Whether something changed that isn't listed: a movie, show, season
     /// or episode left it or lost a copy there (what left isn't kept), one
-    /// that `access` doesn't see changed (it may have just been hidden), as
-    /// did a show or season by nothing it sees, or a collection of it changed
-    /// or went.
+    /// that `access` doesn't see changed (it may have just been hidden), a
+    /// show or season changed with only episodes it doesn't see, or a
+    /// collection of it changed or went.
     pub unlisted: bool,
 }
 
-/// How a show's or season's episodes that a profile sees changed
+/// A show's or a season's episodes in a library after a change number
 /// ([`Catalog::trees_changed`]).
 struct TreeChanged {
-    /// It sees one.
-    any: bool,
-    /// The first it sees is new.
-    added: bool,
-    /// The show or season was numbered with episodes it doesn't see alone.
-    moved_unseen: bool,
+    /// Whether the profile sees one that was there before.
+    before: bool,
+    /// Whether it sees one added since.
+    since: bool,
+    /// Whether one has the show's or season's own number, taken since, and
+    /// whether one the profile sees has.
+    moved: bool,
+    moved_seen: bool,
+}
+
+impl TreeChanged {
+    /// Whether the profile sees any of them.
+    fn seen(&self) -> bool {
+        self.before || self.since
+    }
+
+    /// Whether the first it sees was added since.
+    fn added(&self) -> bool {
+        self.since && !self.before
+    }
+
+    /// Whether the show or season has the number of an episode the profile
+    /// doesn't see, and of none it does: it moved with that one.
+    fn moved_unseen(&self) -> bool {
+        self.moved && !self.moved_seen
+    }
 }
 
 impl LibraryChanges {
@@ -761,40 +781,32 @@ impl Catalog {
         let mut changes = LibraryChanges { unlisted: unlisted.unwrap_or(false), ..LibraryChanges::default() };
         let listed = usize::try_from(at_most).unwrap_or(usize::MAX);
         changes.more = rows.len() > listed;
+        // By the episodes seen, when some may not be: of the shows and
+        // seasons changed, and of those above an episode added, which may be
+        // the first of them seen.
+        let (mut above, mut trees) = (HashSet::new(), HashMap::new());
+        if rules.is_some() {
+            let changed = rows.iter().filter(|row| matches!(row.kind.as_str(), "show" | "season"));
+            let mut asked: Vec<Uuid> = changed.map(|row| row.id).collect();
+            for row in rows.iter().filter(|row| row.added && row.kind == "episode") {
+                above.extend(row.parent.into_iter().chain([row.root]));
+            }
+            above.retain(|tree| !asked.contains(tree));
+            above = self.sees_all(access, &above.into_iter().collect::<Vec<_>>()).await?;
+            asked.extend(&above);
+            trees = self.trees_changed(access, library, since, &asked).await?;
+        }
         // Each work and whether it was added.
         let mut told: Vec<(Uuid, bool)> = Vec::new();
-        if rules.is_some() {
-            let mut trees: Vec<Uuid> =
-                rows.iter().filter(|row| matches!(row.kind.as_str(), "show" | "season")).map(|row| row.id).collect();
-            // Those an episode added may be the first of, for this access.
-            let own: HashSet<Uuid> = trees.iter().copied().collect();
-            let above: HashSet<Uuid> = (rows.iter().filter(|row| row.added && row.kind == "episode"))
-                .flat_map(|row| row.parent.into_iter().chain([row.root]))
-                .filter(|tree| !own.contains(tree))
-                .collect();
-            let above = self.sees_all(access, &above.into_iter().collect::<Vec<_>>()).await?;
-            trees.extend(&above);
-            let episodes = self.trees_changed(access, library, since, &trees).await?;
-            for row in rows {
-                let Some(seen) = episodes.get(&row.id) else {
-                    told.push((row.id, row.added));
-                    continue;
-                };
-                if seen.added || (row.added && seen.any) {
-                    told.push((row.id, true));
-                } else if seen.any && !seen.moved_unseen {
-                    told.push((row.id, false));
-                } else {
-                    changes.unlisted = true;
-                }
+        for row in rows {
+            match trees.get(&row.id) {
+                Some(tree) if tree.added() || (row.added && tree.seen()) => told.push((row.id, true)),
+                Some(tree) if !tree.seen() || tree.moved_unseen() => changes.unlisted = true,
+                _ => told.push((row.id, row.added)),
             }
-            told.extend(
-                above.into_iter().filter(|tree| episodes.get(tree).is_some_and(|e| e.added)).map(|t| (t, true)),
-            );
-            changes.more |= told.len() > listed;
-        } else {
-            told.extend(rows.into_iter().map(|row| (row.id, row.added)));
         }
+        told.extend(above.into_iter().filter(|id| trees.get(id).is_some_and(TreeChanged::added)).map(|id| (id, true)));
+        changes.more |= told.len() > listed;
         for (work, added) in told.into_iter().take(listed) {
             if added { changes.added.push(work) } else { changes.updated.push(work) }
         }
@@ -814,19 +826,23 @@ impl Catalog {
         let (trees, rules) = (crate::ids_json(trees), access.rules_json());
         // Each question up to the first episode that answers it: the rules
         // are slow to check, and a show may have a thousand.
-        let rows = sqlx::query!(
+        Ok(sqlx::query!(
             r#"WITH asked (which, by_rules) AS (
                    VALUES ('here', 0), ('before', 1), ('since', 1), ('moved', 0), ('moved_seen', 1))
-               SELECT t.id AS "tree!: Uuid", asked.which AS "which!: String"
+               SELECT t.id AS "tree!: Uuid", MAX(asked.which = 'before') AS "before!: bool",
+                      MAX(asked.which = 'since') AS "since!: bool", MAX(asked.which = 'moved') AS "moved!: bool",
+                      MAX(asked.which = 'moved_seen') AS "moved_seen!: bool"
                FROM json_each(?1) x CROSS JOIN works t ON t.id = unhex(x.value) CROSS JOIN asked
-               WHERE EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root
+               WHERE (asked.which NOT IN ('moved', 'moved_seen') OR t.seq > ?3)
+                 AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_parent
                              CROSS JOIN works w ON w.id = v.work_id
-                             WHERE v.library_id = ?2 AND v.root_id = t.root_id AND v.kind = 'episode'
-                               AND (t.kind = 'show' OR v.parent_id = t.id)
+                             WHERE v.library_id = ?2 AND v.kind = 'episode'
+                               AND v.parent_id IN (SELECT t.id UNION ALL SELECT s.id FROM works s
+                                                   WHERE s.parent_id = t.id AND t.kind = 'show')
                                AND CASE asked.which WHEN 'here' THEN 1
                                         WHEN 'before' THEN IFNULL(v.added_seq, 0) <= ?3
                                         WHEN 'since' THEN v.added_seq > ?3
-                                        ELSE t.seq > ?3 AND w.seq = t.seq END
+                                        ELSE w.seq = t.seq END
                                AND (asked.by_rules = 0 OR (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -854,24 +870,22 @@ impl Catalog {
                 THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
-          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))))"#,
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))))
+               GROUP BY t.id"#,
             trees,
             library,
             since,
             rules
         )
         .fetch_all(self.db.read())
-        .await?;
-        let mut answers: HashMap<Uuid, HashSet<String>> = HashMap::new();
-        for row in rows {
-            answers.entry(row.tree).or_default().insert(row.which);
-        }
-        let changed = |yes: HashSet<String>| {
-            let (before, since) = (yes.contains("before"), yes.contains("since"));
-            let moved_unseen = yes.contains("moved") && !yes.contains("moved_seen");
-            TreeChanged { any: before || since, added: since && !before, moved_unseen }
-        };
-        Ok(answers.into_iter().map(|(tree, yes)| (tree, changed(yes))).collect())
+        .await?
+        .into_iter()
+        .map(|r| {
+            let changed =
+                TreeChanged { before: r.before, since: r.since, moved: r.moved, moved_seen: r.moved_seen };
+            (r.tree, changed)
+        })
+        .collect())
     }
 
     /// The libraries `access` sees, in the shared order.

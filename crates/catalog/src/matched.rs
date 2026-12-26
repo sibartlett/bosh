@@ -287,7 +287,7 @@ pub struct WorkFacts {
     pub rating_country: Option<String>,
     /// Its release, `YYYY-MM-DD`.
     pub date: Option<String>,
-    /// A show's provider status: `continuing`, `ended`.
+    /// A show's: `continuing`, `ended` or `canceled`, once matched.
     pub status: Option<String>,
 }
 

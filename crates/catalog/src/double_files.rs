@@ -326,7 +326,10 @@ impl Catalog {
         if access.rules().is_empty() {
             return Ok(Vec::new());
         }
-        // Few are in a file with others and have a copy that's away.
+        // Few are in a file with others and have a copy that's away. Of some
+        // shows, from their episodes, any with a copy away (what's asked next
+        // is only of those in a file with others); of all, from the files
+        // with others: each reads far less than the other would.
         let away = match shows {
             Some(shows) => {
                 let shows = crate::ids_json(shows);

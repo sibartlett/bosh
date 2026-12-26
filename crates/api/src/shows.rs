@@ -398,7 +398,7 @@ async fn show(
         credits,
         origin: facts.origin,
         folder,
-        status: own.status,
+        status: facts.status,
         episode_order: own.episode_order,
         episode_orders: own.episode_orders,
         first_aired: own.first_aired,
