@@ -55,7 +55,10 @@ export function usePasskeyStep(hasPasskeys: boolean) {
   };
 }
 
-/** The second step's field and passkey button: `appWorks` asks the app's code, else a recovery code. */
+/**
+ * The second step's field and passkey button: `appWorks` asks the app's code, else a recovery code.
+ * While what was sent is `busy`, both are off, as the rest of its form is (DESIGN.md#signing-in-safely).
+ */
 export function SecondStepPart(props: {
   appWorks: boolean;
   passkey: { offered: boolean; busy: boolean; said: string | null; onUse: () => void };
@@ -98,6 +101,7 @@ export function SecondStepPart(props: {
               icon="passkey"
               className="-ml-2"
               busy={passkey.busy && t("passkeys.waiting")}
+              disabled={props.busy}
               onClick={passkey.onUse}
             >
               {t("passkeys.useInstead")}
@@ -116,6 +120,7 @@ export function SecondStepPart(props: {
               kind="secondary"
               icon="passkey"
               busy={passkey.busy && t("passkeys.waiting")}
+              disabled={props.busy}
               onClick={passkey.onUse}
             >
               {t("passkeys.use")}

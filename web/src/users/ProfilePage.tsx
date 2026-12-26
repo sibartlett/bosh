@@ -36,8 +36,8 @@ import {
   codeProblem,
   lockedFor,
   lockedWords,
-  ownTwoStepQuery,
   sendable,
+  useAppWorks,
   useCodeNowNeeded,
   useLockedFor,
 } from "../twoStep/data";
@@ -344,14 +344,12 @@ function HandOverQuestion({ profile, onClose }: { profile: Profile; onClose: () 
   // recovery code, or a passkey.
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
   const second = account?.two_step ?? false;
-  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
-  // Passkeys only, or the app stopped: a recovery code in place of the app's.
-  // Still being read, the app's; not read, a recovery code (which works either way).
-  const appWorks = twoStep.data ? !twoStep.data.stopped && twoStep.data.app_added != null : !twoStep.isError;
+  const appWorks = useAppWorks(second);
   const step = usePasskeyStep(account?.passkeys ?? false);
   const [code, setCode] = useState("");
   const codeField = useRef<HTMLInputElement>(null);
   const hand = useMutation({
+    networkMode: "always",
     mutationFn: (passkey: PasskeyAnswer | null) =>
       call(
         api.POST("/api/v1/profiles/{id}/ownership", {
@@ -425,6 +423,7 @@ function HandOverQuestion({ profile, onClose }: { profile: Profile; onClose: () 
           autoComplete="current-password"
           autoFocus
           value={password}
+          readOnly={hand.isPending}
           error={problems.password}
           onChange={(event) => {
             setPassword(event.target.value);

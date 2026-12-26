@@ -90,8 +90,22 @@ export function SetUpApp(props: {
   // Required, a passkey sets it up as well as an app, where passkeys work.
   const [passkey, setPasskey] = useState(false);
   const app = useNewApp(!passkey);
-  const [codes, setCodes] = useState<string[] | null>(null);
+  const [codes, setCodes] = useState<string[] | "lost" | null>(null);
   const passkeyOffered = !props.offered && !!where?.usable;
+  // A passkey added, though the answer with its codes was lost.
+  if (codes === "lost")
+    return (
+      <>
+        <Title>{t("twoStep.codesLostTitle")}</Title>
+        <Lede>{t("twoStep.codesLostLede")}</Lede>
+        <div className="mt-8">
+          <Button kind="primary" autoFocus onClick={props.onKept} className="min-h-12 px-6 text-base max-wide:w-full">
+            {t("twoStep.continue")}
+          </Button>
+        </div>
+        <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
+      </>
+    );
   if (codes)
     return (
       <>
@@ -111,7 +125,7 @@ export function SetUpApp(props: {
         )}
       </>
     );
-  const shown = (recovery: string[]) => {
+  const shown = (recovery: string[] | "lost") => {
     props.onCodes?.();
     setCodes(recovery);
   };
@@ -121,7 +135,7 @@ export function SetUpApp(props: {
         <Title>{t("twoStep.setUpTitle")}</Title>
         <Lede>{t("twoStep.passkeySetUpLede")}</Lede>
         <Suspense fallback={<Skeleton className="mt-8 h-44 w-full" />}>
-          <SetUpPasskey className="mt-8" onSet={shown} />
+          <SetUpPasskey className="mt-8" onSet={(codes) => shown(codes ?? "lost")} />
         </Suspense>
         <button
           type="button"
@@ -254,6 +268,7 @@ export function AppForm(props: {
           name="password"
           autoComplete="current-password"
           value={password}
+          readOnly={finish.isPending}
           error={problems.password}
           onChange={(event) => {
             setPassword(event.target.value);

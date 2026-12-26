@@ -3,21 +3,26 @@
 // unlinking's "Also sign out the browsers it signed in".
 import { useId, type ReactNode } from "react";
 import { cx } from "./cx";
+import { useOff } from "./off";
 
 export function CheckRow(props: {
   label: ReactNode;
   hint: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Sent as it is: it stays so until it's answered. */
+  off?: boolean;
   className?: string;
 }) {
   const hint = useId();
+  const off = useOff<HTMLInputElement>(!!props.off, {});
   return (
     <label className={cx("flex cursor-pointer items-start gap-3 rounded-md bg-sunken px-4 py-3.5", props.className)}>
       <input
+        {...off}
         type="checkbox"
         checked={props.checked}
-        onChange={(event) => props.onChange(event.target.checked)}
+        onChange={(event) => !props.off && props.onChange(event.target.checked)}
         aria-describedby={hint}
         className="mt-0.5 size-5 shrink-0 accent-primary"
       />

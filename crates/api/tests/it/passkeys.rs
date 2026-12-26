@@ -69,6 +69,8 @@ async fn a_passkey_signs_in_by_itself() {
 
     let challenge = json(send(&s.api, Method::POST, "/api/v1/auth/passkey/challenge", &[], None).await).await;
     let answer = phone.get(&challenge["options"]);
+    assert_eq!(listed["passkeys"][0]["credential"], answer["id"], "which of the browser's it is");
+    assert_eq!(added["passkey"]["credential"], answer["id"]);
     let body = json!({ "id": challenge["id"], "credential": answer });
     let signed_in = send(&s.api, Method::POST, "/api/v1/auth/passkey", &[], Some(body.clone())).await;
     assert_eq!(signed_in.status(), StatusCode::OK);

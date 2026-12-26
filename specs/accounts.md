@@ -875,8 +875,8 @@ Every way in besides a password feeds one layer, written once:
     stays usable; trying again asks the provider to show its sign-in
     (`prompt=login`), so another account can be chosen;
   - **from Account → Sign-in**, signed in already, after confirming it's
-    them (the password, or the provider again), by signing in through
-    the provider once. An identity linked to another account is refused,
+    them (the password, with the second step where two-step is on, or the
+    provider again), by signing in through the provider once. An identity linked to another account is refused,
     and trying again asks the provider to show its sign-in;
   - **automatically**, at an identity's first sign-in, by the owner's
     choice of three:

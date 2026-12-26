@@ -10,7 +10,7 @@ import { Link, useLocation } from "react-router";
 import { HeaderActions } from "../shell/headerActions";
 import { useBeforeProfile } from "../shell/look";
 import { applyTheme, themes, useTheme } from "../shell/theme";
-import { cx, Icon, Logo } from "../ui";
+import { BareButton, cx, Icon, Logo, offLook } from "../ui";
 import "./door.css";
 
 /** A `Door` with `art`: its panels are sign-in's card, over the night. */
@@ -216,8 +216,18 @@ export function Ways({ children, or = true }: { children: ReactNode; or?: boolea
   );
 }
 
-/** The way back under a panel: a link, or a button where it's back to this same address. */
-export function BackTo({ to, onClick, children }: { to?: string; onClick?: () => void; children: ReactNode }) {
+/** The way back under a panel: a link, or a button where it's back to this same address, off while it `waits`. */
+export function BackTo({
+  to,
+  onClick,
+  waits,
+  children,
+}: {
+  to?: string;
+  onClick?: () => void;
+  waits?: boolean;
+  children: ReactNode;
+}) {
   const look =
     "tap-room mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline";
   const inner = (
@@ -231,8 +241,8 @@ export function BackTo({ to, onClick, children }: { to?: string; onClick?: () =>
       {inner}
     </Link>
   ) : (
-    <button type="button" className={look} onClick={onClick}>
+    <BareButton className={cx(look, offLook)} disabled={waits} onClick={onClick}>
       {inner}
-    </button>
+    </BareButton>
   );
 }
