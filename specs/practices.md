@@ -120,7 +120,7 @@ mirrors Pley's layout, and the mockups are exempt.
 - **Queries** checked against the schema at build time (`sqlx`, with its
   offline data committed, so builds need no database).
 - **SQLite's build flags**, and why it has them, are in
-  `.cargo/config.toml`. A build that doesn't read the file fails.
+  `.cargo/config.toml`: build from the repository, so that Cargo reads it.
 - **Logging** with `tracing`, never a secret, token, address with a key in
   it, or a person's viewing at levels above `debug`
   ([ops.md](ops.md#logs)).
