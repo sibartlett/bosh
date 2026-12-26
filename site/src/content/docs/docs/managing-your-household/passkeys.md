@@ -41,6 +41,9 @@ If you open Bosh at a different address, Bosh tells you which one to use.
    screen lock, or choose another device such as your phone.
 4. Name it, so you can tell it apart later, then choose **Save**.
 
+If Bosh says your passkey wasn’t added, remove it from the device’s saved
+passwords, then add it again.
+
 The passkey now shows in the list. You can add up to 10, one for each
 device you use. Choose **Rename…** or **Remove…** beside one to change it.
 Removing it from Bosh doesn’t remove it from the device, so remove it from

@@ -275,10 +275,8 @@ export function ConfirmAdmin() {
     }
   };
 
-  // Always possible, even while the server checks: the browser may have
-  // closed the dialog already (a second Escape).
+  // Not while the server checks: the dialog waits for the answer (`held`).
   const cancel = () => {
-    setSent(null);
     setPassword("");
     setDismissed(true);
     settleConfirmation(false);
@@ -302,6 +300,7 @@ export function ConfirmAdmin() {
         }
         icon="lock"
         headingRef={heading}
+        held={checking}
         narrow
       >
         {name && (
@@ -371,7 +370,7 @@ export function ConfirmAdmin() {
                   }}
                 />
               )}
-              <DialogFoot cancel={t("cancel")}>
+              <DialogFoot cancel={t("cancel")} waits={checking}>
                 <Button
                   type="submit"
                   kind="primary"
@@ -390,7 +389,7 @@ export function ConfirmAdmin() {
                     {answered.more}
                   </Notice>
                 )}
-                <ThroughProvider way={viaProvider} />
+                <ThroughProvider way={viaProvider} waits={checking} />
               </>
             )}
             {account?.passkeys &&
@@ -400,6 +399,7 @@ export function ConfirmAdmin() {
                     kind="secondary"
                     icon="passkey"
                     busy={browser.waiting && t("signin:passkeys.waiting")}
+                    disabled={checking}
                     onClick={() => void usePasskey()}
                   >
                     {t("passkey")}
@@ -419,12 +419,16 @@ export function ConfirmAdmin() {
   );
 }
 
-/** Sign in again with the provider: primary when it's the `only` way (its button's ref), else under the password. */
-function ThroughProvider({ way, only }: { way: Way; only?: Ref<HTMLButtonElement> }) {
+/**
+ * Sign in again with the provider: primary when it's the `only` way (its button's ref), else under the password,
+ * off while it `waits` for that to be checked.
+ */
+function ThroughProvider({ way, only, waits }: { way: Way; only?: Ref<HTMLButtonElement>; waits?: boolean }) {
   const { t } = useTranslation("confirm");
   // Back to the page that asked, where the person does it again.
   const { pathname, search } = useLocation();
   const go = useMutation({
+    networkMode: "always",
     mutationFn: () => goThrough(way.provider, only ? "confirm_only" : "confirm", { returnTo: pathname + search }),
   });
   useShownAgain(go.reset);
@@ -442,6 +446,7 @@ function ThroughProvider({ way, only }: { way: Way; only?: Ref<HTMLButtonElement
       icon="enter"
       ref={only}
       busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
+      disabled={waits}
       onClick={() => go.mutate()}
     >
       {t("sso.again", { provider: way.name })}

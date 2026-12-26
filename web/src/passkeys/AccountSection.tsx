@@ -8,13 +8,14 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, mayBeDone, type Me } from "../api";
 import { browserOf } from "../account/data";
 import { when } from "../format";
 import { fieldError, Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import { useDroppedOnSwitch } from "../ui/backOut";
 import {
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
@@ -43,12 +44,21 @@ import {
   useErrorFocus,
   useSent,
 } from "../ui";
-import { ownPasskeysQuery, PASSKEYS_AT_MOST, turnedDown, usePasskeysWhere, working, type Passkey } from "./data";
+import {
+  renamePasskey,
+  useUnanswered,
+  ownPasskeysQuery,
+  PASSKEYS_AT_MOST,
+  turnedDown,
+  usePasskeysWhere,
+  working,
+  type Passkey,
+} from "./data";
 import { forgetPasskey, makePasskey } from "./webauthn";
 import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
 
-/** The key of adding one: once sent, the dialog waits for the answer. */
+/** The key of adding one, and of proving who it is first: once sent, the dialog waits for the answer. */
 const ADDING = ["add a passkey"];
 
 export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
@@ -185,7 +195,12 @@ export function guessName(): string {
   return browserOf(globalThis.navigator?.userAgent ?? "").name;
 }
 
-type Stage = { kind: "prove" } | { kind: "waiting" } | { kind: "none" } | { kind: "name"; credential: PasskeyAnswer };
+type Stage =
+  | { kind: "prove" }
+  | { kind: "waiting" }
+  /** None was made, or, `lost`, the browser made one the server doesn't have. */
+  | { kind: "none"; lost?: boolean }
+  | { kind: "name"; credential: PasskeyAnswer };
 
 /**
  * Adding a passkey: the password (and second step), then the browser's own
@@ -227,7 +242,9 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
         : stage.kind === "name"
           ? t("passkeys.nameTitle")
           : stage.kind === "none"
-            ? t("passkeys.noneTitle")
+            ? stage.lost
+              ? t("passkeys.lostTitle")
+              : t("passkeys.noneTitle")
             : t("passkeys.addingTitle");
   return (
     <Dialog open held={sending} onClose={props.onClose} title={title}>
@@ -255,7 +272,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
         </>
       ) : stage.kind === "none" ? (
         <>
-          <p className="text-base text-ink-soft">{t("passkeys.noneLine")}</p>
+          <p className="text-base text-ink-soft">{stage.lost ? t("passkeys.lostLine") : t("passkeys.noneLine")}</p>
           <DialogFoot cancel={t("passkeys.close")}>
             <Button
               kind="primary"
@@ -277,7 +294,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             unkept.current?.();
             unkept.current = null;
             setOptions(null);
-            setStage({ kind: "none" });
+            setStage({ kind: "none", lost: true });
           }}
         />
       )}
@@ -296,6 +313,8 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   const [code, setCode] = useState("");
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const ask = useMutation({
+    mutationKey: ADDING,
+    networkMode: "always",
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) =>
       call(api.POST("/api/v1/account/passkeys/options", { body })),
     onSuccess: props.onProved,
@@ -325,12 +344,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
-      code:
-        !withCode || !second || sendable(code)
-          ? undefined
-          : appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: withCode && second ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.password && !now.code) return false;
@@ -358,6 +372,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
         autoComplete="current-password"
         autoFocus
         value={password}
+        readOnly={ask.isPending}
         error={problems.password}
         onChange={(event) => {
           setPassword(event.target.value);
@@ -383,7 +398,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <DialogFoot cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")} waits={ask.isPending}>
         <Button
           type="submit"
           kind="primary"
@@ -397,20 +412,34 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   );
 }
 
-/** Naming the passkey just made, then adding it: Save. */
+/**
+ * Naming the passkey just made, then adding it: Save. Its answer lost, it
+ * may have been added all the same: the list is read again, now and before
+ * each Save after, and it's done if it's there, named as it is by then.
+ */
 function NameForm(props: {
   credential: PasskeyAnswer;
   twoStepOn: boolean;
   /** Forgets it in the browser; none once the server may have it. */
   unkept: RefObject<(() => void) | null>;
   onAdded: (said: string, recoveryCodes: string[] | null) => void;
+  /** The server doesn't take it any more, and it isn't in the list. */
   onGone: () => void;
 }) {
-  const { t } = useTranslation("account");
+  const { t } = useTranslation(["account", "signin"]);
   const client = useQueryClient();
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
+  const unanswered = useUnanswered();
+  const found = async (named: string) => {
+    const there = await unanswered.added(named);
+    if (!there) return null;
+    // Required since this page was read, the account's first turns two-step on, with codes only that answer had:
+    // on with no app, its one passkey is what did.
+    const two = !props.twoStepOn && there.only ? await ownTwoStepQuery.queryFn() : null;
+    return { passkey: there.passkey, recovery_codes: null, codesLost: !!two?.on && !two.app_added };
+  };
   const readAgain = () => {
     for (const { queryKey } of [ownPasskeysQuery, ownTwoStepQuery, meQuery])
       void client.invalidateQueries({ queryKey });
@@ -419,27 +448,44 @@ function NameForm(props: {
     mutationKey: ADDING,
     networkMode: "always",
     mutationFn: async (named: string) => {
+      const already = await found(named);
+      if (already) return already;
       const forget = props.unkept.current;
       props.unkept.current = null;
       try {
-        return await call(
+        const answer = await call(
           api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } }),
         );
+        return { ...answer, codesLost: false };
       } catch (error) {
         if (turnedDown(error)) props.unkept.current = forget;
+        if (mayBeDone(error)) {
+          unanswered.note(String(props.credential.id));
+          // Not read either, why it wasn't answered is what's said.
+          const added = await found(named).catch(() => null);
+          if (added) return added;
+        } else if (isGone(error)) {
+          // The answer before was lost, and it was added after the list was read.
+          const added = await found(named);
+          if (added) return added;
+        }
         throw error;
       }
     },
     onSuccess: (answer) => {
       readAgain();
-      const on = props.twoStepOn || !!answer.recovery_codes;
+      const on = props.twoStepOn || !!answer.recovery_codes || answer.codesLost;
       props.onAdded(
-        `${t("passkeys.addedNow", { name: answer.passkey.name })} ${on ? t("passkeys.addedOn") : t("passkeys.addedOff")}`,
+        [
+          t("passkeys.addedNow", { name: answer.passkey.name }),
+          on ? t("passkeys.addedOn") : t("passkeys.addedOff"),
+          ...(answer.codesLost ? [t("signin:twoStep.codesLostLede")] : []),
+        ].join(" "),
         answer.recovery_codes ?? null,
       );
     },
     onError: (error) => {
-      const gone = error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone";
+      const gone = isGone(error);
       // Its answer lost, or that of the try before, it may be in the list all the same.
       if (gone || !turnedDown(error)) readAgain();
       if (gone) props.onGone();
@@ -481,6 +527,7 @@ function NameForm(props: {
         }}
       />
       {add.error && !marked && <Problem error={asError(add.error)} />}
+      {add.error && unanswered.any() && <p className="text-base text-ink-soft">{t("passkeys.maybeAdded")}</p>}
       <DialogFoot>
         <Button type="submit" kind="primary" busy={add.isPending && t("passkeys.saving")}>
           {t("passkeys.save")}
@@ -490,6 +537,10 @@ function NameForm(props: {
   );
 }
 
+/** Whether the server doesn't have what the passkey was made from any more: used already, or too long ago. */
+const isGone = (error: unknown) =>
+  error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone";
+
 /** Renaming a passkey. */
 function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (said: string) => void }) {
   const { t } = useTranslation("account");
@@ -498,13 +549,7 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
   const rename = useMutation({
-    mutationFn: (named: string) =>
-      call(
-        api.PATCH("/api/v1/account/passkeys/{id}", {
-          params: { path: { id: props.passkey.id } },
-          body: { name: named },
-        }),
-      ),
+    mutationFn: (named: string) => renamePasskey(props.passkey.id, named),
     onSuccess: (_answer, named) => {
       void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
       props.onDone(t("passkeys.renamedNow", { name: named }));

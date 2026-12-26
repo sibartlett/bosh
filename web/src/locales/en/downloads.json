@@ -120,7 +120,8 @@
     "removedFromDevices_other": "Removed from {{count, number}} devices",
     "forDevices_one": "For {{count, number}} device",
     "forDevices_other": "For {{count, number}} devices",
-    "failed": "Download failed"
+    "failed": "Download failed",
+    "failedShort": "Failed"
   },
   "line": {
     "queued": "Queued to be converted on the server.",
@@ -216,6 +217,7 @@
     "removedCountFrom_one": "{{count, number}} download goes from {{device}} the next time Bosh opens there.",
     "removedCountFrom_other": "{{count, number}} downloads go from {{device}} the next time Bosh opens there.",
     "canceled": "Canceled {{title}}.",
+    "alreadyThere": "{{title}} had already reached {{device}}.",
     "canceledNone": "Nothing was still on its way to {{device}}.",
     "canceledCount_one": "Canceled {{count, number}} episode for {{device}}.",
     "canceledCount_other": "Canceled {{count, number}} episodes for {{device}}.",

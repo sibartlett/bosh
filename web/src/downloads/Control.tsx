@@ -58,6 +58,7 @@ import {
   type AccountDevice,
   cancelDownload,
   cancelComing,
+  cancelOneComing,
   endDownload,
   usualOfSeveralQuery,
   usualSubtitles,
@@ -82,6 +83,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
+import { alreadyThere, noneComing } from "./gone";
 import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -818,7 +820,13 @@ function Chooser(props: {
     if (keeps && typeof navigator.mediaCapabilities?.decodingInfo === "function") void smoothHere().then(setSmooth);
   }, [keeps]);
   const otherName = props.devices?.find((d) => d.id === device)?.name;
-  const suggestedOf = (from: Sized) =>
+  /** A language as `copy` names it: null where it hasn't it, and for none. */
+  const audioIn = (language: string | null, copy: CopyInfo | null) =>
+    language && spokenAs(language, copy?.audio_tracks ?? []);
+  const subsIn = (language: string | null, copy: CopyInfo | null) =>
+    language && spokenAs(language, copy?.download_subtitles ?? []);
+  /** The ladder's size suggested, of these. */
+  const rungFor = (from: Sized) =>
     suggest({
       offered: rungsOf(from),
       screen: device === me ? screenHere() : null,
@@ -827,21 +835,47 @@ function Chooser(props: {
       durationMs: subject.durationMs,
       name: otherName,
     });
-  const suggested = suggestedOf(sizes);
-  /** A language as `copy` names it: null where it hasn't it, and for none. */
-  const audioIn = (language: string | null, copy: CopyInfo | null) =>
-    language && spokenAs(language, copy?.audio_tracks ?? []);
-  const subsIn = (language: string | null, copy: CopyInfo | null) =>
-    language && spokenAs(language, copy?.download_subtitles ?? []);
-  // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
-  // it would have are pictures in it. A pick the size shown doesn't have counts for nothing.
+  const rung = rungFor(sizes);
   const originalCopy = copyFor("original");
-  const shownCopy = copyFor(sizes.some(({ size }) => size === pickedSize) ? pickedSize! : suggested);
+  const kbpsOf = (size: Size) => sizes.find((x) => x.size === size)?.kbps ?? Infinity;
+  // The usual audio: the copy's default audio's language. Where the file names none, it's a choice of its own (""),
+  // not to be taken for another copy's.
+  const usualOf = (copy: CopyInfo | null) => {
+    const tracks = copy?.audio_tracks ?? [];
+    return (tracks.find((a) => a.id === copy?.audio) ?? tracks.find((a) => a.language))?.language ?? "";
+  };
+  /** Whether the ladder's copy has what's picked, or the profile's usual, and the original's hasn't: that comes first. */
+  const loses = () => {
+    const laddered = copyFor(rung);
+    if (!laddered || !originalCopy || laddered === originalCopy) return false;
+    const [spoken, spokenThere] = [usualOf(laddered), usualOf(originalCopy)];
+    const subsOf = (copy: CopyInfo) =>
+      pickedSubs === null ? usualSubtitles(copy, audioIn(pickedAudio, copy)) : subsIn(pickedSubs, copy);
+    return (
+      (pickedAudio === null
+        ? spoken !== "" && spokenThere !== "" && languageCode(spoken) !== languageCode(spokenThere)
+        : audioIn(pickedAudio, laddered) !== null && audioIn(pickedAudio, originalCopy) === null) ||
+      (subsOf(laddered) !== null && subsOf(originalCopy) === null)
+    );
+  };
+  // The original instead, where it can be had with what's picked, is no larger and plays smoothly here.
+  const likely =
+    originalCopy !== null &&
+    !(device === me && smooth && !smooth.has(sizesFor(originalCopy.width, originalCopy.height)[0]!)) &&
+    !loses() &&
+    !burnsIn(originalCopy, subsIn(pickedSubs, originalCopy), audioIn(pickedAudio, originalCopy)) &&
+    kbpsOf("original") <= kbpsOf(rung)
+      ? "original"
+      : rung;
+  // The copy's own video first, where it can be copied as it is. Not while the subtitles it would
+  // have are pictures in it. A pick the size shown doesn't have counts for nothing.
+  const shownCopy = copyFor(sizes.some(({ size }) => size === pickedSize) ? pickedSize! : likely);
   const onOriginal = (pick: string | null, lookup: typeof subsIn) =>
     lookup(pick, shownCopy) === null ? null : lookup(pick, originalCopy);
   const original =
     originalCopy !== null && !burnsIn(originalCopy, onOriginal(pickedSubs, subsIn), onOriginal(pickedAudio, audioIn));
   const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
+  const suggested = original ? likely : rung;
   const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
   const best = copyFor(chosen);
@@ -885,12 +919,6 @@ function Chooser(props: {
     languageCode,
     (language) => takenWith(language, null),
   );
-  // The usual audio: the copy's default audio's language. Where the file names none, it's a choice of its own (""),
-  // not to be taken for another copy's.
-  const usualOf = (copy: CopyInfo | null) => {
-    const tracks = copy?.audio_tracks ?? [];
-    return (tracks.find((a) => a.id === copy?.audio) ?? tracks.find((a) => a.language))?.language ?? "";
-  };
   const shownAudio = spokenAs(audio || usualOf(best), audios) ?? "";
   // The usual subtitles over the audio chosen, as the server says, of the copy taken with none picked; for a season
   // whose first episode has none, another episode's, so the menu says Off only where none of them comes with any.
@@ -939,7 +967,7 @@ function Chooser(props: {
     };
     const rungs = rungsOf(from);
     if (rungs.every(shows)) pick({ ...picked, size: null });
-    else if (subject.works.length > 1) pick({ ...picked, size: [suggestedOf(from), ...rungs].find(shows) ?? null });
+    else if (subject.works.length > 1) pick({ ...picked, size: [rungFor(from), ...rungs].find(shows) ?? null });
     else pick({ ...picked, stay: there.id, size: null });
   };
   const [problem, setProblem] = useState<Error | null>(null);
@@ -982,7 +1010,7 @@ function Chooser(props: {
       await inTurn([send, ...(device === me ? clearReplaced(props.cleared ?? []) : [])]);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
-      const whom = device === me ? t("forThis") : shortName(device, props.devices);
+      const whom = inSentence(device, props.devices);
       const done =
         subject.kind === "season"
           ? t("queued.episodes", { count, device: whom })
@@ -1507,6 +1535,10 @@ function FailedEnd(props: {
   );
 }
 
+/** A download's device, in what's said once it's acted on: "this device", "iPad". */
+const inSentence = (device: string, devices: AccountDevice[] | undefined) =>
+  device === deviceId() ? t("downloads:forThis") : shortName(device, devices);
+
 /** One download in a title's menu: its device's row, its state, and what can be done with it. */
 function Entry(props: {
   subject: Subject;
@@ -1527,6 +1559,16 @@ function Entry(props: {
   const cancel = () => endDownload(d);
   const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
+  // One that reaches its device meanwhile stays, as a season's does.
+  const cancelOnWay = () =>
+    act(
+      () => cancelOneComing(d),
+      (canceled) => {
+        const to = inSentence(d.device, props.devices);
+        if (canceled === "arrived") return alreadyThere({ title, device: to });
+        return canceled ? ended : noneComing(to);
+      },
+    );
   const ended = endedWords(
     s.shown === "on_device" && s.kept ? "removed" : endsAs(s),
     title,
@@ -1571,7 +1613,7 @@ function Entry(props: {
         title={t("row.cancel")}
         label={t("end.cancelFor", { title, device })}
         busy={busy}
-        onClick={() => void act(cancel, ended)}
+        onClick={() => void cancelOnWay()}
       />,
     );
   return (
@@ -1646,9 +1688,9 @@ const clearReplaced = (cleared: Download[]) =>
 
 /**
  * One device's share of a season: how much is there, the rest offered
- * under it, and what's there removed (another device's still on its way
- * canceled too); or, where every one failed, how
- * many, with Try again and × as a title's failed one has.
+ * under it, what's still on its way canceled and what's there removed; or,
+ * where every one failed, how many, with Try again and × as a title's
+ * failed one has.
  */
 function SeasonEntry(props: {
   subject: Subject;
@@ -1678,9 +1720,9 @@ function SeasonEntry(props: {
   const rest = props.eps.filter((e) => !asked.some((d) => d.work === e.id));
   const canRest = rest.length > 0 && props.askable;
   const canRemove = here.length > 0 && share.mine;
-  // Another device's: what's there, and what's on its way, as each of a title's rows ends one of them.
+  // What's there on another device, and what's on its way to any, as each of a title's rows ends one of them.
   const there = share.mine ? [] : share.downloads.filter((d) => d.state === "on_device");
-  const onWay = share.mine ? [] : share.downloads.filter((d) => d.state !== "on_device");
+  const onWay = share.downloads.filter((d) => seen(d, props.here).shown !== "on_device");
   // While a switch of profile made here is asked for, nothing of the season is ended: whose it'd be isn't known.
   const switching = useSyncExternalStore(onSwitching, isSwitching);
   const restMs = rest.reduce((sum, e) => sum + msOf(e), 0);
@@ -1797,12 +1839,14 @@ function SeasonEntry(props: {
                   ending={switching}
                   onClick={() =>
                     !switching &&
-                    void act(cancelOnWay, () => {
-                      const device = shortName(share.device, props.devices);
-                      return canceled.current
-                        ? t("said.canceledCount", { count: canceled.current, device })
-                        : t("said.canceledNone", { device });
-                    })
+                    void act(cancelOnWay, () =>
+                      canceled.current
+                        ? t("said.canceledCount", {
+                            count: canceled.current,
+                            device: inSentence(share.device, props.devices),
+                          })
+                        : noneComing(inSentence(share.device, props.devices)),
+                    )
                   }
                 />
               )}
@@ -1822,7 +1866,8 @@ function SeasonEntry(props: {
                   title={t("row.remove")}
                   label={t("season.remove", { number: subject.season })}
                   busy={busy}
-                  onClick={() => props.onRemove({ kept: here })}
+                  ending={switching}
+                  onClick={() => !switching && props.onRemove({ kept: here })}
                 />
               )}
             </>

@@ -1760,7 +1760,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   (`original_kbps`, the video's bitrate: the stream's, else the file's
   less the other streams', else the file's size over its length), and
   `downloads` gives its size's bitrate, as the ladder's; it may be
-  much larger than 1080p, and is never suggested. Asked for where it
+  much larger than 1080p, and is suggested only where it's no larger than
+  the size that would be ([web.md](web.md)). Asked for where it
   can't be (a season's HDR episode, one in HEVC for a device that doesn't
   play it, a picture subtitle), the
   download is the ladder's largest within the copy instead. So is one

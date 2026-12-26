@@ -1,7 +1,7 @@
 // The client's shared components (DESIGN.md#mapping-to-the-stack): one of
 // each, for every page to use.
 export { Badge } from "./Badge";
-export { BareButton, Button, buttonClass, IconButton } from "./Button";
+export { BareButton, Button, buttonClass, IconButton, offLook } from "./Button";
 export { BareRadio } from "./BareRadio";
 export { CheckRow, mono } from "./CheckRow";
 export { cx } from "./cx";

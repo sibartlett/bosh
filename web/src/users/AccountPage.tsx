@@ -440,6 +440,7 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; t
               label={t("signing.alsoRemove", { count: passkeys })}
               hint={t("signing.alsoRemoveHint")}
               checked={removePasskeys}
+              off={off.isPending}
               onChange={setRemovePasskeys}
             />
           )}
@@ -499,7 +500,13 @@ function UnlinkFor({ account, link, providerName }: { account: Account; link: Si
           onCancel={() => setAsking(false)}
         >
           <p>{t("signIn.links.unlinkLine", { name })}</p>
-          <SignOutToo count={link.sessions} name={name} checked={signOut} onChange={setSignOut} />
+          <SignOutToo
+            count={link.sessions}
+            name={name}
+            checked={signOut}
+            off={unlink.isPending}
+            onChange={setSignOut}
+          />
         </AskFirst>
       )}
     </>

@@ -52,6 +52,8 @@ export function SignOutToo(props: {
   count: number;
   name?: string;
   checked: boolean;
+  /** Sent as it is. */
+  off?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const { t } = useTranslation("signin");
@@ -65,6 +67,7 @@ export function SignOutToo(props: {
       }
       hint={props.name === undefined ? t("sso.unlink.thisStays") : t("sso.unlink.otherwise", { name: props.name })}
       checked={props.checked}
+      off={props.off}
       onChange={props.onChange}
       className="text-left"
     />

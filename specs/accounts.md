@@ -878,8 +878,8 @@ Every way in besides a password feeds one layer, written once:
     stays usable; trying again asks the provider to show its sign-in
     (`prompt=login`), so another account can be chosen;
   - **from Account → Sign-in**, signed in already, after confirming it's
-    them (the password, or the provider again), by signing in through
-    the provider once. An identity linked to another account is refused,
+    them (the password, with the second step where two-step is on, or the
+    provider again), by signing in through the provider once. An identity linked to another account is refused,
     and trying again asks the provider to show its sign-in;
   - **automatically**, at an identity's first sign-in, by the owner's
     choice of three:
@@ -1595,8 +1595,9 @@ account:
   (`device`) is stopped on purpose, its connection free at once. A switch
   that's refused (a wrong PIN) stops nothing.
 - **Downloads being removed** with Undo still offered are canceled once
-  the switch is made, as the profile before (`removed`, their ids): only
-  those it could cancel itself, and any it couldn't are left alone without
+  the switch is made, as the profile before (`removed`, their ids, and
+  `canceled`, those canceled on their way, which stay if they've reached
+  their device since): only those it could cancel itself, and any it couldn't are left alone without
   failing the switch. A switch that's refused cancels none.
 - **It's the session's switch**, so every tab of the browser is on the new
   profile. What another tab had begun for the one before is refused

@@ -57,8 +57,9 @@
   }
 }
 
-/* "Removed from iPad" is "Removed" where it has no room: on a phone, and in
-   that shared row; the control's name still says where. */
+/* "Removed from iPad" is "Removed", and "Download failed" is "Failed", where
+   they have no room: on a phone, and in that shared row; the control's name
+   still says them whole. */
 .dl-control .dl-short {
   display: none;
 }

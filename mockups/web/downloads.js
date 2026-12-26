@@ -50,6 +50,8 @@
 //   ?copy=hevc      the film's video is HEVC: Original only for a device
 //                   that says it plays it (not the iPad, in the sample)
 //   ?copy=hdr       its video can't be copied: no Original for any
+//   ?copy=small     its video is smaller than 1080p's: Original suggested,
+//                   but on the iPhone, where 720p is smaller
 //   ?dl=season-failed
 //                   two of Slow Horses season 5 failed on the iPad (the
 //                   iPhone on an iPad), with nothing else of it there
@@ -301,8 +303,8 @@
   // The original: the copy's video as it is, its audio converted, offered
   // where the video can be copied and the device it's for plays it (H.264,
   // or HEVC where the device says so; SDR, one file, no picture subtitle
-  // burned in). Its size from the copy's own bitrate; never suggested.
-  const ORIGINAL = ["Original", 12.4];
+  // burned in). Its size from the copy's own bitrate.
+  const ORIGINAL = ["Original", params.get("copy") === "small" ? 4.1 : 12.4];
   const playsCopy = () => params.get("copy") !== "hdr" && (params.get("copy") !== "hevc" || choice?.device !== "ipad");
   const canOriginal = () => playsCopy() && !["Español", "Unknown"].includes(subsShown());
   // The subtitles a download has with none picked, as the server says: with
@@ -315,7 +317,11 @@
   // The largest that fits the screen and decodes smoothly: 1080p on a
   // computer, one step smaller on a phone with room for fewer than five.
   // For the device it's going to: an iPhone 720p, a computer or iPad 1080p.
-  const suggested = (device = here()) => (device.startsWith("iphone") ? "720p" : "1080p");
+  // The original instead, where it's offered and no larger.
+  const suggested = (device) => {
+    const step = LADDER.find(([q]) => q === (device.startsWith("iphone") ? "720p" : "1080p"));
+    return canOriginal() && ORIGINAL[1] <= step[1] ? ORIGINAL[0] : step[0];
+  };
   // The episodes a season's Download takes: those with a file of their own
   // (not the second half of a two-in-one), aired, in the library.
   const downloadable = (e) => !e[6]?.missing && !e[6]?.withPrev && e[3] <= today;
@@ -615,7 +621,7 @@
       case "removing":
         return { icon: ic("phone"), label: `Removed from ${who}`, short: "Removed", line: elsewhereWords(d) };
       case "failed":
-        return { icon: ic("alert"), label: "Download failed", line: esc(d.reason), failed: true };
+        return { icon: ic("alert"), label: "Download failed", short: "Failed", line: esc(d.reason), failed: true };
     }
     return null;
   }
@@ -722,7 +728,7 @@
     const name = `season ${number}`;
     // All asked for failed: said as a title's is.
     if (!all_.length && every.some((x) => x.failed))
-      return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>Download failed</span></button>`;
+      return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>${labelled("Download failed", "Failed")}</span></button>`;
     if (!all_.length && every.length) {
       const text = `Removed from ${every.length > 1 ? `${every.length} devices` : esc(shortOf(every[0].device))}`;
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic("phone")}<span>${labelled(text, "Removed")}</span></button>`;
@@ -1035,9 +1041,9 @@
             : "";
         // Only to be removed from there: said, with nothing more to be done with it.
         if (x.removed) return whereRow(x.device, x.mine, { line: elsewhereWords(x.ds[0]) });
+        const where = x.mine ? "this device" : esc(longName(x.device));
         // Every one failed there: how many, with Try again for them all and ×.
         if (x.failed) {
-          const where = x.mine ? "this device" : esc(longName(x.device));
           const again = askableTo(x.device)
             ? `<button type="button" class="dl-small-button" data-dl-again-season="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Try again: Season ${s.season} for ${where}">Try again</button>`
             : "";
@@ -1048,18 +1054,21 @@
             under,
           });
         }
-        // Another device's: × for what's on its way there, at once, then the trash can for what's there, asked first.
-        const to = esc(longName(x.device));
+        // × for what's on its way there, at once, then the trash can for what's there, asked first.
         const button = (what, label, title, icon) =>
           `<button type="button" class="dl-x" data-dl-${what}="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="${label}" title="${title}">${ic(icon)}</button>`;
-        const end = !x.mine
-          ? (x.coming
-              ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${to}`, "Cancel", "close")
-              : "") +
-            (x.done ? button("remove-season-from", `Remove season ${s.season} from ${to}`, "Remove", "trash") : "")
-          : x.done && here_
-            ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
-            : "";
+        const end =
+          (x.coming
+            ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${where}`, "Cancel", "close")
+            : "") +
+          (x.done && (here_ || !x.mine)
+            ? button(
+                x.mine ? "remove-season" : "remove-season-from",
+                `Remove season ${s.season} from ${where}`,
+                "Remove",
+                "trash",
+              )
+            : "");
         return whereRow(x.device, x.mine, {
           line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? ` · <span class="dl-nowrap">${x.coming} more coming</span>` : ""}`,
           // While some are still to come: a share all there says so in its line.
@@ -1263,7 +1272,7 @@
         .ds.filter((d) => d.state !== "on_device");
       list.forEach(drop);
       menu().hidePopover();
-      redraw(`Canceled ${plural(list.length, "episode")} for ${shortName(to)}.`, key);
+      redraw(`Canceled ${plural(list.length, "episode")} for ${deviceName(to)}.`, key);
       return;
     }
     const seasonFrom = e.target.closest("[data-dl-remove-season-from]");
@@ -2118,6 +2127,7 @@
       link(`?dl=menu#title/${TENET}`, "Film: Download’s menu"),
       link(`?dl=menu&copy=hevc#title/${TENET}`, "Film: Download’s menu, in HEVC (no Original for the iPad)"),
       link(`?dl=menu&copy=hdr#title/${TENET}`, "Film: Download’s menu, its video can’t be copied"),
+      link(`?dl=menu&copy=small#title/${TENET}`, "Film: Download’s menu, its video smaller than 1080p’s"),
       link(`?dl=menu&subs=unknown#title/${TENET}`, "Film: Download’s menu, subtitles with no language"),
       link(`?dl=loading#title/${TENET}`, "Film: Download’s menu, before it’s known where it is"),
       link(`?dl=queued${t}`, "Film: queued"),

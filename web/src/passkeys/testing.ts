@@ -27,6 +27,9 @@ export const meWith = (more: Record<string, unknown> = {}) => ({
   },
   profile: { id: SIMON, name: "Simon", role: "owner", main: true },
 });
+/** Signed in with two-step on, an app and a passkey; and what two-step says then. */
+export const both = meWith({ two_step: true, second_step: true, passkeys: true });
+export const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
 const options = (passkeys: unknown) => ({
   status: 200,
   body: { password: true, owner_password: false, home: true, passkeys },
@@ -143,6 +146,8 @@ export const makingOptions = () => ({
 
 export const macBook = {
   id: "pk1",
+  // The one `heldWindow` makes.
+  credential: "k1",
   name: "MacBook",
   added: "2026-10-02T09:20:00Z",
   last_used: null,

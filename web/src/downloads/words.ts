@@ -159,6 +159,7 @@ export function wordsOf(
         icon: "alert",
         ring: null,
         label: t("downloads:state.failed"),
+        short: t("downloads:state.failedShort"),
         pct: null,
         line: whyFailed(d),
       };

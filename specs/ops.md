@@ -861,14 +861,14 @@ Docker's image and the Synology package use `/health/ready`, through
 ## Disk space
 
 The server watches free space where it writes and acts before it runs
-out. The rows are planned except where they say built:
+out. Each answer says whether it's built:
 
 | Folder | Low: below 5 GB (or 5%), as set | Below 1 GB |
 |---|---|---|
-| Data folder | Warns administrators (built, and for the disks of `transcode/`, `backups/` and libraries); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
-| `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
-| Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
-| `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
+| Data folder | Warns administrators (built, and for the disks of `transcode/`, `backups/` and libraries); background work pauses (not yet) | Refuses new scans' writes and uploads (not yet); playback and sign-in go on (built) |
+| `transcode/` | The transcoder prunes old segments first (not yet) | New conversions refused with `no_space` (not yet); direct play goes on (built) |
+| Recordings' folder | Warns, naming the recordings coming up (not yet) | New recordings don't start, and say why in the guide (not yet) |
+| `backups/` | Older backups beyond the newest 3 removed (not yet) | Backups fail, and health says so (not yet: one fails only once the disk is full, and administrators are told) |
 | `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or 5% of the disk where that's less (built) |
 
 - **When a disk is low** is set in Settings → Playback → Low disk space
@@ -884,7 +884,7 @@ out. The rows are planned except where they say built:
 - Activity shows each disk's free space, and a folder below its first
   threshold with what it does about it ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the
-  error says the disk is full.
+  error says the disk is full (the words aren't built yet).
 
 ## Clean-up
 

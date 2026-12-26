@@ -2801,7 +2801,7 @@ Downloads**, its states by `?dl=…`).
   | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
-  | Failed | warning, `danger` | Download failed |
+  | Failed | warning, `danger` | Download failed; on phones, Failed |
   | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
   Never a plain check: that's Watched's. The control's name says it whole
@@ -2820,7 +2820,8 @@ Downloads**, its states by `?dl=…`).
   for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
   others would be, and never runs over My List or Rate. "Removed from
   iPad" is **Removed** there and on any phone, since cut it would hide
-  where from; the control's name says it whole, and so does its menu's row.
+  where from, and "Download failed" is **Failed**, since cut it would hide
+  that; the control's name says it whole, and so does its menu.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which
@@ -2829,16 +2830,19 @@ Downloads**, its states by `?dl=…`).
   - **Size**: the ladder's four (1080p, 720p, 540p, 360p; never bigger
     than the copy) as radio rows, each with its size estimated from its
     bitrate and the length, tabular, at the end. The one suggested for
-    this device is chosen, with a `tint` **Suggested** pill; the chosen
-    row is `tint-soft` with a check.
+    the device in **For** is chosen, with a `tint` **Suggested** pill; the
+    chosen row is `tint-soft` with a check.
   - **Original** heads the list where the copy's video can be copied as
     it is and the device chosen in **For** plays it (H.264, or HEVC on a
     device that says it plays it; SDR, one file, and no picture subtitle
     chosen, which would be burned in): "Original · 1080p", the copy's picture in the
     words people use, its size from the copy's own bitrate, often well
     above 1080p's. It's ready in a minute or two, as only the audio is
-    converted. Never suggested, never chosen for the person. Choosing a
-    picture subtitle takes it out of the list, and back once another is
+    converted. It's the one suggested where it's no larger than the size
+    that would be (`?copy=small`; the iPhone's 720p is smaller there),
+    its copy has the languages picked, or the profile's usual, and this
+    device, where it's for this one, plays its picture's size smoothly.
+    Choosing a picture subtitle takes it out of the list, and back once another is
     chosen (in the mockup, Español is pictures). A film in HEVC
     (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
     iPad: changing For adds or takes it out, a size picked that's gone giving way
@@ -2991,12 +2995,11 @@ Downloads**, its states by `?dl=…`).
   **Download the other 3** (to that device, where it could be asked for
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"
-  `muted` beside it; for this device, the trash can at the row's end
-  ("Remove season 5 from this device", asked first). Another device's row
-  has the same at its end: × for what's on its way there ("Cancel the 2
-  episodes coming to iPad · Bosh app"), at once, then the trash can for
-  what's there ("Remove season 5 from iPad · Bosh app"), which asks first:
-  "The 3 files on iPad go the next time Bosh opens there. They can be
+  `muted` beside it. At the row's end, this device's and another's: × for
+  what's on its way there ("Cancel the 2 episodes coming to this device",
+  "… to iPad · Bosh app"), at once, then the trash can for what's there
+  ("Remove season 5 from this device"), which asks first; for another
+  device, "The 3 files on iPad go the next time Bosh opens there. They can be
   downloaded again while Bosh is reachable. The 2 still on their way
   aren’t canceled.", Cancel and a filled danger **Remove 3 downloads**.
   Neither does anything while a switch of profile is asked for. A device where every
@@ -3261,7 +3264,11 @@ or iPad), so each device's line says so.
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
-  canceled can only be asked for again. A title's Download menu closes
+  canceled can only be asked for again. One canceled that reaches its
+  device before the page is left stays there: its row is back as
+  Downloaded, its trash can taking focus from Undo, and "Tenet had already
+  reached iPad." is announced; one seen to fail
+  is cleared. A title's Download menu closes
   once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:
   where this device can't keep any, the panel stays and one `muted` line
@@ -4250,7 +4257,8 @@ page in the order the work is done.
   than the saved one, the provider's section says where to open Bosh to
   link it, in place of the button; confirming does the same.
   Not linked: **Link Authentik…**, which confirms it's them (the
-  password, or the provider again), then goes to the provider; an
+  password, [with the second step](#signing-in-safely) where two-step is
+  on, or the provider again), then goes to the provider; an
   identity linked to someone else comes back as a `problem` notice in the
   section, and the button becomes **Link another Authentik account…**.
   Tailscale's section depends on this browser: on the tailnet,
@@ -4332,7 +4340,10 @@ signs in by itself whether two-step is on or not.
   passkey used (`/pk-cancel`); a passkey the server couldn't check, a
   `problem` notice, "Your passkey couldn't be checked. Try again, or sign
   in another way." over why (`/pk-unchecked`). What was said of a passkey
-  goes once a code is sent. **Back to sign in** under each.
+  goes once a code is sent. **Back to sign in** under each. Once a code or
+  a passkey is sent, everything else on the panel waits for the answer, as
+  in [every form that asks it's you](#signing-in-safely): Back and the
+  other ways are off, and the field is read-only.
 - **After a recovery code** (`#two-step/used`): "Signed in with a
   recovery code", "You have 7 left, and each works once.", Continue.
   After the app stopped (`/used/stopped`), the panel says what that
@@ -4386,7 +4397,14 @@ signs in by itself whether two-step is on or not.
   "Waiting for your browser…" while the browser's own window is up,
   then **Name your passkey** (its field "Name", as when renaming), filled with this browser and system as
   Sessions name it ("Chrome on a Mac"), and Save. Canceled or timed out:
-  "No passkey was made", with Try again. **Removing** asks first ("It
+  "No passkey was made", with Try again. An answer to Save that's lost is
+  looked for in the list: there, the passkey is added as usual; not there,
+  the dialog says "Your browser made the passkey, but Bosh may not have it,
+  so it may not sign you in. Try again." Once Bosh can't take the one made
+  any more (it took over five minutes to name, say), "Your passkey wasn't added", with how to remove it from the
+  device. As two-step is set up at sign-in, one found that way leads to
+  "Your passkey was added" and where to make new recovery codes; not found, and the next try canceled,
+  "No passkey was made" adds "Bosh may not have the one made before, so it may not sign you in." **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
   passkey of an account whose only second step is passkeys can't be
   removed: "{name} is your only second step", with what to do first (add
@@ -4398,7 +4416,10 @@ signs in by itself whether two-step is on or not.
   only or the app stopped, **Use a passkey** over a recovery code field.
   Too many wrong codes: the notice says how long to wait and the button
   waits with it, but a passkey still works. Cancel closes the browser's
-  passkey window too, and nothing is changed.
+  passkey window too, and nothing is changed. Once what they gave is sent,
+  the rest of the form waits for the answer: its fields are read-only,
+  Enter does nothing, and Cancel, the other ways to answer and any tick
+  are off.
 - **Confirming for administration** ([Confirming before what can't be
   undone](#confirming-before-what-cant-be-undone)): the code field takes
   the one-time code's shape; an account with passkeys gets **Use a

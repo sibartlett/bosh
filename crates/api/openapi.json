@@ -44079,6 +44079,7 @@
         "description": "One of the account's passkeys.",
         "required": [
           "id",
+          "credential",
           "name",
           "added",
           "made_at",
@@ -44088,6 +44089,10 @@
         "properties": {
           "added": {
             "type": "string"
+          },
+          "credential": {
+            "type": "string",
+            "description": "The browser's own id of it (base64url), to tell which it is."
           },
           "here": {
             "type": "boolean",
@@ -53763,6 +53768,14 @@
           "profile"
         ],
         "properties": {
+          "canceled": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Those it canceled on their way to their devices, their Undo still\noffered: as `removed`, with `coming`, so one that has arrived stays.\nAt most 500."
+          },
           "device": {
             "type": [
               "string",

@@ -224,7 +224,8 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   it stopped (`"playback": { "id", "position_ms" }`), and write it as a
   stop report would: after either, the player's own stop report is
   refused. A switch also takes the downloads the profile before removed
-  with Undo still offered (`removed`), and cancels them as that profile
+  with Undo still offered (`removed`; `canceled` for those that stay if
+  they've reached their device), and cancels them as that profile
   ([accounts.md](accounts.md#switching-profile)).
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
   answer) carries the profile's picture, and the server as they see it:
@@ -338,7 +339,7 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   account's changes and turning two-step on with passkeys:
   `POST /api/v1/account/passkeys/challenge`, then `passkey` in the change
   (`POST /api/v1/auth/confirm` takes it without the password). The
-  account's: `GET /api/v1/account/passkeys` (each one's name, the name it
+  account's: `GET /api/v1/account/passkeys` (each one's name, the browser's id of it, the name it
   was made at, whether it works here, when added and last used; where
   passkeys belong); adding, `POST /api/v1/account/passkeys/options`
   (`password`, and `code` or `passkey` where two-step is on) then

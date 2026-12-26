@@ -1,7 +1,7 @@
 // What two-step sign-in and how people sign in ask the server
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
@@ -27,6 +27,22 @@ export const ownTwoStepQuery = {
   queryKey: ["account", "two-step"],
   queryFn: () => call(api.GET("/api/v1/account/two-step")),
 };
+
+/**
+ * Whether the app's codes are what a form asks for, else a recovery code:
+ * with passkeys only, or the app stopped. Still being read, the app's; not
+ * read, a recovery code (which works either way). Read while `enabled`.
+ */
+export function useAppWorks(enabled: boolean): boolean {
+  const { data, isError } = useQuery({ ...ownTwoStepQuery, enabled });
+  return data ? !data.stopped && data.app_added != null : !isError;
+}
+
+/** What to say at its field of a code not typed whole, before it's sent. */
+export function codeMissing(code: string, appWorks: boolean): string | undefined {
+  if (sendable(code)) return undefined;
+  return appWorks ? t("signin:twoStep.sixDigits") : t("signin:twoStep.enterRecovery");
+}
 
 /** How people sign in, server-wide (administrators). */
 export const signInSettingsQuery = {

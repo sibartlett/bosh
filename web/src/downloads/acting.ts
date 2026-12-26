@@ -21,15 +21,15 @@ export function useAct(onClose: () => void) {
   }, []);
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  const act = async (what: () => Promise<unknown>, said: string | (() => string)) => {
+  const act = async <T>(what: () => Promise<T>, said: string | ((done: T) => string)) => {
     setBusy(true);
     setProblem(null);
     const by = profileNow();
     try {
-      await what();
+      const done = await what();
       // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
       onClose();
-      if (!movedOnFrom(by)) announce(typeof said === "string" ? said : said());
+      if (!movedOnFrom(by)) announce(typeof said === "string" ? said : said(done));
       await client.invalidateQueries({ queryKey: ["downloads"] });
     } catch (error) {
       setProblem(error as Error);

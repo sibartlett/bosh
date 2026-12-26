@@ -23,6 +23,8 @@ use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use context::ms;
 use serde::Deserialize;
 use serde_json::Value;
@@ -101,6 +103,8 @@ pub enum PasskeyRefused {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasskeyView {
     pub id: Uuid,
+    /// The browser's own id of it, as the browser writes it (base64url).
+    pub credential: String,
     pub name: String,
     pub added: i64,
     pub last_used: Option<i64>,
@@ -482,7 +486,7 @@ impl Accounts {
         main_profile(viewer)?;
         let place = self.passkeys_place().await?;
         let rows = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, added, last_used, rp_id, last_session AS "last_session: Uuid"
+            r#"SELECT id AS "id: Uuid", credential_id, name, added, last_used, rp_id, last_session AS "last_session: Uuid"
                FROM passkeys WHERE account_id = ?1 ORDER BY added, id"#,
             viewer.account
         )
@@ -492,6 +496,7 @@ impl Accounts {
             .into_iter()
             .map(|r| PasskeyView {
                 id: r.id,
+                credential: URL_SAFE_NO_PAD.encode(r.credential_id),
                 name: r.name,
                 added: r.added,
                 last_used: r.last_used,
@@ -655,8 +660,16 @@ impl Accounts {
         };
         tx.commit().await?;
         tracing::info!(account = %viewer.account, two_step_on = setting_up, "a passkey was added");
-        let passkey =
-            PasskeyView { id, name, added: now, last_used: None, made_at: place.name, works: true, here: false };
+        let passkey = PasskeyView {
+            id,
+            credential: URL_SAFE_NO_PAD.encode(cred_id),
+            name,
+            added: now,
+            last_used: None,
+            made_at: place.name,
+            works: true,
+            here: false,
+        };
         Ok(PasskeyAdded { passkey, recovery_codes })
     }
 

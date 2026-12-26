@@ -8,15 +8,16 @@
 // recovery code, how many are left, or, after the app stopped, that
 // someone may know the password. With passkeys too, Use a passkey instead
 // under an `or` rule; with passkeys only, Use your passkey leads, or, where
-// passkeys don't work, where to open Bosh.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+// passkeys don't work, where to open Bosh. Once a code or a passkey is sent,
+// everything else here, the way back too, waits for the answer.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
-import { useSignIn } from "../signin/session";
-import { Button, buttonClass, Icon, Notice, useErrorFocus, useStayed } from "../ui";
+import { leaveSignIn, useSignIn, wasLeft } from "../signin/session";
+import { BareButton, Button, buttonClass, cx, Icon, Notice, offLook, useErrorFocus, useStayed } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, useLockedFor, type Asked } from "./data";
 import { usePasskeysWhere } from "../passkeys/data";
@@ -51,9 +52,15 @@ export function SecondStep(props: {
   const [problem, setProblem] = useState<string | undefined>();
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
+  // Left another way than Back (the browser's own, a remote's): whoever left isn't signed in after all.
+  const sent = useRef<Promise<unknown> | null>(null);
+  useEffect(() => () => void (sent.current && leaveSignIn(sent.current)), []);
   const take = useSignIn(
-    async (sent: { code: string } | { passkey: Record<string, unknown> }) => {
-      const view = await call(api.POST("/api/v1/auth/two-step", { body: sent }));
+    async (body: { code: string } | { passkey: Record<string, unknown> }) => {
+      const answer = call(api.POST("/api/v1/auth/two-step", { body }));
+      sent.current = answer;
+      const view = await answer.finally(() => (sent.current = null));
+      if (wasLeft(answer)) throw new Error("left before it was answered");
       const { recovery_codes_left, stopped: gone, return_to, ...me } = view;
       taken.current = { left: recovery_codes_left ?? undefined, stopped: gone, returnTo: return_to };
       return me;
@@ -146,6 +153,7 @@ export function SecondStep(props: {
           kind={passkeyFirst && !codeShown ? "primary" : "secondary"}
           icon="passkey"
           busy={passkeyBusy && t("passkeys.waiting")}
+          disabled={take.isPending}
           onClick={() => void usePasskey()}
           className="min-h-12 px-6 text-base max-wide:w-full"
         >
@@ -173,18 +181,19 @@ export function SecondStep(props: {
         {passkeyAlert}
         <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
           {passkeyPart}
-          <button
-            type="button"
-            className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
+          <OtherWay
+            waits={take.isPending}
             onClick={() => {
               setCodeShown(true);
               switchTo(true);
             }}
           >
             {t("twoStep.useRecovery")}
-          </button>
+          </OtherWay>
         </div>
-        <BackTo onClick={props.onBack}>{t("twoStep.back")}</BackTo>
+        <BackTo onClick={props.onBack} waits={take.isPending}>
+          {t("twoStep.back")}
+        </BackTo>
       </>
     );
   return (
@@ -229,13 +238,9 @@ export function SecondStep(props: {
             {t("twoStep.continue")}
           </Button>
           {appWorks && (
-            <button
-              type="button"
-              className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-              onClick={() => switchTo(!recovery)}
-            >
+            <OtherWay waits={take.isPending} onClick={() => switchTo(!recovery)}>
               {recovery ? t("twoStep.useApp") : t("twoStep.useRecovery")}
-            </button>
+            </OtherWay>
           )}
         </div>
       </form>
@@ -246,8 +251,23 @@ export function SecondStep(props: {
           <div className="mt-5">{passkeyPart}</div>
         </>
       )}
-      <BackTo onClick={props.onBack}>{t("twoStep.back")}</BackTo>
+      <BackTo onClick={props.onBack} waits={take.isPending}>
+        {t("twoStep.back")}
+      </BackTo>
     </>
+  );
+}
+
+/** Something else to do, beside what's asked: off while it `waits`. */
+function OtherWay(props: { waits?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <BareButton
+      className={cx("min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline", offLook)}
+      disabled={props.waits}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </BareButton>
   );
 }
 
@@ -291,13 +311,5 @@ export function RecoveryUsed(props: { left: number; stopped: boolean; onContinue
 /** Going on without doing what's offered. */
 export function NotNow({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation("signin");
-  return (
-    <button
-      type="button"
-      className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-      onClick={onClick}
-    >
-      {t("twoStep.notNow")}
-    </button>
-  );
+  return <OtherWay onClick={onClick}>{t("twoStep.notNow")}</OtherWay>;
 }

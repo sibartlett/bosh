@@ -34,12 +34,13 @@ import { PasskeysSection } from "../passkeys/AccountSection";
 import { TwoStepSection } from "../twoStep/AccountSection";
 import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import {
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
-  ownTwoStepQuery,
   sendable,
   signInOptionsQuery,
+  useAppWorks,
   useCodeNowNeeded,
   useLockedFor,
 } from "../twoStep/data";
@@ -158,6 +159,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
   const [problem, setProblem] = useState<string | undefined>();
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const set = useMutation({
+    networkMode: "always",
     mutationFn: (password: string) =>
       call(api.POST("/api/v1/account/password", { body: { current: "", new: password, sign_out_elsewhere: false } })),
     onSuccess: () => {
@@ -192,6 +194,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
             autoComplete="new-password"
             autoFocus
             value={next}
+            readOnly={set.isPending}
             error={problem}
             describedBy={rulesId}
             onChange={(event) => {
@@ -217,10 +220,7 @@ function PasswordPart({ me }: { me: Me }) {
   const name = me.account.name;
   // With two-step on, a change asks for the second step too: the app's code, a recovery code, or a passkey.
   const second = me.account.two_step;
-  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
-  const stopped = twoStep.data?.stopped ?? false;
-  // Passkeys only, or the app stopped: a recovery code in place of the app's.
-  const appWorks = !stopped && twoStep.data?.app_added != null;
+  const appWorks = useAppWorks(second);
   const step = usePasskeyStep(me.account.passkeys);
   const options = useQuery(signInOptionsQuery);
   const passwordOff = options.data?.password === false;
@@ -235,6 +235,7 @@ function PasswordPart({ me }: { me: Me }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
+    networkMode: "always",
     mutationFn: (body: {
       current: string;
       new: string;
@@ -276,12 +277,7 @@ function PasswordPart({ me }: { me: Me }) {
     const now: Problems = {
       current: current ? undefined : t("signIn.enterCurrent"),
       new: newPasswordProblem(next, name),
-      code:
-        !withCode || !second || sendable(code)
-          ? undefined
-          : appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: withCode && second ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.current && !now.new && !now.code) return false;
@@ -319,6 +315,7 @@ function PasswordPart({ me }: { me: Me }) {
           name="current"
           autoComplete="current-password"
           value={current}
+          readOnly={change.isPending}
           error={problems.current}
           onChange={(event) => {
             setCurrent(event.target.value);
@@ -347,6 +344,7 @@ function PasswordPart({ me }: { me: Me }) {
             name="new"
             autoComplete="new-password"
             value={next}
+            readOnly={change.isPending}
             error={problems.new}
             describedBy={rulesId}
             onChange={(event) => {
@@ -360,6 +358,7 @@ function PasswordPart({ me }: { me: Me }) {
           label={t("signIn.signOutElsewhere")}
           hint={t("signIn.signOutElsewhereHint")}
           checked={out}
+          off={change.isPending}
           onChange={setOut}
         />
         <div role="status" className="empty:absolute">

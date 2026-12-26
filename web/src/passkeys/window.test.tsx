@@ -22,7 +22,18 @@ import {
 import { forgetDoorShown } from "../signin/Door";
 import { nowWatching } from "../signin/session";
 import { alex, at, nextFrame, settled, start, type Route } from "../testing";
-import { accountServer, challenge, heldWindow, macBook, makingOptions, meWith, sentTo, signInServer } from "./testing";
+import {
+  app,
+  both,
+  accountServer,
+  challenge,
+  heldWindow,
+  macBook,
+  makingOptions,
+  meWith,
+  sentTo,
+  signInServer,
+} from "./testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -44,9 +55,6 @@ const stopped = {
   body: { code: "wrong_code", message: "Stopped.", details: { reason: "stopped" } },
 };
 const codes = Array.from({ length: 10 }, (_, n) => `code-${n}`);
-/** Signed in with two-step on: an app and a passkey. */
-const both = meWith({ two_step: true, second_step: true, passkeys: true });
-const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
 const elsewhere = (to: HTMLElement) => act(() => to.focus());
 
 let client: QueryClient;
@@ -191,7 +199,7 @@ describe("canceled while the browser's window is open", () => {
     expect(sentTo(sent, "POST /api/v1/account/two-step/off")).toEqual([]);
   });
 
-  test("as the password is checked before a passkey is added, the browser's window never opens", async () => {
+  test("left as the password is checked before a passkey is added, the browser's window never opens", async () => {
     const browser = heldWindow();
     const it = held();
     accountServer({}, [], { "POST /api/v1/account/passkeys/options": it.route });
@@ -200,7 +208,7 @@ describe("canceled while the browser's window is open", () => {
     await type("Your password", "a long password");
     await press("Continue");
     await it.sent();
-    await press("Cancel", screen.getByRole("dialog"));
+    act(() => at.navigate("/account/apps"));
     await answer(it, makingOptions());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(browser.windows).toHaveLength(0);
@@ -262,7 +270,7 @@ describe("canceled while the browser's window is open", () => {
         status: 422,
         body: { code: "passkey_refused", message: "Start again.", details: { reason: "gone" } },
       });
-      expect(await screen.findByRole("dialog", { name: "No passkey was made" })).toBeTruthy();
+      expect(await screen.findByRole("dialog", { name: "Your passkey wasn't added" })).toBeTruthy();
       await waitFor(() => expect(sentTo(sent, "GET /api/v1/account/passkeys").length).toBeGreaterThan(read));
       await press("Close", screen.getByRole("dialog"));
       expect(forgotten).not.toHaveBeenCalled();
@@ -430,10 +438,11 @@ describe("someone who moved on while the window was open stays where they are", 
     await paste(code, "111111");
     await press("Confirm", dialog);
     await it.sent();
-    elsewhere(cancel);
+    const show = within(dialog).getByRole("button", { name: /show/i });
+    elsewhere(show);
     await it.answer(wrongCode);
     await waitFor(() => expect(code.getAttribute("aria-invalid")).toBe("true"));
-    expect(focused()).toBe(cancel);
+    expect(focused()).toBe(show);
     await paste(code, "111111");
     await press("Confirm", dialog);
     await it.answer(wrongCode);
@@ -469,8 +478,8 @@ test("confirming for administration, with two-step turned on since: someone who 
   await type("Password", "a long password");
   await press("Confirm", dialog);
   await it.sent();
-  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
-  elsewhere(cancel);
+  const show = within(dialog).getByRole("button", { name: /show/i });
+  elsewhere(show);
   who = both;
   await it.answer({
     status: 422,
@@ -478,7 +487,7 @@ test("confirming for administration, with two-step turned on since: someone who 
   });
   expect(await within(dialog).findByLabelText("Code from your app")).toBeTruthy();
   await nextFrame();
-  expect(focused()).toBe(cancel);
+  expect(focused()).toBe(show);
   expect(sentTo(sent, "POST /api/v1/auth/confirm")).toHaveLength(1);
 });
 
@@ -609,25 +618,18 @@ describe("sign-in's second step", () => {
     expect(screen.getByText("That passkey isn't yours.")).toBeTruthy();
   });
 
-  test.each(["gives the recovery code focus", "leaves focus with someone who has moved on"])(
-    "the app's codes stopping %s",
-    async (which) => {
-      heldWindow();
-      const it = held();
-      await secondStep(either, { [TWO_STEP]: it.route });
-      await paste(await screen.findByLabelText("Code from your app"), "111111");
-      await press("Continue");
-      await it.sent();
-      const back = screen.getByRole("button", { name: "Back to sign in" });
-      const moved = which.startsWith("leaves");
-      if (moved) elsewhere(back);
-      await answer(it, stopped);
-      const recovery = await screen.findByLabelText("Recovery code");
-      await nextFrame();
-      expect(focused()).toBe(moved ? back : recovery);
-      if (!moved) expect(describedAs()).toMatch(/so enter a recovery code/);
-    },
-  );
+  test("the app's codes stopping gives the recovery code focus", async () => {
+    heldWindow();
+    const it = held();
+    await secondStep(either, { [TWO_STEP]: it.route });
+    await paste(await screen.findByLabelText("Code from your app"), "111111");
+    await press("Continue");
+    await answer(it, stopped);
+    const recovery = await screen.findByLabelText("Recovery code");
+    await nextFrame();
+    expect(focused()).toBe(recovery);
+    expect(describedAs()).toMatch(/so enter a recovery code/);
+  });
 });
 
 test("on the sign-in page, what a passkey came to goes once a password is sent", async () => {
