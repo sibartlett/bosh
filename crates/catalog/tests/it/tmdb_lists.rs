@@ -24,7 +24,7 @@ const NOW_SECS: u64 = 1_795_000_000;
 
 pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
-    db: db::Db,
+    pub(crate) db: db::Db,
     pub(crate) catalog: Catalog,
     pub(crate) clock: Arc<ManualClock>,
     pub(crate) context: Context,

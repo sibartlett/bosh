@@ -20,7 +20,7 @@ use automation_api::{
     EpisodeState, Event, EventKind, Fulfiller, FulfillerError, Kind, Part, QueueState, Queued, Searching, Title,
     TitleId,
 };
-use catalog::{Asked, WantOn, WantProgress};
+use catalog::{Asked, EpisodeOf, RequestRow, WantOn, WantProgress};
 use integrations::Role;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -135,12 +135,33 @@ struct Seen {
     history_next: i64,
 }
 
+/// The days a request counts a show's new episodes from.
+struct Since {
+    /// It was made.
+    made: String,
+    /// It first asked for the coming episodes, which a request widened to
+    /// them did after it was made.
+    coming: String,
+}
+
+impl Since {
+    /// Whether a request for `asked` wants `episode`, whenever it's listed:
+    /// only one dated on or after the day it was made or, for `coming`, after
+    /// the day they were asked for, as the request itself counts them.
+    fn wants(&self, asked: &Asked, episode: &EpisodeOf) -> bool {
+        let date = episode.date.as_deref();
+        (asked.asks_season(episode.season) && date.is_none_or(|d| *d >= *self.made))
+            || (asked.coming && Asked::coming().asks_for(episode.season, date, &self.coming))
+    }
+}
+
 impl Automation {
     /// Reads connections as they're due, and as their webhooks prompt them,
     /// until `stopping` says so.
     pub async fn run(self, mut stopping: watch::Receiver<bool>) {
         let timings = self.inner.timings;
         let mut upkept: Option<Duration> = None;
+        let mut counted_once = false;
         // Connections open after this starts, as the server does, and again
         // as they're edited: one is paced from when it opens, so its first
         // read isn't spent before it can be read.
@@ -160,6 +181,13 @@ impl Automation {
             let connections: Vec<Uuid> =
                 connections.into_iter().filter(|c| self.open_fulfiller(*c).is_some()).collect();
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
+            // Until it's done once, before a read sends what a request wants.
+            if upkeep && !counted_once {
+                match self.inner.catalog.count_requests_once().await {
+                    Ok(()) => counted_once = true,
+                    Err(err) => tracing::warn!("requests that want a work twice can't be put right: {err}"),
+                }
+            }
             for connection in &connections {
                 // The upkeep reads every connection, due or not.
                 if !upkeep && !self.pacer().due(*connection, self.elapsed(), &timings) {
@@ -221,8 +249,9 @@ impl Automation {
         Ok(all.into_iter().filter(|c| c.roles.contains(&Role::Fulfiller)).map(|c| c.id).collect())
     }
 
-    /// Wants and requests past keeping go.
-    async fn forget(&self) {
+    /// Wants and requests past keeping go; also called with a manual clock in
+    /// tests.
+    pub async fn forget(&self) {
         let before = self.inner.context.now_ms() - KEPT_MS;
         // Requests done 30 days ago with a want that failed are removed, and
         // taken back in Radarr or Sonarr; one whose service is down, later.
@@ -236,12 +265,68 @@ impl Automation {
             }
             Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
         }
+        let complete = match self.complete_requests(before).await {
+            Ok(complete) => complete,
+            Err(err) => {
+                tracing::warn!("requests of shows that have ended can't be read: {err}");
+                Vec::new()
+            }
+        };
         // Requests first: some keep their wants while they stay.
-        if let Err(err) = self.inner.catalog.forget_requests(before).await {
+        if let Err(err) = self.inner.catalog.forget_requests(before, &complete).await {
             tracing::warn!("old requests can't be forgotten: {err}");
         }
         if let Err(err) = self.inner.catalog.forget_wants(before).await {
             tracing::warn!("old wants can't be forgotten: {err}");
+        }
+    }
+
+    /// The requests for a whole show, or its coming episodes, made before
+    /// `before`, with nothing more to want of it, as it has ended. Each has
+    /// its met wants again, where some were forgotten while the show was
+    /// running, so it reads by all that arrived for it.
+    async fn complete_requests(&self, before: i64) -> Result<Vec<Uuid>, AutomationError> {
+        let mut complete = Vec::new();
+        for request in self.inner.catalog.requests_of_ended_shows(before).await? {
+            match self.completes(&request).await {
+                Ok(true) => complete.push(request.id),
+                Ok(false) => {}
+                Err(err) => tracing::warn!(request = %request.id, "an ended show's request can't be read: {err}"),
+            }
+        }
+        Ok(complete)
+    }
+
+    /// Gives `request`, of a show that has ended, its met wants again, and
+    /// says whether it has nothing more to want.
+    async fn completes(&self, request: &RequestRow) -> Result<bool, AutomationError> {
+        let since = self.since(request);
+        let episodes = self.unwanted(request).await?;
+        let arrived: Vec<Uuid> = episodes
+            .iter()
+            .filter(|e| e.here && request.asked.asks_for(e.season, e.date.as_deref(), &since.coming))
+            .map(|e| e.id)
+            .collect();
+        let kept = self.inner.catalog.keep_arrived(request, &arrived).await?;
+        self.tell(&kept).await;
+        Ok(!episodes.iter().any(|e| !e.here && since.wants(&request.asked, e)))
+    }
+
+    /// The episodes of `request`'s show it has no want of.
+    async fn unwanted(&self, request: &RequestRow) -> Result<Vec<EpisodeOf>, AutomationError> {
+        let catalog = &self.inner.catalog;
+        let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
+        let mut episodes = catalog.episodes_to_request(request.work).await?;
+        episodes.retain(|e| !wanted.contains(&e.id));
+        Ok(episodes)
+    }
+
+    /// The days `request` counts new episodes from.
+    fn since(&self, request: &RequestRow) -> Since {
+        let zone = self.inner.context.zone();
+        Since {
+            made: zone.date_at(request.made).to_string(),
+            coming: zone.date_at(request.coming_since.unwrap_or(request.made)).to_string(),
         }
     }
 
@@ -430,26 +515,12 @@ impl Automation {
             if request.connection != connection {
                 continue;
             }
-            let zone = self.inner.context.zone();
-            let made = zone.date_at(request.made).to_string();
-            // Coming episodes count from when they were first asked for,
-            // which a request widened to them was after it was made.
-            let coming = zone.date_at(request.coming_since.unwrap_or(request.made)).to_string();
-            let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
-            // Only those dated on or after the day it was made, and for
-            // `coming`, after the day they were asked for, as the request
-            // itself counts them, whenever they're listed.
-            let seasons = Asked { coming: false, ..request.asked.clone() };
-            let new: Vec<Uuid> = catalog
-                .episodes_to_request(request.work)
+            let since = self.since(&request);
+            let new: Vec<Uuid> = self
+                .unwanted(&request)
                 .await?
                 .into_iter()
-                .filter(|e| {
-                    let date = e.date.as_deref();
-                    let asked = (seasons.asks_for(e.season, date, &made) && date.is_none_or(|d| *d >= *made))
-                        || (request.asked.coming && Asked::coming().asks_for(e.season, date, &coming));
-                    !e.here && !wanted.contains(&e.id) && asked
-                })
+                .filter(|e| !e.here && since.wants(&request.asked, e))
                 .map(|e| e.id)
                 .collect();
             let saved = catalog.add_request_wants(request.id, &new, connection).await?;

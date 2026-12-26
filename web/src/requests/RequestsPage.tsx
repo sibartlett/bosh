@@ -545,7 +545,7 @@ function Row({
           />
         )}
         {/* A ready one too where the profile may make no more or its limits keep some titles from it, so the
-            page can be emptied, and one followed, which never ends. */}
+            page can be emptied, and one followed, which stays while the show runs. */}
         {(r.state !== "available" || follows(r) || options?.not_here === "off") && (
           <RemoveRequest
             request={r}

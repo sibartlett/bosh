@@ -356,7 +356,16 @@ What building phase 7's requests settled, beyond the above:
   what's to come, with its failed wants. Some seasons' request keeps its
   met wants while it stays, so it reads the same. With every want met it
   goes, as a movie's does, 30 days after the last of them and after it was
-  made. A request
+  made. The request for a whole show, or its coming episodes, does the same
+  once the show has ended (or was canceled) and there's nothing more it
+  wants: until then it's ready, not waiting for each one to air. One that
+  arrived and was deleted isn't wanted again, as in a season's. What
+  arrived for it, and was forgotten while the show was running, counts
+  again. An episode still to come, one without a date included, keeps it
+  waiting, and one that failed keeps it as it is. If the show goes on
+  before the request goes, it's followed as any running show's; after, it
+  can be asked for again. Nothing is undone in Sonarr, so it may still get
+  new seasons by itself. None of this sends a notification. A request
   that goes with its profile or library (an account deleted takes its
   profiles) takes its wants that no one else asked for, and is undone in
   Radarr or Sonarr as removing it would be, by the same rules: a title it
@@ -375,7 +384,10 @@ What building phase 7's requests settled, beyond the above:
 - **A work merged** into another takes its requests with it, placed in
   their libraries, those with nothing wanted yet too. A profile's request
   meeting its own of the other work becomes one with it, asking for what
-  either did, with one want for each title or episode:
+  either did, with one want for each title or episode. One that arrived for
+  either counts as here since it first came; if its copy has gone and it's
+  still wanted, only the want counts. Requests merged before this come
+  right as the server starts:
   - Sent through one connection, there's nothing more to do.
   - Sent through two, the one already there stays, and the other is
     undone through its own connection, as a request that went with its

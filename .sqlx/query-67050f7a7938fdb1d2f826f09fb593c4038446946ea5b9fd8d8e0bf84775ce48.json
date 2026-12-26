@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO want_requests (want_id, request_id)\n                 SELECT w.id, r.id FROM wants w, requests r WHERE w.id = ?1 AND r.id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "67050f7a7938fdb1d2f826f09fb593c4038446946ea5b9fd8d8e0bf84775ce48"
+}

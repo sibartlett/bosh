@@ -1013,8 +1013,11 @@ impl Catalog {
             return Ok((tx, false));
         };
         let mut seq = next_seq(&mut tx).await?;
+        // One that has ended says so once it's listed whole, so a request for
+        // it isn't let go before what it still wants is; one going on, at once.
         sqlx::query!(
-            "UPDATE works SET status = ?2, episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
+            "UPDATE works SET status = CASE WHEN ?2 IN ('ended', 'canceled') THEN status ELSE ?2 END,
+                 episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
             show,
             facts.status,
             seq
@@ -1112,6 +1115,9 @@ impl Catalog {
         }
         tree_availability(&mut tx, show, now).await?;
         crate::local::local_artwork(&mut tx, &self.context, show).await?;
+        sqlx::query!("UPDATE works SET status = ?2, seq = ?3 WHERE id = ?1", show, facts.status, seq)
+            .execute(&mut *tx)
+            .await?;
         Ok((tx, true))
     }
 

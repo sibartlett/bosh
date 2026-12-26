@@ -593,7 +593,7 @@
   // of the seasons). The request stays as it was; it only leaves Yours.
   const watchedBy = (r, who) => (r.watched || []).includes(who);
   const onYours = (r) => mine(r) && !watchedBy(r, me());
-  // A whole show or its coming episodes: followed, never finished.
+  // A whole show or its coming episodes: followed until the show has ended and all of it came.
   const follows = (r) =>
     titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.

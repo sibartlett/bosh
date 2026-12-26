@@ -6,7 +6,9 @@ use catalog::{ImportTarget, Metadata, WantOn, Written};
 use servarr::fake::{FakeSeries, FakeServarr};
 use uuid::Uuid;
 
-use crate::{ALEX, DAY, FILMS, HEAT, SAM, SHOW, Setup, TV, ask, asker, episode, movies, season_of, shows};
+use crate::{
+    ALEX, DAY, FILMS, HEAT, SAM, SHOW, Setup, TV, arrives, ask, asker, episode, movies, season_of, shows, sql,
+};
 
 /// Another work of Heat.
 const HEAT_TOO: Uuid = Uuid::from_u128(101);
@@ -25,16 +27,6 @@ fn episode_too(season: u32, number: u32) -> Uuid {
 /// The day `days` from now, as works are dated.
 fn day(setup: &Setup, days: i64) -> String {
     context::Context::system().zone().date_at(setup.now + days * DAY).to_string()
-}
-
-async fn sql(setup: &Setup, statement: &'static str, ids: &[Uuid]) {
-    let mut tx = setup.db.write().await.unwrap();
-    let mut query = sqlx::query(statement);
-    for id in ids {
-        query = query.bind(*id);
-    }
-    query.execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
 }
 
 /// [`shows`], with [`TOO`] beside the show.
@@ -721,4 +713,127 @@ async fn wants_follow_the_request_kept_though_neither_connection_is_left() {
     setup.automation.request(&asker(SAM), &ask(SHOW)).await.unwrap();
     assert_eq!(wanted_on(&setup, connection).await, [episode(1, 2), episode(2, 1), episode(2, 2)]);
     assert_eq!(monitored(&third), [1, 2]);
+}
+
+/// What Sam's request wants, as an administrator sees it.
+async fn sams_wants(setup: &Setup) -> Vec<(Uuid, String)> {
+    crate::states(setup, sams(setup).await.id, &catalog::Access::everything()).await
+}
+
+#[tokio::test]
+async fn an_episode_that_arrived_for_one_request_and_not_the_other_counts_once() {
+    for (here, arrived_for_kept) in [(true, true), (true, false), (false, true), (false, false)] {
+        let setup = two_shows().await;
+        setup.automation.request(&asker(SAM), &seasons(TOO, &[2])).await.unwrap();
+        setup.automation.request(&asker(SAM), &seasons(SHOW, &[2])).await.unwrap();
+        let of = |number| if arrived_for_kept { episode(2, number) } else { episode_too(2, number) };
+        for number in 1..=2 {
+            arrives(&setup, of(number), -5).await;
+        }
+        if !here {
+            // One's file is deleted.
+            crate::leaves(&setup, of(1)).await;
+        }
+        merge_shows(&setup).await;
+        let first = if here { "met" } else { "wanted" };
+        let counted = [(episode(2, 1), first.to_owned()), (episode(2, 2), "met".to_owned())];
+        assert_eq!(sams_wants(&setup).await, counted, "here: {here}, for the kept one: {arrived_for_kept}");
+        let kept = setup.wants().await.into_iter().find(|w| w.work == episode(2, 2) && w.by == [SAM]).unwrap();
+        assert_eq!(kept.ended, Some(setup.now - 5 * DAY), "when it came, not when they merged");
+        let open = wanted_on(&setup, setup.connection).await;
+        assert_eq!(open, if here { vec![] } else { vec![episode(2, 1)] }, "asked of Sonarr once, if at all");
+    }
+}
+
+#[tokio::test]
+async fn a_film_that_arrived_for_one_request_and_not_the_other_counts_once() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, HEAT_TOO, "movie", None, HEAT_TOO, None, None).await;
+    crate::in_library(&mut tx, FILMS, HEAT_TOO, None, HEAT_TOO, "movie").await;
+    tx.commit().await.unwrap();
+    sql(&setup, "UPDATE work_ids SET work_id = ?1 WHERE work_id = ?2 AND provider = 'tmdb'", &[HEAT_TOO, HEAT]).await;
+    setup.automation.request(&asker(SAM), &ask(HEAT_TOO)).await.unwrap();
+    arrives(&setup, HEAT, -5).await;
+    merge(&setup, HEAT, ("tmdb", "949"), HEAT_TOO).await;
+    assert_eq!(sams_wants(&setup).await, [(HEAT_TOO, "met".to_owned())]);
+    let ended: Vec<_> = setup.wants().await.into_iter().filter(|w| w.by == [SAM]).map(|w| w.ended).collect();
+    assert_eq!(ended, [Some(setup.now - 5 * DAY)], "ready since it came, so it isn't told of again");
+}
+
+#[tokio::test]
+async fn two_works_of_one_episode_in_a_request_count_once_when_they_merge() {
+    let setup = shows().await;
+    // Another work of season 2's first episode, listed out of its season.
+    let twin = Uuid::from_u128(499);
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, twin, "episode", Some(season_of(2)), SHOW, Some(9), Some("2020-01-01")).await;
+    crate::ids(&mut tx, episode(2, 1), "episode", &[("tvdb", "7")]).await;
+    tx.commit().await.unwrap();
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[2])).await.unwrap();
+    assert_eq!(sams_wants(&setup).await.len(), 3);
+    merge(&setup, twin, ("tvdb", "7"), episode(2, 1)).await;
+    let wanted = [episode(2, 1), episode(2, 2)];
+    assert_eq!(sams_wants(&setup).await, wanted.map(|e| (e, "wanted".to_owned())));
+    assert_eq!(wanted_on(&setup, setup.connection).await, wanted, "and Sonarr is asked for it once");
+}
+
+#[tokio::test]
+async fn requests_merged_before_each_counted_once_come_right() {
+    let setup = shows().await;
+    let sams = setup.automation.request(&asker(SAM), &seasons(SHOW, &[2])).await.unwrap().request;
+    let alexs = setup.automation.request(&asker(ALEX), &seasons(SHOW, &[2])).await.unwrap().request;
+    // Season 2's episodes wanted twice, as a merge left them: the first here,
+    // the second's copy gone since, and one Alex shares.
+    arrives(&setup, episode(2, 1), -9).await;
+    let mut tx = setup.db.write().await.unwrap();
+    for (id, work, state, ended, requests) in [
+        (901, episode(2, 1), "met", Some(setup.now), &[sams][..]),
+        (902, episode(2, 2), "met", Some(1), &[sams, alexs]),
+    ] {
+        sqlx::query(
+            "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, ended, seq)
+             VALUES (?1, ?2, 'request', ?3, ?4, ?5, 0, ?6, 0)",
+        )
+        .bind(Uuid::from_u128(id))
+        .bind(work)
+        .bind(setup.connection)
+        .bind(TV)
+        .bind(state)
+        .bind(ended)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for request in requests {
+            sqlx::query("INSERT INTO want_requests (want_id, request_id) VALUES (?1, ?2)")
+                .bind(Uuid::from_u128(id))
+                .bind(request)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(sams_wants(&setup).await.len(), 4);
+    setup.catalog.count_requests_once().await.unwrap();
+    let counted = [(episode(2, 1), "met".to_owned()), (episode(2, 2), "wanted".to_owned())];
+    assert_eq!(sams_wants(&setup).await, counted);
+    let mut kept: Vec<_> = setup.wants().await.into_iter().filter(|w| !w.by.is_empty()).collect();
+    kept.sort_by_key(|w| w.work);
+    assert_eq!(kept.iter().map(|w| w.ended).collect::<Vec<_>>(), [Some(setup.now - 9 * DAY), None]);
+    assert!(kept.iter().all(|w| w.by == [SAM, ALEX]), "still shared: {kept:?}");
+}
+
+#[tokio::test]
+async fn asking_again_after_a_merge_joins_the_requests_own_want() {
+    let setup = two_shows().await;
+    // Alex's is the older want; each keeps its own as the works merge.
+    setup.automation.request(&asker(ALEX), &seasons(TOO, &[2])).await.unwrap();
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[2])).await.unwrap();
+    sql(&setup, "UPDATE wants SET since = 0 WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)", &[TOO]).await;
+    merge_shows(&setup).await;
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[1, 2])).await.unwrap();
+    let wanted = [episode(1, 2), episode(2, 1), episode(2, 2)];
+    assert_eq!(sams_wants(&setup).await, wanted.map(|e| (e, "wanted".to_owned())));
 }

@@ -8,8 +8,8 @@
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::CatalogError;
 use crate::requested::{Asked, place};
+use crate::{Catalog, CatalogError};
 
 /// A request as a merge reads it.
 struct Merging {
@@ -188,14 +188,7 @@ async fn join_wants(
     )
     .fetch_all(&mut **tx)
     .await?;
-    let failed = crate::ids_json(&failed);
-    sqlx::query!(
-        "DELETE FROM wants WHERE id IN (SELECT unhex(value) FROM json_each(?1))
-           AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id)",
-        failed
-    )
-    .execute(&mut **tx)
-    .await?;
+    drop_unasked(tx, &failed).await?;
     let joined = sqlx::query_scalar!(
         r#"INSERT OR IGNORE INTO want_requests (want_id, request_id)
            SELECT w.id, ?2 FROM want_requests v JOIN wants w ON w.id = v.want_id
@@ -217,6 +210,84 @@ async fn join_wants(
     )
     .fetch_all(&mut **tx)
     .await?)
+}
+
+impl Catalog {
+    /// Leaves each request one want of each work, for those merged before
+    /// [`count_work_once`] did.
+    pub async fn count_requests_once(&self) -> Result<(), CatalogError> {
+        let twice = sqlx::query_scalar!(
+            r#"SELECT w.work_id AS "w!: Uuid" FROM want_requests v JOIN wants w ON w.id = v.want_id
+               GROUP BY v.request_id, w.work_id HAVING count(*) > 1"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if twice.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.db.write().await?;
+        count_once(&mut tx, &twice).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// [`count_once`] for `work`, just merged into, and all that its own
+/// requests want.
+pub(crate) async fn count_work_once(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    let twice = sqlx::query_scalar!(
+        r#"SELECT w.work_id AS "w!: Uuid" FROM requests r JOIN want_requests v ON v.request_id = r.id
+             JOIN wants w ON w.id = v.want_id
+           WHERE r.work_id = ?1 GROUP BY r.id, w.work_id HAVING count(*) > 1
+           UNION SELECT w.work_id FROM wants w JOIN want_requests v ON v.want_id = w.id
+           WHERE w.work_id = ?1 GROUP BY v.request_id HAVING count(*) > 1"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    if twice.is_empty() { Ok(()) } else { count_once(tx, &twice).await }
+}
+
+/// Leaves each request one want of each of `works`, so it counts once. While
+/// the work is in the library, that's the want met first, so it isn't new
+/// again; else the open one, over one met whose copy has gone, and one on
+/// its way over one that failed. An open want no request has left goes.
+async fn count_once(tx: &mut Transaction<'static, Sqlite>, works: &[Uuid]) -> Result<(), CatalogError> {
+    let works = crate::ids_json(works);
+    let left = sqlx::query_scalar!(
+        r#"DELETE FROM want_requests WHERE (want_id, request_id) IN (
+               SELECT want_id, request_id FROM (
+                   SELECT v.want_id, v.request_id, row_number() OVER (
+                              PARTITION BY v.request_id, w.work_id
+                              ORDER BY CASE WHEN w.state = 'met' AND EXISTS (
+                                                    SELECT 1 FROM library_works l WHERE l.work_id = w.work_id
+                                                      AND l.library_id = w.library_id AND l.copies > 0) THEN 0
+                                            WHEN w.state NOT IN ('met', 'failed') THEN 1
+                                            WHEN w.state = 'failed' THEN 2
+                                            ELSE 3 END,
+                                       w.ended, w.since, w.id) AS nth
+                   FROM want_requests v JOIN wants w ON w.id = v.want_id
+                   WHERE w.work_id IN (SELECT unhex(value) FROM json_each(?1)))
+               WHERE nth > 1)
+           RETURNING want_id AS "id!: Uuid""#,
+        works
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    drop_unasked(tx, &left).await
+}
+
+/// Of `wants`, takes away the open ones no request is for.
+async fn drop_unasked(tx: &mut Transaction<'static, Sqlite>, wants: &[Uuid]) -> Result<(), CatalogError> {
+    let wants = crate::ids_json(wants);
+    sqlx::query!(
+        "DELETE FROM wants WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND state NOT IN ('met', 'missed')
+           AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id)",
+        wants
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Keeps `gone` to be taken back through its own connection, as a request

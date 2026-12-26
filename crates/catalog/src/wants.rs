@@ -227,13 +227,16 @@ impl Catalog {
         // the episode isn't asked for again unbidden: a movie's or some
         // seasons' request goes after 30 days, taken back in Radarr or
         // Sonarr first (`requests_failed_before`); a whole show's, when
-        // removed or asked for again. Some seasons' request keeps its met
-        // wants too, so it reads the same till it goes (`forget_requests`),
-        // whichever of its episodes a profile sees.
+        // removed or asked for again. Some seasons' request, and any of an
+        // ended show, keeps its met wants too, so it reads the same till it
+        // goes (`forget_requests`), whichever of its episodes a profile sees.
         let done = sqlx::query!(
             "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1
                AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id
-                               WHERE wr.want_id = wants.id AND (wants.state = 'failed' OR r.episodes = 'seasons'))",
+                               JOIN works w ON w.id = r.work_id
+                               WHERE wr.want_id = wants.id
+                                 AND (wants.state = 'failed' OR r.episodes = 'seasons'
+                                      OR w.status IN ('ended', 'canceled')))",
             before
         )
         .execute(&mut *tx)

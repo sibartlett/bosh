@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT q.id AS \"id!: Uuid\", q.profile_id AS \"profile!: Uuid\", q.work_id AS \"work!: Uuid\",\n                      q.library_id AS \"library!: Uuid\", q.connection_id AS \"connection!: Uuid\", q.episodes, q.seasons,\n                      q.made, q.coming_since\n               FROM requests q JOIN works w ON w.id = q.work_id\n               WHERE q.episodes != 'seasons' AND w.kind = 'show' AND w.status IN ('ended', 'canceled')\n                 AND q.made < ?1\n               ORDER BY q.made, q.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "made"
+          }
+        }
+      },
+      {
+        "name": "coming_since",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "coming_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "10a1603d80ec519df36c01ab0d0ddfea7f503c2d5168b64b91989fc42ddaf3a1"
+}

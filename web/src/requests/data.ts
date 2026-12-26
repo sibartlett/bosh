@@ -253,7 +253,7 @@ export function onYours(r: RequestView, profile: string): boolean {
   return askedBy(r, profile) && !watchedBy(r, profile);
 }
 
-/** A request for a whole show or its coming episodes: followed, never finished. */
+/** A request for a whole show or its coming episodes: followed until the show has ended and all of it came. */
 export function follows(r: Pick<RequestView, "episodes"> & Partial<Pick<RequestView, "kind">>): boolean {
   return r.kind === "show" && (r.episodes === "all" || r.episodes === "coming");
 }

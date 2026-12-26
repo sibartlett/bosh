@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1\n               AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id\n                               JOIN works w ON w.id = r.work_id\n                               WHERE wr.want_id = wants.id\n                                 AND (wants.state = 'failed' OR r.episodes = 'seasons'\n                                      OR w.status IN ('ended', 'canceled')))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "33a65c8379634bff4ac0d4050c12044e073b2d28d1a8e4cf9f55ac17f6fea0b5"
+}
