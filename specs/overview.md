@@ -637,7 +637,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   to ask); **failed**, to try again, with the error; **gave up**, with the
   error; or **canceled**. Kinds that count say how many items the run
   did, failed and left for later (sets of seek previews made, failed and
-  skipped; files probed; works matched; pictures fetched; files a scan
+  skipped; files probed; works matched or refreshed; pictures fetched; files a scan
   added or changed; backups made; lineups and guides refreshed; files
   ranked) and a short line on what it did, counting each item as it's
   done so a run that then fails keeps what it did; a kind that doesn't

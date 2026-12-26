@@ -74,7 +74,7 @@ impl Handler for Fetch {
                 Ok(Some(Fetched::Lists(lists))) => {
                     let posters = keep_posters(&self.catalog, &self.blobs, &self.http, &lists, &job).await;
                     job.done(1);
-                    let kept = jobs::counted(posters as u64, "of their poster kept", "of their posters kept");
+                    let kept = jobs::counted(posters as u64, "of their posters kept", "of their posters kept");
                     job.summary(format!("Fetched TMDB's lists, {kept}"));
                 }
                 Ok(Some(Fetched::NoTmdb) | None) => job.nothing_to_do(),

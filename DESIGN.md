@@ -4834,8 +4834,7 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   failed, "read 40 files, but 2 failed"; with none done, only what
   failed: "2 videos couldn't be made", never "nothing new", in the same
   words as Past runs, but for a night of seek previews, one row there, and
-  a run that failed as a whole: "it failed", its failures' line saying what
-  and why) | its
+  "it failed" where the failures' line says what did and why) | its
   **actions**, at the right. More than two actions (seek previews waiting
   for quiet hours have four) go on a line of their own under the rest,
   across the last three columns and still at the right, as failures do
@@ -4902,10 +4901,7 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     artwork's pictures), and it sits under Needs attention; then a `caution-soft`
     line under the row, across its last three columns, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
-    and **See which** (Past runs, the kind and Failed chosen). A backup or
-    a guide is one thing, so it has no count: its row has the state's
-    alert, and the line says what failed ("The guide couldn't be read").
-    Never
+    and **See which** (Past runs, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
     badge. Trying again tries all, one at a time, ahead of the backlog;
     until they end the box stays, its alert a small spinner in
@@ -4916,6 +4912,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     are counted with why, `ink` `text-sm` at the box's foot: "2 couldn't
     be tried: their folders are offline." With none tried, Try them again
     stays, focus on it.
+  - *Its last run failed*: a `danger` alert before the kind's name, and the
+    same `caution-soft` line, saying what failed and why, once. A backup or
+    a guide is one thing, so one that couldn't be made or read says so here
+    ("The guide couldn't be read"), never as a count.
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what

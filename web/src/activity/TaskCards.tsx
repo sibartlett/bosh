@@ -179,12 +179,17 @@ function lastRun(summaries: KindSummary[]): Run | null {
 }
 
 /**
- * What came of the last run, but why one failed, which the failures' box says; nothing for a kind that checked and
- * found nothing to do: that isn't "Hasn't run yet".
+ * What came of the last run, `whySaid` when the failures' box says what failed and why; nothing for a kind that checked
+ * and found nothing to do: that isn't "Hasn't run yet".
  */
-function lastWords(run: Run | null, summaries: KindSummary[], { now, zone }: CardData): string | undefined {
+function lastWords(
+  run: Run | null,
+  summaries: KindSummary[],
+  { now, zone }: CardData,
+  whySaid = false,
+): string | undefined {
   if (run) {
-    const what = failedWhole(run) ? tr("tasks.did.failed") : runWords(run);
+    const what = whySaid ? tr("tasks.did.failed") : runWords(run);
     return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what });
   }
   return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
@@ -205,7 +210,6 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const summaries = summariesOf(id, data);
   const jobKinds = jobsOf(id);
   const run = lastRun(summaries);
-  const last = lastWords(run, summaries, data);
   const state = (s: KindSummary["state"]) => summaries.some((k) => k.state === s);
   const scheduled = !counted(id);
   const next = soonest(summaries);
@@ -253,6 +257,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
               retry: false,
             }
           : undefined;
+  const last = lastWords(run, summaries, data, fails?.of === "run");
   if (state("paused")) {
     const paused = data.jobs?.waiting.find((k) => jobKinds.includes(k.kind) && k.paused)?.paused;
     return {

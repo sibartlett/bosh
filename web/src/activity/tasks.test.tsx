@@ -272,6 +272,25 @@ test("a guide or a backup that failed says what failed once, under its row, with
   }
 });
 
+test("a guide that failed says why itself while another run waits to try again", async () => {
+  const guide = run("live.guide", { failed: 1, summary: "The guide couldn't be read" });
+  const lineup = { id: "j", kind: "live.refresh", class: "live", subject: null, running: false, attempts: 1 };
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([summary("live.guide", { state: "retrying", last_run: guide })]),
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: { ...queue, retrying: [{ ...lineup, next: soon(HOUR), last_error: "the database" }], retrying_total: 1 },
+    }),
+  });
+  start("/activity/tasks");
+  const row = within(await card("Live TV guide"));
+  expect(await row.findByText("1 run failed and waits to try again")).toBeTruthy();
+  expect(row.getByText(/^Last ran .*: The guide couldn't be read$/)).toBeTruthy();
+});
+
 test("a kind's row names what it counts", async () => {
   const last = (kind: string, failed: number) => summary(kind, { last_run: run(kind, { done: 1, failed }) });
   signedIn({

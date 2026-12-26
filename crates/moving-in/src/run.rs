@@ -157,11 +157,11 @@ impl Mark {
         }
         let read = now.read.saturating_sub(self.read);
         if read > 0 {
-            parts.push(jobs::counted(read as u64, "title read", "titles read"));
+            parts.push(jobs::counted(read, "title read", "titles read"));
         }
         let found = now.found.saturating_sub(self.found);
         if found > 0 {
-            parts.push(jobs::counted(found as u64, "title found", "titles found"));
+            parts.push(jobs::counted(found, "title found", "titles found"));
         }
         if parts.is_empty() && (now.brought > self.brought || now.states > self.states) {
             parts.push("part of a step done".to_owned());
