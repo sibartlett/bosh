@@ -1066,9 +1066,10 @@ impl Catalog {
             }
         }
         let found = sqlx::query_scalar!(
-            r#"SELECT w.id AS "w!: Uuid" FROM works w JOIN library_works lw ON lw.work_id = w.id
+            r#"SELECT w.id AS "w!: Uuid"
+               FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
                WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'
-                 AND w.title = ?3 COLLATE NOCASE AND w.year IS ?4
+                 AND w.parent_id IS NULL AND w.title = ?3 COLLATE NOCASE AND w.year IS ?4
                  AND NOT (?5 AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id))
                LIMIT 1"#,
             library.id,
