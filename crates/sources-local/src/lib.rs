@@ -51,8 +51,9 @@ mod watch;
 
 /// How deep a walk goes below a location's root.
 const MAX_DEPTH: usize = 64;
-/// The most a read asks the file system for at once.
-const CHUNK: usize = 64 * 1024;
+/// The most a read asks the file system for at once. Each is a trip to a
+/// blocking thread: 64 KiB at a time took over 50% more processor time.
+const CHUNK: usize = 256 * 1024;
 
 /// The `local` integration.
 #[derive(Debug, Default)]
@@ -428,19 +429,25 @@ impl Source for LocalSource {
                 None => (0, u64::MAX),
             };
             let (root, rel) = self.file(path).await?;
-            let file = blocking({
+            let (file, size) = blocking({
                 let path = path.clone();
-                move || open_file(&root, &rel, &path).map(|(file, _)| file)
+                move || open_file(&root, &rel, &path)
             })
             .await?;
             let mut file = File::from_std(file);
             file.seek(SeekFrom::Start(start)).await.map_err(|err| unreadable(path, err))?;
             let reader = file.take(end - start);
-            let chunks = stream::try_unfold(reader, |mut reader| async move {
-                let mut buf = BytesMut::with_capacity(CHUNK);
+            // A small file takes a small buffer, a byte over its size: once
+            // that's filled the file has grown, and the rest is read in full
+            // chunks.
+            let left = usize::try_from(size.saturating_sub(start)).unwrap_or(CHUNK);
+            let first = left.saturating_add(1).min(CHUNK);
+            let chunks = stream::try_unfold((reader, first), |(mut reader, chunk)| async move {
+                let limit = usize::try_from(reader.limit()).unwrap_or(CHUNK);
+                let mut buf = BytesMut::with_capacity(chunk.min(limit));
                 match reader.read_buf(&mut buf).await? {
                     0 => Ok(None),
-                    _ => Ok(Some((buf.freeze(), reader))),
+                    read => Ok(Some((buf.freeze(), (reader, if read < chunk { chunk } else { CHUNK })))),
                 }
             });
             Ok(chunks.boxed())

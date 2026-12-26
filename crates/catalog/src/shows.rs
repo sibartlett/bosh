@@ -58,24 +58,30 @@ async fn folder_shows(
     if episode.show_folder.is_empty() {
         return Ok(Vec::new());
     }
-    let pattern = format!("{}/%", like_escaped(&episode.show_folder));
-    // Each show's files, counted by the folder they're in.
+    // The paths in the folder: from `folder/` up to `folder0`, as `0` is the
+    // character after `/`.
+    let (from, to) = (format!("{}/", episode.show_folder), format!("{}0", episode.show_folder));
+    // Each show's files, counted by the folder they're in. The order is kept
+    // to: a scan asks this of each new episode, and any other reads far more.
     let folders = sqlx::query!(
         r#"SELECT w.root_id AS "show!: Uuid", rtrim(f.path, replace(f.path, '/', '')) AS "folder!: String",
                   COUNT(*) AS "files!: i64"
-           FROM files f
-           JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
-           WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
-             AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
+           FROM files f INDEXED BY files_by_folder
+           CROSS JOIN copy_parts p ON p.file_id = f.id CROSS JOIN copies c ON c.id = p.copy_id
+           CROSS JOIN works w ON w.id = c.work_id
+           WHERE f.location_id = ?1 AND f.path COLLATE NOCASE >= ?2 AND f.path COLLATE NOCASE < ?3
+             AND w.kind = 'episode' AND c.origin = 'scanned'
+             AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?4)
            GROUP BY w.root_id, 2"#,
         library.location,
-        pattern,
+        from,
+        to,
         except
     )
     .fetch_all(&mut **tx)
     .await?;
-    // `folder` (a file's own folder, as `LIKE` matches it, case aside) is
-    // `within` or in it.
+    // `folder` (a file's own folder, as `NOCASE` matches it) is `within` or
+    // in it.
     let in_folder = |folder: &str, within: &str| {
         folder.get(..within.len()).is_some_and(|start| start.eq_ignore_ascii_case(within))
             && matches!(folder.as_bytes().get(within.len()), None | Some(b'/'))
@@ -525,18 +531,6 @@ async fn ids_clash(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: &Gu
         .fetch_all(&mut **tx)
         .await?;
     Ok(guess.ids.iter().any(|(provider, value)| theirs.iter().any(|t| t.provider == *provider && t.value != *value)))
-}
-
-/// `text` for a LIKE pattern with `\` as its escape.
-fn like_escaped(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// The episode in `show` at `episode`'s place (its season's number and
@@ -1250,11 +1244,6 @@ mod tests {
         assert_eq!(season_folder("Season"), None);
         assert_eq!(season_folder("Torchwood"), None);
         assert_eq!(season_folder("S"), None);
-    }
-
-    #[test]
-    fn like_patterns_escape_their_wildcards() {
-        assert_eq!(like_escaped("100%_done\\x"), "100\\%\\_done\\\\x");
     }
 
     #[test]

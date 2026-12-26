@@ -562,3 +562,23 @@ async fn a_root_that_is_not_there_is_not_watched() {
     let next = tokio::time::timeout(EVENT_WAIT, futures_util::StreamExt::next(&mut nudges)).await;
     assert!(matches!(next, Ok(None)));
 }
+
+/// As a file still being copied in is: read to its end, not to the one it
+/// had, and no longer in the small pieces a small file is read in.
+#[tokio::test]
+async fn a_file_that_grows_while_its_read_is_read_whole() {
+    let folder = Folder::new();
+    let data: Vec<u8> = (0..1_000_000u32).map(|n| (n % 251) as u8).collect();
+    folder.put("Heat.mkv", &data[..100]).await;
+    let mut stream = folder.source().read(&path("Heat.mkv"), None).await.unwrap();
+    let mut read = stream.try_next().await.unwrap().unwrap().to_vec();
+    assert_eq!(read, data[..100]);
+    folder.put("Heat.mkv", &data).await;
+    let mut pieces = 0;
+    while let Some(piece) = stream.try_next().await.unwrap() {
+        read.extend_from_slice(&piece);
+        pieces += 1;
+    }
+    assert!(read == data, "{} bytes", read.len());
+    assert!(pieces < 10, "{pieces} pieces");
+}

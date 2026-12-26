@@ -37,7 +37,7 @@ const PASSWORD: &str = "correct horse battery";
 const NEW_PASSWORD: &str = "another horse battery";
 /// Far more than is read of it here before an end reaches its stream, at
 /// [`Playing::stops_short`]'s pace.
-const FILM_BYTES: u64 = 64 * 1024 * 1024;
+const FILM_BYTES: u64 = 256 * 1024 * 1024;
 /// How long an end may take to reach a stream before a test gives up.
 const AT_MOST: Duration = Duration::from_secs(5);
 

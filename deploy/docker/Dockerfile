@@ -56,6 +56,7 @@ WORKDIR /src
 # The image has rust-toolchain.toml's Rust. On the first cargo command
 # rustup adds any component the file names that it lacks.
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
+COPY .cargo .cargo
 COPY .sqlx .sqlx
 COPY crates crates
 COPY tools tools

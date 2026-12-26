@@ -2,6 +2,8 @@
 //! new title keeps the labels it had there, and the date the copy was added
 //! (catalog.md#identity-and-ids). One that joins a title with copies of its
 //! own changes neither's labels.
+//!
+//! It also has which show a new episode joins by its folder.
 
 #![allow(clippy::unwrap_used)]
 
@@ -587,4 +589,33 @@ async fn a_show_split_off_by_its_nfo_beside_a_new_episode_keeps_its_labels() {
     let nfo = nfo("Lost/tvshow.nfo", "2", "Found");
     f.catalog.set_nfo(f.file("Lost/1.mkv").await, Some(&nfo), None, &named, &mut moves).await.unwrap();
     assert_eq!(f.labels_up(f.work("Lost/4.mkv").await).await, [vec!["Scary"], vec!["Dull"], vec![]]);
+}
+
+/// Its folder's show has it whatever case the folder is in, though its name
+/// gives another title; a folder whose name only begins the same is another
+/// show's, and a `%` or `_` in one stands for itself.
+#[tokio::test]
+async fn a_new_episode_joins_the_show_in_its_folder_in_any_case() {
+    let f = fixture().await;
+    let add = async |title: &str, folder: &str, number: i64| {
+        let mut guess = episode(title, None, &[number]);
+        guess.episode.as_mut().unwrap().show_folder = folder.into();
+        let work = f.add(&format!("{folder}/{number}.mkv"), guess).await;
+        f.above(work).await.0
+    };
+    // Each with more files than The Wire, so one taken for its folder would
+    // have the new episode.
+    let mut others = Vec::new();
+    for folder in ["The Wire 2", "The Wire!", "The Wire0", "The Wires", "The_Wire", "The%"] {
+        let show = add(folder, folder, 1).await;
+        assert!(!others.contains(&show), "{folder}");
+        assert_eq!(add(&format!("{folder}, again"), folder, 2).await, show, "{folder}");
+        others.push(show);
+    }
+    let wire = add("The Wire", "The Wire", 1).await;
+    assert!(!others.contains(&wire));
+    assert_eq!(add("Wire", "THE wire", 2).await, wire);
+    for folder in ["The%ire", "___ Wire"] {
+        assert_ne!(add(folder, folder, 1).await, wire, "{folder}");
+    }
 }
