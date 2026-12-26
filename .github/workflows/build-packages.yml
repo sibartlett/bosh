@@ -96,12 +96,53 @@ jobs:
       - name: musl toolchain
         if: endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # When the build cache can't be fetched, the action warns, then fetches
+      # mbx, which the cache holds too, and fails if its one try does. Fetched
+      # here first, with more tries, the action takes it from the PATH. If
+      # they all fail, it's given the version, to look for it in the cache.
+      - id: mbx
+        name: Fetch mbx
+        if: env.DEVELOPMENT == 'true'
+        shell: bash
+        env:
+          VERSION: 2.5.1
+          # Of the release's SHA256SUMS, which lists the archives' own. It
+          # changes with the version.
+          SUMS: 2360ea8252da7a03d1a12a82f75640d57add5b878517516cfd98370b40e0648c
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          archive="mbx-${host/%-gnu/-musl}.$([ "$RUNNER_OS" = Windows ] && echo zip || echo tar.gz)"
+          release="https://github.com/jdx/mr-boxington/releases/download/v$VERSION"
+          mkdir "$RUNNER_TEMP/mbx"
+          cd "$RUNNER_TEMP/mbx"
+          for wait in 5 10 20 40 0; do
+            curl -fsSL --fail-early --connect-timeout 10 --max-time 60 -O "$release/SHA256SUMS" -O "$release/$archive" && break
+            if [ "$wait" = 0 ]; then
+              echo "::warning::mbx couldn't be fetched. Leaving it to the build cache."
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::mbx couldn't be fetched. Trying again in $wait seconds."
+            sleep "$wait"
+          done
+          # Windows's Bash has no shasum on its PATH, nor unzip: Windows's own
+          # tar reads a zip.
+          tar=tar
+          check() { shasum -a 256 -c -; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            tar="$SYSTEMROOT/System32/tar.exe"
+            check() { sha256sum -c -; }
+          fi
+          echo "$SUMS  SHA256SUMS" | check
+          grep -F "  $archive" SHA256SUMS | check
+          "$tar" -xf "$archive"
+          echo "$RUNNER_TEMP/mbx" >> "$GITHUB_PATH"
       # Separate from Server and from the other targets (including musl).
       # mbx saves only on pushes to the default branch.
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         if: env.DEVELOPMENT == 'true'
         with:
-          version: 2.5.1
+          version: ${{ steps.mbx.outputs.version }}
           cache-generation: archive-v1-${{ matrix.target }}
           incremental: false
       - name: Build
