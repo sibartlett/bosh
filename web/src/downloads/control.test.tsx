@@ -979,7 +979,7 @@ describe("a film's Download menu", () => {
       "when it fails as it's pressed, not saying it arrived",
       "failed",
       /Tenet$/,
-      "Nothing was still on its way to iPad.",
+      "Tenet was no longer on its way to iPad.",
     ],
   ] as const)("another device's × leaves the title %s", async (_, state, shown, words) => {
     let there = download("x1", IPAD, "collecting");

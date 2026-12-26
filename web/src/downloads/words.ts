@@ -27,7 +27,7 @@ export interface Words {
   label: string;
   /** Fewer, for a phone, where the words are too many for it. */
   short?: string;
-  /** Fewer, where only the narrowest phones (320px) have too little room for the words. */
+  /** Fewer, where only the narrowest phones (360px and under) have too little room for the words. */
   narrow?: string;
   /** How far, where it moves. */
   pct: number | null;

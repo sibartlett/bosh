@@ -326,7 +326,7 @@ test("another profile's, refused as not this one's to end, isn't said to be canc
  * Ronin coming to this device, its × found; `mine` false, it's Kid's, seen in Everyone. `ends` is how it's become by
  * the time the server has the cancel, which it answers as it would.
  */
-async function comingRow(ends: () => string = () => "collecting", mine = true) {
+async function comingRow(ends: () => string | Promise<string> = () => "collecting", mine = true) {
   let state = "collecting";
   const part = { id: "x4", work: "w4", title: "Ronin", chunks: ["00", "01"], ...(!mine && { profile: "kid" }) };
   storeKept(keptDownload({ ...part, state: "collecting" }));
@@ -346,13 +346,11 @@ async function comingRow(ends: () => string = () => "collecting", mine = true) {
       status: 200,
       body: { devices: [], may_send: true, may_manage: !mine, chosen: [] },
     }),
-    "DELETE /api/v1/conversions/x4": (_, url) => {
+    "DELETE /api/v1/conversions/x4": async (_, url) => {
       canceled.push(url.search);
-      state = ends();
-      if (url.searchParams.get("coming") === "true" && state !== "collecting")
-        return { status: 409, body: { code: "conflict", message: "That can't change now." } };
+      state = await ends();
+      if (state !== "collecting") return { status: 409, body: { code: "conflict", message: "That can't change now." } };
       state = "canceled";
-      stored.kept.delete("x4");
       return { status: 204 };
     },
   });
@@ -391,15 +389,32 @@ test.each([
   expect(stored.kept.get("x4")?.state).toBe("on_device");
 });
 
+test("× pressed twice, or its key held, doesn't go on to remove what the first press left", async () => {
+  const { cancel, canceled, arrive } = await comingRow();
+  arrive();
+  const now = vi.spyOn(performance, "now").mockReturnValue(5000);
+  cancel.focus();
+  await userEvent.keyboard("{Enter}");
+  const remove = await trash();
+  await waitFor(() => expect(document.activeElement).toBe(remove));
+  // Held for a second and a half.
+  for (const at of [5200, 5900, 6500]) {
+    now.mockReturnValue(at);
+    await userEvent.keyboard("{Enter}");
+  }
+  expect(stored.kept.get("x4")?.state).toBe("on_device");
+  expect(canceled).toEqual([]);
+  // One of its own, after.
+  now.mockReturnValue(7600);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(said()).toBe("Removed Ronin."));
+  now.mockRestore();
+});
+
 test("one drawn as here while its cancel is on the way takes focus then, and keeps it", async () => {
   let answer = () => {};
-  const { cancel, arrive } = await comingRow(() => "on_device");
   const held = new Promise<void>((done) => (answer = done));
-  const fetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
-    if (args[0] instanceof Request && args[0].method === "DELETE") await held;
-    return fetch(...args);
-  });
+  const { cancel, arrive } = await comingRow(() => held.then(() => "on_device"));
   await userEvent.click(cancel);
   arrive();
   await act(() => readHere(me.profile.id, me.account.id));
@@ -425,7 +440,7 @@ test("× on one that fails first isn't said to have arrived, nor canceled", asyn
   const { cancel, canceled } = await comingRow(() => "failed");
   await userEvent.click(cancel);
   expect(await screen.findByRole("button", { name: "Clear Ronin" })).toBeTruthy();
-  await waitFor(() => expect(said()).toBe("Nothing was still on its way to this device."));
+  await waitFor(() => expect(said()).toBe("Ronin was no longer on its way to this device."));
   expect(canceled).toEqual(["?coming=true"]);
 });
 

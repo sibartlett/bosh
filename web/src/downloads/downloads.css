@@ -82,8 +82,8 @@
 
 /* "Downloading" and "Downloaded", both "Downloa…" once cut, are "Coming" and
    "On device", and "Needs room" is "No room", where four actions leave them
-   too little: on a phone 320px wide, or a wider one with larger text (the
-   row's own, so the width is in `em`). */
+   too little: on a phone 360px wide or under, or a wider one with larger
+   text (the row's own, so the width is in `em`). */
 .dl-control .dl-narrow {
   display: none;
 }

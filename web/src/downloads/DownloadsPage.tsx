@@ -34,7 +34,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
-import { alreadyThere, carryOut, noneComing, useGone, type Coming, type Gone } from "./gone";
+import { alreadyThere, canceledWords, carryOut, useGone, type Coming, type Gone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -520,27 +520,18 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       )
       .then(() => ({ listed: client.invalidateQueries({ queryKey: ["downloads"] }) }));
   // The one whose × was pressed with focus on it: found to be here, its row's trash can takes that.
-  const canceling = useRef<string | null>(null);
+  const canceling = useRef<Canceling | null>(null);
   // One that arrives meanwhile stays, as from its title's menu.
-  const cancel = async (s: Seen, title: string, focused: boolean): Ended => {
+  const cancel = async (s: Seen, title: string): Ended => {
     const { id } = s.download;
     const by = profileNow();
-    const device = t("forThis");
-    if (focused) canceling.current = id;
-    let said: string;
-    let arrived = false;
-    try {
-      const canceled = await cancelOneComing(s.download, !!s.owner);
-      arrived = canceled === "arrived";
-      if (arrived) said = alreadyThere({ title, device });
-      else said = canceled ? t("said.canceled", { title }) : noneComing(device);
-    } catch (error) {
-      said = (error as Error).message;
-    }
+    if (document.activeElement?.closest(".dl-row")) canceling.current = { id, scrollY: window.scrollY };
+    const canceled = await cancelOneComing(s.download, !!s.owner).catch((error: Error) => error);
+    const arrived = canceled === "arrived";
     // The next profile's page, by now: neither said nor shown to it.
     if (movedOnFrom(by)) return;
-    if (!arrived && canceling.current === id) canceling.current = null;
-    announce(said);
+    if (!arrived && canceling.current?.id === id) canceling.current = null;
+    announce(canceled instanceof Error ? canceled.message : canceledWords(canceled, { title, device: t("forThis") }));
     // Read again, as the page may not have heard that it's here.
     const read = arrived ? readHere(myProfile, access.me?.account.id) : undefined;
     return { listed: Promise.all([read, client.invalidateQueries({ queryKey: ["downloads"] })]) };
@@ -636,7 +627,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 here={here}
                 me={everyone ? me : null}
                 behind={s === firstReady ? (manages && behindName ? behindName : "") : null}
-                onCancel={(title, focused) => cancel(s, title, focused)}
+                onCancel={(title) => cancel(s, title)}
               />
             ))}
             {keptComing.map((k) => (
@@ -749,6 +740,12 @@ function useEnd(end: () => Ended | undefined): [() => void, boolean] {
   return [start, ending !== null];
 }
 
+/** The one whose × was pressed as it came, and where the page was scrolled to then. */
+type Canceling = { id: string; scrollY: number };
+
+/** How long after the trash can takes focus from × a press is still one of ×: pressed twice, or its key held. */
+const SAME_PRESS_MS = 1000;
+
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
 function HereRow(props: {
   kept: Kept;
@@ -761,8 +758,8 @@ function HereRow(props: {
   /** Whether the server says this device is away from home: its play plays the download then. */
   away: boolean;
   onRemove: (k: Kept, info: RowInfo) => Ended | undefined;
-  /** The one whose × was pressed as it came, whose focus its trash can takes. */
-  canceling: RefObject<string | null>;
+  /** Its trash can takes focus from the × pressed as it came. */
+  canceling: RefObject<Canceling | null>;
 }) {
   const { t } = useTranslation("downloads");
   const k = props.kept;
@@ -777,11 +774,23 @@ function HereRow(props: {
   const [remove, removing] = useEnd(() => props.onRemove(k, info));
   const row = useRef<HTMLLIElement>(null);
   const { canceling } = props;
+  const tookFocus = useRef(-SAME_PRESS_MS);
   useLayoutEffect(() => {
-    if (canceling.current !== k.id) return;
+    const pressed = canceling.current;
+    if (pressed?.id !== k.id) return;
     canceling.current = null;
-    if (lost()) row.current?.querySelector<HTMLElement>(":scope > button")?.focus();
+    if (!lost()) return;
+    // Someone who has scrolled since isn't brought back.
+    const preventScroll = window.scrollY !== pressed.scrollY;
+    row.current?.querySelector<HTMLElement>(":scope > button")?.focus({ preventScroll });
+    tookFocus.current = performance.now();
   }, [canceling, k.id]);
+  // The trash can doesn't ask: a second press of × mustn't remove what the first left.
+  const press = () => {
+    const now = performance.now();
+    if (now - tookFocus.current < SAME_PRESS_MS) tookFocus.current = now;
+    else remove();
+  };
   return (
     <Row
       ref={row}
@@ -798,7 +807,7 @@ function HereRow(props: {
           ending={removing}
           label={t("end.removeHere", { title: name })}
           title={t("row.remove")}
-          onClick={remove}
+          onClick={press}
         />
       }
     />
@@ -813,7 +822,7 @@ function ComingRow(props: {
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
   behind: string | null;
-  onCancel: (title: string, focused: boolean) => Ended;
+  onCancel: (title: string) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -826,13 +835,9 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
-  const row = useRef<HTMLLIElement>(null);
-  const [cancel, canceling] = useEnd(() =>
-    props.onCancel(name, row.current?.contains(document.activeElement) ?? false),
-  );
+  const [cancel, canceling] = useEnd(() => props.onCancel(name));
   return (
     <Row
-      ref={row}
       info={info}
       shown={s.shown}
       withShow

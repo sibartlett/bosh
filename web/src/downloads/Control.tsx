@@ -83,7 +83,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
-import { alreadyThere, noneComing } from "./gone";
+import { canceledWords, noneComing } from "./gone";
 import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -1569,11 +1569,7 @@ function Entry(props: {
   const cancelOnWay = () =>
     act(
       () => cancelOneComing(d),
-      (canceled) => {
-        const to = inSentence(d.device, props.devices);
-        if (canceled === "arrived") return alreadyThere({ title, device: to });
-        return canceled ? ended : noneComing(to);
-      },
+      (canceled) => canceledWords(canceled, { title, device: inSentence(d.device, props.devices) }),
     );
   const ended = endedWords(
     s.shown === "on_device" && s.kept ? "removed" : endsAs(s),

@@ -3107,7 +3107,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   with its sentence and, where it moves, a thin bar under it (280px at
   most); × cancels. One that's here by then stays: its row is under On this
   device, focus on its trash can where it was on ×, and "Tenet had already
-  reached this device." is announced. Files come one at a time: the one coming in says
+  reached this device." is announced. A second press of ×, or its key still
+  held, doesn't go on to the trash can, which doesn't ask. Files come one at
+  a time: the one coming in says
   "Downloading · 0.3 GB of 0.9 GB" with its bar, and those ready behind it
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
