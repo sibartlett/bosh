@@ -82,6 +82,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
+import { noneComing } from "./gone";
 import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -992,7 +993,7 @@ function Chooser(props: {
       await inTurn([send, ...(device === me ? clearReplaced(props.cleared ?? []) : [])]);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
-      const whom = device === me ? t("forThis") : shortName(device, props.devices);
+      const whom = inSentence(device, props.devices);
       const done =
         subject.kind === "season"
           ? t("queued.episodes", { count, device: whom })
@@ -1521,10 +1522,6 @@ function FailedEnd(props: {
 const inSentence = (device: string, devices: AccountDevice[] | undefined) =>
   device === deviceId() ? t("downloads:forThis") : shortName(device, devices);
 
-/** What's said where nothing was canceled: it had all arrived there, failed or gone. */
-const noneComing = (device: string, devices: AccountDevice[] | undefined) =>
-  t("downloads:said.canceledNone", { device: inSentence(device, devices) });
-
 /** One download in a title's menu: its device's row, its state, and what can be done with it. */
 function Entry(props: {
   subject: Subject;
@@ -1546,15 +1543,11 @@ function Entry(props: {
   const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
   // One that reaches its device meanwhile stays, as a season's does.
-  const cancelOnWay = () => {
-    let canceled = false;
-    return act(
-      async () => {
-        canceled = await cancelComing(d);
-      },
-      () => (canceled ? ended : noneComing(d.device, props.devices)),
+  const cancelOnWay = () =>
+    act(
+      () => cancelComing(d),
+      (canceled) => (canceled ? ended : noneComing(inSentence(d.device, props.devices))),
     );
-  };
   const ended = endedWords(
     s.shown === "on_device" && s.kept ? "removed" : endsAs(s),
     title,
@@ -1831,7 +1824,7 @@ function SeasonEntry(props: {
                             count: canceled.current,
                             device: inSentence(share.device, props.devices),
                           })
-                        : noneComing(share.device, props.devices),
+                        : noneComing(inSentence(share.device, props.devices)),
                     )
                   }
                 />

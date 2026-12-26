@@ -656,13 +656,14 @@ pub(crate) async fn cancel_all(state: AppState, viewer: Viewer, removed: Vec<Uui
     let Some(downloads) = state.downloads.get().filter(|_| !(removed.is_empty() && coming.is_empty())) else { return };
     // Its own still go when what it manages can't be read.
     let manage = manages(&state, &viewer).await.unwrap_or(false);
-    let removed = removed.into_iter().take(500).map(|id| (id, false));
-    for (id, coming) in removed.chain(coming.into_iter().take(500).map(|id| (id, true))) {
-        match downloads.cancel(viewer.account, viewer.profile, manage, id, coming).await {
-            Ok(()) | Err(DownloadError::NotFound) => {}
-            // It got there first: it stays.
-            Err(DownloadError::NotNow) if coming => {}
-            Err(err) => tracing::warn!("a download removed before a switch of profile wasn't canceled: {err}"),
+    for (ids, coming) in [(removed, false), (coming, true)] {
+        for id in ids.into_iter().take(500) {
+            match downloads.cancel(viewer.account, viewer.profile, manage, id, coming).await {
+                Ok(()) | Err(DownloadError::NotFound) => {}
+                // It got there first: it stays.
+                Err(DownloadError::NotNow) if coming => {}
+                Err(err) => tracing::warn!("a download removed before a switch of profile wasn't canceled: {err}"),
+            }
         }
     }
 }

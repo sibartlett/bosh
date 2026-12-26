@@ -4,12 +4,12 @@
 // that profile's with it (signin/session.ts); one made in another tab drops
 // them, as they can't be sent as that profile any more.
 import { useSyncExternalStore } from "react";
-import { fetchApi } from "../api";
+import { fetchApi, refusedWith } from "../api";
 import { begunFor, isSwitching, movedOnFrom, onSwitching, profileNow } from "../askedAs";
 import { t } from "../i18n";
 import { announce } from "../ui";
 
-interface Gone {
+export interface Gone {
   /** The profile that removed it. */
   by: string | null;
   /** Its device's name, for one canceled on its way there: it stays if it arrives first. Null for one removed. */
@@ -28,8 +28,8 @@ const watch = (changed: () => void) => {
   return () => void watchers.delete(changed);
 };
 
-/** Said once one canceled on its way to `device` has arrived there, and so stays. */
-export const sayArrived = (device: string) => announce(t("downloads:said.canceledNone", { device }));
+/** What's said where nothing on its way to `device` was canceled: it had all arrived, failed or gone. */
+export const noneComing = (device: string) => t("downloads:said.canceledNone", { device });
 
 /**
  * Carries out what was removed, Undo no longer offered, each as the profile
@@ -48,10 +48,9 @@ export function carryOut(leaving: boolean): Promise<unknown> | null {
       keepalive: leaving,
     });
     const answer = await begunFor(by, () => fetchApi(request)).catch(() => undefined);
-    // Of the refusals, a switch of profile's has a code of its own.
-    if (comingTo === null || answer?.status !== 409 || movedOnFrom(by)) return;
-    const { code } = (await answer.json().catch(() => ({}))) as { code?: string };
-    if (code === "conflict") sayArrived(comingTo);
+    // It got there first, and stays. A switch of profile refuses with a 409 of its own.
+    if (comingTo !== null && answer && (await refusedWith(answer, 409, "conflict")) && !movedOnFrom(by))
+      announce(noneComing(comingTo));
   });
   setGoneNow(new Map());
   return Promise.all(told);

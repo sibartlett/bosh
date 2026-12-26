@@ -1041,9 +1041,9 @@
             : "";
         // Only to be removed from there: said, with nothing more to be done with it.
         if (x.removed) return whereRow(x.device, x.mine, { line: elsewhereWords(x.ds[0]) });
+        const where = x.mine ? "this device" : esc(longName(x.device));
         // Every one failed there: how many, with Try again for them all and ×.
         if (x.failed) {
-          const where = x.mine ? "this device" : esc(longName(x.device));
           const again = askableTo(x.device)
             ? `<button type="button" class="dl-small-button" data-dl-again-season="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Try again: Season ${s.season} for ${where}">Try again</button>`
             : "";
@@ -1055,17 +1055,16 @@
           });
         }
         // × for what's on its way there, at once, then the trash can for what's there, asked first.
-        const to = x.mine ? "this device" : esc(longName(x.device));
         const button = (what, label, title, icon) =>
           `<button type="button" class="dl-x" data-dl-${what}="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="${label}" title="${title}">${ic(icon)}</button>`;
         const end =
           (x.coming
-            ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${to}`, "Cancel", "close")
+            ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${where}`, "Cancel", "close")
             : "") +
           (x.done && (here_ || !x.mine)
             ? button(
                 x.mine ? "remove-season" : "remove-season-from",
-                `Remove season ${s.season} from ${to}`,
+                `Remove season ${s.season} from ${where}`,
                 "Remove",
                 "trash",
               )

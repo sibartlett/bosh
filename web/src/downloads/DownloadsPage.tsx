@@ -34,7 +34,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
-import { carryOut, sayArrived, useGone } from "./gone";
+import { carryOut, noneComing, useGone, type Gone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -1333,8 +1333,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       device={shortName(device.id, server.devices)}
                       canRetry={!s.owner && server.maySend && device.may_download && device.id !== deviceId()}
                       me={everyone ? me : null}
-                      gone={gone.has(s.download.id)}
-                      canceled={(gone.get(s.download.id)?.comingTo ?? null) !== null}
+                      gone={gone.get(s.download.id)}
                       onGone={(on, comingTo) => setGone(s.download.id, on, comingTo)}
                       fixed={fixed}
                     />
@@ -1462,9 +1461,7 @@ function ElsewhereRow(props: {
   seen: Seen;
   device: string;
   me: { id: string; name: string } | null;
-  gone: boolean;
-  /** Gone as canceled on its way there, so it stays if it arrives first. */
-  canceled: boolean;
+  gone: Gone | undefined;
   onGone: (on: boolean, comingTo?: string | null) => void;
   /** It can't be removed or put back now. */
   fixed: boolean;
@@ -1489,11 +1486,11 @@ function ElsewhereRow(props: {
     props.onGone(gone, under ? props.device : null);
   };
   // Canceled, but it got there (or failed) first: it stays, and is drawn as it is.
-  const arrived = props.canceled && !under;
+  const arrived = props.gone !== undefined && props.gone.comingTo !== null && !under;
   useEffect(() => {
     if (!arrived) return;
     put(false);
-    sayArrived(props.device);
+    announce(noneComing(props.device));
   });
   // Removed elsewhere since, it's no longer this page's to undo. However it ended, it's drawn as one that's
   // going, as it's listed once the page is left: no failure any more.
