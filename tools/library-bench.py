@@ -33,8 +33,11 @@ def step(binary, folder, titles, name):
         raise SystemExit(f"{titles} {name} failed (status {os.waitstatus_to_exitcode(status)})\n{log}")
     if name in ("seed", "keep"):
         return
-    samples = json.loads(next(line.removeprefix("samples=") for line in log.splitlines()
-                              if line.startswith("samples=")))
+    # With one test thread, libtest prefixes the line with the test name.
+    _, marker, data = log.partition("samples=")
+    if not marker:
+        raise SystemExit(f"No samples for {titles} {name}\n{log}")
+    samples = json.loads(data.split("\n", 1)[0])
     peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
     metrics = {"peak_MiB": [round(peak, 2)]}
     for clock in ("cpu", "wall"):
