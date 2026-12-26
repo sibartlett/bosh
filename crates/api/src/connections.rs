@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::set_by::SetBy;
-use crate::{AppState, Viewer};
+use crate::{AppState, Viewer, live_tv};
 
 /// A connection, never with its secrets' values.
 #[derive(Serialize, ToSchema)]
@@ -569,7 +569,13 @@ pub(crate) async fn remove(
                 Err(err) => mail_stopped(&err),
             };
         }
-        Ok(Some(_)) => {}
+        Ok(Some(info)) => {
+            if info.roles.contains(&Role::LiveProvider)
+                && let Some(live) = state.live.get()
+            {
+                return live_tv::provider_removed(&state, live, id).await;
+            }
+        }
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }

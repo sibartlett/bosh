@@ -418,7 +418,8 @@ Wave 1 settled these:
   edit shows channels or gives one another guide channel.
 - **A playlist's guide** (`url-tvg`) becomes a guide connection once, which
   goes with its provider in the same write, even one added just as the
-  provider is removed. One an administrator removes isn't made again, and
+  provider is removed, and whether it's removed through
+  `/live/providers/{id}` or `/connections/{id}`. One an administrator removes isn't made again, and
   one that doesn't open is tried at a later refresh: 6 hours on, then 12,
   doubling to a week. A playlist that names another guide (another scheme, host, port or path;
   not only another query, where tokens that change each time go) has it

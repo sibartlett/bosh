@@ -347,11 +347,16 @@ pub(crate) async fn remove_provider(
     if live.provider(id).await.is_err() {
         return ApiError::not_found().into_response();
     }
+    provider_removed(&state, &live, id).await
+}
+
+/// Removes provider `id`, its playlist's guide with it, whichever route asked.
+pub(crate) async fn provider_removed(state: &AppState, live: &Live, id: Uuid) -> Response {
     if let Err(err) = live.remove_provider(id).await {
         return failed(err);
     }
     // The guides are read again for the lineup that's left.
-    read_guides_again(&state, &live).await;
+    read_guides_again(state, live).await;
     StatusCode::NO_CONTENT.into_response()
 }
 
