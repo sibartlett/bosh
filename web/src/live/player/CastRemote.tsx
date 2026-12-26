@@ -472,7 +472,7 @@ export default function CastRemote(props: {
             setPhase({ kind: "playing" });
             // It stays on its channel; or, where the change reached it, it may have just dropped that one, which its
             // stop is about to say.
-            if (answer.status !== 503) tellWhy(why);
+            if (answer.status !== 503 && answer.status !== 410) tellWhy(why);
             else
               refusal.current = setTimeout(() => {
                 if (phaseRef.current.kind === "playing") tellWhy(why);

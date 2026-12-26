@@ -1995,7 +1995,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   rules allow ([live.md](live.md#connections)); a viewer taken over or
   taken back sees why. Focus starts on Choose another channel, never on
   Take over. A small player's connection is listed like any other, with
-  "in a small player" after its device, and can be taken over.
+  "in a small player" after its device, and can be taken over; one whose
+  channel is still starting, with "starting the channel". Someone whose
+  start is taken over sees who took it, as someone watching does.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so
   once, where Play goes to a player that takes no channel), and the live player has a

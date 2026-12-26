@@ -2571,9 +2571,11 @@
       LP.paused = false;
     }
     if (["no-connection", "taken-over", "offline", "switching", "taken-back"].includes(sample)) LP.state = sample;
-    if (["no-connection-small", "no-connection-unseen"].includes(sample)) LP.state = "no-connection";
+    if (["no-connection-small", "no-connection-starting", "no-connection-unseen"].includes(sample))
+      LP.state = "no-connection";
     LP.unseenHolds = sample === "no-connection-unseen";
     LP.smallHolds = sample === "no-connection-small";
+    LP.startHolds = sample === "no-connection-starting";
     if (sample === "failover") LP.failedOver = true;
     LP.notSent = sample === "not-sent";
     if (sample === "recording") S.recording[onNow(c)?.id] = "program";
@@ -2967,6 +2969,7 @@
     LP.behind = 0;
     LP.failedOver = false;
     LP.smallHolds = false;
+    LP.startHolds = false;
     LP.notice = "";
     LP.madeWay = sample === "cast-made-way";
     clearInterval(LP.timer);
@@ -3194,15 +3197,18 @@
         say(`Starting ${c.name} on ${d}.`);
         lp.querySelector('[data-lv-p="cast"]')?.focus();
         return true;
-      case "take":
+      case "take": {
         tookOver.add(c.id);
         LP.state = "";
+        const from = chById(LP.smallHolds ? "field1" : "world").name;
         LP.smallHolds = false;
+        LP.startHolds = false;
         castStarting(c.id, i);
         drawPlayer();
-        say(`Took over the connection from Field Sports 1. Starting ${c.name} on ${d}.`);
+        say(`Took over the connection from ${from}. Starting ${c.name} on ${d}.`);
         lp.querySelector('[data-lv-p="cast"]')?.focus();
         return true;
+      }
       case "stop": {
         const name = c.name,
           wasMini = LP.mini,
@@ -3446,7 +3452,7 @@
       // A small player holds its connection like any other, so it's named and can be taken over.
       LP.smallHolds
         ? { ch: "field1", who: "robin", device: "Kitchen laptop", what: "watching", admin: false, small: true }
-        : { ch: "world", who: "robin", device: "Bedroom TV", what: "watching", admin: false },
+        : { ch: "world", who: "robin", device: "Bedroom TV", what: "watching", admin: false, starting: LP.startHolds },
       { ch: "drama", who: "simon", what: "recording", title: "Silo" },
     ];
     // Outside the profile's groups: the connection is listed without its channel.
@@ -3466,14 +3472,14 @@
               : "Only they, or an administrator, can end it";
         if (unseenCh && u.what !== "recording")
           return `<li class="lv-conn"><span class="lv-logo lv-conn-unseen" aria-hidden="true">${icon("tv")}</span><span class="lv-conn-text"><strong>A channel you can’t see</strong><small>${esc(name)}</small><small class="lv-conn-why">${esc(why)}</small></span></li>`;
-        return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === "recording" ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ""}${u.small ? ", in a small player" : ""} · ${esc(pr.title)}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ""}</span>
+        return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === "recording" ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ""}${u.small ? ", in a small player" : ""}${u.starting ? ", starting the channel" : ` · ${esc(pr.title)}`}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ""}</span>
         ${can ? `<button class="p-quiet lv-take" data-lv-p="take" data-ch="${u.ch}">Take over</button>` : ""}</li>`;
       })
       .join("");
     return `<div class="p-card lv-noconn" role="alert">${icon("alert", "lv-card-icon")}<h2>No connection free for ${esc(c.name)}</h2>
       <p>${esc(c.name)} comes only from Northwind IPTV, which plays 2 channels at once. Both are in use:</p>
       <ul class="lv-conns">${rowsHtml}</ul>
-      ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}
+      ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : LP.startHolds ? "Robin’s channel" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}
       <div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><button class="p-quiet" data-lv-p="retry">Try again</button></div></div>`;
   }
   function act(a, t) {
@@ -3590,14 +3596,17 @@
           say(`Stopped recording ${p.title}. What it wrote is gone.`);
         });
       }
-      case "take":
+      case "take": {
         tookOver.add(c.id);
         LP.state = "";
+        const from = chById(LP.smallHolds ? "field1" : "world").name;
         LP.smallHolds = false;
+        LP.startHolds = false;
         drawPlayer();
-        say(`Took over the connection from Field Sports 1. Playing ${c.name}.`);
+        say(`Took over the connection from ${from}. Playing ${c.name}.`);
         lp.querySelector('[data-lv-p="toggle"]')?.focus();
         return;
+      }
       case "retry":
         return drawPlayer();
       case "here":
@@ -4274,6 +4283,7 @@
     <a href="#live/watch/seven/state-failover">Switched to another feed</a>
     <a href="#live/watch/classics">No connection free</a>
     <a href="#live/watch/classics/state-no-connection-small">No connection free: one is a small player’s</a>
+    <a href="#live/watch/classics/state-no-connection-starting">No connection free: one is a channel still starting</a>
     <a href="#live/watch/classics/state-no-connection-unseen">No connection free: one is a channel the profile can’t see (as a member)</a>
     <a href="#live/watch/field1/state-taken-over">Taken over</a>
     <a href="#live/watch/racing">A channel offline</a>

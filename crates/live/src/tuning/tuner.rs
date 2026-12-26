@@ -6,6 +6,7 @@
 //! the provider refuses, gives way to the channel's next feed, written on
 //! after it in the same buffer, so viewers keep their place.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -204,6 +205,9 @@ enum Outcome {
     Refused(LiveError),
     /// The feed isn't there: the next feed, at once.
     NotFound,
+    /// Its playlist isn't there yet: the next feed, at once, and this one
+    /// again if none plays ([`Missing`]).
+    NotYet,
     /// It broke, ended or stalled: tried again, a few times.
     Broke(String),
     /// The pause buffer can't be written: no feed would play, and none is
@@ -225,13 +229,65 @@ struct Progress {
     place: Place,
 }
 
+/// Feeds that weren't there when asked for, but may be soon: a playlist an
+/// encoder has still to write, or one that played until now. They're tried
+/// again, a few times, once the channel has no other.
+#[derive(Default)]
+struct Missing {
+    /// Each by its place.
+    feeds: BTreeMap<usize, Waited>,
+    /// How often they were waited for.
+    waits: u32,
+}
+
+/// What's known of a feed waited for.
+#[derive(Default)]
+struct Waited {
+    /// It had played.
+    played: bool,
+    /// Its provider refused it since, or has no connection free to ask for
+    /// it: whether it's there isn't known.
+    unknown: bool,
+}
+
+impl Missing {
+    /// How often they're waited for, at most.
+    const WAITS: u32 = 5;
+
+    fn add(&mut self, feed: usize, played: bool) {
+        let known = self.feeds.entry(feed).or_default();
+        known.played |= played;
+        known.unknown = false;
+    }
+
+    /// Whether `feed` had played, and isn't there since.
+    fn had_played(&self, feed: usize) -> bool {
+        self.feeds.get(&feed).is_some_and(|known| known.played)
+    }
+
+    /// The wait before they're asked for again: `None` with none to ask
+    /// for, or once they've had all their waits. 1, 2, then 3 s, with
+    /// [`Timings`](super::Timings)' own backoff: 12 s in all, so a viewer
+    /// waiting for the first bytes hears that none came.
+    fn wait(&mut self, backoff: Duration) -> Option<Duration> {
+        if self.feeds.is_empty() || self.waits == Self::WAITS {
+            return None;
+        }
+        self.waits += 1;
+        Some(backoff * (2 * self.waits).min(6))
+    }
+}
+
 /// Pulls the tuner's feed while it lives, connecting again when it breaks
 /// and moving on to the next feed when one fails.
 pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Writer) {
     let mut stop = tuner.stop.subscribe();
     let timings = inner.timings;
     let mut progress = Progress::default();
-    loop {
+    let mut missing = Missing::default();
+    // The feed those are of.
+    let mut on = tuner.state().feed;
+    'pull: loop {
         if *stop.borrow() {
             break;
         }
@@ -247,6 +303,16 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             }
             (state.feed, state.provider.clone())
         };
+        if index != on {
+            // Moved (`to_own_smaller`) as it read the other or waited, in the
+            // same buffer at the same place, as a failover is; the feed it
+            // left may be failed over to again.
+            on = index;
+            inner.tuner_changed(&tuner);
+            writer.new_stream();
+            progress = Progress::default();
+            missing = Missing::default();
+        }
         let feed = tuner.feeds[index].clone();
         let (before, came) = (tuner.state().bytes_in, progress.place.came());
         let outcome =
@@ -254,24 +320,22 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         // Moved meanwhile (`to_own_smaller`), whatever ended the connection
         // it read: to the new feed, as a new stream.
         let outcome = match outcome {
-            Outcome::Refused(_) | Outcome::NotFound | Outcome::Broke(_) if moved_off(&tuner, index) => Outcome::Switch,
+            Outcome::Refused(_) | Outcome::NotFound | Outcome::NotYet | Outcome::Broke(_)
+                if moved_off(&tuner, index) =>
+            {
+                Outcome::Switch
+            }
             outcome => outcome,
         };
         let got = tuner.state().bytes_in - before;
         if got >= WORKED_BYTES || progress.place.came() > came {
             progress.failures = 0;
+            missing = Missing::default();
         }
         let why = match outcome {
             Outcome::Stopped => break,
-            Outcome::Switch => {
-                // Moved already (`to_own_smaller`), in the same buffer at the
-                // same place, as a failover is; the feed it left may be
-                // failed over to again.
-                inner.tuner_changed(&tuner);
-                writer.new_stream();
-                progress = Progress::default();
-                continue;
-            }
+            // Moved already (`to_own_smaller`).
+            Outcome::Switch => continue,
             Outcome::Failed => {
                 // Its viewers are told the channel can't be watched now.
                 tuner.state().offline = true;
@@ -279,11 +343,17 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             }
             Outcome::Refused(err) => {
                 tracing::info!(channel = %tuner.channel.id, "a live feed was refused: {err}");
+                if let Some(known) = missing.feeds.get_mut(&index) {
+                    known.unknown = true;
+                }
                 Some(err.to_string())
             }
-            Outcome::NotFound => {
+            Outcome::NotFound | Outcome::NotYet => {
                 tracing::info!(channel = %tuner.channel.id, "a live feed isn't there");
-                if !progress.played {
+                if progress.played || missing.had_played(index) || matches!(outcome, Outcome::NotYet) {
+                    missing.add(index, progress.played);
+                } else {
+                    missing.feeds.remove(&index);
                     inner.unplayable(&feed).await;
                 }
                 Some("the feed isn't there".to_owned())
@@ -304,8 +374,11 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
                     }
                     continue;
                 }
-                if !progress.played {
-                    inner.unplayable(&feed).await;
+                match missing.feeds.get_mut(&index) {
+                    // Still waited for: said to be off once none is.
+                    Some(known) => known.unknown = false,
+                    None if !progress.played => inner.unplayable(&feed).await,
+                    None => {}
                 }
                 Some(why)
             }
@@ -318,15 +391,46 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             state.error = why;
         }
         inner.tuner_changed(&tuner);
-        match inner.next_feed(&tuner).await {
+        let mut moved = inner.next_feed(&tuner).await;
+        while moved.is_none() {
+            // Moved (`to_own_smaller`) as the next was looked for.
+            if tuner.state().feed != index {
+                continue 'pull;
+            }
+            let Some(wait) = missing.wait(timings.backoff) else { break };
+            // Only the feed it's on: it goes on from its place, as one that
+            // broke does.
+            let same = missing.feeds.keys().all(|feed| *feed == index);
+            if same {
+                tuner.state().failing_over = false;
+                inner.tuner_changed(&tuner);
+            }
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                _ = stop.changed() => break 'pull,
+            }
+            if same || tuner.state().feed != index {
+                continue 'pull;
+            }
+            tuner.state().tried.retain(|tried| !missing.feeds.contains_key(tried));
+            moved = inner.next_feed(&tuner).await;
+            if moved.is_none() {
+                missing.feeds.values_mut().for_each(|known| known.unknown = true);
+            }
+        }
+        match moved {
             // `next_feed` moved the tuner to it.
             Some(()) => {
                 tracing::info!(channel = %tuner.channel.id, "a live channel moves to another feed");
+                on = tuner.state().feed;
                 writer.new_stream();
                 progress = Progress::default();
             }
             None => {
                 tracing::info!(channel = %tuner.channel.id, "every feed of a live channel failed");
+                for (feed, _) in missing.feeds.iter().filter(|(_, known)| !known.played && !known.unknown) {
+                    inner.unplayable(&tuner.feeds[*feed]).await;
+                }
                 tuner.state().offline = true;
                 break;
             }
@@ -369,6 +473,7 @@ async fn attempt(
     let tuned = match tuned {
         Err(_) => return Outcome::Broke("the provider didn't answer".into()),
         Ok(Err(LiveError::NotFound)) => return Outcome::NotFound,
+        Ok(Err(LiveError::NotYet)) => return Outcome::NotYet,
         Ok(Err(err @ (LiveError::Limited | LiveError::Refused))) => return Outcome::Refused(err),
         Ok(Err(err)) => return Outcome::Broke(err.to_string()),
         Ok(Ok(tuned)) => tuned,
@@ -418,6 +523,8 @@ async fn attempt(
                     inner.tuner_changed(tuner);
                 }
             }
+            // The playlist its own names.
+            Some(Err(LiveError::NotYet)) => return Outcome::NotYet,
             Some(Err(err)) => return Outcome::Broke(err.to_string()),
             None => return Outcome::Broke("the provider ended the stream".into()),
         }

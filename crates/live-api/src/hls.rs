@@ -108,7 +108,10 @@ fn body(answer: Answer) -> Result<Vec<u8>, String> {
     if answer.status.is_success() {
         Ok(answer.body)
     } else {
-        Err(format!("the provider answered {}", answer.status.as_u16()))
+        Err(match answer.status.as_u16() {
+            404 => NOT_THERE.to_owned(),
+            status => format!("the provider answered {status}"),
+        })
     }
 }
 
@@ -226,6 +229,9 @@ const SOON: u64 = 3;
 /// The reader went: the follower stops.
 const GONE: &str = "the reader went";
 
+/// An answer that says there's nothing there.
+const NOT_THERE: &str = "the provider answered 404";
+
 async fn send(tx: &Sender, item: Sent) -> Result<(), String> {
     tx.send(Ok(item)).await.map_err(|_| GONE.to_owned())
 }
@@ -246,7 +252,14 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
         }
         url = url.join(&variant.uri).map_err(|_| BAD_ADDRESS.to_owned())?;
         let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
-        text = got?;
+        text = match got {
+            // An encoder still starting has yet to write it.
+            Err(why) if why == NOT_THERE => {
+                let _ = tx.send(Err(LiveError::NotYet)).await;
+                return Ok(());
+            }
+            got => got?,
+        };
     }
     let mut numbering = Numbering::after(at.contents);
     let mut joined = false;

@@ -48,13 +48,19 @@ impl Drop for Held {
 /// it: the bytes go through the server's read proxy, since the address
 /// holds credentials. An answer that says the provider has no connection
 /// free (`403`, `429`, `458`, `503`, `509`, as IPTV panels and tuners
-/// say it) is [`LiveError::Limited`]. One served as HLS goes on from
-/// `place`.
+/// say it) is [`LiveError::Limited`]; one that says there's nothing there,
+/// [`LiveError::NotFound`], or [`LiveError::NotYet`] for a playlist. One
+/// served as HLS goes on from `place`.
 pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse, place: &Place) -> Result<Tuned> {
     let held = in_use.hold();
     let streamed = http.stream(call.interactive().timeout(TUNE_WAIT)).await.map_err(unavailable)?;
     match streamed.status.as_u16() {
         200..=299 => {}
+        _ if tuner_has_none(streamed.headers.get(TUNER_ERROR).and_then(|v| v.to_str().ok())) => {
+            return Err(LiveError::NotFound);
+        }
+        404 if crate::hls::is_playlist("", &streamed.url) => return Err(LiveError::NotYet),
+        404 | 410 => return Err(LiveError::NotFound),
         401 => return Err(LiveError::Refused),
         403 | 429 | 458 | 503 | 509 => return Err(LiveError::Limited),
         status => return Err(LiveError::Unavailable(format!("the feed answered {status}"))),
@@ -79,6 +85,16 @@ pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse, plac
     };
     let (stream, lease) = leased(body, held);
     Ok(Tuned { locator: Locator::Proxy, stream: Some(stream), lease, taken_back: None })
+}
+
+/// Why an HDHomeRun gives no stream: a number, then words.
+const TUNER_ERROR: &str = "x-hdhomerun-error";
+
+/// Whether an HDHomeRun's error says the channel isn't one it has (801) or
+/// sends no picture (807), whatever the answer's status: its others are
+/// about the tuner, as when each is in use.
+fn tuner_has_none(error: Option<&str>) -> bool {
+    error.and_then(|e| e.split_whitespace().next()).is_some_and(|code| matches!(code, "801" | "807"))
 }
 
 /// The most of a feed's playlist read.
@@ -138,6 +154,17 @@ pub fn unavailable(err: OutsideError) -> LiveError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tuners_error_says_the_channel_isnt_on_only_where_its_about_the_channel() {
+        for error in ["801 Unknown Channel", "807 No Video Data"] {
+            assert!(tuner_has_none(Some(error)), "{error}");
+        }
+        for error in ["803 System Busy", "804 Tuner In Use", "805 All Tuners In Use", "806 Tune Failed", ""] {
+            assert!(!tuner_has_none(Some(error)), "{error}");
+        }
+        assert!(!tuner_has_none(None));
+    }
 
     #[test]
     fn a_logo_that_may_come_later_is_unavailable() {

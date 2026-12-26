@@ -5968,6 +5968,16 @@
               }
             }
           },
+          "410": {
+            "description": "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "There's no transcoder to send the channel",
             "content": {
@@ -6072,6 +6082,16 @@
           },
           "409": {
             "description": "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14771,7 +14791,7 @@
             }
           },
           "410": {
-            "description": "A later change of channel on the device played first (`details.reason`: `replaced`)",
+            "description": "It didn't start: a later change of channel on the device played first, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16296,7 +16316,7 @@
             }
           },
           "422": {
-            "description": "It didn't open; `details.reason` says why",
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
             "content": {
               "application/json": {
                 "schema": {

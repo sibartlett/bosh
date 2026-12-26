@@ -171,6 +171,9 @@ export default function LivePlayer(props: {
         case "gone":
           setCard({ kind: "ended", ended: { reason: "not_allowed" } });
           return;
+        case "ended":
+          setCard({ kind: "ended", ended: asked.ended });
+          return;
         case "failed":
           setCard({ kind: "failed", message: asked.message });
           return;

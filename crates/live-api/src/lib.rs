@@ -78,9 +78,14 @@ pub enum LiveError {
     /// is in use.
     #[error("the provider has no connection free")]
     Limited,
-    /// The feed isn't in the provider's lineup (any more).
+    /// The feed isn't in the provider's lineup (any more), or isn't on:
+    /// nothing is at its address.
     #[error("there's no such feed")]
     NotFound,
+    /// The feed's playlist isn't there, and may be soon: an encoder started
+    /// as it's asked for has none until its first segments are made.
+    #[error("the feed's playlist isn't there yet")]
+    NotYet,
     /// What the provider sent can't be read.
     #[error("the provider's answer can't be read: {0}")]
     Malformed(String),
@@ -139,7 +144,8 @@ pub fn guide_error(err: LiveError) -> GuideError {
         LiveError::Unavailable(why) => GuideError::Unavailable(why),
         LiveError::Refused => GuideError::Refused(Reason::new("live.refused")),
         LiveError::Limited => GuideError::RateLimited,
-        LiveError::NotFound => GuideError::NotFound,
+        // Only a feed's playlist is said not to be there yet.
+        LiveError::NotFound | LiveError::NotYet => GuideError::NotFound,
         LiveError::Malformed(why) => GuideError::Malformed(why),
         LiveError::CutOff => GuideError::CutOff,
         LiveError::TooLarge => GuideError::TooLarge,

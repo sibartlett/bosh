@@ -17,7 +17,7 @@ use context::Context;
 use futures_util::StreamExt;
 use integrations::{Connections, Registry, Role, SecretKey};
 use live_api::conformance::{FakeChannel, FakeStreams, Fixture};
-use live_api::{Discover, GuideChannelId, GuideSource, LiveProvider, Place, guide_source_of, provider_of};
+use live_api::{Discover, GuideChannelId, GuideSource, LiveError, LiveProvider, Place, guide_source_of, provider_of};
 use live_hdhomerun::Hdhomerun;
 use live_hdhomerun::discovery::{self, Discovery};
 use serde_json::{Value, json};
@@ -36,6 +36,8 @@ struct Fake {
     asked_at: Arc<Mutex<Vec<String>>>,
     /// It answers what it is.
     says: Arc<AtomicBool>,
+    /// The channels it won't stream, and why.
+    refuses: Arc<Mutex<HashMap<String, &'static str>>>,
 }
 
 fn number(c: &FakeChannel) -> &'static str {
@@ -84,8 +86,11 @@ async fn status(State(fake): State<Fake>) -> axum::Json<Value> {
     axum::Json(Value::Array(tuners))
 }
 
-async fn stream(State(fake): State<Fake>, Path(_channel): Path<String>, headers: HeaderMap) -> Response {
+async fn stream(State(fake): State<Fake>, Path(channel): Path<String>, headers: HeaderMap) -> Response {
     fake.asked_at.lock().unwrap().push(headers["host"].to_str().unwrap().to_owned());
+    if let Some(why) = fake.refuses.lock().unwrap().get(&channel) {
+        return (StatusCode::SERVICE_UNAVAILABLE, [("X-HDHomeRun-Error", *why)]).into_response();
+    }
     match fake.streams.start() {
         Some(stream) => Body::from_stream(stream).into_response(),
         // As a tuner says every tuner is busy.
@@ -172,6 +177,7 @@ async fn setup_with(own: Option<&str>) -> Setup {
         base: own.unwrap_or(&base).to_owned(),
         asked_at: Arc::default(),
         says: Arc::new(AtomicBool::new(true)),
+        refuses: Arc::default(),
     };
     let app = Router::new()
         .route("/discover.json", get(discover))
@@ -234,6 +240,21 @@ async fn the_tuner_says_its_tuners_and_skips_what_it_cant_play() {
 
     let elsewhere = setup.connections.test("hdhomerun", None, json!({ "address": "file:///etc" })).await;
     assert!(elsewhere.is_err(), "a tuner is on the network");
+}
+
+#[tokio::test]
+async fn a_channel_that_isnt_on_is_told_from_a_tuner_thats_busy() {
+    let setup = setup().await;
+    let id = setup.open().await;
+    let provider = provider_of(setup.connections.get(id).unwrap().as_ref()).unwrap();
+    let feed = provider.lineup().await.unwrap().feeds[0].id.clone();
+    let refused = async |why: &'static str| {
+        setup.fake.refuses.lock().unwrap().insert("v101".to_owned(), why);
+        provider.tune(&feed, None, &Place::default()).await.map(|_| ()).unwrap_err()
+    };
+    assert_eq!(refused("807 No Video Data").await, LiveError::NotFound);
+    assert_eq!(refused("801 Unknown Channel").await, LiveError::NotFound);
+    assert_eq!(refused("805 All Tuners In Use").await, LiveError::Limited);
 }
 
 /// Typed by name, as `hdhomerun.local` is, a tuner still names itself and

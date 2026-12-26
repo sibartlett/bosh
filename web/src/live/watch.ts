@@ -18,7 +18,8 @@ export interface Busy {
   /** Null where the person can't see the channel. */
   channel: { id: string; name: string; number?: string | null } | null;
   recording: boolean;
-  viewers: { name: string | null; device: string | null; small: boolean }[];
+  /** `starting`: their channel is still starting, so there's no picture yet. */
+  viewers: { name: string | null; device: string | null; small: boolean; starting: boolean }[];
   people: number;
   yours: boolean;
   can_take_over: boolean;
@@ -42,6 +43,8 @@ export type Asked =
   | { kind: "busy"; connections: Busy[] }
   | { kind: "offline" }
   | { kind: "gone" }
+  /** Its connection went to another channel as it started. */
+  | { kind: "ended"; ended: Ended }
   | { kind: "failed"; message: string; status: number };
 
 /** The window event the player hears a session's end by, sent as the event stream says one. */
@@ -100,6 +103,7 @@ async function asked(channel: string, options: { small?: boolean; takeOver?: str
     // Off air, as the server marks it: another 503 (no Live TV, the server stopping) is a failure, its message said.
     if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
     if (response.status === 404) return { kind: "gone" };
+    if (response.status === 410) return { kind: "ended", ended: endedOf(error) };
     return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
   } catch (failed) {
     return { kind: "failed", message: failed instanceof Error ? failed.message : String(failed), status: 0 };
@@ -130,8 +134,7 @@ export async function report(
       },
     });
     if (data) return { kind: "state", state: data };
-    if (response.status === 410 || response.status === 404)
-      return { kind: "ended", ended: endedOf(error, response.status) };
+    if (response.status === 410 || response.status === 404) return { kind: "ended", ended: endedOf(error) };
   } catch {
     // Unheard: the next report tries again.
   }
@@ -154,8 +157,7 @@ export async function askSmaller(session: string): Promise<Smaller> {
         params: { path: { id: session } },
       });
       if (data) return { kind: "smaller", smaller: data.smaller };
-      if (response.status === 410 || response.status === 404)
-        return { kind: "ended", ended: endedOf(error, response.status) };
+      if (response.status === 410 || response.status === 404) return { kind: "ended", ended: endedOf(error) };
       break;
     } catch {
       // Unheard: once more.
@@ -164,10 +166,10 @@ export async function askSmaller(session: string): Promise<Smaller> {
   return { kind: "smaller", smaller: false };
 }
 
-function endedOf(error: unknown, status: number): Ended {
+function endedOf(error: unknown): Ended {
   const details = (error as { details?: Ended | null } | undefined)?.details;
   if (details && typeof details.reason === "string") return details;
-  return { reason: status === 404 ? "gone" : "gone" };
+  return { reason: "gone" };
 }
 
 /**

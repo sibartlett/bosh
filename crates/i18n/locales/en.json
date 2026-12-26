@@ -553,12 +553,6 @@
     "liveTv": "Live TV",
     "liveNoConnectionFree": "Every connection is in use, so this channel can't play now. To take one over, use the server's web client.",
     "liveNotOpened": "This channel can't play now: it's offline, every connection is in use, or this device can't play it.",
-    "liveTakenOver": "{{by}} took over this connection to watch {{channel}}.",
-    "liveTakenOverUnnamed": "{{by}} took over this connection.",
-    "liveRecording": "A recording of {{channel}} needed this connection.",
-    "liveRecordingUnnamed": "A recording needed this connection.",
-    "liveOffline": "This channel went offline: none of its feeds play now.",
-    "liveNotAllowed": "This profile can no longer watch this channel.",
     "liveTooMany": "This channel stopped: too many channels are playing in apps on this server.",
     "noProgram": "Say which program to record, with ProgramId.",
     "noRecordingLibrary": "This profile has no library to record into: a shows library for episodes, a movies library for movies.",
@@ -938,6 +932,14 @@
     "noTranscoderSound": "This device can't play the channel's {{codec}} sound, and there's no transcoder to convert it.",
     "noTranscoderPicture": "This device can't play the channel's {{codec}} picture, and there's no transcoder to convert it.",
     "sessionEnded": "This session ended.",
+    "ended": {
+      "takenOver": "{{by}} took over this connection to watch {{channel}}.",
+      "takenOverUnnamed": "{{by}} took over this connection.",
+      "recording": "A recording of {{channel}} needed this connection.",
+      "recordingUnnamed": "A recording needed this connection.",
+      "offline": "This channel went offline: none of its feeds play now.",
+      "notAllowed": "This profile can no longer watch this channel."
+    },
     "invalid": {
       "daysAhead": "Days of guide kept ahead are 1 to 14.",
       "bufferMinutes": "The pause buffer holds 1 to 60 minutes.",

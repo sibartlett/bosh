@@ -19,24 +19,67 @@ use super::limits::{Holding, holding, uses};
 use super::tuner::{self, Tuner, TunerState};
 use super::{Busy, BusyViewer, ChannelRow, EndReason, Inner, State, TuneError, Viewer, Watch};
 
+/// Someone joining a tuner, whose session or claim doesn't hold it yet.
+pub(super) struct Joiner {
+    pub(super) tuner: Uuid,
+    /// Who, and on what; none for a recording.
+    pub(super) viewer: Option<Starting>,
+    /// Why their connection went to another channel meanwhile: they get no
+    /// session.
+    pub(super) taken: Option<EndReason>,
+}
+
+/// A viewer whose channel is still starting.
+pub(super) struct Starting {
+    pub(super) viewer: Viewer,
+    pub(super) device: Uuid,
+    client: playback::Client,
+    small: bool,
+}
+
+impl State {
+    /// Who's joining `tuner`.
+    pub(super) fn joiners(&self, tuner: Uuid) -> impl Iterator<Item = &Joiner> {
+        self.joining.values().filter(move |j| j.tuner == tuner)
+    }
+
+    /// The viewers whose channel is still starting on `tuner`.
+    pub(super) fn starting(&self, tuner: Uuid) -> impl Iterator<Item = &Starting> {
+        self.joiners(tuner).filter_map(|j| j.viewer.as_ref())
+    }
+
+    /// Who watches `tuner`, or has a channel still starting on it.
+    pub(super) fn viewers_on(&self, tuner: Uuid) -> impl Iterator<Item = &Viewer> {
+        let sessions = self.sessions.values().filter(move |s| s.tuner.id == tuner).map(|s| &s.viewer);
+        sessions.chain(self.starting(tuner).map(|j| &j.viewer))
+    }
+
+    /// Whether a recording holds `tuner`, or is joining it.
+    pub(super) fn records(&self, tuner: Uuid) -> bool {
+        self.recordings.contains_key(&tuner) || self.joiners(tuner).any(|j| j.viewer.is_none())
+    }
+}
+
 /// A viewer or recording joining a tuner: until dropped, the tuner isn't
 /// idle.
 pub(super) struct Joining {
     inner: Arc<Inner>,
-    tuner: Uuid,
+    id: Uuid,
+}
+
+impl Joining {
+    /// Why the connection went to another channel, where it did.
+    pub(super) fn taken_in(&self, state: &State) -> Option<EndReason> {
+        state.joining.get(&self.id).and_then(|j| j.taken.clone())
+    }
 }
 
 impl Drop for Joining {
     fn drop(&mut self) {
         let now = self.inner.now();
         let mut state = self.inner.state();
-        if let Some(count) = state.joining.get_mut(&self.tuner) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                state.joining.remove(&self.tuner);
-            }
-        }
-        if let Some(tuner) = state.tuners.get(&self.tuner) {
+        let joined = state.joining.remove(&self.id).map(|j| j.tuner);
+        if let Some(tuner) = joined.and_then(|tuner| state.tuners.get(&tuner)) {
             tuner.state().last_activity = now;
         }
     }
@@ -76,22 +119,32 @@ fn quality_fit(quality: Option<Quality>, max_height: Option<u32>) -> u32 {
 }
 
 impl Inner {
-    /// The connection taking it over would free, and who watches it.
+    /// The connection taking it over would free, and who watches it: those
+    /// whose channel is still starting on it too, as they hold it as well.
     fn busy(&self, tuner: &Tuner, asking: &Viewer) -> Busy {
         let state = self.state();
-        let recording = state.recordings.contains_key(&tuner.id);
-        let viewers: Vec<BusyViewer> = state
-            .sessions
-            .values()
-            .filter(|s| s.tuner.id == tuner.id)
-            .map(|s| BusyViewer {
-                account: s.viewer.account,
-                profile: s.viewer.profile,
-                name: s.viewer.name.clone(),
-                admin: s.viewer.admin,
-                client: s.client.clone(),
-                small: s.small,
-            })
+        let recording = state.records(tuner.id);
+        let viewer = |viewer: &Viewer, client: &playback::Client, small, starting| BusyViewer {
+            account: viewer.account,
+            profile: viewer.profile,
+            name: viewer.name.clone(),
+            admin: viewer.admin,
+            client: client.clone(),
+            small,
+            starting,
+        };
+        let sessions = || state.sessions.values().filter(|s| s.tuner.id == tuner.id);
+        // A device asking again for what it watches, or starts, is there once.
+        let mut said: Vec<(Uuid, Uuid)> = sessions().map(|s| (s.viewer.profile, s.device)).collect();
+        let mut again = |j: &Starting| {
+            let who = (j.viewer.profile, j.device);
+            let known = said.contains(&who);
+            said.push(who);
+            known
+        };
+        let viewers: Vec<BusyViewer> = sessions()
+            .map(|s| viewer(&s.viewer, &s.client, s.small, false))
+            .chain(state.starting(tuner.id).filter(|j| !again(j)).map(|j| viewer(&j.viewer, &j.client, j.small, true)))
             .collect();
         let watchers: Vec<Watcher> = viewers.iter().map(|v| Watcher { account: v.account, admin: v.admin }).collect();
         let can_take_over = !viewers.is_empty() && may_take_over(asking.account, asking.admin, recording, &watchers);
@@ -127,8 +180,15 @@ impl Inner {
         let tuner = self.choose_tuner(channel, claimant, viewer, watch).await?;
         let now = self.now();
         tuner.state().last_activity = now;
-        *self.state().joining.entry(tuner.id).or_default() += 1;
-        let joining = Joining { inner: self.clone(), tuner: tuner.id };
+        let starting = watch.map(|w| Starting {
+            viewer: w.viewer.clone(),
+            device: w.device,
+            client: w.client.clone().bounded(),
+            small: w.small,
+        });
+        let id = self.context.new_id();
+        self.state().joining.insert(id, Joiner { tuner: tuner.id, viewer: starting, taken: None });
+        let joining = Joining { inner: self.clone(), id };
         Ok((tuner, joining))
     }
 
@@ -212,7 +272,7 @@ impl Inner {
         }
         let viewer = viewer.ok_or(TuneError::NoConnectionFree(Vec::new()))?;
         // Taking one over, where they may.
-        if let Some(connection) = watch.and_then(|w| w.take_over) {
+        if let Some((watch, connection)) = watch.and_then(|w| Some((w, w.take_over?))) {
             let target = order.iter().copied().find_map(|i| {
                 let (_, in_use) = decisions.get(&feeds[i].provider)?;
                 in_use.iter().find(|(t, _)| t.id == connection).map(|(t, _)| (i, t.clone()))
@@ -225,7 +285,7 @@ impl Inner {
             }
             // The viewer's own session this gives way to ends as replaced,
             // not taken over by themselves.
-            if let Some(old) = watch.and_then(|w| w.replaces) {
+            if let Some(old) = watch.replaces {
                 let theirs = self
                     .state()
                     .sessions
@@ -235,9 +295,11 @@ impl Inner {
                     self.end(old, EndReason::Replaced);
                 }
             }
-            let device = watch.map(|w| w.client.device.as_str()).unwrap_or_default();
+            // Nor is a start of its own device's, given up for this one.
+            let own = |j: &Starting| j.viewer.profile == viewer.profile && j.device == watch.device;
+            self.take_from_starting(&taken, own, &EndReason::Replaced);
             let limit = limits.get(&feeds[index].provider).copied().unwrap_or(1);
-            self.end_taken_over(&taken, channel, &sees, (viewer, device), limit);
+            self.end_taken_over(&taken, channel, &sees, (viewer, &watch.client.device), limit);
             self.halt(&taken).await;
             return self.start(channel, feeds, index).await;
         }
@@ -466,7 +528,7 @@ impl Inner {
     fn alone(&self, state: &State, tuner: &Tuner, id: Uuid) -> bool {
         state.sessions.values().all(|s| s.tuner.id != tuner.id || s.id == id)
             && !state.recordings.contains_key(&tuner.id)
-            && !state.joining.contains_key(&tuner.id)
+            && state.joiners(tuner.id).next().is_none()
     }
 
     /// The next feed a failing tuner moves to: one not tried yet, whose

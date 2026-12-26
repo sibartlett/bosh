@@ -12,6 +12,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use api::{Api, Auth, Viewer};
@@ -68,15 +69,28 @@ struct Server {
     base: String,
     tuning: live::tuning::Tuning,
     downloads: playback::Downloads,
+    provider: Uuid,
+    /// While set, a feed asked for doesn't answer: its channel is starting.
+    held: Arc<AtomicBool>,
 }
 
 async fn server() -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let playlist = PLAYLIST.replace("BASE", &base);
-    let app = Router::new()
-        .route("/list.m3u", get(move || std::future::ready(playlist.clone())))
-        .route("/live/secret-token/{feed}", get(feed));
+    let held = Arc::new(AtomicBool::new(false));
+    let app = Router::new().route("/list.m3u", get(move || std::future::ready(playlist.clone()))).route(
+        "/live/secret-token/{feed}",
+        get({
+            let held = held.clone();
+            async move || {
+                while held.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                feed().await
+            }
+        }),
+    );
     tokio::spawn(async move { axum::serve(listener, app).await });
 
     let dir = tempfile::tempdir().unwrap();
@@ -145,10 +159,18 @@ async fn server() -> Server {
     live.refresh(info.id).await.unwrap();
     let change = live::ProviderChange { connection_limit: Some(1), ..Default::default() };
     live.change_provider(info.id, change).await.unwrap();
-    Server { _dir: dir, api: api.into(), db, base, tuning, downloads }
+    Server { _dir: dir, api: api.into(), db, base, tuning, downloads, provider: info.id, held }
 }
 
 impl Server {
+    /// Waits until `channel` holds a connection, or (`holds` false) lets it
+    /// go.
+    async fn until_held(&self, channel: &str, holds: bool) {
+        while self.tuning.in_use(self.provider).iter().any(|c| c.channel.as_deref() == Some(channel)) != holds {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     async fn response(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> axum::response::Response {
         let request = Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-as", who);
         let (request, body) = match body {
@@ -438,6 +460,53 @@ async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_ove
     assert_eq!(held["can_take_over"], false);
     let (status, refused) = s.watch("sam", &news, 1, Some(&held["connection"])).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}
+
+/// Someone whose channel is still starting holds its connection too: said
+/// so, by name only to whoever may see it, and told why it didn't start.
+#[tokio::test]
+async fn a_channel_still_starting_is_said_so_and_taken_over_by_an_administrator() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    s.see_only("News", &[SAM.profile]).await;
+    s.held.store(true, Ordering::SeqCst);
+    let taking = async {
+        s.until_held("News 24", true).await;
+        let (status, full) = s.watch("owner", &cbeebies, 2, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{full}");
+        let held = &full["details"]["connections"][0];
+        assert_eq!((&held["viewers"][0]["name"], &held["viewers"][0]["starting"]), (&json!("Sam"), &json!(true)));
+        assert_eq!((&held["people"], &held["can_take_over"]), (&json!(1), &json!(true)));
+        let (taken, ()) = tokio::join!(s.watch("owner", &cbeebies, 2, Some(&held["connection"])), async {
+            s.until_held("News 24", false).await;
+            s.held.store(false, Ordering::SeqCst);
+        });
+        assert_eq!(taken.0, StatusCode::CREATED, "{}", taken.1);
+    };
+    let ((status, ended), ()) = tokio::join!(s.watch("sam", &news, 1, None), taking);
+    assert_eq!(status, StatusCode::GONE, "{ended}");
+    assert_eq!((&ended["details"]["reason"], &ended["details"]["by"]), (&json!("taken_over"), &json!("Owner")));
+    // Sam's profile doesn't see the channel it went to: it isn't named.
+    assert_eq!(ended["message"], "Owner took over this connection.");
+    assert_eq!(ended["details"]["channel"], Value::Null);
+}
+
+#[tokio::test]
+async fn an_administrators_channel_still_starting_names_nobody_to_a_member() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    s.held.store(true, Ordering::SeqCst);
+    let asking = async {
+        s.until_held("News 24", true).await;
+        let (status, full) = s.watch("kid", &cbeebies, 2, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{full}");
+        let held = &full["details"]["connections"][0];
+        assert_eq!(held["viewers"][0], json!({ "name": null, "device": null, "small": false, "starting": true }));
+        assert_eq!((&held["people"], &held["can_take_over"]), (&json!(1), &json!(false)));
+        s.held.store(false, Ordering::SeqCst);
+    };
+    let ((status, started), ()) = tokio::join!(s.watch("owner", &news, 1, None), asking);
+    assert_eq!(status, StatusCode::CREATED, "{started}");
 }
 
 /// A channel outside the caller's groups isn't named, nor told apart: the
