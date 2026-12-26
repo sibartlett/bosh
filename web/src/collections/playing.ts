@@ -12,7 +12,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
-import { wasUnsent, type WorkInfo } from "../api";
+import { noAnswer, type WorkInfo } from "../api";
 import { readPressed } from "../queries";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
@@ -72,8 +72,8 @@ export function usePlayList() {
       const { next } = await readPressed(client, showQuery(work.id));
       return next ? { id: next.id, title: work.title, ...(next.resume ? {} : { start_ms: 0 }) } : null;
     } catch (error) {
-      // One show that can't be read is passed over; with no connection, none can.
-      if (wasUnsent(error)) throw error;
+      // One show that can't be read is passed over; with no answer from the server, none can.
+      if (noAnswer(error)) throw error;
       return null;
     }
   };

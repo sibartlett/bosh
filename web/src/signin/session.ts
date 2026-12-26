@@ -2,7 +2,7 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { landing } from "../account/quickConnectLink";
-import { answerLost, api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
+import { answerLost, api, call, Failure, mayBeDone, type Me, noAnswer, wasUnsent } from "../api";
 import {
   goingHere,
   movedOnFrom,
@@ -167,7 +167,7 @@ export const picksQuery = {
  */
 export async function hasChoice(client: QueryClient): Promise<boolean> {
   const picks = await readPressed(client, { ...picksQuery, staleTime: 0 }).catch((error: unknown) => {
-    if (error instanceof Failure && error.status === 0) throw error;
+    if (noAnswer(error)) throw error;
     return [];
   });
   return picks.length > 1;

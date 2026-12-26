@@ -618,7 +618,10 @@ test("a show card's Play with no connection says so at once, though its page is 
   expect(sent.filter((s) => s.route === "GET /api/v1/shows/s1").length).toBeGreaterThan(0);
 });
 
-test("Play on a film's card that can't play says there's no connection, not that its folder is away", async () => {
+test.each([
+  ["with no connection", noConnection],
+  ["with the server stopped", () => vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")))],
+])("Play on a film's card that can't play says why %s, not that its folder is away", async (_, cut) => {
   signedIn({
     ...home([card("w1", "Tenet", { available: false })]),
     "GET /api/v1/works/w1": () => new Promise<never>(() => {}),
@@ -626,7 +629,7 @@ test("Play on a film's card that can't play says there's no connection, not that
   const { client } = start("/");
   fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
   const menu = await screen.findByRole("dialog", { name: "Tenet" });
-  noConnection(client);
+  cut(client);
   await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
   expect(await within(menu).findByText(UNREACHABLE)).toBeTruthy();
 });

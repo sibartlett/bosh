@@ -15,7 +15,7 @@ import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { type CopyInfo, isAdmin, type Me, wasUnsent, workQuery } from "./api";
+import { type CopyInfo, isAdmin, type Me, noAnswer, workQuery } from "./api";
 import { readPressed } from "./queries";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
@@ -213,7 +213,7 @@ export function usePlayWhere(props: {
           );
         void readPressed(client, { ...workQuery(props.work), staleTime: 30_000 }).then(
           (detail) => saidWhy(whyNot(detail.copies)),
-          (error: Error) => (wasUnsent(error) ? setSaid(asSaid(error.message)) : saidWhy("offline")),
+          (error: Error) => (noAnswer(error) ? setSaid(asSaid(error.message)) : saidWhy("offline")),
         );
       }
       return;
