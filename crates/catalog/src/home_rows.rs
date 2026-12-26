@@ -176,8 +176,7 @@ impl Catalog {
         // by its limits (a rule may hide a show's seasons and not the
         // show); by its limits alone, as an episode yet to come has no place
         // in a library.
-        let limits = Access::new(None, access.rules().to_vec());
-        let (here, seen) = tokio::try_join!(self.followed_here(access, &shows), self.sees_all(&limits, &episodes))?;
+        let (here, seen) = tokio::try_join!(self.followed_here(access, &shows), self.allowed(access, &episodes))?;
         let mut first = HashSet::new();
         let mut rows: Vec<_> = rows
             .into_iter()

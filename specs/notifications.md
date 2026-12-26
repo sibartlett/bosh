@@ -59,6 +59,10 @@ or declined, and titles from paired servers.
   found while its location is offline counts once the location is back. An
   episode less than a day old that joins another show when it's matched is
   news of that show, but not to anyone told of it already.
+- A request is told of when the last episode the profile sees of it
+  arrives, as the request's own state then says
+  ([automation.md](automation.md#as-built-requests)). One it doesn't see
+  tells it nothing, nor does a change of its limits alone.
 - A show in My List that becomes available is one notification. The
   episodes it came with, up to 10 minutes after the profile is told, aren't
   told apart from it, unless the profile has `list_available` off on every

@@ -83,9 +83,9 @@ test("a request's state reads in the design's words", () => {
   expect(stateWords({ ...base, state: "requested" }, { admin: false, now, date: "2027-03-01" }).sub).toBe(
     "Out March 1, 2027",
   );
-  // Coming episodes, and seasons asked for beside them or alone: until what's out of them is here.
-  for (const episodes of ["coming", "seasons"]) {
-    const asked = { ...base, episodes, state: "requested" };
+  // A whole show, its coming episodes, and seasons asked for beside them or alone: until what's out of them is here.
+  for (const episodes of ["all", "coming", "seasons"]) {
+    const asked = { ...base, kind: "show", episodes, state: "requested" };
     expect(stateWords({ ...asked, seasons_waiting: false }, { admin: false, now }).sub).toBe("As each one airs");
     expect(stateWords({ ...asked, seasons_waiting: true }, { admin: false, now }).sub).toBe("Waiting for a copy");
   }
@@ -344,6 +344,20 @@ test("All requests groups every request, Following too; a watched one leaves You
   expect(rows.getByText("Since 4 days ago · Watched")).toBeTruthy();
   expect(rows.getByText(/Alex,/)).toBeTruthy();
   expect(rows.getAllByRole("link", { name: "Play" }).length).toBe(2);
+});
+
+test.each([
+  ["sees everything", "on", 0],
+  ["sees everything, with no TMDB key", "no_tmdb", 0],
+  ["has limits", "off", 1],
+])("a ready request's row, for a profile that %s", async (_, notHere, removes) => {
+  signedIn({
+    "GET /api/v1/requests/options": () => ({ status: 200, body: { ...options, not_here: notHere } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("available")] } }),
+  });
+  start("/requests/all");
+  await screen.findByRole("link", { name: "Play" });
+  expect(screen.queryAllByRole("button", { name: "Remove the request for Heat" })).toHaveLength(removes);
 });
 
 test("Requests' rows hold titles to request, and one requested keeps its card", async () => {

@@ -544,8 +544,9 @@ function Row({
             label={t("row.again")}
           />
         )}
-        {/* A ready one too where no more can be made, so the page can be emptied, and one followed, which never ends. */}
-        {(r.state !== "available" || follows(r) || (options && !options.may)) && (
+        {/* A ready one too where the profile may make no more or its limits keep some titles from it, so the
+            page can be emptied, and one followed, which never ends. */}
+        {(r.state !== "available" || follows(r) || options?.not_here === "off") && (
           <RemoveRequest
             request={r}
             title={r.title}

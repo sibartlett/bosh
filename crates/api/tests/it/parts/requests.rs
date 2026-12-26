@@ -50,6 +50,19 @@ fn a_season_asked_for_beside_coming_episodes_waits_until_what_is_out_is_here() {
 }
 
 #[test]
+fn a_whole_show_waits_until_what_is_out_is_here_as_its_seasons_do() {
+    let to_air = WantListed { to_air: true, ..want("wanted", None) };
+    let special = WantListed { season: Some(0), ..want("wanted", None) };
+    let whole = Asked::all();
+    assert!(seasons_waiting(&whole, &[want("wanted", None), to_air.clone()]), "one out, one still to air");
+    assert!(!seasons_waiting(&whole, &[want("met", None), to_air.clone()]), "all that's out is here");
+    assert!(!seasons_waiting(&whole, &[to_air]), "none is out");
+    assert!(!seasons_waiting(&whole, &[]), "all of it is here");
+    assert!(!seasons_waiting(&whole, std::slice::from_ref(&special)), "no part of the whole show");
+    assert!(seasons_waiting(&Asked { seasons: [0].into(), ..Asked::all() }, &[special]), "asked for besides");
+}
+
+#[test]
 fn a_member_sees_only_itself_among_who_asked() {
     let (me, them) = (Uuid::from_u128(1), Uuid::from_u128(2));
     let member = Viewer { account: Uuid::nil(), profile: me, admin: false };

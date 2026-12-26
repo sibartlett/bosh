@@ -197,6 +197,15 @@ impl Catalog {
         Ok(seen.into_iter().collect())
     }
 
+    /// Those of `works` that `access`'s rules allow, whatever libraries
+    /// they're in: for what's still to come, which has no place in one.
+    pub async fn allowed(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        if access.rules().is_empty() {
+            return Ok(works.iter().copied().collect());
+        }
+        self.sees_all(&Access::new(None, access.rules().to_vec()), works).await
+    }
+
     /// [`Catalog::sees_all`], counting a work whose copies in the libraries
     /// `access` sees are hidden as gone (catalog.md#when-works-go): for the
     /// day their record is kept, a download made of one stays.

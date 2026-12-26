@@ -835,8 +835,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   its remotes' sockets ([remote.md](remote.md)) word what they send
   again.
 - When a want changes (made, joined, its state or progress read from
-  Radarr or Sonarr, or removed), the profiles that asked for it and
-  administrators get `want_changed`, with the `want`, its `work`,
+  Radarr or Sonarr, or removed), the profiles that asked for it and see
+  its work and library, and administrators, get `want_changed`, with the `want`, its `work`,
   `library` and `state` (`removed` once it's gone for that profile); a
   client reads its requests or the wanted list again
   ([automation.md](automation.md#the-api)).

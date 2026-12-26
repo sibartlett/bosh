@@ -2,9 +2,10 @@
 //! removing a request undoes there.
 
 use automation::{EpisodesAsked, RequestError};
-use catalog::ImportTarget;
+use catalog::{Access, ImportTarget, Rule};
+use uuid::Uuid;
 
-use crate::{ALEX, FILMS, HEAT, SAM, SHOW, TV, ask, asker, episode, movies, season_of, shows};
+use crate::{ALEX, DAY, FILMS, HEAT, SAM, SHOW, TV, ask, asker, episode, movies, season_of, shows};
 
 #[tokio::test]
 async fn a_request_prompts_a_read_of_its_connection() {
@@ -503,4 +504,118 @@ async fn a_request_released_waiting_to_be_tried_again_still_asks_of_its_title() 
 
     setup.automation.read(setup.connection, false).await.unwrap();
     assert_eq!(setup.fake.movies().len(), 1, "the one waiting still asks for it");
+}
+
+/// Labels `works`, and who asks as Sam without seeing that label.
+async fn hidden(setup: &crate::Setup, works: &[Uuid]) -> automation::Asker {
+    for work in works {
+        setup.catalog.set_work_labels(*work, &["Scary".into()]).await.unwrap();
+    }
+    let rule = Rule { hidden: vec!["Scary".into()], ..Rule::default() };
+    automation::Asker { profile: SAM, access: Access::new(None, vec![rule]) }
+}
+
+async fn set_wants(setup: &crate::Setup, works: &[Uuid], state: &str, ended: Option<i64>) {
+    let mut tx = setup.db.write().await.unwrap();
+    for work in works {
+        sqlx::query("UPDATE wants SET state = ?2, ended = ?3 WHERE work_id = ?1")
+            .bind(work)
+            .bind(state)
+            .bind(ended)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn what_a_request_can_ask_for_goes_by_the_episodes_its_profile_sees() {
+    let setup = shows().await;
+    let sam = hidden(&setup, &[episode(1, 2), episode(2, 1), episode(2, 2)]).await;
+    let seasons = |seasons: &[u32]| automation::Ask { seasons: Some(seasons.to_vec()), ..ask(SHOW) };
+    let asked = async |ask: &automation::Ask| setup.automation.request(&sam, ask).await;
+    assert!(matches!(asked(&seasons(&[2])).await, Err(RequestError::Invalid { field: "seasons", .. })));
+    assert!(matches!(asked(&seasons(&[1])).await, Err(RequestError::AlreadyHere)));
+    assert!(matches!(asked(&ask(SHOW)).await, Err(RequestError::AlreadyHere)));
+    assert!(setup.fake.series().is_empty(), "nothing was sent");
+
+    // What's still to come of a show that goes on can be asked for all the same.
+    let coming = automation::Ask { episodes: Some(EpisodesAsked::Coming), ..ask(SHOW) };
+    asked(&coming).await.unwrap();
+    // Someone who sees them all asks for them all.
+    setup.automation.request(&asker(ALEX), &seasons(&[1, 2])).await.unwrap();
+    assert_eq!(setup.wants().await.len(), 3);
+}
+
+#[tokio::test]
+async fn a_season_asked_for_is_wanted_whole_and_asked_again_for_what_its_profile_sees() {
+    let setup = shows().await;
+    let sam = hidden(&setup, &[episode(2, 2)]).await;
+    setup.automation.request(&sam, &ask(season_of(2))).await.unwrap();
+    let mut wanted: Vec<_> = setup.wants().await.into_iter().map(|w| w.work).collect();
+    wanted.sort();
+    assert_eq!(wanted, [episode(2, 1), episode(2, 2)], "as Sonarr gets it, and an administrator follows it");
+
+    set_wants(&setup, &[episode(2, 2)], "failed", Some(1)).await;
+    let again = setup.automation.request(&sam, &ask(season_of(2))).await;
+    assert!(matches!(again, Err(RequestError::AlreadyHere)));
+    set_wants(&setup, &[episode(2, 1)], "failed", Some(1)).await;
+    setup.automation.request(&sam, &ask(season_of(2))).await.unwrap();
+    assert!(setup.wants().await.iter().all(|w| w.state == "wanted"));
+}
+
+#[tokio::test]
+async fn a_request_widened_counts_an_episode_once_when_its_copy_has_gone() {
+    let setup = shows().await;
+    let sam = asker(SAM);
+    setup.automation.request(&sam, &ask(season_of(2))).await.unwrap();
+    set_wants(&setup, &[episode(2, 1)], "met", Some(1)).await;
+    let both = automation::Ask { seasons: Some(vec![1, 2]), ..ask(SHOW) };
+    let request = setup.automation.request(&sam, &both).await.unwrap().request;
+    let wants =
+        setup.catalog.requests_wants(&[request], &Access::everything()).await.unwrap().remove(&request).unwrap();
+    let mut works: Vec<_> = wants.iter().map(|w| (w.work, w.state.as_str())).collect();
+    works.sort();
+    assert_eq!(works, [episode(1, 2), episode(2, 1), episode(2, 2)].map(|e| (e, "wanted")));
+}
+
+#[tokio::test]
+async fn a_seasons_request_keeps_what_arrived_until_all_of_it_is_done() {
+    let setup = shows().await;
+    let sam = hidden(&setup, &[episode(2, 2)]).await;
+    let made = setup.automation.request(&sam, &ask(season_of(2))).await.unwrap();
+    let whole = setup.automation.request(&asker(ALEX), &ask(SHOW)).await.unwrap();
+    let states = async |request: Uuid, access: &Access| {
+        let mut wants = setup.catalog.requests_wants(&[request], access).await.unwrap();
+        wants.remove(&request).unwrap_or_default().into_iter().map(|w| w.state).collect::<Vec<_>>()
+    };
+    // A day after they were made.
+    let before = setup.now + DAY;
+    let forget = async || {
+        setup.catalog.forget_requests(before).await.unwrap();
+        setup.catalog.forget_wants(before).await.unwrap();
+    };
+    // Long ago, but for one still wanted.
+    set_wants(&setup, &[episode(1, 2), episode(2, 1)], "met", Some(1)).await;
+    forget().await;
+    assert_eq!(states(made.request, &sam.access).await, ["met"], "ready, and it stays so");
+    assert_eq!(states(made.request, &Access::everything()).await.len(), 2);
+    assert_eq!(states(whole.request, &Access::everything()).await.len(), 2, "the season's alone are kept");
+
+    // It fails: the request goes once that's as long ago.
+    set_wants(&setup, &[episode(2, 2)], "failed", Some(before)).await;
+    assert!(setup.catalog.requests_failed_before(before).await.unwrap().is_empty());
+    set_wants(&setup, &[episode(2, 2)], "failed", Some(1)).await;
+    assert_eq!(setup.catalog.requests_failed_before(before).await.unwrap(), [made.request]);
+
+    // It arrives: the request goes with its wants, once that's as long ago.
+    set_wants(&setup, &[episode(2, 2)], "met", Some(before)).await;
+    assert!(setup.catalog.requests_failed_before(before).await.unwrap().is_empty());
+    forget().await;
+    assert_eq!(states(made.request, &sam.access).await, ["met"], "ready until all of it has had its time");
+    set_wants(&setup, &[episode(2, 2)], "met", Some(1)).await;
+    forget().await;
+    let left: Vec<_> = setup.automation.requests(None).await.unwrap().into_iter().map(|r| r.id).collect();
+    assert_eq!(left, [whole.request], "a whole show's stays for what's to come");
 }

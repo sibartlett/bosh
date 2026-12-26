@@ -46,6 +46,7 @@ impl Api {
                         .is_ok_and(|ids| ids.iter().any(|&id| access.sees_library(id)));
                 if already_available
                     || !super::library_visible(&access, kind, &event.detail)
+                    || (kind == "requests" && !crate::requests::became_ready(state, &access, &event).await?)
                     || (kind == "new_episodes" && !episodes::prepare(state, &access, work, &mut event).await?)
                     || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {

@@ -1052,9 +1052,9 @@ impl Catalog {
     }
 
     /// Requests with nothing left to follow, made before `before`: a
-    /// movie's, or some seasons', whose wants have all gone (met, and kept
-    /// their 30 days). A whole show's, or its coming
-    /// episodes', stay for the episodes still to come.
+    /// movie's, or some seasons', whose wants were all met before then, or
+    /// have gone. A whole show's, or its coming episodes', stay for the
+    /// episodes still to come.
     pub async fn forget_requests(&self, before: i64) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -1062,7 +1062,9 @@ impl Catalog {
             r#"DELETE FROM requests WHERE made < ?1
                  AND (episodes = 'seasons' OR (episodes = 'all' AND
                       (SELECT kind FROM works WHERE id = requests.work_id) = 'movie'))
-                 AND NOT EXISTS (SELECT 1 FROM want_requests WHERE request_id = requests.id)
+                 AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+                                 WHERE wr.request_id = requests.id
+                                   AND (w.ended IS NULL OR w.ended >= ?1 OR w.state = 'failed'))
                RETURNING work_id AS "w!: Uuid""#,
             before
         )
@@ -1075,18 +1077,19 @@ impl Catalog {
         Ok(works.len() as u64)
     }
 
-    /// Requests every want of which failed before `before`, and wasn't
-    /// asked for again: to remove, as their wants have been kept 30 days.
+    /// Requests with a want that failed, and every one done, before
+    /// `before`: to remove, as their wants have been kept 30 days.
     /// A movie's, or some seasons'; a whole show's, or its coming
-    /// episodes', stay for the episodes still to come, and their failed
-    /// wants go alone.
+    /// episodes', stay for the episodes still to come, with their failed
+    /// wants.
     pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT r.id AS "id!: Uuid" FROM requests r
                WHERE (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie')
-                 AND EXISTS (SELECT 1 FROM want_requests WHERE request_id = r.id)
+                 AND EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
+                             WHERE wr.request_id = r.id AND w.state = 'failed')
                  AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
-                                 WHERE wr.request_id = r.id AND NOT (w.state = 'failed' AND w.ended < ?1))"#,
+                                 WHERE wr.request_id = r.id AND (w.ended IS NULL OR w.ended >= ?1))"#,
             before
         )
         .fetch_all(self.db.read())
@@ -1515,6 +1518,16 @@ async fn want_for(
         sqlx::query!("INSERT OR IGNORE INTO want_requests (want_id, request_id) VALUES (?1, ?2)", want, request)
             .execute(&mut **tx)
             .await?;
+        // One it met before of the work, whose copy has gone, no longer counts.
+        sqlx::query!(
+            "DELETE FROM want_requests WHERE request_id = ?2 AND want_id <> ?1
+               AND want_id IN (SELECT id FROM wants WHERE work_id = ?3 AND state = 'met')",
+            want,
+            request,
+            work
+        )
+        .execute(&mut **tx)
+        .await?;
         sqlx::query!("UPDATE wants SET seq = ?2 WHERE id = ?1", want, seq).execute(&mut **tx).await?;
         if !changed.contains(&want) {
             changed.push(want);
