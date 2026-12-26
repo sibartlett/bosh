@@ -3576,7 +3576,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   collections, box sets, playlists) are kept in the browser's local
   storage, so opening Bosh again, or reloading, shows them at once and
   asks for each afresh as it shows. A library's grid is kept to its first
-  page; 1.5 MB at most, the newest first.
+  page. Up to 1.5 million characters of answers are kept, newest first.
+  If one won't fit, a smaller, older one still can. Fetching a title
+  ahead doesn't trigger a save until the profile opens it.
 - Kept for one profile of one account at a time, and brought back only
   once the server has said who's signed in (`/me`): never before, never
   to another profile or account. Signing out, switching profile (here or

@@ -211,12 +211,57 @@ describe("the last screens", () => {
     const client = page();
     await signIn(client, me("a1", "p1"));
     await ask(client, ["home"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    const before = localStorage.getItem(KEY);
     await client.prefetchQuery({ queryKey: ["work", "w1"], queryFn: async () => ({ title: "Pointed at" }) });
     vi.advanceTimersByTime(KEEP_AFTER);
     expect(keys()).toEqual([["home"]]);
+    expect(localStorage.getItem(KEY)).toBe(before);
     shows(client, ["work", "w1"]);
     vi.advanceTimersByTime(KEEP_AFTER);
     expect(keys()).toEqual(expect.arrayContaining([["home"], ["work", "w1"]]));
+  });
+
+  it("serialize each answer once, including those too large for the space left", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    const older = vi.fn(() => "x".repeat(800_000));
+    const newer = vi.fn(() => "y".repeat(800_000));
+    await ask(client, ["libraries"], {});
+    vi.advanceTimersByTime(1);
+    await ask(client, ["home"], { toJSON: older });
+    vi.advanceTimersByTime(1);
+    await ask(client, ["works", "l1"], { toJSON: newer });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["works", "l1"], ["libraries"]]);
+
+    await ask(client, ["work", "w1"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"], ["works", "l1"], ["libraries"]]);
+    expect(older).toHaveBeenCalledTimes(1);
+    expect(newer).toHaveBeenCalledTimes(1);
+
+    // With room now, the older answer fits again.
+    client.removeQueries({ queryKey: ["works"] });
+    client.setQueryData(["work", "w1"], { title: "Updated" });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"], ["home"], ["libraries"]]);
+    expect(older).toHaveBeenCalledTimes(2);
+  });
+
+  it("replace changed answers even at the same timestamp and escape text in the whole snapshot", async () => {
+    const client = page();
+    const who = me('a"1', "p1");
+    await signIn(client, who);
+    await ask(client, ["home"], { rows: [] });
+    globalThis.dispatchEvent(new Event("pagehide"));
+    const changed = { rows: ['"quoted"\n', "line\nbreak"] };
+    client.setQueryData(["home"], changed);
+    globalThis.dispatchEvent(new Event("pagehide"));
+
+    const again = page();
+    await signIn(again, who);
+    expect(again.getQueryData(["home"])).toEqual(changed);
   });
 
   it("keep nothing while a password must change first", async () => {
