@@ -5,8 +5,8 @@
 // remote control menu says (specs/web.md#casting-and-remote-control): this
 // browser, or another player of the account, named on the button. A work
 // none of whose copies can be reached says so beneath, and that nothing has
-// been removed, with Try again (mockups/web/states.js, the unavailable
-// notice): trouble, not a problem, with the offline icon, and who can
+// been removed, with Try again, which says when it's the server that can't
+// be reached (mockups/web/states.js, the unavailable notice): trouble, not a problem, with the offline icon, and who can
 // bring it back. Where this device keeps a download of it, Play plays
 // that when Bosh can't be reached or away from home, and says so ("Play ·
 // downloaded"); the ▾ offers the other (downloads/playHere.ts).
@@ -633,8 +633,9 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   const offline = admin ? offlineFolders(copies, folders) : [];
   const missing = admin ? missingFolders(copies, folders) : [];
   const [trying, setTrying] = useState(false);
-  // Asked again and still unavailable (else this is gone): it's said.
+  // Asked again and still unavailable (else this is gone), or not answered: it's said.
   const [still, setStill] = useState(false);
+  const [unanswered, setUnanswered] = useState<Sentence | null>(null);
   const [forgetting, setForgetting] = useState(false);
   useFocusNearby(forgetting);
   const [forgot, setForgot] = useState("");
@@ -644,14 +645,26 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   const retry = async () => {
     setTrying(true);
     setStill(false);
-    await Promise.all([
-      client.refetchQueries({ queryKey: ["work", work] }),
-      client.refetchQueries({ queryKey: ["home"] }),
-      // Whether its folders are back.
-      ...(admin ? [client.refetchQueries({ queryKey: ["settings", "library"] })] : []),
-    ]);
-    setTrying(false);
-    setStill(true);
+    setUnanswered(null);
+    try {
+      const { queryKey } = workQuery(work);
+      await readPressed(client, { ...workQuery(work), staleTime: 0 }).catch((error: unknown) => {
+        // Refused or failing, it's as it was; with no answer, nothing is known of its folder.
+        if (noAnswer(error)) throw error;
+      });
+      await Promise.all([
+        // What else is read of it: how many of its files can't play.
+        client.refetchQueries({ queryKey, predicate: (query) => query.queryKey.length > queryKey.length }),
+        client.refetchQueries({ queryKey: ["home"] }),
+        // Whether its folders are back.
+        ...(admin ? [client.refetchQueries({ queryKey: ["settings", "library"] })] : []),
+      ]);
+      setStill(true);
+    } catch (error) {
+      setUnanswered(asSaid((error as Error).message));
+    } finally {
+      setTrying(false);
+    }
   };
   const folderWords =
     why === "missing" ? (
@@ -726,7 +739,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
         {nothingRemoved}
       </p>
       <p role="status" className="text-sm">
-        {forgot || (still && !trying ? stillWords : "")}
+        {forgot || (unanswered ? worded(unanswered) : still && !trying ? stillWords : "")}
       </p>
       {forgetting && (
         <ForgetFiles

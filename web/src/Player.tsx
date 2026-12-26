@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
+import { api, call, Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
@@ -79,6 +79,7 @@ import {
 import { QIcon } from "./queue/icons";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
+import { readPressed } from "./queries";
 import type { components } from "./schema";
 import { dialogUnsaved } from "./ui/backOut";
 import { keptBy, playEnded } from "./downloads/collector";
@@ -233,16 +234,37 @@ export function PlayerPage(props: {
   const lastSubtitles = useRef<number | null>(null);
 
   // Not told where to start: the place, if there is one, is asked about.
+  const finding = ask === null && !prompt && !error;
   useEffect(() => {
-    if (ask !== null || prompt || info.isFetching || !info.isFetchedAfterMount) return;
-    // Only as fetched now: a failed fetch plays from the server's place, unasked.
-    const resume = info.status === "success" ? info.data.resume : null;
-    // Left for the corner meanwhile: nobody to ask; it plays on from the place.
-    if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
-    else if (resume && resume.position_ms > 0)
-      setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
-    else setAsk(firstAsk(opened));
-  }, [ask, prompt, mini, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
+    if (!finding || info.isFetching) return;
+    let over = false;
+    const unanswered = async (failed: Error) => {
+      // Refused or failing, it plays from the server's place, unasked.
+      if (!noAnswer(failed)) return over || setAsk(firstAsk(opened));
+      // A download of it kept here plays while Bosh can't be reached (downloads/playHere.ts); not from the corner.
+      const kept = !mini && (await isKept(work));
+      if (over) return;
+      if (!kept) return setError(failed);
+      const at = info.data?.resume?.position_ms;
+      void navigate(downloadedPath(work), { replace: true, state: at ? { fromMs: at } : null });
+      closePlayer();
+    };
+    // Only as fetched now.
+    if (info.isFetchedAfterMount && info.status === "success") {
+      const { resume } = info.data;
+      // Left for the corner meanwhile: nobody to ask; it plays on from the place.
+      if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
+      else if (resume && resume.position_ms > 0)
+        setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data.duration_ms ?? null });
+      else setAsk(firstAsk(opened));
+    } else if (info.isPaused) {
+      // The page's own read waits for a connection: opened, the player says at once that there's none.
+      readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).catch(unanswered);
+    } else if (info.error) void unanswered(info.error);
+    return () => {
+      over = true;
+    };
+  }, [finding, mini, info.isFetching, info.isPaused, info.isFetchedAfterMount, info.status, info.data]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
@@ -739,7 +761,12 @@ export function PlayerPage(props: {
         onRetry={() => {
           failures.current = 0;
           if (error instanceof NotLoaded) again(error.at, undefined, error.copy);
-          else setAsk(ask ? { ...ask } : firstAsk(opened));
+          else if (ask) setAsk({ ...ask });
+          else {
+            // Not asked to play yet: its place is found out again first.
+            setError(null);
+            if (!info.isPaused) void info.refetch();
+          }
         }}
         onBack={props.onClose}
       />

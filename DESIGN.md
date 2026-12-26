@@ -2520,7 +2520,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
 - **Center**: the big play button, and the starting, buffering and error
   cards. The starting card covers the controls, so while a stream gets ready it
   has **Pause** (the card's main button, with the icon) before Cancel and go
-  back. Pause takes the focus from the card or a control it covers, not from a
+  back. With no connection, the error card says the server can't be reached, with
+  **Try again**, rather than the starting card waiting. Pause takes the focus from the card or a control it covers, not from a
   panel.
 - Controls hide after 3 s of playing with nothing touched, and come back
   on movement, a tap or a key.
@@ -4440,7 +4441,9 @@ signs in by itself whether two-step is on or not.
   any more (it took over five minutes to name, say), "Your passkey wasn't added", with how to remove it from the
   device. As two-step is set up at sign-in, one found that way leads to
   "Your passkey was added" and where to make new recovery codes; not found, and the next try canceled,
-  "No passkey was made" adds "Bosh may not have the one made before, so it may not sign you in." **Removing** asks first ("It
+  "No passkey was made" adds "Bosh may not have the one made before, so it may not sign you in." Recovery codes
+  due to an account whose passkeys met Require, made and not shown, lead to the same page as "You need new
+  recovery codes" (`#two-step/codes-lost/due`). **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
   passkey of an account whose only second step is passkeys can't be
   removed: "{name} is your only second step", with what to do first (add

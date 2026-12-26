@@ -200,3 +200,24 @@ export function returnPath(to: string | null | undefined): string | null {
   if (!to || to === "/" || !to.startsWith("/") || to.startsWith("//") || to.startsWith("/\\")) return null;
   return to;
 }
+
+/** Where this browser keeps when recovery codes that were due were last shown, for its other tabs. */
+const CODES_SHOWN = "bosh-codes-shown";
+
+/** Recovery codes that were due are shown in this tab. */
+export function noteCodesShown() {
+  try {
+    localStorage.setItem(CODES_SHOWN, String(Date.now()));
+  } catch {
+    // Not kept: another tab may take them for lost.
+  }
+}
+
+/** Whether a tab of this browser has shown recovery codes that were due since `since`. */
+export function codesShownSince(since: number): boolean {
+  try {
+    return Number(localStorage.getItem(CODES_SHOWN)) >= since;
+  } catch {
+    return false;
+  }
+}

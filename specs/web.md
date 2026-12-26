@@ -91,7 +91,7 @@ Play, Resume and From the start on a work go there, saying so (an AirPlay
 device that wants a PIN has it shown and typed beneath Play, then plays),
 while Play here (in Play's ▾) stays in this browser. A work that
 can't be reached says beneath Play that nothing has been removed, with Try
-again. Up Next at the credits, and next and previous, play from the
+again, which says when it's the server that can't be reached. Up Next at the credits, and next and previous, play from the
 [queue](#the-player); the seek bar's preview pictures show from the play
 answer's seek previews, or from `previews_ready` on the event stream once
 they're made while it plays (from the one stream the pages share); chapters, the intro and credits ranges on the seek
@@ -1676,6 +1676,11 @@ reports what it sees and does what the server answers.
 - **Read ahead**: a work's page has the start of what its Play plays read
   ahead as it opens, and again as Play or From the start is pointed at or
   focused ([playback.md](playback.md#reading-ahead)).
+- **Opened with no answer**: opened at its address, with nothing chosen, the
+  player first asks where the title got to. With no connection, or no answer,
+  a download of it kept here plays instead ([Offline downloads](#offline-downloads)).
+  With none, the failure card says the server can't be reached. Try again asks
+  again, and nothing plays by itself once there's a connection.
 - **Until the first picture**: a stream (converted or not) shows the
   Starting card until its first picture comes, saying the video is being
   converted, or got ready, for this browser. Only pausing does anything
@@ -2556,6 +2561,14 @@ kept, going in asks the server who's signed in and which profiles there are. If 
 can't be reached then, the page stays and says so: the codes are still shown, and
 the changed password isn't sent again. Pressed again, it goes in. After signing in,
 with no answer about the profiles, Bosh opens without asking who's watching.
+
+Recovery codes due to an account whose passkeys met Require
+([accounts.md](accounts.md#two-step-sign-in)) are made as their page opens, and only
+that answer has them. The page stays once they're asked for, though who's signed in,
+read again, says none are due. With no answer it says so, with Try again. If they were
+made then, it says they couldn't be shown and to make new ones in Account → Sign-in.
+Made before they were asked for here, or shown since in another tab of this browser,
+none were lost, so it goes in.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
@@ -3520,7 +3533,10 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   answered, Remove, Cancel, Clear and Undo there do nothing and say
   nothing; if the answer is lost, until the page knows who's signed in.
   Another switch made before then, and refused, doesn't change that: the
-  server is asked who's signed in again.
+  server is asked who's signed in again. So it is when the profile the page
+  has is chosen in "Who's watching?" before then: it goes in as it was,
+  switches back if the other switch was made, and with no answer stays and
+  says so.
   Switched in another tab, they aren't removed, and that's said.
 - **Played offline** stays with the profile that watched it: refused, it's
   kept here and sent at that profile's next check-in

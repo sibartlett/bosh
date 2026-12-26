@@ -6,12 +6,12 @@
 // offered to an administrator once Bosh is on the internet, it's Not now.
 // Required, where passkeys work, Use a passkey instead names one and adds
 // it. An account whose passkeys met Require is shown its recovery codes
-// once, at its next sign-in.
+// once, at its next sign-in; made and not shown, it's told to make new ones.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { goIn } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
@@ -36,9 +36,11 @@ import {
   aboutProof,
   CHANGING,
   codeProblem,
+  codesShownSince,
   lockedFor,
   useLockedFor,
   lockedWords,
+  noteCodesShown,
   sixDigits,
   sendable,
   wrongPassword,
@@ -100,6 +102,30 @@ function KeepCodes({ codes, onKept, going }: { codes: string[]; onKept: () => vo
   );
 }
 
+/** Recovery codes were made, and the answer with them lost: where to make new ones, and Continue, which goes in. */
+function CodesLost(props: { title: string; onKept: () => void; going?: Going; children?: ReactNode }) {
+  const { t } = useTranslation("signin");
+  return (
+    <>
+      <Title>{props.title}</Title>
+      <Lede>{t("twoStep.codesLostLede")}</Lede>
+      <div className="mt-8">
+        <Button
+          kind="primary"
+          autoFocus
+          busy={props.going?.isPending && t("twoStep.continue")}
+          onClick={props.onKept}
+          className="min-h-12 px-6 text-base max-wide:w-full"
+        >
+          {t("twoStep.continue")}
+        </Button>
+      </div>
+      {props.going?.error && <Problem className="mt-6" error={props.going.error} />}
+      {props.children}
+    </>
+  );
+}
+
 /**
  * The app's QR code, key and first code, then the codes: `kept` once
  * they're kept. `aside` is what's under it (Sign out, or Not now). It and
@@ -130,23 +156,9 @@ export function SetUpApp(props: {
   // A passkey added, though the answer with its codes was lost.
   if (codes === "lost")
     return (
-      <>
-        <Title>{t("twoStep.codesLostTitle")}</Title>
-        <Lede>{t("twoStep.codesLostLede")}</Lede>
-        <div className="mt-8">
-          <Button
-            kind="primary"
-            autoFocus
-            busy={props.going?.isPending && t("twoStep.continue")}
-            onClick={props.onKept}
-            className="min-h-12 px-6 text-base max-wide:w-full"
-          >
-            {t("twoStep.continue")}
-          </Button>
-        </div>
-        {props.going?.error && <Problem className="mt-6" error={props.going.error} />}
+      <CodesLost title={t("twoStep.codesLostTitle")} onKept={props.onKept} going={props.going}>
         <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
-      </>
+      </CodesLost>
     );
   if (codes)
     return (
@@ -368,9 +380,9 @@ export function AppForm(props: {
  */
 export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
   // Two-step is on already, with passkeys Require met: only the codes, once.
-  // Its codes shown, it stays so until they're in, though `me`, read again, says they're not due.
-  const [codesShown, setCodesShown] = useState(false);
-  const due = codesShown || (me.account.recovery_codes_due && !me.account.two_step_setup_needed);
+  // Its codes asked for, it stays so until they're in, though `me`, read again, says they're not due.
+  const [stays, setStays] = useState(false);
+  const due = stays || (me.account.recovery_codes_due && !me.account.two_step_setup_needed);
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -381,7 +393,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
       // Together, or the page they were going to first shows for a moment.
       startTransition(() => {
         void navigate(to, { replace: true });
-        setCodesShown(false);
+        setStays(false);
         onCodes(false);
       });
     },
@@ -395,9 +407,9 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         {due ? (
           <DueCodes
-            onCodes={() => {
-              setCodesShown(true);
-              onCodes(true);
+            onStay={(stays) => {
+              setStays(stays);
+              onCodes(stays);
             }}
             onKept={onKept}
             going={going}
@@ -457,12 +469,32 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
   );
 }
 
-/** Recovery codes waiting since passkeys met Require: made now, shown once. */
-function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going }) {
+/**
+ * Recovery codes waiting since passkeys met Require: made now, shown once.
+ * `onStay`: whether the page stays though they're not due any more, as once
+ * they're asked for they may have been made, and are shown nowhere else.
+ */
+function DueCodes(props: { onStay: (stays: boolean) => void; onKept: () => void; going: Going }) {
   const { t } = useTranslation("signin");
+  // When they were first asked for with no answer: made then, as far as is known.
+  const unanswered = useRef<number | null>(null);
+  const [lost, setLost] = useState(false);
   const make = useMutation({
+    onMutate: () => {
+      props.onStay(true);
+      return Date.now();
+    },
     mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
-    onSuccess: props.onCodes,
+    onSuccess: noteCodesShown,
+    onError: (error, _, asked) => {
+      if (mayBeDone(error)) unanswered.current ??= asked ?? Date.now();
+      else if (notDue(error)) {
+        const since = unanswered.current;
+        // Shown meanwhile in another tab, or before they were asked for here: nothing to show, so on in.
+        if (since === null || codesShownSince(since)) props.onKept();
+        else setLost(true);
+      } else if (!wasUnsent(error) || unanswered.current === null) props.onStay(false);
+    },
   });
   const asked = useRef(false);
   const { mutate } = make;
@@ -471,19 +503,12 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going
     asked.current = true;
     mutate();
   }, [mutate]);
-  // Made meanwhile elsewhere (another tab): nothing to show here, so on in.
-  const notDue = make.error instanceof Failure && make.error.reason === "recovery_codes_not_due";
-  useEffect(() => {
-    if (!notDue) return;
-    // The page stays until they're in, as with codes shown.
-    props.onCodes();
-    props.onKept();
-  }, [notDue]);
+  if (lost) return <CodesLost title={t("twoStep.codesLostDueTitle")} onKept={props.onKept} going={props.going} />;
   return (
     <>
       <Title>{t("twoStep.dueTitle")}</Title>
       <Lede>{t("twoStep.dueLede")}</Lede>
-      {make.error && !notDue ? (
+      {make.error && !notDue(make.error) ? (
         <Problem className="mt-8" error={asError(make.error)} retry={() => mutate()} />
       ) : make.data ? (
         <KeepCodes codes={make.data.recovery_codes} onKept={props.onKept} going={props.going} />
@@ -495,3 +520,6 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going
     </>
   );
 }
+
+/** Whether recovery codes asked for aren't due: they've been made. */
+const notDue = (error: unknown) => error instanceof Failure && error.reason === "recovery_codes_not_due";

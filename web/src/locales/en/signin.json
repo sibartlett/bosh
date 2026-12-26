@@ -184,6 +184,7 @@
       "copied_other": "Copied the {{count}} codes."
     },
     "codesLostTitle": "Your passkey was added",
+    "codesLostDueTitle": "You need new recovery codes",
     "codesLostLede": "Bosh couldn't show your recovery codes, so make new ones in Account → Sign-in.",
     "jellyfinSignedOut": "Your Jellyfin apps were signed out too. Sign them in again with Quick Connect, in Account.",
     "setUpTitle": "Set up two-step sign-in",

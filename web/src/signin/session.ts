@@ -44,6 +44,9 @@ export const meQuery = {
 /** The switches made here whose answers were lost, each by what's called once it's known whether it was made. */
 const unanswered = new Set<() => void>();
 
+/** Whether a switch made here may have been made though its answer was lost: who's watching isn't known until the server says. */
+export const isUnanswered = () => unanswered.size > 0;
+
 /** What became of `switches` is known: a profile of theirs found later is another tab's switch. */
 function known(switches: Iterable<() => void>) {
   for (const gone of [...switches]) {
@@ -225,12 +228,20 @@ export function usedHere(profile: string) {
  * new one. What the page is saving is saved first; the switch isn't made
  * if that fails, and says why. A change of several requests that takes too
  * long is left behind, and that's said.
+ *
+ * To the profile the page has already, after one whose answer was lost, the
+ * server is asked who's signed in first: that one goes on as it was, and is
+ * switched back to only if the other was made.
  */
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
     onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
+      if (isUnanswered() && profile === profileTakenUp()) {
+        const me = await readPressed(client, { ...meQuery, staleTime: 0 });
+        if (me.profile.id === profile) return { me, dropped: false, gone: () => undefined, stayed: true };
+      }
       const [by, heard] = [profileTakenUp(), takenUpElsewhere()];
       await Promise.all([settleWatching(), saved()]);
       // Another tab switched to someone else as it waited: whoever asked for this one has left the page.
@@ -238,7 +249,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
         throw new Error(t("server.switched"));
       const gone = goingHere(profile);
       try {
-        return { ...(await switchTo(profile, pin)), gone };
+        return { ...(await switchTo(profile, pin)), gone, stayed: false };
       } catch (error) {
         if (answerLost(error)) unanswered.add(gone);
         else gone();
@@ -248,8 +259,9 @@ export function useSwitchProfile(done?: (me: Me) => void) {
         throw error;
       }
     },
-    onSuccess: ({ me, dropped, gone }, _, round) => {
+    onSuccess: ({ me, dropped, gone, stayed }, _, round) => {
       usedHere(me.profile.id);
+      if (stayed) return done?.(me);
       // Taken up already where another request was refused before this was answered.
       if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
       // Made after any before it.
