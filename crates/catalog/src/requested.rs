@@ -82,8 +82,8 @@ pub struct EpisodeOf {
     pub date: Option<String>,
     /// It has a copy, in any library.
     pub here: bool,
-    /// It isn't here as its file is missing, which its record is still kept
-    /// for.
+    /// It isn't `here`, but a copy of it is still on record: its file is
+    /// missing, for now at least.
     pub held: bool,
 }
 
@@ -470,12 +470,12 @@ impl Catalog {
         .await?)
     }
 
-    /// Whether `work` has a copy, in any library: not one hidden as its
-    /// file is missing (scanning.md#finding-changes).
+    /// Whether `work`, or an episode of it, has a copy, in any library: not
+    /// one hidden as its file is missing (scanning.md#finding-changes).
     pub async fn has_copy(&self, work: Uuid) -> Result<bool, CatalogError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT 1 AS "one!: i64" FROM visible_copies c WHERE c.work_id = ?1
-               LIMIT 1"#,
+            r#"SELECT 1 AS "one!: i64" FROM works w CROSS JOIN visible_copies c ON c.work_id = w.id
+               WHERE w.id = ?1 OR w.root_id = ?1 LIMIT 1"#,
             work
         )
         .fetch_optional(self.db.read())

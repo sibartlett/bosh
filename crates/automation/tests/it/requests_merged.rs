@@ -100,11 +100,11 @@ async fn merge_shows(setup: &Setup) {
     merge(setup, TOO, ("tvdb", "81189"), SHOW).await;
 }
 
-fn coming(work: Uuid) -> Ask {
+pub(crate) fn coming(work: Uuid) -> Ask {
     Ask { episodes: Some(EpisodesAsked::Coming), ..ask(work) }
 }
 
-fn seasons(work: Uuid, seasons: &[u32]) -> Ask {
+pub(crate) fn seasons(work: Uuid, seasons: &[u32]) -> Ask {
     Ask { seasons: Some(seasons.to_vec()), ..ask(work) }
 }
 

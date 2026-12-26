@@ -436,8 +436,10 @@ What building phase 7's requests settled, beyond the above:
   - **Only gone for now**: a copy in a folder that can't be reached, or
     whose missing file is still kept on record
     ([scanning.md](scanning.md#finding-changes), a day), isn't asked for
-    again on a request that covers it. The rest of its season is then asked
-    for by number, as Sonarr would look for it too.
+    again on a request that covers it. The rest of what's asked is then
+    looked for by number, as a season's search would look for it too.
+  - An episode asked for again is monitored by number, as Sonarr can be set
+    to stop monitoring one whose file is deleted.
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is

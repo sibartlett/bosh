@@ -586,7 +586,6 @@
             },
           ],
   };
-  // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
   if (rqMode === "gone")
     R.list.unshift({
       id: "r21",
@@ -600,6 +599,7 @@
       when: "yesterday",
       gone: true,
     });
+  // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
   if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8"].includes(r.id));
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");

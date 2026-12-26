@@ -203,8 +203,8 @@ test("what's asked for is offered again by what has gone of it", () => {
   const gone = (waiting: boolean) => ({ gone: [{ season: 2, waiting }] });
   const who = me as unknown as Me;
   const told = (requests: RequestView[], season: number | null = 2) => {
-    const { asked, ask } = askedFor(requests, season, who);
-    return [asked?.id, ask];
+    const { asked, offered } = askedFor(requests, season, who);
+    return [asked?.id, offered];
   };
   expect(told([])).toEqual([undefined, true]);
   expect(told([own("requested", { seasons: [1] })])).toEqual([undefined, true]);

@@ -920,7 +920,6 @@ impl Server {
     }
 }
 
-/// Two share a request and see different episodes of it.
 #[tokio::test]
 async fn a_film_that_has_gone_is_asked_for_again_on_the_request_there_is() {
     let s = server().await;
@@ -937,6 +936,7 @@ async fn a_film_that_has_gone_is_asked_for_again_on_the_request_there_is() {
     assert_eq!(s.listed("").await.len(), 1);
 }
 
+/// Two share a request and see different episodes of it.
 #[tokio::test]
 async fn a_shared_request_is_ready_and_told_of_for_each_by_the_episodes_it_sees() {
     let s = server().await;

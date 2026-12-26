@@ -18,7 +18,7 @@ import {
   whoAsked,
   useMe,
   useRequestOptions,
-  useShownRequests,
+  useRequestsOf,
   wantedQuery,
   whatAsked,
   type RequestView,
@@ -47,14 +47,9 @@ export interface WorkRequestParts {
  */
 export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkRequestParts {
   const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: work.library?.id };
-  const requests = useShownRequests(me);
   const film = work.kind === "movie";
   const options = useRequestOptions();
-  const { asked: own, ask } = askedFor(
-    requests.filter((r) => r.work === work.id),
-    null,
-    me,
-  );
+  const { asked: own, offered } = askedFor(useRequestsOf(work.id, me), null, me);
   const absent = film && work.copies.length === 0;
   const wants = useQuery({ ...wantedQuery(work.id), enabled: absent && !own && options !== undefined });
   const going = own ? null : goingOfWants(wants.data?.wants ?? []);
@@ -82,7 +77,7 @@ export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkReques
       ),
       remove: null,
     };
-  return { lead: can && ask ? <RequestButton subject={subject} size="page" pageStart /> : null, remove: null };
+  return { lead: can && offered ? <RequestButton subject={subject} size="page" pageStart /> : null, remove: null };
 }
 
 /** A show's seasons with episodes missing, its own (specials apart). */
@@ -104,8 +99,8 @@ function whatElseAsked(asked: RequestView): string | null {
 /** The quiet Request in a show's hero: its choice lists the seasons with episodes missing, not yet asked for or gone since. */
 export function ShowRequest({ show }: { show: ShowDetail }) {
   const me = useMe();
-  const requests = useShownRequests(me).filter((r) => r.work === show.id);
-  const missing = missingSeasons(show).filter((s) => askedFor(requests, s.number, me).ask);
+  const requests = useRequestsOf(show.id, me);
+  const missing = missingSeasons(show).filter((s) => askedFor(requests, s.number, me).offered);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   if (missing.length === 0) return null;
   // Its coming episodes are on their way with a request that follows it.
@@ -120,16 +115,16 @@ export function ShowRequest({ show }: { show: ShowDetail }) {
 export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; asked: boolean; absent: boolean }> {
   const me = useMe();
   const { t } = useTranslation("requests");
-  const requests = useShownRequests(me).filter((r) => r.work === show.id);
+  const requests = useRequestsOf(show.id, me);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   const can = useCanRequest(subject);
   const marks = new Map<number, { text: string; asked: boolean; absent: boolean }>();
   for (const s of show.seasons) {
     if (s.missing === 0) continue;
     const absent = s.copied === 0;
-    const { asked, ask } = askedFor(requests, s.number, me);
+    const { asked, offered } = askedFor(requests, s.number, me);
     // Marked where it can be requested, or once it is.
-    if (!asked && (!can || !ask || s.number === SPECIALS)) continue;
+    if (!asked && (!can || !offered || s.number === SPECIALS)) continue;
     const text = asked ? stateWords(asked, { admin: isAdmin(me) }).short : absent ? t("notHere") : t("partlyHere");
     marks.set(s.number, { text, asked: !!asked, absent });
   }
@@ -144,12 +139,13 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
 export function useSeasonBox(show: ShowDetail, number: number) {
   const me = useMe();
   const season = show.seasons.find((s) => s.number === number);
-  const requests = useShownRequests(me).filter((r) => r.work === show.id);
+  const requests = useRequestsOf(show.id, me);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   const can = useCanRequest(subject);
   const missing = !!season && season.missing > 0;
-  const { asked, ask } = askedFor(requests, number, me);
-  return { number, season, asked, ask: ask && can, subject, shown: missing && (!!asked || (ask && can)) };
+  const { asked, offered: again } = askedFor(requests, number, me);
+  const offered = again && can;
+  return { number, season, asked, offered, subject, shown: missing && (!!asked || offered) };
 }
 
 export type SeasonBox = ReturnType<typeof useSeasonBox>;
@@ -163,7 +159,7 @@ export type SeasonBox = ReturnType<typeof useSeasonBox>;
 export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox }) {
   const me = useMe();
   const { t } = useTranslation("requests");
-  const { number, season, asked, ask, shown, subject } = box;
+  const { number, season, asked, offered, shown, subject } = box;
   const mayAgain = useMayAskAgain();
   if (!season || !shown) return null;
   const words = asked ? stateWords(asked, { admin: isAdmin(me) }) : null;
@@ -188,7 +184,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
             <span>{[words?.sub, whatElseAsked(asked), who].filter(Boolean).join(" · ")}</span>
           </p>
           {asked.state === "failed" && mayAgain && <AgainButton request={asked} title={show.title} />}
-          {ask && request}
+          {offered && request}
           <RemoveRequest request={asked} title={show.title} me={me} />
         </>
       ) : (

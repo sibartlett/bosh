@@ -47,11 +47,12 @@ impl Catalog {
                    WHERE q.id IN (SELECT unhex(value) FROM json_each(?1))
                      AND ((q.episodes = 'all' AND COALESCE(n.season, s."index") > 0)
                           OR COALESCE(n.season, s."index") IN (SELECT value FROM json_each(q.seasons)))),
-               absent AS (
+               -- Kept apart, so what has a copy goes before its season is looked up.
+               absent AS MATERIALIZED (
                    SELECT a.request, a.season, a.due,
-                          EXISTS (SELECT 1 FROM want_requests wr JOIN wants d ON d.id = wr.want_id
-                                  WHERE wr.request_id = a.request AND d.work_id = a.work
-                                    AND d.state NOT IN ('met', 'missed')) AS open
+                          EXISTS (SELECT 1 FROM wants d
+                                  CROSS JOIN want_requests wr ON wr.want_id = d.id AND wr.request_id = a.request
+                                  WHERE d.work_id = a.work AND d.state NOT IN ('met', 'missed')) AS open
                    FROM asked a CROSS JOIN works w ON w.id = a.work
                    WHERE NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = a.work)
                      AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
@@ -74,18 +75,5 @@ impl Catalog {
             out.entry(row.request).or_default().push(RequestGone { season: row.season, waiting: row.waiting });
         }
         Ok(out)
-    }
-
-    /// Whether anything of `work`, a movie or a show, has a copy, in any
-    /// library.
-    pub async fn any_copy(&self, work: Uuid) -> Result<bool, CatalogError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT 1 AS "one!: i64" FROM works w CROSS JOIN visible_copies c ON c.work_id = w.id
-               WHERE w.root_id = ?1 LIMIT 1"#,
-            work
-        )
-        .fetch_optional(self.db.read())
-        .await?
-        .is_some())
     }
 }

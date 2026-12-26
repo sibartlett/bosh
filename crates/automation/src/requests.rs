@@ -102,6 +102,24 @@ struct Target {
     asked: Asked,
 }
 
+/// What a service is asked to do for a request.
+struct Sending {
+    /// What it monitors, and looks for.
+    parts: Vec<Part>,
+    /// Episodes that came for the request and have gone: monitored by
+    /// number, as Sonarr can stop monitoring one whose file is deleted.
+    again: Vec<(u32, u32)>,
+    /// The only episodes it looks for, where others `parts` has are only
+    /// gone for now.
+    only: Option<Vec<(u32, u32)>>,
+}
+
+impl From<Vec<Part>> for Sending {
+    fn from(parts: Vec<Part>) -> Self {
+        Self { parts, again: Vec::new(), only: None }
+    }
+}
+
 impl Automation {
     /// Makes a request (or widens the profile's own for the work into the
     /// library), sends it to Radarr or Sonarr, and wants what it asks for
@@ -115,9 +133,9 @@ impl Automation {
         // Of all it asks for, whoever sees it: a request is sent and wanted
         // whole.
         let (mut failed, mut going) = (HashSet::new(), HashSet::new());
-        // What its profile sees of it that came and has gone, or was never
-        // got: asked for on purpose, it's wanted anew.
-        let mut gone = Vec::new();
+        // Whether its profile sees some of it that came and has gone: asked
+        // for on purpose, it's wanted anew.
+        let mut gone_seen = false;
         if let Some(own) = &own {
             let theirs = self.inner.catalog.requests_wants(&[own.id], &catalog::Access::everything()).await?;
             for want in theirs.into_values().flatten() {
@@ -127,28 +145,23 @@ impl Automation {
                     going.insert(want.work);
                 }
             }
-            gone =
-                self.inner.catalog.requests_gone(&[own.id], &asker.access).await?.remove(&own.id).unwrap_or_default();
+            let gone = self.inner.catalog.requests_gone(&[own.id], &asker.access).await?;
+            gone_seen = gone.into_values().flatten().any(|g| match g.season {
+                Some(season) => u32::try_from(season).is_ok_and(|s| target.asked.asks_season(s)),
+                None => true,
+            });
         }
-        let gone_seen = gone.iter().any(|g| match g.season {
-            Some(season) => u32::try_from(season).is_ok_and(|s| target.asked.asks_season(s)),
-            None => true,
-        });
-        let again = own.as_ref().is_some_and(|own| own.asked.covers(&target.asked));
         // The whole show, or what's to come of it, asked for again asks for
         // all of the request that failed: what neither brings now (seasons
         // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
-        // Asked again, what's only gone for now isn't looked for: the rest is
-        // asked for by number, as a season's search would look for it too.
-        let mut around = None;
         // And whether one its profile sees failed: only then is it asked again.
-        let (wants, failed_seen) = match target.kind {
+        let (wants, failed_seen, sending) = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
                     return Err(RequestError::AlreadyHere);
                 }
-                (vec![target.work.id], !failed.is_empty())
+                (vec![target.work.id], !failed.is_empty(), parts_of(&target.asked).into())
             }
             Kind::Shows => {
                 let episodes = self.inner.catalog.episodes_to_request(target.work.id).await?;
@@ -159,9 +172,16 @@ impl Automation {
                 {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
                 }
-                let mut missing = Vec::new();
-                let held = |e: &EpisodeOf| again && e.held && !failed.contains(&e.id);
+                // Asked for before, and what's only gone for now of that.
+                let before = |e: &EpisodeOf| {
+                    !failed.contains(&e.id) && own.as_ref().is_some_and(|own| own.asked.asks_season(e.season))
+                };
+                let held = |e: &EpisodeOf| e.held && before(e);
+                let (mut missing, mut again) = (Vec::new(), Vec::new());
                 for e in episodes.iter().filter(|e| !e.here && !held(e)) {
+                    if before(e) && !going.contains(&e.id) && target.asked.asks_season(e.season) {
+                        again.push((e.season, e.number));
+                    }
                     if target.asked.asks_for(e.season, e.date.as_deref(), &today) {
                         missing.push(e.id);
                     } else if failed.contains(&e.id) && (target.asked.all || target.asked.coming) {
@@ -174,14 +194,19 @@ impl Automation {
                 if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && target.work.running()) {
                     return Err(RequestError::AlreadyHere);
                 }
-                if episodes.iter().any(|e| held(e) && target.asked.asks_season(e.season)) {
+                // A season's search would look for those gone for now too.
+                let only = episodes.iter().any(|e| held(e) && target.asked.asks_season(e.season)).then(|| {
                     let unsent = episodes.iter().filter(|e| missing.contains(&e.id) && !going.contains(&e.id));
-                    around = Some(unsent.map(|e| (e.season, e.number)).collect());
+                    unsent.map(|e| (e.season, e.number)).collect()
+                });
+                let mut parts = parts_of(&target.asked);
+                if !named.is_empty() {
+                    parts.push(Part::Episodes(named));
                 }
-                (missing, failed.iter().any(|id| seen.contains(id)))
+                (missing, failed.iter().any(|id| seen.contains(id)), Sending { parts, again, only })
             }
         };
-        if again && !failed_seen && !gone_seen {
+        if !failed_seen && !gone_seen && own.as_ref().is_some_and(|own| own.asked.covers(&target.asked)) {
             return Err(RequestError::AlreadyHere);
         }
         // Asked again, it goes where it went, while that connection is
@@ -199,17 +224,7 @@ impl Automation {
         if ids.tmdb.is_none() && (target.kind == Kind::Movies || ids.tvdb.is_none()) {
             return Err(RequestError::Invalid { field: "work", why: "requests.invalid.unidentified" });
         }
-        let parts = match around {
-            Some(unsent) => vec![Part::Episodes(unsent)],
-            None => {
-                let mut parts = parts_of(&target.asked);
-                if !named.is_empty() {
-                    parts.push(Part::Episodes(named));
-                }
-                parts
-            }
-        };
-        let sent = self.send(connection, fulfiller.as_ref(), &ids, &parts, root_folder).await;
+        let sent = self.send(connection, fulfiller.as_ref(), &ids, &sending, root_folder).await;
         let saved = match sent {
             Ok(title) => {
                 let saved = self
@@ -443,23 +458,23 @@ impl Automation {
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         ids: &TitleIds,
-        parts: &[Part],
+        sending: &Sending,
         root_folder: Option<String>,
     ) -> Result<(TitleId, bool), (RequestError, Option<(TitleId, bool)>)> {
+        let Sending { parts, again, only } = sending;
         let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
         let title = match found {
             Some(title) => title,
             None => {
                 let first = parts.first().cloned().unwrap_or(Part::Whole);
-                let add = Add { ids: ids.clone(), part: first, search: true, root_folder };
+                let add = Add { ids: ids.clone(), part: first, search: only.is_none(), root_folder };
                 match fulfiller.add(&add).await {
                     Ok(added) => {
                         crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default())
                             .await
                             .map_err(|e| (e.into(), Some((added.id, true))))?;
-                        // Added without its episodes, if those are all it's for.
-                        let sent = usize::from(!matches!(add.part, Part::Episodes(_)));
-                        for part in parts.iter().skip(sent) {
+                        let only = only.clone().map(Part::Episodes);
+                        for part in parts.iter().skip(1).chain(&only) {
                             // Its episodes aren't listed yet: monitored and
                             // looked for once they are.
                             let asked = match part {
@@ -487,7 +502,15 @@ impl Automation {
         crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
             .await
             .map_err(|e| touched(e.into()))?;
-        self.monitor_and_search(connection, fulfiller, title.id, parts).await.map_err(touched)?;
+        if !again.is_empty() {
+            // Those it lists: one it doesn't is monitored with its season once it does.
+            let listed = self.there(connection, fulfiller.episodes(title.id).await).await.map_err(touched)?;
+            let again = again.iter().filter(|n| listed.iter().any(|e| (e.season, e.number) == **n)).copied().collect();
+            self.monitor(connection, fulfiller, title.id, &Part::Episodes(again)).await.map_err(touched)?;
+        }
+        let only = only.clone().map(Part::Episodes);
+        let search = only.as_ref().map_or(parts.as_slice(), std::slice::from_ref);
+        self.monitor_and_search(connection, fulfiller, title.id, parts, search).await.map_err(touched)?;
         Ok((title.id, false))
     }
 
@@ -496,12 +519,13 @@ impl Automation {
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         title: TitleId,
-        parts: &[Part],
+        monitor: &[Part],
+        search: &[Part],
     ) -> Result<(), RequestError> {
-        for part in parts {
+        for part in monitor {
             self.monitor(connection, fulfiller, title, part).await?;
         }
-        for part in parts {
+        for part in search {
             self.there(connection, fulfiller.search(title, part).await).await?;
         }
         Ok(())
@@ -586,7 +610,7 @@ impl Automation {
         if !named.is_empty() {
             parts.push(Part::Episodes(named));
         }
-        self.monitor_and_search(connection, fulfiller, title.id, &parts).await
+        self.monitor_and_search(connection, fulfiller, title.id, &parts, &parts).await
     }
 
     /// The wants `merged` brought that `connection` is to get and hasn't

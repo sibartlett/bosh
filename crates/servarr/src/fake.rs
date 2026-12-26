@@ -245,6 +245,27 @@ impl FakeServarr {
         }
     }
 
+    /// An episode is monitored no more, as when its file is deleted and it's
+    /// set to stop then.
+    pub fn stop_monitoring(&self, series: i64, season: u32, number: u32) {
+        for episode in &mut self.state.lock().unwrap().episodes {
+            if episode["seriesId"] == series && episode["seasonNumber"] == season && episode["episodeNumber"] == number
+            {
+                episode["monitored"] = json!(false);
+            }
+        }
+    }
+
+    /// Whether an episode is monitored.
+    pub fn is_monitored(&self, series: i64, season: u32, number: u32) -> bool {
+        self.state.lock().unwrap().episodes.iter().any(|e| {
+            e["seriesId"] == series
+                && e["seasonNumber"] == season
+                && e["episodeNumber"] == number
+                && e["monitored"] == true
+        })
+    }
+
     /// An episode's file arrives.
     pub fn give_episode_file(&self, series: i64, season: u32, number: u32) {
         let mut state = self.state.lock().unwrap();

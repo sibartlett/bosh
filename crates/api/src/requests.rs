@@ -399,9 +399,9 @@ async fn request_title(
     }
     let failed = |err: &catalog::CatalogError| Box::new(crate::works::internal(err));
     if let Some(work) = state.catalog.work_by_tmdb(kind, &title.tmdb).await.map_err(|err| failed(&err))? {
-        // Its last file may have gone since, and its card, or its place in a
-        // box set, still asks for it so.
-        if !state.catalog.any_copy(work).await.map_err(|err| failed(&err))? {
+        // A card or a box set can still ask by TMDB's id for a work whose
+        // last file has gone.
+        if !state.catalog.has_copy(work).await.map_err(|err| failed(&err))? {
             let Title { seasons, episodes, library, .. } = title;
             let ask = ::automation::Ask { work, seasons, episodes, library };
             let requested = automation.request(asker, &ask).await;

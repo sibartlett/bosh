@@ -264,10 +264,8 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   const me = useMe();
   const [made, setMade] = useState<RequestView | null>(null);
   const now = useRequestNow(made, me);
-  // A show's, whatever it asks for; a film's, till it has come, and gone.
   const requests = useShownRequests(me).filter((r) => r.kind === kind && r.tmdb === tmdb);
-  const film = askedFor(requests, null, me);
-  const before = kind === "movie" ? film.asked : requests.find((r) => r.state !== "available");
+  const { asked: before, offered } = askedFor(requests, null, me);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useLayoutEffect(() => {
@@ -278,7 +276,7 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   return {
     asked: now ?? before ?? null,
     made,
-    offered: kind !== "movie" || film.ask,
+    offered,
     box,
     onClickCapture: (e: MouseEvent) => {
       if ((e.target as Element).closest(".rq-control")) pressed.current = true;

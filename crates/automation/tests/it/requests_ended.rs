@@ -17,14 +17,14 @@ use crate::{
 /// The rest of [`shows`]'s episodes: the first is here already.
 const MISSING: [(u32, u32); 3] = [(1, 2), (2, 1), (2, 2)];
 
-async fn status(setup: &Setup, status: &str) {
+pub(crate) async fn status(setup: &Setup, status: &str) {
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query("UPDATE works SET status = ?2 WHERE id = ?1").bind(SHOW).bind(status).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 }
 
 /// The hourly upkeep, once automation's clock is `days` from the start.
-async fn upkeep_on(setup: &Setup, days: i64) {
+pub(crate) async fn upkeep_on(setup: &Setup, days: i64) {
     let at = u64::try_from(setup.now + days * DAY).unwrap();
     setup.clock.set(std::time::UNIX_EPOCH + Duration::from_millis(at));
     setup.automation.forget().await;
