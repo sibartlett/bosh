@@ -186,6 +186,7 @@ export function AppForm(props: {
   const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
   const finish = useMutation({
     mutationKey: CHANGING,
+    networkMode: "always",
     mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
     onSuccess: props.onSet,
     onError: (error) => {

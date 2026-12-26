@@ -214,10 +214,16 @@ export function useHeadingFocus() {
  */
 export function useArrived(arrived: boolean, show: () => void) {
   const { key } = useLocation();
+  // Known as the page is shown, though what's arrived at may be drawn once it's back there.
+  const back = useRef(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => (back.current = isRestoring()));
+    return () => cancelAnimationFrame(frame);
+  }, [key]);
   useEffect(() => {
     if (!arrived) return;
     const frame = requestAnimationFrame(() => {
-      if (!isDropped() && !isRestoring()) show();
+      if (!isDropped() && !back.current) show();
     });
     return () => cancelAnimationFrame(frame);
   }, [arrived, key]);

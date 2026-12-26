@@ -98,6 +98,11 @@ export function Dialog(props: {
   headingRef?: Ref<HTMLHeadingElement>;
   /** It edits: backing out with changes asks "Discard changes?" first. */
   editor?: Editor;
+  /**
+   * What it sent isn't answered yet: Escape waits, and shut by the browser all
+   * the same (a second one), it's shown again as it was, for the answer.
+   */
+  held?: boolean;
   /** A close button at its top right. */
   closeButton?: boolean;
   /** The page's address opens it, so the browser's Back leaves it as it does any page. */
@@ -136,7 +141,7 @@ export function Dialog(props: {
     was.current = saving;
     if (refused && stayed()) toError();
   }, [saving, props.open]);
-  const backOut = editing ? out.backOut : props.onClose;
+  const backOut = editing ? out.backOut : () => !props.held && props.onClose();
   return (
     <dialog
       ref={dialog}
@@ -156,6 +161,7 @@ export function Dialog(props: {
           out.backOut();
           return;
         }
+        if (props.held) return showModal(event.currentTarget);
         props.onClose();
       }}
       onCancel={(event) => {

@@ -6,7 +6,7 @@
 // the button; the list stays, as removing works anywhere. One made at a
 // name passkeys no longer belong to says so, with Remove only.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf } from "../account/data";
@@ -44,7 +44,6 @@ import {
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { forgetPasskey, makePasskey } from "./webauthn";
-import { useHeldOpen } from "../account/parts";
 import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
 
@@ -198,14 +197,11 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
   const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
   // The options stay good for a while, so Try again needn't ask for the password again.
   const [options, setOptions] = useState<unknown>(null);
-  /** Whether the passkey being named is only in the browser: once sent, the server may have it. */
-  const unsent = useRef(false);
+  /** The passkey being named, while it's known to be only in the browser: gone unsaved, it's forgotten there. */
+  const unkept = useRef<(() => void) | null>(null);
+  useEffect(() => () => unkept.current?.(), []);
   // Naming the first may turn two-step on, with recovery codes shown only then: the dialog waits for them.
   const sending = useIsMutating({ mutationKey: ADDING }) > 0;
-  const held = useHeldOpen(sending, () => {
-    if (stage.kind === "name" && unsent.current) forgetPasskey(options, stage.credential);
-    props.onClose();
-  });
   // Closed with the dialog: a passkey made all the same is never added.
   const browser = usePasskeyWindow();
   const make = async (options: unknown) => {
@@ -214,7 +210,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
     const signal = browser.open();
     try {
       const credential = await makePasskey(options, signal);
-      unsent.current = true;
+      unkept.current = () => forgetPasskey(options, credential);
       setStage({ kind: "name", credential });
     } catch {
       if (signal.aborted) return;
@@ -233,7 +229,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             ? t("passkeys.noneTitle")
             : t("passkeys.addingTitle");
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+    <Dialog open held={sending} onClose={props.onClose} title={title}>
       {codes ? (
         <>
           <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
@@ -273,11 +269,12 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
         <NameForm
           credential={stage.credential}
           twoStepOn={props.me.account.two_step}
-          onSent={() => (unsent.current = false)}
+          unkept={unkept}
           onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
           onGone={() => {
-            // The server forgot the options, and so never kept it: Try again starts over.
-            forgetPasskey(options, stage.credential);
+            // The server forgot the options: Try again starts over.
+            unkept.current?.();
+            unkept.current = null;
             setOptions(null);
             setStage({ kind: "none" });
           }}
@@ -399,7 +396,8 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
 function NameForm(props: {
   credential: PasskeyAnswer;
   twoStepOn: boolean;
-  onSent: () => void;
+  /** Forgets it in the browser; none once the server may have it. */
+  unkept: RefObject<(() => void) | null>;
   onAdded: (said: string, recoveryCodes: string[] | null) => void;
   onGone: () => void;
 }) {
@@ -410,8 +408,20 @@ function NameForm(props: {
   const sent = useSent({ name });
   const add = useMutation({
     mutationKey: ADDING,
-    mutationFn: (named: string) =>
-      call(api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } })),
+    networkMode: "always",
+    mutationFn: async (named: string) => {
+      const forget = props.unkept.current;
+      props.unkept.current = null;
+      try {
+        return await call(
+          api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } }),
+        );
+      } catch (error) {
+        // Turned down, it wasn't kept; without an answer, or with the server failing, it may have been.
+        if (error instanceof Failure && error.status >= 400 && error.status < 500) props.unkept.current = forget;
+        throw error;
+      }
+    },
     onSuccess: (answer) => {
       void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
       void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
@@ -423,7 +433,10 @@ function NameForm(props: {
       );
     },
     onError: (error) => {
-      if (error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone") props.onGone();
+      if (!(error instanceof Failure) || error.code !== "passkey_refused" || error.reason !== "gone") return;
+      // Saved by a try whose answer was lost, it's in the list.
+      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
+      props.onGone();
     },
   });
   // Made in the browser, the server still to be told of it.
@@ -437,7 +450,6 @@ function NameForm(props: {
     }
     setProblem(undefined);
     sent.send();
-    props.onSent();
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);

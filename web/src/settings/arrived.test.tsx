@@ -6,8 +6,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetTakenUp, noteDropped } from "../askedAs";
-import { focused, ok, signedIn } from "../forms/testing";
+import { focused, held, ok, signedIn } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
+import { isRestoring } from "../shell/scrollPlace";
+import { backgroundQuery } from "../activity/background";
 import { nowWatching } from "../signin/session";
 import { alex, at, DROPPED, nextFrame, settled, start } from "../testing";
 
@@ -89,4 +91,30 @@ test("Back to Notifications opened at #email gives focus to what they left it by
   await waitFor(() => expect(focused()?.getAttribute("href")).toBe("/settings/connections/smtp"));
   await nextFrame();
   expect(focused()?.getAttribute("href")).toBe("/settings/connections/smtp");
+});
+
+test("Back to Server opened at #quiet-hours stays where they left it, though the section's read late", async () => {
+  const it = held();
+  let late = false;
+  signedIn({
+    ...routes,
+    "GET /api/v1/libraries/background": async (body, url) =>
+      late ? it.route(body, url) : { status: 200, body: { quiet_hours: hours, kinds: [] } },
+  });
+  const { client } = start("/settings/server#quiet-hours");
+  await waitFor(() => expect(shown).toHaveBeenCalledWith("quiet-hours"));
+  await userEvent.click(document.querySelector("a[href='/settings/users']")!);
+  await waitFor(() => expect(at.current).toBe("/settings/users"));
+  await settled(client);
+  client.removeQueries({ queryKey: backgroundQuery.queryKey });
+  late = true;
+  shown.mockClear();
+  act(() => at.go(-1));
+  await it.sent();
+  await waitFor(() => expect(isRestoring()).toBe(false));
+  await it.answer({ status: 200, body: { quiet_hours: hours, kinds: [] } });
+  await screen.findByRole("region", { name: "Quiet hours" });
+  await nextFrame();
+  await nextFrame();
+  expect(shown).not.toHaveBeenCalled();
 });

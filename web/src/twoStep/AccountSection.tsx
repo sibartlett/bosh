@@ -207,7 +207,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
   const fresh = useNewApp(doing === "on");
   // Sent, it happens: the dialog waits for the answer, which may be recovery codes shown only now.
   const sending = useIsMutating({ mutationKey: CHANGING }) > 0;
-  const held = useHeldOpen(sending, () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined));
+  const close = () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined);
   const title =
     doing === "on"
       ? codes
@@ -250,7 +250,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
     </>
   );
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+    <Dialog open held={sending} onClose={close} title={title}>
       {doing === "on" && <StepsLine at={codes ? 1 : 0} />}
       {codes ? (
         <>
@@ -260,7 +260,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           <RecoveryCodes
             codes={codes}
             done={
-              <Button kind="primary" onClick={held.onClose}>
+              <Button kind="primary" onClick={close}>
                 {t("signin:twoStep.codes.kept")}
               </Button>
             }
@@ -339,6 +339,7 @@ function Prove(props: {
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const prove = useMutation({
     mutationKey: CHANGING,
+    networkMode: "always",
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) => {
       switch (props.doing) {
         case "move":
@@ -522,6 +523,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
   const step = usePasskeyStep(true);
   const [codes, setCodes] = useState<string[] | null>(null);
   const turnOn = useMutation({
+    networkMode: "always",
     mutationFn: (body: { password: string; passkey: PasskeyAnswer }) =>
       call(api.POST("/api/v1/account/two-step/passkeys", { body })),
     onSuccess: (answer) => {

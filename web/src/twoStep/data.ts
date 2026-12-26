@@ -2,7 +2,7 @@
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -105,7 +105,12 @@ export function useCodeNowNeeded(
   isPending: boolean | string,
 ) {
   const client = useQueryClient();
-  const [waiting, setWaiting] = useState(false);
+  // What was asked is asked still, while the field is waited for: they were there as it was sent.
+  const asked = useRef<boolean | string>(true);
+  useEffect(() => {
+    if (isPending) asked.current = isPending;
+  }, [isPending]);
+  const [waiting, setWaiting] = useState<boolean | string>(false);
   const stayed = useStayed(isPending || waiting);
   useEffect(() => {
     if (!shown || !waiting) return;
@@ -114,7 +119,7 @@ export function useCodeNowNeeded(
   }, [shown, waiting, field]);
   return (error: unknown) => {
     if (!codeNeeded(error)) return;
-    if (!shown) setWaiting(true);
+    if (!shown) setWaiting(asked.current);
     // `me` back without a second step: no field comes, and one that shows later is another form's.
     void client.invalidateQueries({ queryKey: ["me"] }).finally(() => {
       if (!client.getQueryData<Me>(["me"])?.account.two_step) setWaiting(false);
@@ -132,7 +137,10 @@ export function aboutProof(error: unknown): boolean {
   return error instanceof Failure && ["wrong_password", "wrong_code", "passkey_refused"].includes(error.code ?? "");
 }
 
-/** The key of what changes two-step sign-in: once sent, the dialog it's in waits for the answer. */
+/**
+ * The key of what changes two-step sign-in: once sent, the dialog it's in waits for the answer.
+ * Offline it fails at once (`networkMode`), never held to be sent later.
+ */
 export const CHANGING = ["change two-step"];
 
 /** Too many wrong codes: how long to wait, in seconds, where the server said. */

@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   broken,
   describedAs,
@@ -15,7 +15,7 @@ import {
   wrongPassword,
 } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
+import { at, framesAtOnce, nextFrame, serve, settled, start, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -619,6 +619,36 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await it.answer({ status: 200, body: { recovery_codes: ["code-1"] } });
     await settled(client);
     expect(within(screen.getByRole("dialog", { name: "Two-step sign-in is on" })).getByText("code-1")).toBeTruthy();
+  });
+
+  test("new recovery codes, their dialog shut by the browser as they're made: shown again as it was, with why not", async () => {
+    const it = held();
+    accountServer(
+      { on: true },
+      { "POST /api/v1/account/two-step/recovery-codes": it.route },
+      meWith({ second_step: true }),
+    );
+    const { client } = start("/account/sign-in");
+    await press("New recovery codes…");
+    const dialog = await screen.findByRole("dialog");
+    // Offline, as far as the browser can tell, it's still asked at once, never kept to be sent later.
+    act(() => onlineManager.setOnline(false));
+    onTestFinished(() => onlineManager.setOnline(true));
+    const password = within(dialog).getByLabelText<HTMLInputElement>("Your password");
+    await paste(password, "a long password");
+    await paste(within(dialog).getByLabelText("Code from your app"), "111111");
+    await press("Make new codes", dialog);
+    await it.sent();
+    act(() => {
+      dialog.removeAttribute("open");
+      dialog.dispatchEvent(new Event("close"));
+    });
+    await nextFrame();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(password.value).toBe("a long password");
+    await it.answer(wrongPassword);
+    await settled(client);
+    expect(within(dialog).getByText("That isn't your password.")).toBeTruthy();
   });
 
   test("turning it on with an app whose setup has gone: Start again stays, whatever's typed", async () => {
