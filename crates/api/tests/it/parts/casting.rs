@@ -1,4 +1,4 @@
-use api::testing::casting::{cast_error, didnt_play, off_air};
+use api::testing::casting::{cast_error, didnt_play, not_made, off_air};
 use axum::http::StatusCode;
 use cast::{CastError, OnChannel};
 
@@ -27,6 +27,10 @@ async fn a_channel_off_air_or_refused_is_named_so_a_step_can_go_on_from_it() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = json(response).await;
     assert_eq!((&body["code"], &body["details"]["channel"]["name"]), (&"cast_failed".into(), &"Nine".into()));
+    let response = not_made(channel.clone());
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = json(response).await;
+    assert_eq!((&body["code"], &body["details"]["channel"]["name"]), (&"unavailable".into(), &"Nine".into()));
     let response = off_air(channel.clone(), true);
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = json(response).await;

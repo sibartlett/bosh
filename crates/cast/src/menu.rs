@@ -329,7 +329,9 @@ impl Casting {
                     |why| TargetError::Said(Refusal::Failed, why),
                 ))
             }
-            Err(crate::ChannelError::OffAir { .. }) => Err(didnt_play("casting.failed.didntPlay")),
+            Err(crate::ChannelError::OffAir { .. } | crate::ChannelError::NotMade { .. }) => {
+                Err(didnt_play("casting.failed.didntPlay"))
+            }
         }
     }
 

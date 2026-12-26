@@ -5999,7 +5999,7 @@
             }
           },
           "503": {
-            "description": "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS",
+            "description": "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS (`details.channel`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6101,7 +6101,7 @@
             }
           },
           "503": {
-            "description": "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), or the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it)",
+            "description": "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS (`details.channel`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34753,7 +34753,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The channel to count from, in place of the one playing there: one that\nwas off air, so that the next is the one after it. The device need play\nnothing."
+            "description": "The channel to count from, in place of the one playing there: one that\nwas off air, so that the next is the one after it. The device need play\nnothing. One the profile no longer sees counts as the one playing."
           },
           "id": {
             "type": [

@@ -153,6 +153,9 @@ pub enum ChannelError {
     /// the server's log.
     #[error("{} didn't play on the device", .channel.name)]
     DidntPlay { channel: OnChannel, why: &'static str },
+    /// The transcoder can't make the channel's HLS.
+    #[error("{}'s stream can't be made", .channel.name)]
+    NotMade { channel: OnChannel },
     #[error(transparent)]
     Tune(TuneError),
 }
@@ -344,7 +347,8 @@ impl Casting {
     /// the one playing. With no connection free for it, the device stays
     /// on what it plays. Only the caster's profile changes its channel.
     /// `from` counts from that channel instead, whatever plays there: one that
-    /// was off air is stepped past, never onto again. What the device refuses
+    /// was off air is stepped past, never onto again. Where the profile sees
+    /// that one no longer, it's from the one playing. What the device refuses
     /// is kept with what it plays, for [`Self::steps_from`]. `id` is what its
     /// caster calls the change ([`ChannelCast::id`]).
     pub async fn step_channel(
@@ -404,7 +408,7 @@ impl Casting {
             Err(ChannelError::NoConnectionFree { .. }
                 | ChannelError::OffAir { .. }
                 | ChannelError::DidntPlay { .. }
-                | ChannelError::Tune(TuneError::NotConverted(_)))
+                | ChannelError::NotMade { .. })
         );
         let refused = tried.filter(|_| couldnt_play).map(|channel| (forward, channel));
         if let Some((session, _)) = playing
@@ -568,6 +572,7 @@ impl Casting {
                     changing.marked.is_some_and(|(old, _)| tuning.ended_why(old) == Some(EndReason::Replaced));
                 return Err(ChannelError::OffAir { channel, stopped });
             }
+            Err(TuneError::NotConverted(_)) => return Err(ChannelError::NotMade { channel }),
             // A later change on the device goes before it.
             Err(TuneError::Ended(EndReason::Replaced)) => return Err(CastError::Superseded.into()),
             // Something else started since the count above.
@@ -799,7 +804,7 @@ impl Casting {
 /// A channel cast changing channel on its device, marked until the change
 /// plays or fails: its follower waits on it should the old one end
 /// meanwhile.
-struct Changing {
+pub(crate) struct Changing {
     casting: Casting,
     /// The session changing, and this change's number as it was asked for.
     marked: Option<(Uuid, u64)>,
@@ -817,7 +822,7 @@ pub(crate) struct Change {
 impl Changing {
     /// Marks `profile`'s channel cast on the device of `key`, if there's one,
     /// changing to `to` by the cast `asked`, but where a later one is.
-    fn mark(casting: &Casting, key: &str, profile: Uuid, to: &str, asked: u64) -> Self {
+    pub(crate) fn mark(casting: &Casting, key: &str, profile: Uuid, to: &str, asked: u64) -> Self {
         let mut state = casting.state();
         let playing = on_device(&state, key, profile).map(|(old, _)| old);
         let marked = playing
@@ -1086,6 +1091,7 @@ impl ChannelFollowing {
                     // as it loads: once it plays, it takes the device; should
                     // it not, this one was lost.
                     event @ (Some(Event::Ended(_)) | None) => {
+                        let ended_at = casting.now();
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break Ok(match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
                             Settled::Over(over) => over.media_ended(),
@@ -1098,7 +1104,7 @@ impl ChannelFollowing {
                             // the device itself went away.
                             Settled::Failed { ended: false, .. } => {
                                 let dropped = !matches!(event, None | Some(Event::Ended(Ended::Lost)));
-                                let undone = casting.undone_since(&following.key, cast_id, caster.profile);
+                                let undone = casting.undone_since(&following.key, cast_id, caster.profile, ended_at);
                                 let why = match undone.filter(|_| dropped) {
                                     Some(to) => StopReason::ChangeFailed { to },
                                     None => StopReason::Lost,

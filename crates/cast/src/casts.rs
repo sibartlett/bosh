@@ -417,11 +417,12 @@ impl Casting {
         if moves_from.is_empty() || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
             return None;
         }
-        let (session, live) = state.sessions.iter_mut().find(|(_, live)| {
+        let (session, live) = state.sessions.iter_mut().find(|(session, live)| {
             live.device.key() == key
                 && live.caster.profile == profile
                 && live.channel.as_ref().is_some_and(|c| c.id == channel)
                 && !live.stop.is_cancelled()
+                && !self.viewer_ended(**session)
         })?;
         // It's this cast's now.
         live.named = named;
@@ -449,8 +450,14 @@ impl Casting {
         state.sessions.iter().find_map(|(session, live)| {
             let on = live.channel.as_ref().filter(|on| on.id == channel)?;
             let stays = live.device.key() == key && live.caster.profile == profile && !live.stop.is_cancelled();
-            stays.then(|| (*session, on.clone()))
+            (stays && !self.viewer_ended(*session)).then(|| (*session, on.clone()))
         })
+    }
+
+    /// Whether Live TV has ended the viewer of `session`, which its cast may
+    /// not have heard yet.
+    fn viewer_ended(&self, session: Uuid) -> bool {
+        self.inner.tuning.get().is_some_and(|tuning| tuning.ended_why(session).is_some())
     }
 
     /// The sessions of `profile`'s channels on the devices of `keys`, still
@@ -551,17 +558,22 @@ impl Casting {
         title: String,
         shown_to: Arc<HashSet<Uuid>>,
     ) {
-        let now = self.now();
-        state.undone.retain(|_, undone| now.saturating_sub(undone.at) < DROPPED_WITHIN);
-        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: now });
+        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: self.now() });
     }
 
-    /// The cast newer than `cast_id` that has just failed on the device: its
-    /// title, where `profile` may see it.
-    pub(crate) fn undone_since(&self, key: &str, cast_id: u64, profile: Uuid) -> Option<Option<String>> {
-        let (now, state) = (self.now(), self.state());
+    /// The cast newer than `cast_id` that had just failed on the device, or
+    /// has since, as its media ended at `ended_at`: its title, where `profile`
+    /// may see it.
+    pub(crate) fn undone_since(
+        &self,
+        key: &str,
+        cast_id: u64,
+        profile: Uuid,
+        ended_at: Duration,
+    ) -> Option<Option<String>> {
+        let state = self.state();
         let undone =
-            state.undone.get(key).filter(|u| u.cast_id > cast_id && now.saturating_sub(u.at) < DROPPED_WITHIN)?;
+            state.undone.get(key).filter(|u| u.cast_id > cast_id && ended_at.saturating_sub(u.at) < DROPPED_WITHIN)?;
         Some(undone.shown_to.contains(&profile).then(|| undone.title.clone()))
     }
 

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,7 +34,7 @@ use uuid::Uuid;
 use super::cast_device::{Sent, closed, fake_device, left_open, never_closed, next, status};
 use super::{FakeLook, SAM, Seen, cast_device, here};
 use crate::casts::Noted;
-use crate::channels::{ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
+use crate::channels::{Changing, ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
 use crate::devices::Found;
 use crate::{CastError, Caster, Casting, Options};
 
@@ -50,6 +50,8 @@ struct Feeds {
     failing: Mutex<HashMap<String, bool>>,
     /// Feeds whose streams open and send nothing, while they're here.
     held: Mutex<HashSet<String>>,
+    /// Whether the transcoder refuses to make a channel.
+    unmade: AtomicBool,
     open: Mutex<HashMap<String, Arc<AtomicUsize>>>,
 }
 
@@ -76,15 +78,14 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     open.fetch_add(1, Ordering::SeqCst);
     let guard = Open(open);
     let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
-        let failed = feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false);
         let (feeds, key) = (feeds.clone(), key.clone());
         async move {
-            if failed {
-                return None;
-            }
             tokio::time::sleep(Duration::from_millis(20)).await;
             while feeds.held.lock().unwrap().contains(&key) {
                 tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            if feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false) {
+                return None;
             }
             Some((Ok::<_, std::io::Error>(bytes::Bytes::from(fake::gop(n, 3))), (guard, n.wrapping_add(1))))
         }
@@ -96,6 +97,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
 #[derive(Clone, Default)]
 struct LiveTranscoder {
     made: Arc<AtomicUsize>,
+    feeds: Shared,
 }
 
 async fn info() -> Response {
@@ -110,6 +112,9 @@ async fn info() -> Response {
 }
 
 async fn create_live(State(fake): State<LiveTranscoder>) -> Response {
+    if fake.feeds.unmade.load(Ordering::SeqCst) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let n = fake.made.fetch_add(1, Ordering::SeqCst);
     axum::Json(json!({ "id": format!("live-{n}") })).into_response()
 }
@@ -187,7 +192,7 @@ async fn lineup(dir: &std::path::Path, db: &db::Db, context: &Context) -> Lineup
         .route("/v1/live/{id}/input", put(feed_live))
         .route("/v1/live/{id}/{file}", get(live_file))
         .route("/v1/live/{id}", axum::routing::delete(|| async { StatusCode::NO_CONTENT }))
-        .with_state(LiveTranscoder::default());
+        .with_state(LiveTranscoder { feeds: feeds.clone(), ..LiveTranscoder::default() });
     tokio::spawn(async move { axum::serve(transcoder, app).await });
 
     let mut registry = Registry::new();
@@ -1791,6 +1796,66 @@ async fn a_channel_replaced_by_a_change_thats_over_already_is_stopped_and_its_ca
     s.casts_become(0).await;
 }
 
+#[tokio::test]
+async fn a_channel_dropped_for_a_change_is_told_so_however_long_the_later_one_takes_to_fail() {
+    let s = setup().await;
+    // Its channel's connection, and one for the changes.
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 2).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.silent.store(true, Ordering::SeqCst);
+    s.feeds.held.lock().unwrap().insert("Charlie".into());
+    let (sam, key) = (sam(), tv.key());
+    let (_, second) = tokio::join!(
+        async {
+            was_overtaken(&s.casting.step_channel(sam.clone(), &key, true, None, None, None).await);
+            s.opens_become("Charlie", 1).await;
+            s.clock.advance(Duration::from_secs(15));
+            s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
+            s.feeds.held.lock().unwrap().clear();
+        },
+        async {
+            next(&mut sent, "LOAD").await;
+            s.cast(&sam, &tv, charlie).await
+        }
+    );
+    assert!(matches!(&second, Err(ChannelError::OffAir { .. })), "{second:?}");
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+}
+
+#[tokio::test]
+async fn a_change_marked_after_a_later_one_is_over_is_the_one_named() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    drop(Changing::mark(&s.casting, &tv.key(), SAM.profile, "Charlie", 9));
+    let earlier = Changing::mark(&s.casting, &tv.key(), SAM.profile, "Bravo", 8);
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    drop(earlier);
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+}
+
+#[tokio::test]
+async fn a_step_round_to_a_channel_whose_viewer_has_ended_doesnt_say_it_plays_on() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    let plays = s.cast(&sam(), &tv, alpha).await.unwrap();
+    let step = Noted::channel(&s.casting, &tv.key(), SAM.profile, None, Vec::new());
+    let stays = || s.casting.stays_on(&tv.key(), SAM.profile, alpha, &step).map(|(session, _)| session);
+    assert_eq!(stays(), Some(plays.session));
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    assert_eq!(stays(), None);
+}
+
 /// Channel up or down on `tv`, from a remote that only sends commands. A
 /// second on, as a device takes only so many casts in one.
 async fn presses(s: &Setup, tv: &Found, command: Command) -> Result<(), TargetError> {
@@ -1913,4 +1978,20 @@ async fn a_remote_that_only_sends_commands_counts_from_what_plays_once_the_refus
     s.live.change_channel(charlie, live::ChannelChange { hidden: Some(true), ..Default::default() }).await.unwrap();
     presses(&s, &tv, Command::Next).await.unwrap();
     assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Delta");
+}
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_goes_on_past_a_channel_that_cant_be_converted() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.unmade.store(true, Ordering::SeqCst);
+    let got = s.casting.step_channel(sam(), &tv.key(), true, None, None, None).await;
+    assert!(matches!(&got, Err(ChannelError::NotMade { channel }) if channel.name == "Bravo"), "{got:?}");
+    s.feeds.unmade.store(false, Ordering::SeqCst);
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
 }

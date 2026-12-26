@@ -480,7 +480,7 @@ pub(crate) struct ChannelStepBody {
     direction: StepDirection,
     /// The channel to count from, in place of the one playing there: one that
     /// was off air, so that the next is the one after it. The device need play
-    /// nothing.
+    /// nothing. One the profile no longer sees counts as the one playing.
     from: Option<Uuid>,
     /// A connection to take over, from `no_connection_free`'s details.
     take_over: Option<Uuid>,
@@ -545,6 +545,7 @@ async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewe
         }
         cast::ChannelError::DidntPlay { channel, why } => didnt_play(channel, why),
         cast::ChannelError::OffAir { channel, stopped } => off_air(channel, stopped),
+        cast::ChannelError::NotMade { channel } => not_made(channel),
         cast::ChannelError::Tune(err) => crate::live_watch::tune_error(state, err, viewer).await,
     }
 }
@@ -553,6 +554,14 @@ async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewe
 pub fn didnt_play(channel: cast::OnChannel, why: &'static str) -> Response {
     tracing::info!("a channel cast didn't play: {}", i18n::Text::new(why));
     ApiError::new(ErrorCode::CastFailed, "casting.didntPlay")
+        .with_details(serde_json::json!({ "channel": LiveChannelBrief::from(channel) }))
+        .into_response()
+}
+
+/// The transcoder can't make the channel's stream: as watching it says, with
+/// the channel a step came to.
+pub fn not_made(channel: cast::OnChannel) -> Response {
+    ApiError::new(ErrorCode::Unavailable, "play.streamNotMade")
         .with_details(serde_json::json!({ "channel": LiveChannelBrief::from(channel) }))
         .into_response()
 }
@@ -600,7 +609,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 410, description = "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS", body = ApiError),
+        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS (`details.channel`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -652,7 +661,7 @@ pub(crate) async fn cast_channel(
         (status = 404, description = "No such device, or no channel the profile cast plays there to count from", body = ApiError),
         (status = 409, description = "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 410, description = "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)", body = ApiError),
-        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), or the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it)", body = ApiError),
+        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS (`details.channel`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
