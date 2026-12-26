@@ -27,9 +27,14 @@ async fn waiting_for_a_sign_in(fake: &FakePlex) -> Server {
     fake.set_down(true);
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
+    let mut changes = s.moving_in.changes();
     s.moving_in.forget();
     let state = s.until(MoveStateName::NeedsSignIn).await;
     assert!(!state.signed_in && !state.wrong_account, "nobody is signed in");
+    // Told of a moment after it's saved: a test that listens next hears
+    // only what comes after.
+    let told = async { while changes.recv().await.unwrap().state != MoveStateName::NeedsSignIn {} };
+    tokio::time::timeout(Duration::from_secs(20), told).await.unwrap();
     s.clock.advance(Duration::from_secs(1));
     s
 }
