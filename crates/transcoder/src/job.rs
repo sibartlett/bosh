@@ -12,7 +12,7 @@
 //! (seeking). Idle processes are stopped, idle jobs expire, and segments far
 //! behind the playhead are pruned.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
@@ -35,7 +35,7 @@ use crate::cpuload::CpuMeter;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Extractor;
 use crate::ffmpeg::Ffmpeg;
-use crate::fmp4::{self, BoxReader, Fragment, Init};
+use crate::fmp4::{self, BoxReader, EMPTY_SEGMENT, Fragment, Init};
 use crate::hls;
 use crate::keyframes::KeyframeStore;
 use crate::memory::{self, Lease, MemoryStore};
@@ -62,6 +62,9 @@ const JOB_EXPIRE_MS: i64 = 20 * 60_000;
 const KEEP_BEHIND: Duration = Duration::from_secs(6 * 60);
 /// Give up on a segment after this many failed process starts at it.
 const MAX_FAILURES: u32 = 2;
+/// How many of the segments players were given last are kept: several
+/// players' of one job, each fetching a few at a time.
+const GIVEN: usize = 16;
 /// A process younger than this is not killed for a far-away request while
 /// another request is waiting for it (prevents two requests from restarting
 /// each other forever).
@@ -413,6 +416,16 @@ const FASTEST_PLAYBACK: f64 = 2.0;
 /// has written, and it starts a moment after the process does.
 const HELD_WITHIN_MS: i64 = 10_000;
 
+/// What a job's players were given, to tell one that plays on past the end
+/// of the media from one that seeks there ([`Job::hand_out`]).
+#[derive(Default)]
+struct Given {
+    /// The last [`GIVEN`] segments with a picture.
+    last: VecDeque<u32>,
+    /// The furthest one past the end.
+    empty: u32,
+}
+
 pub struct Job {
     pub id: String,
     pub request: JobRequest,
@@ -449,6 +462,9 @@ pub struct Job {
     closed: AtomicBool,
     /// Its first segment has been handed out (and its wait logged).
     started: AtomicBool,
+    /// What its players were given, in whichever rendition: its variants
+    /// share it ([`Job::hand_out`]).
+    given: Arc<Mutex<Given>>,
     notify: Notify,
     process: tokio::sync::Mutex<Option<Proc>>,
     runtime: Mutex<Runtime>,
@@ -824,6 +840,13 @@ struct Runtime {
     /// in software before.
     rkmpp_decode_guessed: Option<bool>,
     failures: HashMap<u32, u32>,
+    /// An fMP4 job's segments with a picture and no sound, though its sound
+    /// is converted, as a process that started at one found: a process
+    /// starting at one makes them with silence.
+    no_sound: HashSet<u32>,
+    /// The first segment past the end of the media, as far as an fMP4 job's
+    /// processes found: those from there on hold nothing.
+    media_ends: Option<u32>,
     /// The automatic preset of the running process (index in
     /// [`adaptive::LADDER`]), and when it started or moved.
     preset: Option<(usize, Instant)>,
@@ -1257,6 +1280,7 @@ impl JobManager {
 
         let start_segment = plan.segment_for(req.start_ms.unwrap_or(0));
         let mut variants = Vec::new();
+        let given = Arc::<Mutex<Given>>::default();
         for (k, (variant, mut plan)) in self.variant_plans(&req, &media, &plan).into_iter().enumerate() {
             let k = k + 1;
             plan.use_fonts(fonts.clone());
@@ -1270,7 +1294,7 @@ impl JobManager {
             let memory = JobMemory::make(store, folder, &variant_dir, &plan, &media).await;
             let job =
                 Job::new(format!("{id}-v{k}"), variant, media.clone(), plan, input.clone(), variant_dir, start_segment);
-            variants.push(Arc::new(Job { prefix: format!("v{k}-"), memory, ..job }));
+            variants.push(Arc::new(Job { prefix: format!("v{k}-"), memory, given: given.clone(), ..job }));
         }
         let memory = JobMemory::make(store, memory_dir, &dir, &plan, &media).await;
         let created = JobCreated {
@@ -1285,8 +1309,12 @@ impl JobManager {
             segment_format: plan.segment_format,
             learned,
         };
-        let job =
-            Arc::new(Job { variants, memory, ..Job::new(id.clone(), req, media, plan, input, dir, start_segment) });
+        let job = Arc::new(Job {
+            variants,
+            memory,
+            given,
+            ..Job::new(id.clone(), req, media, plan, input, dir, start_segment)
+        });
         self.jobs.lock().insert(id.clone(), job.clone());
         unmade.made();
         Metrics::inc(&self.metrics.jobs_created);
@@ -1469,9 +1497,9 @@ impl JobManager {
         rendition.asked.store(true, Relaxed);
         let (rendition, before) = job.activate(k)?;
         // Where the player is, in whichever rendition it took last.
-        let n = job.rendition(before)?.last_requested.load(Relaxed).min(rendition.plan.segment_count() - 1);
+        let mut n = job.rendition(before)?.last_requested.load(Relaxed).min(rendition.plan.segment_count() - 1);
         rendition.touch();
-        let waiting = Waiting::register(&rendition, n);
+        let mut waiting = Waiting::register(&rendition, n);
         let deadline = Instant::now() + SEGMENT_WAIT;
         let made = loop {
             let notified = rendition.notify.notified();
@@ -1481,6 +1509,16 @@ impl JobManager {
                 break Ok(rendition.init_path());
             }
             self.ensure_producing(&rendition, n).await?;
+            // No process started there has a picture to make it from: one at
+            // the start has, and its player may yet seek back.
+            if rendition.past_the_end(n) && !rendition.has_init() {
+                if n == 0 {
+                    break Err(no_picture(n));
+                }
+                n = 0;
+                waiting = Waiting::register(&rendition, n);
+                continue;
+            }
             let now = Instant::now();
             if now >= deadline {
                 break Err(ApiError::Timeout("the init segment was not ready in time".into()));
@@ -1853,12 +1891,12 @@ impl JobManager {
             let notified = job.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if job.is_ready(n) {
-                return Ok(job.first_out(n));
+            if job.is_ready(n) || job.past_the_end(n) {
+                return job.hand_out(n);
             }
             self.ensure_producing(job, n).await?;
-            if job.is_ready(n) {
-                return Ok(job.first_out(n));
+            if job.is_ready(n) || job.past_the_end(n) {
+                return job.hand_out(n);
             }
             let now = Instant::now();
             if now >= deadline {
@@ -1879,7 +1917,7 @@ impl JobManager {
         if job.closed.load(Relaxed) {
             return Err(ApiError::JobNotFound(format!("job {} was removed", job.id)));
         }
-        if job.is_ready(n) {
+        if job.is_ready(n) || job.past_the_end(n) {
             return Ok(());
         }
         if let Some(p) = guard.as_ref().filter(|p| p.running()) {
@@ -2494,6 +2532,9 @@ impl JobManager {
         // truncate and rewrite it while it may be being served.
         let limit = (start + PROCESS_WINDOW).min(plan.segment_count());
         let end = job.first_ready(start + 1, limit).unwrap_or(limit);
+        // With silence, no further than there is known to be no sound.
+        let silent = job.silent_until(start, end);
+        let end = silent.map_or(end, |(until, _)| until);
         let planned = plan.encoder();
         let stand_in = plan.software_stand_in(&self.ff);
         // Once the hardware encoder failed the job, the software one takes
@@ -2545,7 +2586,7 @@ impl JobManager {
             (rt.qsv_decode_failed, rt.rkmpp_decode_failed, rt.own_gpu_failed)
         };
         let failed_on_gpu = qsv_decode_failed || rkmpp_decode_failed || own_gpu_failed;
-        let adjusted = (share.is_some() || bitrate.is_some() || failed_on_gpu).then(|| {
+        let adjusted = (share.is_some() || bitrate.is_some() || failed_on_gpu || silent.is_some()).then(|| {
             let mut plan = share.map_or_else(|| plan.clone(), |s| plan.with_share(s));
             if qsv_decode_failed {
                 plan = plan.without_quick_sync_decoding();
@@ -2558,6 +2599,9 @@ impl JobManager {
             }
             if let (Some(kbps), Some(v)) = (bitrate, plan.video.as_mut()) {
                 v.bitrate_kbps = kbps;
+            }
+            if let Some((_, picture_ends)) = silent {
+                plan = plan.with_silence(&job.media, picture_ends);
             }
             plan
         });
@@ -2683,10 +2727,10 @@ impl JobManager {
         } else {
             tokio::spawn(async move {
                 read_segment_list(stdout, made).await;
-                None
+                Left::Made
             })
         };
-        tokio::spawn(read_progress(job.clone(), stderr, start_ms, tail.clone(), pace.clone(), generation));
+        let log = tokio::spawn(read_progress(job.clone(), stderr, start_ms, tail.clone(), pace.clone(), generation));
 
         let (exit_tx, exit_rx) = watch::channel(false);
         let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
@@ -2753,7 +2797,7 @@ impl JobManager {
                     () = tokio::time::sleep(YIELD_LOOK), if someone_waits => {}
                 }
             };
-            let (status, killed) = match waited {
+            let (status, mut killed) = match waited {
                 Some(status) => (status, false),
                 None => {
                     let _ = child.start_kill();
@@ -2765,13 +2809,40 @@ impl JobManager {
             // must not start another one that writes them again. An fMP4
             // process's last segment ends with its output: made when it
             // ended well, else gone.
-            if let Some(pending) = lister.await.ok().flatten() {
-                let ended_well = !killed && status.as_ref().is_ok_and(ExitStatus::success) && reason.lock().is_none();
-                if !ended_well {
+            let left = lister.await.unwrap_or(Left::Made);
+            let ended_well = !killed && status.as_ref().is_ok_and(ExitStatus::success) && reason.lock().is_none();
+            let unwritten = |err: std::io::Error| format!("a segment couldn't be written: {err}");
+            let written = match left {
+                Left::Segment(pending) if ended_well => pending.commit().await.map_err(unwritten),
+                Left::Segment(pending) => {
                     pending.discard().await;
-                } else if let Err(err) = pending.commit().await {
-                    *reason.lock() = Some(format!("a segment couldn't be written: {err}"));
+                    Ok(())
                 }
+                nothing @ (Left::NoSound | Left::NoPicture) if ended_well => {
+                    let _ = log.await;
+                    // An error FFmpeg went on from (a share that went away
+                    // for a moment) may be why.
+                    let error = tail.lock().iter().find(|line| is_error(line)).cloned();
+                    let until = job_ref.pictures_until(start, end).filter(|_| matches!(nothing, Left::NoSound));
+                    match (error, until) {
+                        (Some(error), _) => Err(error),
+                        (None, Some(last)) => {
+                            // Its end says nothing of the encoder.
+                            killed = true;
+                            job_ref.found_no_sound(start..last + 1);
+                            Ok(())
+                        }
+                        // A gap in the picture, not its end.
+                        (None, None) if job_ref.first_ready(end, job_ref.plan.segment_count()).is_some() => {
+                            Err(format!("there is no picture in segments {start} to {}", end - 1))
+                        }
+                        (None, None) => job_ref.found_the_end(start).await.map_err(unwritten),
+                    }
+                }
+                Left::NoSound | Left::NoPicture | Left::Made => Ok(()),
+            };
+            if let Err(why) = written {
+                *reason.lock() = Some(why);
             }
             drop(slot);
             let at = next_ref.load(Relaxed);
@@ -3021,6 +3092,7 @@ impl Job {
             waiting: Mutex::default(),
             closed: AtomicBool::new(false),
             started: AtomicBool::new(false),
+            given: Arc::default(),
             notify: Notify::new(),
             process: tokio::sync::Mutex::new(None),
             runtime: Mutex::new(Runtime::default()),
@@ -3113,6 +3185,63 @@ impl Job {
     /// that players fetch once and must find again for as long as it plays.
     fn init_path(&self) -> PathBuf {
         self.dir.join("init.mp4")
+    }
+
+    /// The last segment with a picture of a process that made `start..end`
+    /// and had no sound, once its log is read: all it wrote was the
+    /// picture, as far as its progress says. `None` when it had none there.
+    fn pictures_until(&self, start: u32, end: u32) -> Option<u32> {
+        let until = self.runtime.lock().process.as_ref()?.out_time_ms;
+        // One said too few is found by the next process; one too many has
+        // no picture for its silence to end with. So a few frames less.
+        let begun = self.plan.boundaries.partition_point(|&at| at < until - 100) as u32;
+        (until > self.plan.boundaries[start as usize]).then(|| begun.clamp(start + 1, end) - 1)
+    }
+
+    /// An fMP4 process found a picture and no sound in `segments`: FFmpeg
+    /// writes nothing until it has a packet of every track, so it wrote its
+    /// init, another than the job's, at its end. Another process makes them
+    /// with silence. Copied sound can't go on so: the first fails.
+    fn found_no_sound(&self, segments: std::ops::Range<u32>) {
+        let mut rt = self.runtime.lock();
+        let start = segments.start;
+        if self.plan.audio.as_ref().is_none_or(|au| au.copy) || rt.no_sound.contains(&start) {
+            rt.failures.insert(start, MAX_FAILURES);
+            rt.last_error = Some(format!("there is no sound from segment {start} on"));
+            return;
+        }
+        tracing::debug!(job = %self.id, "no sound in segments {start} to {}: silence", segments.end - 1);
+        rt.no_sound.extend(segments);
+    }
+
+    /// An fMP4 process found the media to end before segment `start`: the
+    /// container says it is longer than its picture and sound (a subtitle
+    /// track that goes on, say).
+    async fn found_the_end(&self, start: u32) -> std::io::Result<()> {
+        // Once: a player may be reading it.
+        if !self.past_the_end(u32::MAX) {
+            tokio::fs::write(self.empty_path(), EMPTY_SEGMENT).await?;
+        }
+        tracing::debug!(job = %self.id, "the media ends before segment {start}");
+        let mut rt = self.runtime.lock();
+        rt.media_ends = Some(rt.media_ends.map_or(start, |end| end.min(start)));
+        Ok(())
+    }
+
+    /// Where a process starting at `start`, with an `end`, stops when it
+    /// makes segments with no sound, and whether the picture may end in the
+    /// last of them; `None` when `start` isn't one.
+    fn silent_until(&self, start: u32, end: u32) -> Option<(u32, bool)> {
+        let (until, known) = {
+            let rt = self.runtime.lock();
+            let silent = |n: &u32| rt.no_sound.contains(n);
+            if !silent(&start) {
+                return None;
+            }
+            let until = (start..end).find(|n| !silent(n)).unwrap_or(end);
+            (until, silent(&until))
+        };
+        Some((until, !known && !self.is_ready(until)))
     }
 
     /// The initialization segment a process of this fMP4 job wrote
@@ -3352,6 +3481,41 @@ impl Job {
         }
         let made = f64::from(next.saturating_sub(p.start + 1)) * self.plan.segment_seconds;
         lead.max(made - FASTEST_PLAYBACK * p.started.elapsed().as_secs_f64())
+    }
+
+    /// Whether segment `n` is known to be past the end of the media.
+    fn past_the_end(&self, n: u32) -> bool {
+        self.runtime.lock().media_ends.is_some_and(|end| n >= end)
+    }
+
+    /// [`Self::first_out`]. Past the end of the media, a player that had one
+    /// of the last two before it, and those since, plays on to the end: it
+    /// gets one that holds nothing. (One that fetches two at once may ask
+    /// for the later first.) One that seeks there would wait without end for
+    /// a picture: it is told so.
+    fn hand_out(&self, n: u32) -> ApiResult<PathBuf> {
+        let ends = self.runtime.lock().media_ends.filter(|&end| n >= end && !self.is_ready(n));
+        let mut given = self.given.lock();
+        if let Some(end) = ends {
+            let plays_on =
+                given.last.iter().any(|&before| before + 2 >= end) && n <= given.empty.max(end.saturating_sub(1)) + 2;
+            if !plays_on {
+                return Err(no_picture(n));
+            }
+            given.empty = given.empty.max(n);
+            return Ok(self.empty_path());
+        }
+        given.last.push_back(n);
+        if given.last.len() > GIVEN {
+            given.last.pop_front();
+        }
+        drop(given);
+        Ok(self.first_out(n))
+    }
+
+    /// The segment that holds nothing.
+    fn empty_path(&self) -> PathBuf {
+        self.dir.join("empty.m4s")
     }
 
     /// [`Self::segment_path`] of segment `n`, made and handed out, saying
@@ -3998,6 +4162,33 @@ async fn read_segment_list(stdout: ChildStdout, mut made: SegmentsMade) {
     }
 }
 
+/// Whether a line FFmpeg logged as an error is one, where it ended without
+/// a picture or sound: that it has no init for want of a packet isn't, nor
+/// that the CPU decodes in place of the GPU.
+fn is_error(line: &str) -> bool {
+    !line.contains("Cannot write moov atom before")
+        && !line.starts_with("Last message repeated")
+        && !crate::ffmpeg::hardware_decoder_failed(line)
+}
+
+/// The answer for segment `n`, past the end of the media.
+fn no_picture(n: u32) -> ApiError {
+    ApiError::Failed(format!("there is no picture from segment {n} on"))
+}
+
+/// What an fMP4 process leaves when its output ends ([`read_fragments`]).
+enum Left {
+    /// The segment it was writing.
+    Segment(Box<Pending>),
+    /// No picture from where it started on: past the end of the media.
+    NoPicture,
+    /// No sound from where it started on, so no init to use: the picture may
+    /// go on ([`Job::pictures_until`]).
+    NoSound,
+    /// Nothing: its segments are made, or it failed.
+    Made,
+}
+
 /// The fMP4 segment a process was writing when its output ended: whole if
 /// the process ended well (`-t`, or the end of the media), else not.
 struct Pending {
@@ -4114,12 +4305,14 @@ async fn read_fragments(
     encoder: InitEncoder,
     mut made: SegmentsMade,
     reason: Arc<Mutex<Option<String>>>,
-) -> Option<Pending> {
+) -> Left {
     let job = made.job.clone();
     let place = made.place;
     let mut reader = BoxReader::new(stdout);
     let mut ftyp: Option<Vec<u8>> = None;
     let mut init: Option<Init> = None;
+    // Whether it had a picture from `start` on.
+    let mut pictured = false;
     // The segment being written: its number, part file and file.
     let mut open: Option<(u32, PathBuf, tokio::fs::File)> = None;
     let failed = loop {
@@ -4132,10 +4325,24 @@ async fn read_fragments(
             b"ftyp" => ftyp = Some(top.bytes),
             b"moov" => {
                 let Some(ftyp) = ftyp.take() else { break Some("its fMP4 output has no file type box".into()) };
+                // Given up on, for want of a packet of AC-3 or E-AC-3.
+                if top.bytes.len() == 8 {
+                    let _ = reader.skip_rest().await;
+                    return Left::NoSound;
+                }
                 let parsed = match fmp4_init(&job.plan, &job.media, &ftyp, &top.bytes) {
                     Ok(parsed) => parsed,
                     Err(why) => break Some(why),
                 };
+                // Written at the end, for want of a packet of a track. (The
+                // first of a job with copied sound is kept: none that goes on
+                // from there has any.)
+                let missing = |kind: &[u8; 4]| parsed.tracks.iter().any(|t| t.handler == *kind && !t.edits);
+                let converted = job.plan.audio.as_ref().is_some_and(|au| !au.copy);
+                if missing(b"vide") || (missing(b"soun") && (converted || job.has_init())) {
+                    let _ = reader.skip_rest().await;
+                    return if missing(b"vide") { Left::NoPicture } else { Left::NoSound };
+                }
                 if let Err(why) = job.store_init(&parsed.bytes, generation, &encoder) {
                     break Some(why);
                 }
@@ -4172,6 +4379,7 @@ async fn read_fragments(
                         None => continue,
                     },
                 };
+                pictured |= k >= start;
                 if k < start || k >= end {
                     tracing::trace!(job = %job.id, "a fragment of segment {k} left out: made by another process");
                     continue;
@@ -4210,7 +4418,11 @@ async fn read_fragments(
         }
     };
     match failed {
-        None => open.map(|(n, part, file)| Pending { n, part, file, made }),
+        None => match open {
+            Some((n, part, file)) => Left::Segment(Box::new(Pending { n, part, file, made })),
+            None if init.is_some() && !pictured => Left::NoPicture,
+            None => Left::Made,
+        },
         Some(why) => {
             tracing::warn!(job = %job.id, "process {generation} stopped: {why}");
             *reason.lock() = Some(why);
@@ -4218,7 +4430,7 @@ async fn read_fragments(
                 drop(file);
                 let _ = tokio::fs::remove_file(&part).await;
             }
-            None
+            Left::Made
         }
     }
 }
@@ -4415,6 +4627,8 @@ async fn remove_dir_with_retry(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use transcoder_api::AudioCodec;
+
     use super::*;
 
     #[tokio::test]
@@ -7832,12 +8046,25 @@ mod tests {
     /// at once), and a manager whose only encoder is libx264 (`None` without
     /// FFmpeg).
     fn with_sound(dir: &Path) -> Option<(PathBuf, Arc<JobManager>)> {
+        film_of(dir, 30, 30, None)
+    }
+
+    /// `sound.mkv`: a picture of `picture` seconds with a keyframe every 2,
+    /// `sound` seconds of a tone in AAC, and a subtitle file. `None`
+    /// without x264.
+    fn film_of(dir: &Path, picture: u32, sound: u32, subtitle: Option<&Path>) -> Option<(PathBuf, Arc<JobManager>)> {
         let (_, jobs) = with_ffmpeg(dir, "320x180")?;
         let input = dir.join("sound.mkv");
-        let made = std::process::Command::new("ffmpeg")
+        let mut ffmpeg = std::process::Command::new("ffmpeg");
+        ffmpeg
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-            .arg("testsrc2=size=320x180:rate=25:duration=30")
-            .args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=30"])
+            .arg(format!("testsrc2=size=320x180:rate=25:duration={picture}"))
+            .args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:sample_rate=48000:duration={sound}"));
+        if let Some(subtitle) = subtitle {
+            ffmpeg.arg("-i").arg(subtitle).args(["-map", "0", "-map", "1", "-map", "2", "-c:s", "srt"]);
+        }
+        let made = ffmpeg
             .args(["-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "50", "-sc_threshold", "0"])
             .args(["-c:a", "aac"])
             .arg(&input)
@@ -7919,11 +8146,15 @@ mod tests {
     /// fMP4 segments of 2 s of `input`, its video made as `mode` says and
     /// its sound AAC, made at full speed with x264's `veryfast`.
     fn fmp4_request(input: &Path, mode: VideoMode) -> JobRequest {
+        fmp4_request_for(input, mode, AudioCodec::Aac)
+    }
+
+    fn fmp4_request_for(input: &Path, mode: VideoMode, codec: AudioCodec) -> JobRequest {
         use transcoder_api::{AudioRequest, TranscodeOptions, VideoRequest};
         JobRequest {
             input: input.to_string_lossy().into_owned(),
             video: Some(VideoRequest { mode, ..Default::default() }),
-            audio: Some(AudioRequest::default()),
+            audio: Some(AudioRequest { codec, ..Default::default() }),
             segment_seconds: Some(2.0),
             options: TranscodeOptions { throttle: false, preset: Some("veryfast".into()), ..Default::default() },
             segment_format: SegmentFormat::Fmp4,
@@ -8178,6 +8409,285 @@ mod tests {
         assert_eq!(std::fs::read(job.init_path()).unwrap(), kept);
         no_parts(&job.dir);
         jobs.remove(&created.id).await;
+    }
+
+    /// [`film_of`] `picture` and `sound` seconds, 20 s long for its one
+    /// subtitle.
+    fn that_ends(dir: &Path, picture: u32, sound: u32) -> Option<(PathBuf, Arc<JobManager>)> {
+        let subtitle = dir.join("ends.srt");
+        std::fs::write(&subtitle, "1\n00:00:01,000 --> 00:00:20,000\nStill here\n").unwrap();
+        film_of(dir, picture, sound, Some(&subtitle))
+    }
+
+    /// How many pictures and how many milliseconds of sound decode from
+    /// `segment` with the job's init, without an error.
+    fn decoded(job: &Job, segment: &Path) -> (usize, usize) {
+        let file = job.dir.join("decoded.mp4");
+        let whole = [std::fs::read(job.init_path()).unwrap(), std::fs::read(segment).unwrap()].concat();
+        std::fs::write(&file, whole).unwrap();
+        let decode = |args: &[&str]| {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-v", "error", "-copyts", "-i"])
+                .arg(&file)
+                .args(args)
+                .arg("pipe:1")
+                .output()
+                .unwrap();
+            assert!(out.status.success() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+            out.stdout.len()
+        };
+        let pictures = decode(&["-map", "0:v", "-fps_mode", "passthrough", "-s", "16x16", "-f", "rawvideo"]);
+        let sound = decode(&["-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "s16le"]);
+        std::fs::remove_file(&file).unwrap();
+        (pictures / (16 * 16 * 3 / 2), sound / 96)
+    }
+
+    /// The container may be longer than its picture and sound (a subtitle
+    /// that stays on): a player that plays on past them gets segments that
+    /// hold nothing, one that seeks there is told so, and the job goes on.
+    /// Needs FFmpeg (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn playing_past_the_end_of_the_media_gets_empty_segments() {
+        plays_past_the_end(AudioCodec::Aac).await;
+    }
+
+    /// FFmpeg gives up on the init there, for want of a packet of it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn playing_past_the_end_of_the_media_gets_empty_segments_with_e_ac_3() {
+        plays_past_the_end(AudioCodec::Eac3).await;
+    }
+
+    async fn plays_past_the_end(codec: AudioCodec) {
+        let dir = crate::testing::tempdir();
+        let Some((input, jobs)) = that_ends(dir.path(), 12, 12) else { return };
+        let created = jobs.create(fmp4_request_for(&input, VideoMode::Transcode, codec)).await.unwrap();
+        assert_eq!(created.segment_count, 10);
+        let job = jobs.get(&created.id).unwrap();
+        jobs.segment(&job, 0).await.unwrap();
+        let init_bytes = std::fs::read(job.init_path()).unwrap();
+        for _ in 0..3 {
+            stopped(&job).await;
+            job.forget_from(1);
+            // A seek there is told so, each time.
+            for n in [8, 8, 7] {
+                let err = jobs.segment(&job, n).await.unwrap_err();
+                let told = format!("there is no picture from segment {n} on");
+                assert!(matches!(&err, ApiError::Failed(m) if *m == told), "{err:?}");
+            }
+            // One that plays on to the end has nothing more to wait for.
+            let path = jobs.segment(&job, 5).await.unwrap();
+            assert_eq!(decoded(&job, &path).0, 50);
+            // (Two fetched at once may come in either order.)
+            for n in [7, 6, 8, 9] {
+                let path = jobs.segment(&job, n).await.unwrap();
+                assert_eq!(std::fs::read(path).unwrap(), EMPTY_SEGMENT, "segment {n}");
+            }
+            // Back to where there is something.
+            let path = jobs.segment(&job, 3).await.unwrap();
+            assert_eq!(decoded(&job, &path).0, 50);
+            *job.given.lock() = Given::default();
+        }
+        stopped(&job).await;
+        assert_eq!(std::fs::read(job.init_path()).unwrap(), init_bytes, "the same init");
+        assert_eq!((job.status().last_error, job.runtime.lock().hardware_failed), (None, false));
+        no_parts(&job.dir);
+        jobs.remove(&created.id).await;
+    }
+
+    /// A player that starts there has no picture to stay on: it is told
+    /// so, and the init is left to a process that has one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_past_the_end_of_the_media_fails_and_the_init_waits_for_a_picture() {
+        let dir = crate::testing::tempdir();
+        let Some((input, jobs)) = that_ends(dir.path(), 12, 12) else { return };
+        let request = JobRequest { start_ms: Some(16_000), ..fmp4_request(&input, VideoMode::Transcode) };
+        let created = jobs.create(request).await.unwrap();
+        let job = jobs.get(&created.id).unwrap();
+        let err = jobs.segment(&job, 8).await.unwrap_err();
+        assert!(matches!(&err, ApiError::Failed(m) if m.contains("no picture from segment 8 on")), "{err:?}");
+        assert!(!job.init_path().exists());
+        // Its player asks for the init before it can seek back.
+        let init = tokio::time::timeout(Duration::from_secs(20), jobs.rendition_init(&job, 0)).await.unwrap();
+        assert_eq!(init.unwrap().1, job.init_path());
+        assert!(jobs.segment(&job, 8).await.is_err());
+        let path = jobs.segment(&job, 2).await.unwrap();
+        assert_eq!(decoded(&job, &path).0, 50);
+        jobs.remove(&created.id).await;
+    }
+
+    /// Two players of a job, or one that changes its rendition, have had the
+    /// segment before from another.
+    #[test]
+    fn segments_past_the_end_are_for_players_that_play_on() {
+        let dir = crate::testing::tempdir();
+        let main = job(dir.path(), (0..=40).map(|n| n * 2_000).collect());
+        let variant = Job { given: main.given.clone(), ..job(dir.path(), (0..=40).map(|n| n * 2_000).collect()) };
+        for job in [&main, &variant] {
+            job.runtime.lock().media_ends = Some(30);
+            assert!(!job.past_the_end(29) && job.past_the_end(30));
+            assert!(job.hand_out(30).is_err() && job.hand_out(39).is_err());
+        }
+        main.ready.lock()[..30].fill(Some(Place::Disk));
+        main.hand_out(27).unwrap();
+        assert!(main.hand_out(30).is_err());
+        // The next two fetched at once, the later first.
+        main.hand_out(28).unwrap();
+        assert!(main.hand_out(35).is_err(), "a seek further on");
+        for n in [31, 30, 32, 34, 33, 30] {
+            assert_eq!(variant.hand_out(n).unwrap(), variant.empty_path());
+        }
+        // Long since played: another seek there.
+        for n in 0..GIVEN as u32 {
+            main.hand_out(n).unwrap();
+        }
+        assert!(main.hand_out(30).is_err() && variant.hand_out(32).is_err());
+    }
+
+    /// Copied sound can't go on as silence: a seek past its end says so,
+    /// and the job's encoder isn't blamed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_seek_past_the_end_of_copied_sound_fails_by_itself() {
+        use transcoder_api::{AudioMode, AudioRequest};
+        let dir = crate::testing::tempdir();
+        let Some((aac, jobs)) = that_ends(dir.path(), 20, 7) else { return };
+        let ac3 = dir.path().join("ac3.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(&aac)
+            .args(["-map", "0", "-c", "copy", "-c:a", "ac3"])
+            .arg(&ac3)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        for (input, codec) in [(aac, AudioCodec::Aac), (ac3, AudioCodec::Ac3)] {
+            let audio = Some(AudioRequest { mode: AudioMode::Copy, codec, ..Default::default() });
+            let request = JobRequest { audio, ..fmp4_request(&input, VideoMode::Transcode) };
+            let created = jobs.create(request).await.unwrap();
+            let job = jobs.get(&created.id).unwrap();
+            jobs.segment(&job, 0).await.unwrap();
+            stopped(&job).await;
+            job.forget_from(1);
+            let err = jobs.segment(&job, 7).await.unwrap_err();
+            assert!(matches!(&err, ApiError::Failed(m) if m == "there is no sound from segment 7 on"), "{err:?}");
+            let path = jobs.segment(&job, 1).await.unwrap();
+            assert_eq!(decoded(&job, &path).0, 50);
+            assert!(!job.runtime.lock().hardware_failed && job.status().warnings.is_empty());
+            jobs.remove(&created.id).await;
+        }
+    }
+
+    #[test]
+    fn a_process_that_found_nothing_may_have_logged_no_error() {
+        for line in [
+            "[mp4 @ 0x1] Cannot write moov atom before EAC3 packets parsed.",
+            "Last message repeated 1 times",
+            "[h264 @ 0x1] Failed setup for format vaapi: hwaccel initialisation returned error.",
+        ] {
+            assert!(!is_error(line), "{line}");
+        }
+        assert!(is_error("[in#0/matroska @ 0x1] Error during demuxing: Input/output error"));
+    }
+
+    /// A stretch without a picture before segments already made isn't the end
+    /// of the media: those after it are made and given as ever.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_that_starts_late_has_not_ended() {
+        let dir = crate::testing::tempdir();
+        let Some((whole, jobs)) = film_of(dir.path(), 20, 20, None) else { return };
+        let input = dir.path().join("late.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(&whole)
+            .args(["-vf", "select='gte(t,10)'", "-fps_mode", "passthrough"])
+            .args(["-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy"])
+            .arg(&input)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let request = JobRequest { start_ms: Some(10_000), ..fmp4_request(&input, VideoMode::Transcode) };
+        let created = jobs.create(request).await.unwrap();
+        let job = jobs.get(&created.id).unwrap();
+        jobs.segment(&job, 5).await.unwrap();
+        stopped(&job).await;
+        assert!(jobs.segment(&job, 2).await.is_err());
+        assert!(!job.past_the_end(9));
+        job.forget_from(9);
+        let path = jobs.segment(&job, 9).await.unwrap();
+        assert_eq!(decoded(&job, &path).0, 50);
+        jobs.remove(&created.id).await;
+    }
+
+    /// Past the end of the sound first, then of the picture, which ends just
+    /// where a segment would begin.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_that_outlasts_the_sound_ends_before_its_file() {
+        let dir = crate::testing::tempdir();
+        let Some((input, jobs)) = that_ends(dir.path(), 18, 7) else { return };
+        let created = jobs.create(fmp4_request(&input, VideoMode::Transcode)).await.unwrap();
+        let job = jobs.get(&created.id).unwrap();
+        jobs.segment(&job, 0).await.unwrap();
+        stopped(&job).await;
+        job.forget_from(1);
+        for n in 6..9 {
+            let path = jobs.segment(&job, n).await.unwrap();
+            assert!(decoded(&job, &path).0 >= 49, "segment {n}");
+        }
+        let path = jobs.segment(&job, 9).await.unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), EMPTY_SEGMENT);
+        assert_eq!(job.status().last_error, None);
+        jobs.remove(&created.id).await;
+    }
+
+    /// Where the sound ends before the picture, a process that starts past
+    /// its end writes the job's init and a segment every 2 s like any
+    /// other, the sound gone on as silence. Needs FFmpeg (skipped
+    /// otherwise).
+    async fn fmp4_goes_on_past_the_end_of_the_sound(mode: VideoMode, codec: AudioCodec) {
+        let dir = crate::testing::tempdir();
+        let Some((input, jobs)) = that_ends(dir.path(), 20, 7) else { return };
+        let created = jobs.create(fmp4_request_for(&input, mode, codec)).await.unwrap();
+        assert_eq!((created.segment_count, created.video.as_ref().map(|v| v.mode)), (10, Some(mode)));
+        let job = jobs.get(&created.id).unwrap();
+        jobs.segment(&job, 0).await.unwrap();
+        let init_bytes = std::fs::read(job.init_path()).unwrap();
+        let init = read_init(&init_bytes).await;
+        for start in [5, 8, 6] {
+            stopped(&job).await;
+            job.forget_from(1);
+            let restarts = job.status().restarts;
+            for n in start..10 {
+                let path = jobs.segment(&job, n).await.unwrap();
+                let fragments = read_fragments_of(&init, &path).await;
+                let shown = fragments[0].presentation_start_ms(&init).unwrap();
+                assert!((shown - i64::from(n) * 2_000).abs() <= 40, "segment {n} starts at {shown} ms");
+                let (pictures, sound) = decoded(&job, &path);
+                assert_eq!(pictures, 50, "segment {n} from {start}");
+                assert!((1_900..=2_100).contains(&sound), "segment {n} from {start}: {sound} ms of sound");
+            }
+            // The first finds that there is no sound: another makes them.
+            let processes = if start == 5 { 2 } else { 1 };
+            assert_eq!(job.status().restarts, restarts + processes);
+        }
+        stopped(&job).await;
+        assert_eq!(std::fs::read(job.init_path()).unwrap(), init_bytes, "the same init");
+        assert_eq!(job.status().last_error, None);
+        no_parts(&job.dir);
+        jobs.remove(&created.id).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fmp4_transcodes_go_on_past_the_end_of_the_sound() {
+        fmp4_goes_on_past_the_end_of_the_sound(VideoMode::Transcode, AudioCodec::Aac).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fmp4_transcodes_with_e_ac_3_go_on_past_the_end_of_the_sound() {
+        fmp4_goes_on_past_the_end_of_the_sound(VideoMode::Transcode, AudioCodec::Eac3).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fmp4_remuxes_go_on_past_the_end_of_the_sound() {
+        fmp4_goes_on_past_the_end_of_the_sound(VideoMode::Copy, AudioCodec::Aac).await;
     }
 
     #[test]
@@ -8476,9 +8986,9 @@ mod tests {
             let stream = stream.to_vec();
             async move {
                 let encoder = InitEncoder { hardware: false, stand_in: None, preset: None };
-                let pending =
+                let left =
                     read_fragments(stream.as_slice(), start, end, generation, encoder, made, reason.clone()).await;
-                (pending, reason.lock().take())
+                (left, reason.lock().take())
             }
         };
         let mut fmp4 = job(dir.path(), vec![0, 2_000, 4_000, 6_000]);
@@ -8487,9 +8997,9 @@ mod tests {
 
         // A process making segment 1 only (started a keyframe early, and
         // let a keyframe past its end through): the rest is left out.
-        let (pending, reason) = cut(&job, 1, 2, 1, &stream).await;
+        let (left, reason) = cut(&job, 1, 2, 1, &stream).await;
         assert_eq!(reason, None);
-        let pending = pending.expect("segment 1, whole once the process ended well");
+        let Left::Segment(pending) = left else { panic!("segment 1, whole once the process ended well") };
         assert_eq!((pending.n, pending.part.clone()), (1, dir.path().join("1.m4s.p1")));
         assert!(!job.is_ready(1));
         pending.commit().await.unwrap();
@@ -8502,10 +9012,10 @@ mod tests {
 
         // The whole: segments are made as the next begins, the last at the
         // end, and a process that didn't end well leaves no part behind.
-        let (pending, reason) = cut(&job, 0, 3, 2, &stream).await;
+        let (left, reason) = cut(&job, 0, 3, 2, &stream).await;
         assert_eq!(reason, None);
         assert!(job.is_ready(0), "made once segment 1 began");
-        let pending = pending.unwrap();
+        let Left::Segment(pending) = left else { panic!("segment 2, whole once the process ended well") };
         assert_eq!(pending.n, 2);
         let part = pending.part.clone();
         pending.discard().await;
@@ -8518,8 +9028,8 @@ mod tests {
 
         // Output that isn't fMP4, or stops inside a box, stops the process.
         for (broken, why) in [(&b"\0\0\0\x10moofnot an init"[..], "no movie box"), (&stream[..stream.len() - 9], "")] {
-            let (pending, reason) = cut(&job, 0, 3, 3, broken).await;
-            assert!(pending.is_none());
+            let (left, reason) = cut(&job, 0, 3, 3, broken).await;
+            assert!(matches!(left, Left::Made));
             assert!(reason.as_deref().is_some_and(|r| r.contains(why)), "{reason:?}");
             no_parts(dir.path());
         }

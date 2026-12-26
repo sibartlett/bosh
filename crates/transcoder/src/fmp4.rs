@@ -48,6 +48,10 @@ const TFHD_DURATION: u32 = 0x08;
 const TFHD_SIZE: u32 = 0x10;
 const TFHD_FLAGS: u32 = 0x20;
 const TFHD_DEFAULT_BASE_IS_MOOF: u32 = 0x02_0000;
+/// A segment of a stream that ended before it: a box that players skip. An
+/// empty `moof` won't do: AVPlayer stops at one, seconds before the picture's
+/// end.
+pub const EMPTY_SEGMENT: &[u8] = b"\0\0\0\x08free";
 /// `trun` flags.
 const TRUN_DATA_OFFSET: u32 = 0x01;
 const TRUN_FIRST_FLAGS: u32 = 0x04;
@@ -84,7 +88,8 @@ impl<R: AsyncRead + Unpin> BoxReader<R> {
     }
 
     /// The next `ftyp`, `moov`, `moof` or `mdat`, skipping any other box;
-    /// `None` at the end of the stream between boxes.
+    /// `None` at the end of the stream between boxes. A `moov` that FFmpeg
+    /// gave up on, its size never filled in, is its header alone.
     pub async fn next(&mut self) -> io::Result<Option<TopBox>> {
         loop {
             let mut head = [0u8; 16];
@@ -98,6 +103,7 @@ impl<R: AsyncRead + Unpin> BoxReader<R> {
             }
             let kind: [u8; 4] = [head[4], head[5], head[6], head[7]];
             let (size, header) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+                0 if &kind == b"moov" => return Ok(Some(TopBox { kind, bytes: head[..8].to_vec() })),
                 0 => return Err(invalid("a box that runs to the end of the stream")),
                 1 => {
                     self.inner.read_exact(&mut head[8..16]).await.map_err(|_| truncated())?;
@@ -138,6 +144,11 @@ impl<R: AsyncRead + Unpin> BoxReader<R> {
             }
             return Ok(Some(TopBox { kind, bytes }));
         }
+    }
+
+    /// Reads what is left without keeping it, so that FFmpeg ends by itself.
+    pub async fn skip_rest(&mut self) -> io::Result<()> {
+        tokio::io::copy(&mut self.inner, &mut tokio::io::sink()).await.map(drop)
     }
 }
 
@@ -195,6 +206,9 @@ pub struct TrackInfo {
     /// How far the edit list moves presentation back (media ticks): FFmpeg
     /// writes the B-frame delay here.
     pub shift: i64,
+    /// Whether it has an edit list: FFmpeg writes none for a track it has
+    /// had no packet of.
+    pub edits: bool,
     /// The sample entry's type (`avc1`, `hvc1`, `mp4a`, `ac-3`, …).
     pub format: [u8; 4],
     /// Bytes of each NAL unit's length in a sample (`avcC`, `hvcC`).
@@ -315,12 +329,14 @@ fn track(trak: &[u8], movie_scale: u32) -> Result<TrackInfo> {
     }
 
     let mut shift = 0;
-    if let Some(edts) = child(&kids, b"edts")
+    let edts = child(&kids, b"edts");
+    if let Some(edts) = edts
         && let Some(elst) = child(&children(edts.payload)?, b"elst")
     {
         shift = edit_shift(elst.payload, movie_scale, timescale)?;
     }
-    Ok(TrackInfo { id, handler, timescale, shift, format: entry.kind, nal_length_size, dovi, defaults: None })
+    let (edits, format) = (edts.is_some(), entry.kind);
+    Ok(TrackInfo { id, handler, timescale, shift, edits, format, nal_length_size, dovi, defaults: None })
 }
 
 /// The media time of the first edit that shows media, less the empty edits
