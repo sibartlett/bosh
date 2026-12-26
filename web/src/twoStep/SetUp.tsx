@@ -8,13 +8,12 @@
 // it. An account whose passkeys met Require is shown its recovery codes
 // once, at its next sign-in.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
-import { landing } from "../account/quickConnectLink";
 import { Door, Lede, Panel, Title } from "../signin/Door";
-import { meQuery, picksQuery } from "../signin/session";
+import { goIn } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
 import {
   asError,
@@ -76,6 +75,31 @@ export function useNewApp(asking = true) {
   return { app: ask.data, error: ask.error, again: () => mutate() };
 }
 
+/** Going in, once the codes are kept. */
+interface Going {
+  isPending: boolean;
+  error: Error | null;
+}
+
+/** The recovery codes, to keep, and why they aren't in yet. */
+function KeepCodes({ codes, onKept, going }: { codes: string[]; onKept: () => void; going?: Going }) {
+  const { t } = useTranslation("signin");
+  return (
+    <>
+      <RecoveryCodes
+        className="mt-8"
+        codes={codes}
+        done={
+          <Button kind="primary" busy={going?.isPending && t("twoStep.codes.kept")} onClick={onKept}>
+            {t("twoStep.codes.kept")}
+          </Button>
+        }
+      />
+      {going?.error && <Problem className="mt-6" error={going.error} />}
+    </>
+  );
+}
+
 /**
  * The app's QR code, key and first code, then the codes: `kept` once
  * they're kept. `aside` is what's under it (Sign out, or Not now). It and
@@ -92,6 +116,8 @@ export function SetUpApp(props: {
   /** The recovery codes are shown: they stay until they're kept. */
   onCodes?: () => void;
   onKept: () => void;
+  /** Going in once they're kept, where that waits for the server. */
+  going?: Going;
 }) {
   const { t } = useTranslation("signin");
   const where = usePasskeysWhere();
@@ -108,10 +134,17 @@ export function SetUpApp(props: {
         <Title>{t("twoStep.codesLostTitle")}</Title>
         <Lede>{t("twoStep.codesLostLede")}</Lede>
         <div className="mt-8">
-          <Button kind="primary" autoFocus onClick={props.onKept} className="min-h-12 px-6 text-base max-wide:w-full">
+          <Button
+            kind="primary"
+            autoFocus
+            busy={props.going?.isPending && t("twoStep.continue")}
+            onClick={props.onKept}
+            className="min-h-12 px-6 text-base max-wide:w-full"
+          >
             {t("twoStep.continue")}
           </Button>
         </div>
+        {props.going?.error && <Problem className="mt-6" error={props.going.error} />}
         <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
       </>
     );
@@ -120,15 +153,7 @@ export function SetUpApp(props: {
       <>
         <Title>{t("twoStep.keepTitle")}</Title>
         <Lede>{t("twoStep.codes.lede")}</Lede>
-        <RecoveryCodes
-          className="mt-8"
-          codes={codes}
-          done={
-            <Button kind="primary" onClick={props.onKept}>
-              {t("twoStep.codes.kept")}
-            </Button>
-          }
-        />
+        <KeepCodes codes={codes} onKept={props.onKept} going={props.going} />
         {!props.offered && (
           <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
         )}
@@ -343,19 +368,25 @@ export function AppForm(props: {
  */
 export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
   // Two-step is on already, with passkeys Require met: only the codes, once.
-  const due = me.account.recovery_codes_due && !me.account.two_step_setup_needed;
+  // Its codes shown, it stays so until they're in, though `me`, read again, says they're not due.
+  const [codesShown, setCodesShown] = useState(false);
+  const due = codesShown || (me.account.recovery_codes_due && !me.account.two_step_setup_needed);
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
   const signOut = useSignOut();
-  const kept = async () => {
-    const [picks] = await Promise.all([
-      client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []),
-      client.invalidateQueries({ queryKey: meQuery.queryKey }),
-    ]);
-    navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
-    onCodes(false);
-  };
+  const going = useMutation({
+    mutationFn: () => goIn(client),
+    onSuccess: (to) => {
+      // Together, or the page they were going to first shows for a moment.
+      startTransition(() => {
+        void navigate(to, { replace: true });
+        setCodesShown(false);
+        onCodes(false);
+      });
+    },
+  });
+  const onKept = () => !going.isPending && going.mutate();
   return (
     <Door art screen="two-step-setup">
       <WindowTitle title={t("twoStep.setUpTitle")} />
@@ -363,11 +394,19 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         {due ? (
-          <DueCodes onCodes={() => onCodes(true)} onKept={() => void kept()} />
+          <DueCodes
+            onCodes={() => {
+              setCodesShown(true);
+              onCodes(true);
+            }}
+            onKept={onKept}
+            going={going}
+          />
         ) : (
           <SetUpApp
             onCodes={() => onCodes(true)}
-            onKept={() => void kept()}
+            onKept={onKept}
+            going={going}
             leaving={signOut.isPending}
             leftAt={signOut.submittedAt}
             aside={(waits) => (
@@ -419,7 +458,7 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
 }
 
 /** Recovery codes waiting since passkeys met Require: made now, shown once. */
-function DueCodes(props: { onCodes: () => void; onKept: () => void }) {
+function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going }) {
   const { t } = useTranslation("signin");
   const make = useMutation({
     mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
@@ -435,7 +474,10 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void }) {
   // Made meanwhile elsewhere (another tab): nothing to show here, so on in.
   const notDue = make.error instanceof Failure && make.error.reason === "recovery_codes_not_due";
   useEffect(() => {
-    if (notDue) props.onKept();
+    if (!notDue) return;
+    // The page stays until they're in, as with codes shown.
+    props.onCodes();
+    props.onKept();
   }, [notDue]);
   return (
     <>
@@ -443,18 +485,12 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void }) {
       <Lede>{t("twoStep.dueLede")}</Lede>
       {make.error && !notDue ? (
         <Problem className="mt-8" error={asError(make.error)} retry={() => mutate()} />
-      ) : !make.data ? (
-        <Skeleton className="mt-8 h-44 w-full" />
+      ) : make.data ? (
+        <KeepCodes codes={make.data.recovery_codes} onKept={props.onKept} going={props.going} />
+      ) : props.going.error ? (
+        <Problem className="mt-6" error={props.going.error} retry={props.onKept} />
       ) : (
-        <RecoveryCodes
-          className="mt-8"
-          codes={make.data.recovery_codes}
-          done={
-            <Button kind="primary" onClick={props.onKept}>
-              {t("twoStep.codes.kept")}
-            </Button>
-          }
-        />
+        <Skeleton className="mt-8 h-44 w-full" />
       )}
     </>
   );

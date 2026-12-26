@@ -29,13 +29,10 @@ let elsewhere = 0;
  * known to be left behind, so only a change that then fails is said.
  */
 let unsaid: "elsewhere" | "here" | "ifFailed" | null = null;
-/** The profile a switch made here is going to, while it's asked for. */
-let goingTo: string | null = null;
+/** The switches made here that may still be made, by the profile each is to. */
+const going = new Set<{ to: string }>();
 const goingWatchers = new Set<() => void>();
-function setGoingTo(profile: string | null) {
-  goingTo = profile;
-  goingWatchers.forEach((changed) => changed());
-}
+const goingChanged = () => goingWatchers.forEach((changed) => changed());
 
 export function profileTakenUp(): string | null {
   return takenUp;
@@ -57,23 +54,26 @@ export function takeUp(profile: string, inAnotherTab = false) {
   round += 1;
   if (inAnotherTab) elsewhere += 1;
   // Signing in leaves nothing of theirs behind.
-  unsaid = inAnotherTab ? "elsewhere" : goingTo === profile ? "ifFailed" : null;
-  goneHere(profile);
+  const asked = [...going].filter(({ to }) => to === profile);
+  unsaid = inAnotherTab ? "elsewhere" : asked.length ? "ifFailed" : null;
+  asked.forEach((one) => going.delete(one));
+  goingChanged();
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
   if (!inAnotherTab) showDropped(false);
 }
 
 /**
- * A switch to `profile` is asked for here, until it's `goneHere`: heard of
- * first from another request, it's still not another tab's.
+ * A switch to `profile` is asked for here: heard of first from another
+ * request, it's still not another tab's. Gives what's called once it's known
+ * whether it was made.
  */
-export function goingHere(profile: string) {
-  setGoingTo(profile);
-}
-
-/** The switch here to `profile` was answered, or it's here. */
-export function goneHere(profile: string) {
-  if (goingTo === profile) setGoingTo(null);
+export function goingHere(profile: string): () => void {
+  const one = { to: profile };
+  going.add(one);
+  goingChanged();
+  return () => {
+    if (going.delete(one)) goingChanged();
+  };
 }
 
 /**
@@ -81,7 +81,7 @@ export function goneHere(profile: string) {
  * the profile now may no longer be. While its answer is lost, until who's
  * signed in is known.
  */
-export const isSwitching = () => goingTo !== null;
+export const isSwitching = () => going.size > 0;
 /** Hears of `isSwitching` (for useSyncExternalStore). */
 export function onSwitching(changed: () => void): () => void {
   goingWatchers.add(changed);
@@ -90,7 +90,7 @@ export function onSwitching(changed: () => void): () => void {
 
 /** Whether `profile`, found signed in, was switched to in another tab. */
 export function switchedInAnotherTab(profile: string): boolean {
-  return goingTo !== profile;
+  return ![...going].some(({ to }) => to === profile);
 }
 
 /** For tests: a page just loaded, which has taken up no profile yet. */
@@ -98,7 +98,8 @@ export function forgetTakenUp() {
   takenUp = null;
   round += 1;
   unsaid = null;
-  setGoingTo(null);
+  going.clear();
+  goingChanged();
   saves.clear();
   showDropped(false);
 }

@@ -8,6 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
+import { inOrder, itemsOf, showAhead } from "../queries";
 import { inTurn } from "../askedAs";
 import { andList, count, size, when } from "../format";
 import { t } from "../i18n";
@@ -96,22 +97,18 @@ export function ProvidersPage() {
   const order = useMutation({
     scope: { id: "live-provider-order" },
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/live/providers/order", { body: { ids } })),
-    onMutate: async (ids) => {
+    onMutate: (ids) => {
       setOrderSaved(false);
-      await client.cancelQueries({ queryKey: providersQuery.queryKey });
-      const before = client.getQueryData(providersQuery.queryKey);
-      const moved = ids.map((id) => items.find((p) => p.id === id)).filter((p): p is Provider => Boolean(p));
-      client.setQueryData(providersQuery.queryKey, { items: moved });
-      return { before, moved };
+      return showAhead(client, providersQuery.queryKey, itemsOf<Provider>(), (was) => inOrder(was, ids));
     },
-    onError: (_error, _ids, context) => {
-      client.setQueryData(providersQuery.queryKey, context?.before);
-      void client.invalidateQueries({ queryKey: providersQuery.queryKey });
-    },
-    onSuccess: (_answer, _ids, context) => {
+    onSuccess: (_answer, ids) => {
       setOrderSaved(true);
-      say(t("providers.orderSaid", { names: (context?.moved ?? []).map((p) => p.name).join(t("providers.then")) }));
-      void client.invalidateQueries({ queryKey: liveKey });
+      const names = ids.flatMap((id) => items.find((p) => p.id === id)?.name ?? []);
+      say(t("providers.orderSaid", { names: names.join(t("providers.then")) }));
+    },
+    onSettled: (_answer, error, _ids, answered) => {
+      answered?.(!error);
+      void client.invalidateQueries({ queryKey: error ? providersQuery.queryKey : liveKey });
     },
   });
   const reorder = useReorder(

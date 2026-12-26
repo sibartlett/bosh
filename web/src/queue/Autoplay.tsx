@@ -6,12 +6,22 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { t } from "../i18n";
+import { showAhead, type Part } from "../queries";
 import { meQuery } from "../signin/session";
 
 /** What Autoplay does, beneath its switch. */
 export function autoplayHint(on: boolean): string {
   return on ? t("queue:autoplayOn") : t("queue:autoplayOff");
 }
+
+/** Autoplay, in who's signed in. */
+const autoplayOf: Part<Me, boolean> = {
+  of: ({ profile }) => profile.playing?.autoplay ?? true,
+  put: (me, on) => ({
+    ...me,
+    profile: { ...me.profile, playing: { ...me.profile.playing, autoplay: on } },
+  }),
+};
 
 /**
  * The signed-in profile's Autoplay, and how to change it: saved as it
@@ -29,20 +39,12 @@ export function useAutoplay(): { on: boolean; set: (on: boolean) => Promise<void
       call(
         api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile! } }, body: { playing: { autoplay: on } } }),
       ),
-    onMutate: (on) => {
-      client.setQueryData<Me>(["me"], (was) =>
-        was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: on } } } : was,
-      );
-    },
+    onMutate: (on) => showAhead(client, meQuery.queryKey, autoplayOf, () => on),
     onSuccess: (answer) => {
       client.setQueryData(["profile", answer.id], answer);
     },
-    onError: (_error, on) => {
-      client.setQueryData<Me>(["me"], (was) =>
-        was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: !on } } } : was,
-      );
-    },
-    onSettled: () => {
+    onSettled: (_answer, error, _on, answered) => {
+      answered?.(!error);
       void client.invalidateQueries({ queryKey: ["me"] });
       void client.invalidateQueries({ queryKey: ["queue"] });
     },

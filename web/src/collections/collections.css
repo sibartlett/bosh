@@ -1171,6 +1171,18 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
+/* Said at a menu's foot, it stays in sight where the menu has no room and scrolls. */
+.more-menu .card-note:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-raised);
+  /* Over the menu's own padding below it. */
+  box-shadow: 0 8px var(--color-raised);
+}
+/* What's reached by keyboard isn't left behind it. */
+.more-menu:has(.card-note:not(:empty)) {
+  scroll-padding-bottom: 60px;
+}
 .card-note .link-button {
   margin-left: 6px;
 }

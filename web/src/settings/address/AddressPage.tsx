@@ -12,6 +12,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, typ
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../../api";
+import { readPressed } from "../../queries";
 import { forNow } from "../../askedAs";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
@@ -1207,9 +1208,9 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
   });
   // With a proxy just trusted, Bosh may see that this browser is away, where the check can't run.
   const nowAway = async () => {
-    const seen = await client
-      .fetchQuery({ ...addressQuery, staleTime: 0 })
-      .catch(() => client.getQueryData<AddressView>(addressQuery.queryKey));
+    const seen = await readPressed(client, { ...addressQuery, staleTime: 0 }).catch(() =>
+      client.getQueryData<AddressView>(addressQuery.queryKey),
+    );
     return seen?.browser.at === "away";
   };
   const trust = useMutation({

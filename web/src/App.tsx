@@ -359,6 +359,9 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   // Required two-step set up, its recovery codes stay until they're kept,
   // though `me`, read again, no longer asks for it.
   const [keepingCodes, setKeepingCodes] = useState(false);
+  // The password chosen, or sent and not answered, its page stays until it has gone in
+  // ("Who's watching?" first, where there's a choice), though `me`, read again, no longer asks for it.
+  const [choosing, setChoosing] = useState(false);
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -387,7 +390,8 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   if (!me.data || !(shown || drawn.current === me.data.profile.id)) return <Starting />;
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then).
-  if (me.data.account.password_change_needed) return <ChoosePasswordPage me={me.data} />;
+  if (me.data.account.password_change_needed || choosing)
+    return <ChoosePasswordPage me={me.data} onStay={setChoosing} />;
   // Then two-step sign-in, where the server requires it and the account has no second step.
   // Or, where passkeys met Require, the recovery codes it made for them, once (the main profile's to see).
   if (

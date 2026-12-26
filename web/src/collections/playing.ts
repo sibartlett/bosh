@@ -12,7 +12,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
-import type { WorkInfo } from "../api";
+import { noAnswer, type WorkInfo } from "../api";
+import { readPressed } from "../queries";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
 import { away, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
@@ -68,9 +69,11 @@ export function usePlayList() {
   const step = async (work: WorkInfo): Promise<Step | null> => {
     if (work.kind !== "show") return work.available ? { id: work.id, title: work.title } : null;
     try {
-      const { next } = await client.fetchQuery(showQuery(work.id));
+      const { next } = await readPressed(client, showQuery(work.id));
       return next ? { id: next.id, title: work.title, ...(next.resume ? {} : { start_ms: 0 }) } : null;
-    } catch {
+    } catch (error) {
+      // One show that can't be read is passed over; with no answer from the server, none can.
+      if (noAnswer(error)) throw error;
       return null;
     }
   };

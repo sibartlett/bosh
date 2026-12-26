@@ -2548,7 +2548,11 @@ browser's passkey window is all that's open they still work, and close it.
 
 A server that can't be reached fails these forms, and signing in, at once,
 as it does [every change](#when-things-go-wrong). The password stays to be sent
-again.
+again. Once a password an administrator set is changed, or the recovery codes are
+kept, going in asks the server who's signed in and which profiles there are. If it
+can't be reached then, the page stays and says so: the codes are still shown, and
+the changed password isn't sent again. Pressed again, it goes in. After signing in,
+with no answer about the profiles, Bosh opens without asking who's watching.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
@@ -3037,6 +3041,12 @@ confirmed web-client session:
   network says so there, with why. Only setup's own progress does: it's shown at once,
   and sent once there's a connection. What [downloads](#offline-downloads) keep to send
   later isn't one of these.
+- **A press that reads something first** (Play on a card, a collection or a
+  playlist, and why a title can't play) fails at once in the same way, and asks again when
+  pressed again. What a page reads by itself waits for a connection.
+- **Changed again before it's answered**: a list reordered, or the queue's
+  Autoplay, shows the latest change. Where that fails too, it goes back to what the
+  server last said, by its last answer, not to an earlier change that failed.
 - **Errors** show the server's `message`, in the person's language, never
   a raw code; what can be retried has a button.
   For administrators, an error of the server's own (a 5xx) has **See it
@@ -3498,6 +3508,8 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   that's refused (a wrong PIN) removes none, and Undo stays. Until it's
   answered, Remove, Cancel, Clear and Undo there do nothing and say
   nothing; if the answer is lost, until the page knows who's signed in.
+  Another switch made before then, and refused, doesn't change that: the
+  server is asked who's signed in again.
   Switched in another tab, they aren't removed, and that's said.
 - **Played offline** stays with the profile that watched it: refused, it's
   kept here and sent at that profile's next check-in

@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, framesAtOnce, serve, start } from "../testing";
+import { at, framesAtOnce, noConnection, serve, settled, start, UNREACHABLE } from "../testing";
 import { forgetDoorShown } from "./Door";
 
 beforeEach(() => {
@@ -19,7 +19,7 @@ const who = (needed?: boolean) => ({
   profile: { id: "p", name: "Robin", role: "member", main: true },
 });
 
-function server(needed: boolean | undefined) {
+function server(needed: boolean | undefined, others: object[] = []) {
   let changed = false;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -38,6 +38,7 @@ function server(needed: boolean | undefined) {
             status: 200,
             body: [
               { id: "p", name: "Robin", role: "member", main: true, current: true, pin_needed: false, picture: null },
+              ...others,
             ],
           }
         : { status: 403, body: { code: "password_change_needed", message: "Choose your own password first." } },
@@ -73,6 +74,99 @@ test("a password an administrator set asks for the person's own before anything 
     new: "only mine now",
     sign_out_elsewhere: true,
   });
+});
+
+test("changed as the connection goes, it says so at once, and pressed again goes in without changing it twice", async () => {
+  const sam = { id: "s", name: "Sam", role: "member", main: false, current: false, pin_needed: false, picture: null };
+  const sent = server(true, [sam]);
+  const user = userEvent.setup();
+  const { client } = start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  await settled(client);
+  let back!: () => Promise<void>;
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) ({ back } = noConnection(client));
+    return answer;
+  });
+  const save = () => user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await save();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("New password").readOnly).toBe(true);
+  await save();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  // Who's signed in is read again by itself: the page stays all the same, for "Who's watching?" to come next.
+  await back();
+  await save();
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
+  // Straight there: Home, where they were going, isn't opened on the way.
+  expect(sent.some((s) => s.route === "GET /api/v1/home")).toBe(false);
+});
+
+test("changed, though its answer was lost, pressed again it goes in rather than sending the password given again", async () => {
+  const sam = { id: "s", name: "Sam", role: "member", main: false, current: false, pin_needed: false, picture: null };
+  const sent = server(true, [sam]);
+  const user = userEvent.setup();
+  const { client } = start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) throw new TypeError("Failed to fetch");
+    return answer;
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  // What was sent may be the password now, so it isn't changed here; nor does the page go, read again.
+  expect(screen.getByLabelText<HTMLInputElement>("New password").readOnly).toBe(true);
+  await client.invalidateQueries({ queryKey: ["me"] });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
+});
+
+test("read again as it's changed, the page stays until it's answered", async () => {
+  server(true);
+  const user = userEvent.setup();
+  const { client } = start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  let lose!: () => void;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (!request.url.endsWith("/account/password")) return answer;
+    return new Promise<Response>((_, fail) => (lose = () => fail(new TypeError("Failed to fetch"))));
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await waitFor(() => expect(lose).toBeTruthy());
+  await client.invalidateQueries({ queryKey: ["me"] });
+  lose();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("New password").value).toBe("only mine now");
+});
+
+test("signed out as it was changed, it goes to sign in", async () => {
+  server(true);
+  const user = userEvent.setup();
+  start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  let ended = false;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (ended && /\/(me|profiles)$/.test(request.url))
+      return Response.json({ code: "unauthorized", message: "Sign in." }, { status: 401 });
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) ended = true;
+    return answer;
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await waitFor(() => expect(at.current).toBe("/sign-in"));
 });
 
 test("a refused field takes focus with its reason, whenever a frame comes", async () => {

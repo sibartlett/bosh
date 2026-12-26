@@ -49,7 +49,7 @@ import { anyPlays, usePlayList, useStarts } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
-import { pagedQuery } from "../queries";
+import { pagedQuery, readPressed } from "../queries";
 import "./collections.css";
 
 export function CollectionPage({ me }: { me: Me }) {
@@ -100,6 +100,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     // Changing the order moves works in their own order only, so that one is waited for.
     placeholderData: ordering ? undefined : keepPreviousData,
   });
+  /** After a change of them. Unlike `works.refetch`, not waited for with no connection: the change is made. */
+  const worksAgain = () => client.refetchQueries({ queryKey: ["collection-works", id, sort] });
   const waiting = works.isPlaceholderData;
   const player = usePlayList();
   const starts = useStarts(setNote, t("page.nothingToPlay"));
@@ -310,10 +312,14 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 );
               } catch (error) {
                 setNote({ text: (error as Error).message });
+                // As it is now, once it can be read: the list isn't held for it.
+                void works.refetch();
+                return false;
               }
               // The first move puts a sorted one in its own order.
               if (collection.sort !== "custom") void info.refetch();
-              await works.refetch();
+              await worksAgain();
+              return true;
             }}
             onRemove={async (row, at) => {
               // Undo puts it back after the one that was before it; in one
@@ -321,20 +327,19 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               const before = items[at - 1]?.id;
               try {
                 await change.removeWork(id, row.key);
-                await works.refetch();
+                await worksAgain();
                 void refreshCollections(client);
                 setNote({
                   text: t("order.removed", { title: row.work.title }),
                   undo: () =>
                     void change
                       .addWorks(id, [row.key])
-                      .then(() => info.refetch())
-                      .then((now) => {
-                        if (now.error) throw now.error;
-                        return now.data?.sort === "custom"
+                      .then(() => readPressed(client, { ...collectionQuery(id), staleTime: 0 }))
+                      .then((now) =>
+                        now.sort === "custom"
                           ? change.moveWork(id, row.key, before ? { after: before } : { index: 0 })
-                          : undefined;
-                      })
+                          : undefined,
+                      )
                       .then(
                         () => setNote({ text: t("order.putBack", { title: row.work.title }) }),
                         (error: Error) => setNote({ text: error.message }),
