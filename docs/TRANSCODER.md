@@ -910,6 +910,28 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   process that writes another fails, and `init.mp4` stays as it was; failing
   twice at the same segment returns the error. Processes started anywhere
   with the same encoder and settings write the same init.
+- **Sound that ends before the picture.** FFmpeg writes the `moov` once it
+  has a packet of every track. A process that starts past the end of the
+  sound writes it only at its own end, without the sound's edit list, so it
+  isn't the job's init (with AC-3 or E-AC-3 it writes no usable one). When
+  the sound is converted, another process then makes the segments again with
+  silence of the source's rate and channels (`anullsrc`) in its place, as far
+  as the first one's progress says it had a picture, and later ones there do
+  so at once. Its init is the job's, byte for byte. A process that was
+  already going on when the sound ended makes the segments after it without
+  sound. Copied sound can't be continued: a seek past its end fails.
+- **Past the end of the media.** A container can be longer than its picture,
+  for a subtitle that stays on, say. A process started there has no picture:
+  its init is not compared or kept, and the job knows from then on that the
+  media ends there (unless a later segment is made already). A player that
+  was just given one of the last two segments before the end, and any since,
+  plays on: it gets segments that hold only a `free` box, which AVPlayer,
+  Chrome's own player and hls.js skip, so the film ends where its picture
+  does. (An empty `moof` won't do: AVPlayer stops when it loads one, before
+  the picture's end.) Any other segment asked for there fails at once, since
+  a player that seeks there would wait for a picture without end. An init not
+  made yet is made from the first segment, for a player that then seeks back.
+  Where FFmpeg logged an error, the process counts as failed instead.
 - **The encoder is kept.** The init holds the encoder's parameter sets and
   its B-frame delay, which MPEG-TS repeats in every segment. Once a job has
   its init, every process encodes as the one that made it:

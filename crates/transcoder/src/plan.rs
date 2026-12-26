@@ -981,6 +981,20 @@ pub struct AudioOut {
     pub partial_decode: Option<(&'static str, &'static str)>,
     /// The filter that makes surround stereo ([`stereo_downmix`]).
     pub downmix: Option<&'static str>,
+    /// FFmpeg's source of silence like the track's sound, which a process
+    /// past its end converts in its place ([`Plan::with_silence`]).
+    pub silence: Option<Silence>,
+}
+
+/// See [`Plan::with_silence`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Silence {
+    /// The filter that makes it.
+    source: String,
+    /// Whether it ends with the video rather than at the process's end. (The
+    /// video's last frame goes if it ends after the sound: not for a
+    /// process whose segments others go on from.)
+    shortest: bool,
 }
 
 /// 5.1 (and 5.0) to stereo: FFmpeg's own matrix (`-ac 2`: each front
@@ -1757,6 +1771,7 @@ impl Plan {
                     resample: resample.then_some(rate),
                     partial_decode,
                     downmix,
+                    silence: None,
                 })
             }
             (Some(_), None) if video.is_none() => return Err("file has no audio or video stream".into()),
@@ -2420,6 +2435,26 @@ impl Plan {
         a.0
     }
 
+    /// The plan with silence in place of its converted sound, for a process
+    /// that starts past the end of that: of the same rate and channels, it
+    /// comes out of the same conversion as the sound would. `picture_ends`:
+    /// whether the video may end before the process is to.
+    pub fn with_silence(&self, media: &MediaInfo, picture_ends: bool) -> Plan {
+        let mut plan = self.clone();
+        if let Some(au) = plan.audio.as_mut().filter(|au| !au.copy)
+            && let Some(src) = media.streams.iter().find(|s| s.index == au.stream_index)
+        {
+            let rate = src.sample_rate.filter(|rate| (8_000..=384_000).contains(rate)).unwrap_or(48_000);
+            // Part of a filter graph: only what FFmpeg's own names have.
+            let plain = |c: char| c.is_ascii_alphanumeric() || " .+()".contains(c);
+            let layout = src.channel_layout.clone().filter(|layout| layout.chars().all(plain));
+            let layout = layout.unwrap_or_else(|| format!("{}c", src.channels.unwrap_or(2)));
+            let source = format!("anullsrc=sample_rate={rate}:channel_layout={layout}");
+            au.silence = Some(Silence { source, shortest: picture_ends });
+        }
+        plan
+    }
+
     /// Copied AAC loses its ADTS headers for MP4, which refuses them
     /// ("Malformed AAC bitstream"). FFmpeg's MP4 muxer would add this filter
     /// itself, but not with `delay_moov`, as fMP4 segments are written. AAC
@@ -2596,7 +2631,8 @@ impl Plan {
             a.push_all(["-ss", &secs(seek_ms)]);
         }
         let partial_decode = |a: &mut Args| {
-            if let Some((au, (option, value))) = self.audio.as_ref().and_then(|au| au.partial_decode.map(|d| (au, d))) {
+            let sound = self.audio.as_ref().filter(|au| au.silence.is_none());
+            if let Some((au, (option, value))) = sound.and_then(|au| au.partial_decode.map(|d| (au, d))) {
                 a.push_all([&format!("-{option}:{}", au.stream_index), value]);
             }
         };
@@ -2667,6 +2703,12 @@ impl Plan {
         } else {
             0
         };
+        // Silence starts with the video, a remux's at the keyframe before
+        // its seek point.
+        let silence = self.audio.as_ref().and_then(|au| au.silence.as_ref());
+        if let Some(Silence { source, .. }) = silence {
+            a.push_all(["-itsoffset", &signed_secs(start_ms - seek_ms), "-f", "lavfi", "-i", source]);
+        }
 
         if seek_ms > 0 {
             a.push_all(["-output_ts_offset", &secs(seek_ms)]);
@@ -2701,7 +2743,15 @@ impl Plan {
         // Audio.
         match &self.audio {
             Some(au) => {
-                a.push_all(["-map", &format!("{audio_input}:{}", au.stream_index)]);
+                match silence {
+                    Some(silence) => {
+                        a.push_all(["-map", &format!("{inputs}:0")]);
+                        if silence.shortest {
+                            a.push("-shortest");
+                        }
+                    }
+                    None => a.push_all(["-map", &format!("{audio_input}:{}", au.stream_index)]),
+                }
                 if au.copy && lead_ms > 0 {
                     let ends =
                         sound_ends_ms.map(|ms| format!("+gte(pts*tb\\,{})", signed_secs(ms))).unwrap_or_default();
@@ -7699,6 +7749,30 @@ mod tests {
         assert!(args.contains("-ss 12.000") && args.contains("-output_ts_offset 12.000"), "{args}");
         assert!(args.contains("-avoid_negative_ts disabled -t 20.000"), "{args}");
         assert!(args.contains("-force_key_frames expr:gte(t,n_forced*4)"), "{args}");
+        // Past the end of the sound: silence like it, for as long as there
+        // is a picture. Copied sound can't be.
+        let mut surround = sdr.clone();
+        surround.streams[1].channel_layout = Some("5.1(side)".into());
+        surround.streams[1].sample_rate = Some(48_000);
+        let silent = args_string(&plan.with_silence(&surround, true), 3, 8);
+        assert!(
+            silent.contains(
+                " -itsoffset 0.000 -f lavfi -i anullsrc=sample_rate=48000:channel_layout=5.1(side) -output_ts_offset"
+            ),
+            "{silent}"
+        );
+        assert!(silent.contains(" -map 1:0 -shortest ") && !silent.contains(" -map 0:1 "), "{silent}");
+        assert!(!args_string(&plan.with_silence(&surround, false), 3, 8).contains("-shortest"));
+        surround.streams[1].channel_layout = Some("stereo[x];[x]anullsink;amovie=a".into());
+        surround.streams[1].channels = Some(6);
+        surround.streams[1].sample_rate = Some(i64::MAX);
+        let odd = args_string(&plan.with_silence(&surround, true), 3, 8);
+        assert!(odd.contains(" -i anullsrc=sample_rate=48000:channel_layout=6c -output_ts_offset"), "{odd}");
+        let sound = |args: &str| args[args.find("-c:a").unwrap()..].to_owned();
+        assert_eq!(sound(&silent), sound(&args), "converted as the sound is");
+        let mut copied = plan.clone();
+        copied.audio.as_mut().unwrap().copy = true;
+        assert!(!args_string(&copied.with_silence(&surround, true), 3, 8).contains("anullsrc"));
         // Encoded frames at a constant rate, as the segment muxer has them.
         assert!(args.contains("-fps_mode:v cfr -f mp4"), "{args}");
 
