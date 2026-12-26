@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, framesAtOnce, serve, start } from "../testing";
+import { at, framesAtOnce, noConnection, serve, settled, start, UNREACHABLE } from "../testing";
 import { forgetDoorShown } from "./Door";
 
 beforeEach(() => {
@@ -19,7 +19,7 @@ const who = (needed?: boolean) => ({
   profile: { id: "p", name: "Robin", role: "member", main: true },
 });
 
-function server(needed: boolean | undefined) {
+function server(needed: boolean | undefined, others: object[] = []) {
   let changed = false;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -38,6 +38,7 @@ function server(needed: boolean | undefined) {
             status: 200,
             body: [
               { id: "p", name: "Robin", role: "member", main: true, current: true, pin_needed: false, picture: null },
+              ...others,
             ],
           }
         : { status: 403, body: { code: "password_change_needed", message: "Choose your own password first." } },
@@ -73,6 +74,34 @@ test("a password an administrator set asks for the person's own before anything 
     new: "only mine now",
     sign_out_elsewhere: true,
   });
+});
+
+test("changed as the connection goes, it says so at once, and pressed again goes in without changing it twice", async () => {
+  const sam = { id: "s", name: "Sam", role: "member", main: false, current: false, pin_needed: false, picture: null };
+  const sent = server(true, [sam]);
+  const user = userEvent.setup();
+  const { client } = start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  await settled(client);
+  let back!: () => Promise<void>;
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) ({ back } = noConnection(client));
+    return answer;
+  });
+  const save = () => user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await save();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("New password").readOnly).toBe(true);
+  await save();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  // Who's signed in is read again by itself: the page stays all the same, for "Who's watching?" to come next.
+  await back();
+  await save();
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
 });
 
 test("a refused field takes focus with its reason, whenever a frame comes", async () => {

@@ -10,12 +10,12 @@ import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { Rules } from "../setup/FirstAccount";
 import { Button, Field, Notice, useErrorFocus, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
-import { landing } from "../account/quickConnectLink";
-import { meQuery, picksQuery } from "./session";
+import { goIn } from "./session";
 
 type Problems = { current?: string; new?: string };
 
-export function ChoosePasswordPage({ me }: { me: Me }) {
+/** `onGoingIn`: the password is changed, and the page stays until it has gone in. */
+export function ChoosePasswordPage({ me, onGoingIn }: { me: Me; onGoingIn: (going: boolean) => void }) {
   const { t } = useTranslation(["signin", "setup"]);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -25,14 +25,19 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const name = me.account.name;
+  // Changed, though the way in couldn't be read: pressed again, only that is.
+  const [changed, setChanged] = useState(false);
   const change = useMutation({
-    mutationFn: (body: { current: string; new: string }) =>
-      call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })),
-    onSuccess: async () => {
-      // In, as anyone signing in is: "Who's watching?" when there's a choice.
-      const picks = await client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []);
-      await client.invalidateQueries({ queryKey: meQuery.queryKey });
-      navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
+    mutationFn: async (body: { current: string; new: string }) => {
+      if (!changed) await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } }));
+      setChanged(true);
+      onGoingIn(true);
+      return goIn(client);
+    },
+    // In, as anyone signing in is: "Who's watching?" when there's a choice.
+    onSuccess: (to) => {
+      navigate(to, { replace: true });
+      onGoingIn(false);
     },
     onError: (error, body) => {
       if (!(error instanceof Failure) || error.status !== 422) return;
@@ -100,7 +105,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
             type="password"
             autoComplete="current-password"
             value={current}
-            readOnly={change.isPending}
+            readOnly={change.isPending || changed}
             error={problems.current}
             onChange={(event) => {
               setCurrent(event.target.value);
@@ -114,7 +119,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
               type="password"
               autoComplete="new-password"
               value={next}
-              readOnly={change.isPending}
+              readOnly={change.isPending || changed}
               error={problems.new}
               describedBy={rulesId}
               onChange={(event) => {

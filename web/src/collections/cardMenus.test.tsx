@@ -7,6 +7,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { chooseTarget } from "../remote/socket";
+import { showQuery } from "../shows/progress";
 import { at, itemNames, me, noConnection, remoteSockets, serve, start, type Route, UNREACHABLE } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -596,6 +597,38 @@ test.each([
   await waitFor(() => expect(at.current).toBe("/play/e1"));
   // From the show, so its next episode follows.
   expect(at.state).toEqual({ ...state, from: { kind: "show", id: "s1" } });
+});
+
+test("a show card's Play with no connection says so at once, though its page is still being read, and plays pressed again", async () => {
+  const sent = signedIn(showPlaying({ why: "next", resume: null }));
+  const { client } = start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Slow Horses/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Slow Horses" });
+  const { back } = noConnection(client);
+  // The show's own page, left as it waits for a connection.
+  void client.prefetchQuery(showQuery("s1"));
+  const play = within(menu).getByRole("button", { name: "Play" });
+  await userEvent.click(play);
+  expect(await within(menu).findByText(UNREACHABLE)).toBeTruthy();
+  expect(at.current).toBe("/");
+  await back();
+  expect(at.current).toBe("/");
+  await userEvent.click(play);
+  await waitFor(() => expect(at.current).toBe("/play/e1"));
+  expect(sent.filter((s) => s.route === "GET /api/v1/shows/s1").length).toBeGreaterThan(0);
+});
+
+test("Play on a film's card that can't play says there's no connection, not that its folder is away", async () => {
+  signedIn({
+    ...home([card("w1", "Tenet", { available: false })]),
+    "GET /api/v1/works/w1": () => new Promise<never>(() => {}),
+  });
+  const { client } = start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  noConnection(client);
+  await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
+  expect(await within(menu).findByText(UNREACHABLE)).toBeTruthy();
 });
 
 test("a show card's Play goes to the player chosen in the cast menu, as its page's does", async () => {

@@ -10,6 +10,7 @@ import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, isAdmin, type Library, type Me, type WorkInfo } from "../api";
+import { readPressed } from "../queries";
 import { GridSkeleton, MissingArt, Picture, POSTER_ROW } from "../browse";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
@@ -134,7 +135,7 @@ function BoxSetCardMenu({ set, admin, more, onDone }: CardMenuProps & { set: Car
   // Its films are asked for as the menu opens; Play pressed before they're in waits for them.
   const play = async () => {
     try {
-      const shown = info.data ? films : filmsOf((await client.fetchQuery(boxSetQuery(set.id))).parts);
+      const shown = info.data ? films : filmsOf((await readPressed(client, boxSetQuery(set.id))).parts);
       const from = nextUp(shown);
       if (!from) return setNote({ text: t("boxSets.nothingToPlay") });
       if (await player.play({ kind: "box_set", id: set.id }, shown, from.at, !set.hidden)) onDone();
@@ -431,7 +432,8 @@ function Editor({ id }: { id: string }) {
     // checked doesn't step back meanwhile.
     mutationFn: async (body: { poster?: ArtworkPick; backdrop?: ArtworkPick; hidden?: boolean }) => {
       const answer = await changeBoxSet(id, body);
-      if (body.poster || body.backdrop) await art.refetch();
+      // Not waited for with no connection: it's made.
+      if (body.poster || body.backdrop) await client.refetchQueries({ queryKey: boxSetArtworkQuery(id).queryKey });
       return answer;
     },
     onSuccess: (answer, body) => {

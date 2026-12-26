@@ -286,8 +286,12 @@ function Playlist_({ id }: { id: string; me: Me }) {
               );
             } catch (error) {
               setNote({ text: (error as Error).message });
+              // As it is now, once it can be read: the list isn't held for it.
+              void entries.refetch();
+              return false;
             }
             await entries.refetch();
+            return true;
           }}
           onRemove={async (row, at) => {
             // Undo puts it back after the entry it followed: those not loaded, or not seen by this profile, stay put.

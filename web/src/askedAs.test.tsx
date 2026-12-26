@@ -653,6 +653,73 @@ describe("a switch here", () => {
     expect(isDropped()).toBe(false);
   });
 
+  /** A switch to the kid whose answer was lost, then one to Alex, answered by `then`; the server can be asked who it is from `up`. */
+  async function lostThen(then: (session: { who: typeof me }) => ReturnType<Handler>, made = true) {
+    let down = true;
+    let first = true;
+    const { session } = household({
+      "POST /api/v1/auth/switch": () => {
+        if (!first) return then(session);
+        first = false;
+        if (made) session.who = kid;
+        throw new TypeError("Failed to fetch");
+      },
+      "GET /api/v1/me": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return { status: 200, body: session.who };
+      },
+    });
+    takeUp("p");
+    const client = newQueryClient();
+    const here = page(client);
+    act(() => here.current.gone[1]("d1", true));
+    const pressed = (profile: string) =>
+      act(() => here.current.switching.mutateAsync({ profile }).catch(() => undefined));
+    await pressed("kid");
+    const up = () => (down = false);
+    return { client, session, here, up, alex: () => pressed("alex") };
+  }
+  const wrongPin: ReturnType<Handler> = { status: 403, body: { code: "wrong_pin", message: "That isn't the PIN." } };
+
+  test("whose answer was lost is still to be known after another that's refused, and asked for at once", async () => {
+    const { client, up, alex } = await lostThen(() => wrongPin);
+    await alex();
+    expect(isSwitching()).toBe(true);
+    expect(profileTakenUp()).toBe("p");
+    up();
+    await alex();
+    await waitFor(() => expect(profileTakenUp()).toBe("kid"));
+    expect(isSwitching()).toBe(false);
+    // Switched to here, not in another tab.
+    expect(isDropped()).toBe(false);
+    expect(client.getQueryData<Me>(["me"])?.profile.id).toBe("kid");
+  });
+
+  test("whose answer was lost, and the next one's too, is whichever the server says", async () => {
+    const lost = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const { client, up, alex } = await lostThen(lost);
+    await alex();
+    up();
+    await act(() => askWho(client));
+    expect(profileTakenUp()).toBe("kid");
+    expect(isDropped()).toBe(false);
+    expect(isSwitching()).toBe(false);
+  });
+
+  test("not made, nor the next one, leaves neither to be taken for one another tab makes later", async () => {
+    const { client, session, here, up, alex } = await lostThen(() => wrongPin, false);
+    up();
+    await alex();
+    await waitFor(() => expect(isSwitching()).toBe(false));
+    expect(profileTakenUp()).toBe("p");
+    act(() => here.current.gone[1]("d2", true));
+    session.who = kid;
+    await act(() => askWho(client));
+    expect(isDropped()).toBe(true);
+  });
+
   test("not made after all, isn't taken for one another tab makes later", async () => {
     const { session } = household({
       "POST /api/v1/auth/switch": () => {

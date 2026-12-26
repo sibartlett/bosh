@@ -310,10 +310,14 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 );
               } catch (error) {
                 setNote({ text: (error as Error).message });
+                // As it is now, once it can be read: the list isn't held for it.
+                void works.refetch();
+                return false;
               }
               // The first move puts a sorted one in its own order.
               if (collection.sort !== "custom") void info.refetch();
               await works.refetch();
+              return true;
             }}
             onRemove={async (row, at) => {
               // Undo puts it back after the one that was before it; in one

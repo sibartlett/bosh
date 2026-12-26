@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { forgetTakenUp, goingHere, goneHere, isDropped } from "../askedAs";
+import { forgetTakenUp, goingHere, isDropped } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { nowWatching } from "../signin/session";
 import { kid, me, serve, settled, start, type Handler, type Route } from "../testing";
@@ -2143,7 +2143,8 @@ describe("a season's Download menu", () => {
     start("/works/s1/season-1");
     await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
     const both = [/^Cancel the 1/, /^Remove season 1/].map((name) => screen.getByRole("button", { name }));
-    act(() => goingHere("p2"));
+    let known!: () => void;
+    act(() => void (known = goingHere("p2")));
     for (const each of both) {
       expect(each.getAttribute("aria-disabled")).toBe("true");
       await user.click(each);
@@ -2151,7 +2152,7 @@ describe("a season's Download menu", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(ended(sent)).toEqual([]);
     // Not made: they do again.
-    act(() => goneHere("p2"));
+    act(known);
     await user.click(both[1]!);
     expect(await screen.findByRole("dialog", { name: /^Remove season 1/ })).toBeTruthy();
   });

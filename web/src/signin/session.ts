@@ -1,10 +1,10 @@
 // Who's signed in, and signing in: what sign-in, setup and the pages
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { landing } from "../account/quickConnectLink";
 import { api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
 import {
   goingHere,
-  goneHere,
   movedOnFrom,
   noteDropped,
   overtakeSaves,
@@ -25,6 +25,7 @@ import { forgetRefusal } from "../downloads/push";
 import { t } from "../i18n";
 import { settleWatching } from "../live/watch";
 import { deviceId } from "../profile";
+import { readPressed } from "../queries";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
 import { forgetCastStops } from "../live/cast";
 import { showProfileLook } from "../shell/look";
@@ -40,8 +41,16 @@ export const meQuery = {
   retry: false,
 };
 
-/** The profile a switch made here was to, never answered: it may have been made all the same. */
-let unanswered: string | null = null;
+/** The switches made here whose answers were lost, each by what's called once it's known whether it was made. */
+const unanswered = new Set<() => void>();
+
+/** What became of `switches` is known: a profile of theirs found later is another tab's switch. */
+function known(switches: Iterable<() => void>) {
+  for (const gone of [...switches]) {
+    unanswered.delete(gone);
+    gone();
+  }
+}
 
 /**
  * Who's signed in now, taken up before anything shows them: the first a
@@ -52,7 +61,7 @@ let unanswered: string | null = null;
 export async function askWho(client: QueryClient): Promise<Me> {
   for (;;) {
     const round = takingUp();
-    const maybe = unanswered;
+    const maybe = [...unanswered];
     const asked = () => call(api.GET("/api/v1/me"));
     let me = await asked();
     // Another account than was here: asked once more, as an answer that was on its way since
@@ -63,11 +72,7 @@ export async function askWho(client: QueryClient): Promise<Me> {
     signedInHere(me);
     if (taken === null) takeUp(me.profile.id);
     else if (taken !== me.profile.id) nowWatching(client, me, switchedInAnotherTab(me.profile.id));
-    // It wasn't made: that profile found later is another tab's switch.
-    if (maybe && maybe === unanswered) {
-      unanswered = null;
-      goneHere(maybe);
-    }
+    known(maybe);
     return me;
   }
 }
@@ -155,6 +160,31 @@ export const picksQuery = {
   queryFn: () => call(api.GET("/api/v1/account/profiles")),
 };
 
+/**
+ * Where someone who's in goes: "Who's watching?" first where the account has
+ * more than one profile, else `to`. Fails with no answer, for the press that
+ * waits for it to say.
+ */
+export async function wayIn(client: QueryClient, to: () => string): Promise<string> {
+  const picks = await readPressed(client, { ...picksQuery, staleTime: 0 }).catch((error: unknown) => {
+    if (error instanceof Failure && error.status === 0) throw error;
+    return [];
+  });
+  return picks.length > 1 ? "/profiles" : to();
+}
+
+/**
+ * The way in, for a press that changed what let nobody in yet (the password
+ * to choose, two-step sign-in to set up): where to, and who's signed in read
+ * again, which would otherwise ask for it still. Fails where either has no
+ * answer, for the press to say.
+ */
+export async function goIn(client: QueryClient): Promise<string> {
+  const to = await wayIn(client, landing);
+  await readPressed(client, { ...meQuery, staleTime: 0 });
+  return to;
+}
+
 export type Pick = Awaited<ReturnType<typeof picksQuery.queryFn>>[number];
 
 /** What stays known across a switch of profile: who's signed in, and the server. */
@@ -200,31 +230,26 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       // Another tab switched to someone else as it waited: whoever asked for this one has left the page.
       if (takenUpElsewhere() !== heard && movedOnFrom(by) && movedOnFrom(profile))
         throw new Error(t("server.switched"));
-      const maybe = unanswered;
-      unanswered = null;
-      goingHere(profile);
-      return switchTo(profile, pin).catch((error: unknown) => {
-        // Never sent, the one before whose answer was lost is still to be known.
-        if (maybe && wasUnsent(error)) {
-          unanswered = maybe;
-          goingHere(maybe);
-        }
+      const gone = goingHere(profile);
+      try {
+        return { ...(await switchTo(profile, pin)), gone };
+      } catch (error) {
+        if (error instanceof Failure && error.status === 0 && !error.unsent) unanswered.add(gone);
+        else gone();
+        // One whose answer was lost, this or one before it, may have been made all the same: asked at once,
+        // if the server can be. Until it's known, nothing's removed on Downloads.
+        if (unanswered.size && !wasUnsent(error)) void askWho(client).catch(() => undefined);
         throw error;
-      });
+      }
     },
-    onSuccess: ({ me, dropped }, _, round) => {
+    onSuccess: ({ me, dropped, gone }, _, round) => {
       usedHere(me.profile.id);
       // Taken up already where another request was refused before this was answered.
       if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
+      // Made after any before it.
+      known([gone, ...unanswered]);
       if (dropped) noteDropped(true);
       done?.(me);
-    },
-    onSettled: (_, error, { profile }) => {
-      if (error instanceof Failure && error.status === 0 && !error.unsent) {
-        unanswered = profile;
-        // Asked at once, if the server can be: until it's known, nothing's removed on Downloads.
-        void askWho(client).catch(() => undefined);
-      } else if (!unanswered) goneHere(profile);
     },
   });
 }

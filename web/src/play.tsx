@@ -15,7 +15,8 @@ import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
+import { type CopyInfo, isAdmin, type Me, wasUnsent, workQuery } from "./api";
+import { readPressed } from "./queries";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
@@ -203,20 +204,17 @@ export function usePlayWhere(props: {
         // copies as read in the last 30 seconds (offline unless they say
         // so).
         setSaid(null);
-        void client
-          .fetchQuery({ ...workQuery(props.work), staleTime: 30_000 })
-          .then(
-            (detail) => whyNot(detail.copies),
-            () => "offline" as const,
-          )
-          .then((why) =>
-            setSaid(
-              sentence(
-                (t) =>
-                  `${t("player:unavailable.title")} ${why === "missing" ? t("player:unavailable.missing") : t("player:unavailable.inAFolder")}`,
-              ),
+        const saidWhy = (why: ReturnType<typeof whyNot>) =>
+          setSaid(
+            sentence(
+              (t) =>
+                `${t("player:unavailable.title")} ${why === "missing" ? t("player:unavailable.missing") : t("player:unavailable.inAFolder")}`,
             ),
           );
+        void readPressed(client, { ...workQuery(props.work), staleTime: 30_000 }).then(
+          (detail) => saidWhy(whyNot(detail.copies)),
+          (error: Error) => (wasUnsent(error) ? setSaid(asSaid(error.message)) : saidWhy("offline")),
+        );
       }
       return;
     }

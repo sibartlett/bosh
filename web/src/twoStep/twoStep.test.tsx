@@ -16,7 +16,18 @@ import {
   wrongPassword,
 } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, framesAtOnce, nextFrame, serve, settled, start, type Handler, type Route } from "../testing";
+import {
+  at,
+  framesAtOnce,
+  nextFrame,
+  noConnection,
+  serve,
+  settled,
+  start,
+  type Handler,
+  type Route,
+  UNREACHABLE,
+} from "../testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await Promise.all([pages.account(), import("../signin/InvitePage")]);
@@ -252,6 +263,45 @@ test("required, at the next sign-in: the app, its first code, then the recovery 
   await user.click(screen.getByRole("button", { name: "I've kept them" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Keep these recovery codes" })).toBeNull());
 });
+
+test.each([
+  ["set up", { two_step_setup_needed: true }],
+  ["due since passkeys met Require", { second_step: true, recovery_codes_due: true }],
+])(
+  "recovery codes %s, kept with no connection: they stay, it says why, and pressed again it goes in",
+  async (why, asked) => {
+    let account: Record<string, unknown> = asked;
+    const made = () => {
+      account = { second_step: true };
+      return { status: 200, body: { recovery_codes: codes } };
+    };
+    serve({
+      "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+      "GET /api/v1/me": () => ({ status: 200, body: meWith(account) }),
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+      "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+      "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+      "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+      "PUT /api/v1/account/two-step/app": made,
+      "POST /api/v1/account/two-step/recovery-codes/due": made,
+    });
+    const { client } = start("/");
+    if (why === "set up") {
+      await paste(await screen.findByLabelText("The code your app shows"), "123456");
+      await press("Continue");
+    }
+    const list = await screen.findByRole("list", { name: "Recovery codes" });
+    await settled(client);
+    const { back } = noConnection(client);
+    await press("I've kept them");
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+    await back();
+    expect(list.isConnected).toBe(true);
+    await press("I've kept them");
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Recovery codes" })).toBeNull());
+    expect(await screen.findByRole("button", { name: /user menu/i })).toBeTruthy();
+  },
+);
 
 test("required, at the next sign-in: on sign-in's card, and the app's secret isn't asked for again as everything is read again", async () => {
   let made = 0;

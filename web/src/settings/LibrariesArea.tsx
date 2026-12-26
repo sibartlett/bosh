@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
-import { awaitedKey } from "../queries";
+import { awaitedKey, itemsOrder, showAhead } from "../queries";
 import { useFocusNearby } from "../focusNearby";
 import { refreshForgotten } from "../forgetFiles";
 import { i18n, t as translate } from "../i18n";
@@ -83,27 +83,22 @@ export function LibrariesArea() {
   const order = useMutation({
     scope: { id: "library-order" },
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/libraries/order", { body: { libraries: ids } })),
-    onMutate: async (ids) => {
+    onMutate: (ids) => {
       // Moved at once; put back if the server says no.
       setOrderSaved(false);
-      await client.cancelQueries({ queryKey: sharedOrderQuery.queryKey });
-      const before = client.getQueryData(sharedOrderQuery.queryKey);
-      const moved = ids.map((id) => items.find((l) => l.id === id)).filter((l): l is Library => Boolean(l));
-      client.setQueryData(sharedOrderQuery.queryKey, { ...libraries.data, items: moved });
-      return { before };
-    },
-    onError: (_error, _ids, context) => {
-      // Put back, then read again: a list out of date is why it may have failed.
-      client.setQueryData(sharedOrderQuery.queryKey, context?.before);
-      void client.invalidateQueries({ queryKey: sharedOrderQuery.queryKey });
+      return showAhead(client, sharedOrderQuery.queryKey, itemsOrder, ids);
     },
     onSuccess: (answer) => {
       // The answer is the administrator's own list, for the rest of the app;
       // the shared order is what was sent, read again to be sure.
       client.setQueryData(librariesQuery.queryKey, answer);
-      void client.invalidateQueries({ queryKey: sharedOrderQuery.queryKey });
       setOrderSaved(true);
       say(t("libraries.orderSaid"));
+    },
+    // Read again either way: a list out of date is why it may have failed.
+    onSettled: (_answer, error, _ids, answered) => {
+      answered?.(!error);
+      void client.invalidateQueries({ queryKey: sharedOrderQuery.queryKey });
     },
   });
   const move = (index: number, by: number) => {

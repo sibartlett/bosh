@@ -32,6 +32,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, isAdmin, type Me, type WorkDetail, workQuery, type WorkSummary } from "../api";
+import { readPressed } from "../queries";
 import { followedByList, patchWork, refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
@@ -486,7 +487,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     }
     // A show plays its next episode, as its page does.
     try {
-      const { next } = await client.fetchQuery(showQuery(work.id));
+      const { next } = await readPressed(client, showQuery(work.id));
       if (!next) return said(t("collections:card.nothingNext"));
       start(next.resume ? undefined : 0, false, undefined, next.id);
     } catch (error) {
@@ -580,7 +581,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     if (detail.data) return then();
     const mine = ++asked.current;
     said(t("collections:card.loading"));
-    void client.fetchQuery(workQuery(work.id)).then(
+    void readPressed(client, workQuery(work.id)).then(
       () => {
         if (asked.current !== mine) return;
         setNote(null);

@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Library, type Me } from "../api";
+import { showAhead, type Part } from "../queries";
 import { languageChoices, ownLanguageName, serversChoice } from "../settings/places";
 import { shippedLanguages, shownLanguage, supportedLanguage } from "../i18n";
 import { languageName } from "../names";
@@ -402,6 +403,12 @@ function OwnPin({ me, profile }: { me: Me; profile: Profile }) {
   );
 }
 
+/** A profile's libraries, in its order, each shown or hidden. */
+const librariesShown: Part<{ items: Library[] }, Library[]> = {
+  of: ({ items }) => items,
+  put: (data, items) => ({ ...data, items }),
+};
+
 /** The libraries this profile sees, in its own order, each shown or hidden. */
 function LibrariesPart({ profile }: { profile: Profile }) {
   const { t } = useTranslation("account");
@@ -409,8 +416,6 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   const say = useSay();
   const libraries = useQuery(librariesQuery);
   const [saved, setSaved] = useState(false);
-  /** The list as the server last had it, for a change that isn't saved. */
-  const had = useRef<unknown>(undefined);
   const save = useMutation({
     scope: { id: `profile-libraries-${profile.id}` },
     mutationKey: ["profile-libraries", profile.id],
@@ -421,27 +426,17 @@ function LibrariesPart({ profile }: { profile: Profile }) {
           body: { order: items.map((l) => l.id), hidden: items.filter((l) => l.hidden).map((l) => l.id) },
         }),
       ),
-    onMutate: async ({ items }) => {
+    onMutate: ({ items }) => {
       setSaved(false);
-      // An answer to an earlier ask mustn't put the old order back over this one.
-      await client.cancelQueries({ queryKey: librariesQuery.queryKey });
-      // With one still on its way, what's shown isn't saved yet.
-      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1)
-        had.current = client.getQueryData(librariesQuery.queryKey);
-      client.setQueryData(librariesQuery.queryKey, { items });
+      return showAhead(client, librariesQuery.queryKey, librariesShown, items);
     },
-    // Put back, then read again: the order as the server has it, whatever else was queued.
-    onError: () => {
-      client.setQueryData(librariesQuery.queryKey, had.current);
-      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-    },
-    onSuccess: (_answer, { items, said }) => {
-      had.current = { items };
+    onSuccess: (_answer, { said }) => {
       setSaved(true);
       say(said);
     },
     // Asked again once the last queued change is in.
-    onSettled: () => {
+    onSettled: (_answer, error, _change, answered) => {
+      answered?.(!error);
       if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1)
         void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
     },

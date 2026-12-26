@@ -4536,7 +4536,8 @@ other way and the aside are off, as in [every form that asks it's
 you](#signing-in-safely): the codes its answer brings are shown only then.
 Then the recovery codes, whose aside says the
 Jellyfin apps were signed out too and to sign them in again with Quick
-Connect.
+Connect. Where the server can't be reached as they're kept, a problem
+notice under the button says so, and the codes stay.
 
 **The firm offer** (an administrator without two-step, once Bosh's
 address is set): it offers, never forces.

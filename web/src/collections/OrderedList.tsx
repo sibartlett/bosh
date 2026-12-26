@@ -74,7 +74,8 @@ export function OrderedList(props: {
   fixed?: boolean;
   /** Its name, for the list's label. */
   label: string;
-  onMove?: (key: string, to: number) => Promise<void>;
+  /** Moves it, and gives whether it was moved. */
+  onMove?: (key: string, to: number) => Promise<boolean>;
   onRemove?: (row: Row, at: number) => Promise<void>;
   /** Plays from a row; left out, the title opens its page. */
   onPlay?: (at: number) => void;
@@ -118,8 +119,7 @@ export function OrderedList(props: {
     busy.current = true;
     try {
       focusNext.current = `[data-row="${row.key}"] [data-o="${by < 0 ? "up" : "down"}"]`;
-      await props.onMove(row.key, to);
-      props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) }));
+      if (await props.onMove(row.key, to)) props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) }));
     } finally {
       busy.current = false;
     }
@@ -153,7 +153,9 @@ export function OrderedList(props: {
     setDrag(null);
     if (to === from || to < 0) return;
     focusNext.current = `[data-row="${key}"] .ord-main`;
-    void props.onMove(key, to).then(() => props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) })));
+    void props
+      .onMove(key, to)
+      .then((moved) => moved && props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) })));
   };
   const ordered = inDragOrder(rows, drag, (row) => row.key);
 

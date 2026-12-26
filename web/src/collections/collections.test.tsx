@@ -15,6 +15,8 @@ import {
   twoTabs,
   type Handler,
   type Route,
+  noConnection,
+  UNREACHABLE,
 } from "../testing";
 import { PHONE } from "../ui";
 import {
@@ -974,6 +976,41 @@ test("Playlists lists the profile's own and how long each runs, and says what a 
   start("/playlists");
   expect(await screen.findByText("No playlists yet")).toBeTruthy();
   expect(screen.getByRole("link", { name: "New playlist" }).getAttribute("href")).toBe("/playlists/new");
+});
+
+test("a playlist's row not moved, with no connection, isn't said to be, and can be pressed again; nor does Play say there's nothing", async () => {
+  const show = { ...card("w1", "Slow Horses"), kind: "show", seasons: 5 };
+  signedIn({
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Family Night", count: 2, covers: [], smart: false, created: 1, updated: 1 },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playlists/p1/entries": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "e1", work: show },
+          { id: "e2", work: { ...card("w2", "Dune"), kind: "show", seasons: 1 } },
+        ],
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  const { client } = start("/playlists/p1");
+  const down = await screen.findByRole("button", { name: "Move Slow Horses down" });
+  await settled(client);
+  const { back } = noConnection(client);
+  for (let pressed = 0; pressed < 2; pressed++) {
+    await user.click(down);
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+    // It goes as something else is pressed, so the next is said afresh.
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  }
+  expect(screen.queryByText(/^Moved to/)).toBeNull();
+  expect(screen.queryByText("Nothing here can be played right now.")).toBeNull();
+  await back();
 });
 
 test("a playlist's rows move and come out with Undo, and say where they went", async () => {
