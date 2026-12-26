@@ -489,7 +489,8 @@ kept value up to date while the edit stays shown. A title edited also
 sorts by it, unless the sort title was edited too; a sort title edited is
 shown as typed and sorts in lower case, as those made from titles do; a
 release date edited sets the year. A show's is when it first aired: its
-page shows it, or its first episode's while it has none.
+page shows it, or the first episode's [the profile sees](#access) while it
+has none.
 
 ### Languages
 
@@ -1979,6 +1980,12 @@ database on every such change,
 whichever path makes it), so a client told what changed in a library
 since a number knows to read it again.
 
+What changed in a library is told to a profile by the episodes it sees
+(`Catalog::library_changes`): a show or a season is added with the first
+episode there it sees, and updated when it changed itself, not when it was
+numbered only with episodes the profile doesn't see. One with episodes there
+but none the profile sees isn't named: the library is read again.
+
 ## Access
 
 - A person sees a work when they may see a library it belongs to and their
@@ -2019,9 +2026,14 @@ since a number knows to read it again.
   the libraries they see: "available" means a copy in one of them plays
   now, and the available filter and the counts agree with it. An
   episode's count of copies leaves out a [file with others](#copies)
-  hidden from the profile. A work's
+  hidden from the profile, and whether it plays goes by the rest, on its
+  season's page, in search, the available filter, a season's and a show's
+  counts and Home's carousel (`Catalog::copies_seen`). A work's
   page, playback and the Jellyfin-compatible API offer only those copies;
   a copy elsewhere answers as one that isn't there.
+- **A show's dates** (first, last and next aired) are of the episodes the
+  profile sees, but for the show's own first date from its provider or an
+  edit, which is the show's for everyone.
 - People are seen through their works: a person in no work a profile
   sees has no page or photo for it, and search doesn't find them.
 

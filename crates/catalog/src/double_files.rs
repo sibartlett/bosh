@@ -313,6 +313,49 @@ impl Catalog {
         .collect())
     }
 
+    /// The episodes, of `shows` or of every show, that play, but by no copy
+    /// `access` gets ([`Self::copies_seen`]): their file with others is
+    /// hidden from it, and theirs elsewhere is away. What goes by an
+    /// episode's `library_works.reachable` leaves them out. None for access
+    /// without rules.
+    pub(crate) async fn silent_episodes(
+        &self,
+        access: &Access,
+        shows: Option<&[Uuid]>,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        if access.rules().is_empty() {
+            return Ok(Vec::new());
+        }
+        // Few are in a file with others and have a copy that's away.
+        let away = match shows {
+            Some(shows) => {
+                let shows = crate::ids_json(shows);
+                sqlx::query_scalar!(
+                    r#"SELECT DISTINCT v.work_id AS "work!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) s
+                       CROSS JOIN libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
+                         ON v.library_id = b.id AND v.root_id = s.id AND v.kind = 'episode'
+                       WHERE v.copies > v.reachable"#,
+                    shows
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+            None => {
+                sqlx::query_scalar!(
+                    r#"SELECT f.work_id AS "work!: Uuid" FROM (
+                           SELECT c.work_id FROM copies c WHERE c.part_of IS NOT NULL
+                           UNION SELECT c.work_id FROM copies p CROSS JOIN copies c ON c.id = p.part_of
+                                 WHERE p.part_of IS NOT NULL) f
+                       WHERE EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = f.work_id AND v.copies > v.reachable)"#
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+        };
+        let seen = self.copies_seen(access, &away).await?;
+        Ok(seen.into_iter().filter(|(_, (_, plays))| *plays == 0).map(|(id, _)| id).collect())
+    }
+
     /// The other works in `copy`'s file ([`in_file_of`]).
     pub async fn in_file_of(&self, copy: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         Ok(in_file_of(self.db.read(), copy).await?)

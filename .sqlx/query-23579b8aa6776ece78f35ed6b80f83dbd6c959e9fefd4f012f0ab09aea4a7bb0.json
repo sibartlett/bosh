@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked (which, by_rules) AS (\n                   VALUES ('here', 0), ('before', 1), ('since', 1), ('moved', 0), ('moved_seen', 1))\n               SELECT t.id AS \"tree!: Uuid\", asked.which AS \"which!: String\"\n               FROM json_each(?1) x CROSS JOIN works t ON t.id = unhex(x.value) CROSS JOIN asked\n               WHERE EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root\n                             CROSS JOIN works w ON w.id = v.work_id\n                             WHERE v.library_id = ?2 AND v.root_id = t.root_id AND v.kind = 'episode'\n                               AND (t.kind = 'show' OR v.parent_id = t.id)\n                               AND CASE asked.which WHEN 'here' THEN 1\n                                        WHEN 'before' THEN IFNULL(v.added_seq, 0) <= ?3\n                                        WHEN 'since' THEN v.added_seq > ?3\n                                        ELSE t.seq > ?3 AND w.seq = t.seq END\n                               AND (asked.by_rules = 0 OR (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))\n    AND (w.kind <> 'episode'\n      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id\n                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))\n      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (\n          SELECT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id\n    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))\n      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,\n            (SELECT CASE WHEN json_extract(?4, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (\n                  SELECT unhex(value) FROM json_each(?4, '$[0].libraries'))), 1)\n                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END\n             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id\n             WHERE p.copy_id = c.id) AS here\n          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "tree!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "which!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "23579b8aa6776ece78f35ed6b80f83dbd6c959e9fefd4f012f0ab09aea4a7bb0"
+}

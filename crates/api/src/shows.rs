@@ -339,7 +339,9 @@ async fn show(
     let Some(work) = catalog.work_summaries(access, &[id]).await?.remove(&id).filter(|w| w.kind == "show") else {
         return Ok(None);
     };
-    let (Some(facts), Some(own)) = (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(id).await?) else {
+    let (Some(facts), Some(own)) =
+        (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(access, id).await?)
+    else {
         return Ok(None);
     };
     let page = catalog.page_facts(id).await?.unwrap_or_default();

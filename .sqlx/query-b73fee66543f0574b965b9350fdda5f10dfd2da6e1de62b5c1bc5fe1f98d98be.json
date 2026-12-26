@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT v.work_id AS \"work!: Uuid\" FROM (SELECT unhex(value) AS id FROM json_each(?1)) s\n                       CROSS JOIN libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root\n                         ON v.library_id = b.id AND v.root_id = s.id AND v.kind = 'episode'\n                       WHERE v.copies > v.reachable",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b73fee66543f0574b965b9350fdda5f10dfd2da6e1de62b5c1bc5fe1f98d98be"
+}

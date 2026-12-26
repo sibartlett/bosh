@@ -287,6 +287,8 @@ pub struct WorkFacts {
     pub rating_country: Option<String>,
     /// Its release, `YYYY-MM-DD`.
     pub date: Option<String>,
+    /// A show's provider status: `continuing`, `ended`.
+    pub status: Option<String>,
 }
 
 impl Catalog {
@@ -735,7 +737,8 @@ impl Catalog {
         let wanted = crate::ids_json(works);
         let mut read = self.db.read().begin().await?;
         let mut facts: HashMap<Uuid, WorkFacts> = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", origin, original_title, summary, content_rating, rating_country, date FROM works
+            r#"SELECT id AS "id!: Uuid", origin, original_title, summary, content_rating, rating_country,
+                      date, status FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
             wanted
         )
@@ -752,6 +755,7 @@ impl Catalog {
                 content_rating: row.content_rating,
                 rating_country: row.rating_country,
                 date: row.date,
+                status: row.status,
             };
             (row.id, facts)
         })

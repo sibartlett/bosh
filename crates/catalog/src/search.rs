@@ -310,21 +310,26 @@ impl Search {
         let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
         // The index may be older than the names: each work is kept only if
         // a name it has now is alike enough, so a name gone finds nothing.
-        let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
-        for row in self.inner.catalog.names_of(&ids, year, profile, access).await? {
-            let theirs: Vec<char> =
-                fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
-            let Some(share) = alike_share(&ours, &theirs) else {
-                continue;
-            };
-            if best.get(&row.work).is_none_or(|(had, _)| *had < share) {
-                best.insert(row.work, (share, row));
+        let ranked = |names: Vec<NameRow>| {
+            let mut best: HashMap<Uuid, (usize, NameRow)> = HashMap::new();
+            for row in names {
+                let theirs: Vec<char> =
+                    fold(&row.name).into_iter().filter(|w| !has_cjk(w)).collect::<String>().chars().collect();
+                let Some(share) = alike_share(&ours, &theirs) else {
+                    continue;
+                };
+                if best.get(&row.work).is_none_or(|(had, _)| *had < share) {
+                    best.insert(row.work, (share, row));
+                }
             }
-        }
-        let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
-        rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
-        let found = rows.into_iter().map(|(_, row)| row.found()).collect();
-        self.inner.catalog.by_row(found, asking).await
+            let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
+            rows.sort_by(|(a, x), (b, y)| {
+                b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work))
+            });
+            rows.into_iter().map(|(_, row)| row.found()).collect()
+        };
+        let names = self.inner.catalog.names_of(&ids, year, profile, access).await?;
+        self.inner.catalog.best_of(names, ranked, asking).await
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -342,7 +347,7 @@ impl Search {
         let Asking { profile, access, limit, .. } = asking;
         let catalog = &self.inner.catalog;
         let names = catalog.names_as_typed(words, year, profile, access, fullwidth).await?;
-        let mut found = catalog.by_row(rank_as_typed(words, names), asking).await?;
+        let mut found = catalog.best_of(names, |names| rank_as_typed(words, names), asking).await?;
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
             return Ok(found);
@@ -365,7 +370,7 @@ impl Search {
         if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
             let names = catalog.names_matching(&slips, year, profile, access).await?;
-            let slipped = catalog.by_row(rank_slipped(words, names), asking).await?;
+            let slipped = catalog.best_of(names, |names| rank_slipped(words, names), asking).await?;
             found.extend(slipped.into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
@@ -427,6 +432,7 @@ impl Drop for Building<'_> {
 }
 
 /// A name of a work, with what ranking needs of the work.
+#[derive(Clone)]
 struct NameRow {
     work: Uuid,
     name: String,
@@ -716,6 +722,110 @@ impl Catalog {
         Ok(rows)
     }
 
+    /// The most asked for of what `names` belong to, as `ranked` puts them:
+    /// available where a copy or an episode the access gets plays, which
+    /// ranks first among equals. A word or two may find a thousand, and the
+    /// rules are slow to check, so the most asked for alone are checked: only
+    /// when one of them doesn't play, and so would come later, is each worked
+    /// out and ranked again.
+    async fn best_of(
+        &self,
+        names: Vec<NameRow>,
+        ranked: impl Fn(Vec<NameRow>) -> Vec<Found>,
+        asking: Asking<'_>,
+    ) -> Result<Vec<Found>, CatalogError> {
+        if asking.access.rules().is_empty() {
+            return self.by_row(ranked(names), asking).await;
+        }
+        let found = self.by_row(ranked(names.clone()), asking).await?;
+        let available: Vec<_> = found.iter().filter(|f| f.available).map(|f| (f.id, f.kind.as_str())).collect();
+        if self.playing(asking.access, &available).await?.len() == available.len() {
+            return Ok(found);
+        }
+        let names = self.available_as_seen(names, asking.access).await?;
+        self.by_row(ranked(names), asking).await
+    }
+
+    /// `names`, available as [`Self::playing`] has it.
+    async fn available_as_seen(&self, mut names: Vec<NameRow>, access: &Access) -> Result<Vec<NameRow>, CatalogError> {
+        let available: Vec<_> = names.iter().filter(|n| n.available).map(|n| (n.work, n.kind.as_str())).collect();
+        let playing = self.playing(access, &available).await?;
+        for name in &mut names {
+            name.available &= playing.contains(&name.work);
+        }
+        Ok(names)
+    }
+
+    /// Those of `works`, each of its kind and with a copy that plays, that
+    /// `access` can play: a show by an episode it sees, and an episode by a
+    /// copy it gets. Their own rows in `library_works`, which the names are
+    /// read with, count every episode and copy.
+    async fn playing(&self, access: &Access, works: &[(Uuid, &str)]) -> Result<HashSet<Uuid>, CatalogError> {
+        let mut playing: HashSet<Uuid> = works.iter().map(|(work, _)| *work).collect();
+        let Some(rules) = access.rules_json() else { return Ok(playing) };
+        let of = |kind: &str| works.iter().filter(|(_, k)| *k == kind).map(|(work, _)| *work).collect::<Vec<_>>();
+        let (shows, episodes) = (of("show"), of("episode"));
+        for (episode, (_, plays)) in self.copies_seen(access, &episodes).await? {
+            if plays == 0 {
+                playing.remove(&episode);
+            }
+        }
+        if shows.is_empty() {
+            return Ok(playing);
+        }
+        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows)).await?);
+        let (asked, libraries, rules) = (crate::ids_json(&shows), access.libraries_json(), Some(rules));
+        // Each up to the first of its episodes that plays.
+        let seen: HashSet<Uuid> = sqlx::query_scalar!(
+            r#"SELECT s.id AS "id!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) s
+               WHERE EXISTS (SELECT 1 FROM libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
+                               ON v.library_id = b.id AND v.root_id = s.id AND v.kind = 'episode'
+                             CROSS JOIN works w ON w.id = v.work_id
+                             WHERE v.reachable > 0 AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?4))
+                               AND (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
+                               AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL)))))"#,
+            asked,
+            libraries,
+            rules,
+            silent
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect();
+        for show in shows.iter().filter(|show| !seen.contains(show)) {
+            playing.remove(show);
+        }
+        Ok(playing)
+    }
+
     /// The most asked for of `found`, as lists have them: a double file's
     /// episode as the one whose row it's in, once, where the first of them
     /// was found. One that row doesn't name (it's of another season) stays
@@ -737,7 +847,8 @@ impl Catalog {
             if !follows.is_empty() {
                 let firsts: Vec<Uuid> = follows.values().copied().collect();
                 let also = self.also_in_row(access, &firsts).await?;
-                for row in self.names_of(&firsts, None, profile, access).await? {
+                let names = self.names_of(&firsts, None, profile, access).await?;
+                for row in self.available_as_seen(names, access).await? {
                     let first = row.found();
                     let named = also.get(&first.id).into_iter().flatten();
                     row_of.extend(named.map(|also| (also.id, first.clone())));
