@@ -110,6 +110,8 @@ impl Automation {
         let (library, import) = self.library_for(asker, &target, ask.library).await?;
         let today = self.inner.context.today();
         let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
+        // Of all it asks for, whoever sees it: a request is sent and wanted
+        // whole.
         let failed: HashSet<Uuid> = match &own {
             Some(own) => {
                 let theirs = self.inner.catalog.requests_wants(&[own.id], &catalog::Access::everything()).await?;
@@ -121,16 +123,21 @@ impl Automation {
         // all of the request that failed: what neither brings now (seasons
         // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
-        let wants = match target.kind {
+        // And whether one its profile sees failed: only then is it asked again.
+        let (wants, failed_seen) = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
                     return Err(RequestError::AlreadyHere);
                 }
-                vec![target.work.id]
+                (vec![target.work.id], !failed.is_empty())
             }
             Kind::Shows => {
                 let episodes = self.inner.catalog.episodes_to_request(target.work.id).await?;
-                if target.asked.seasons.iter().any(|n| !episodes.iter().any(|e| e.season == *n)) {
+                // What there is to ask for goes by the episodes its profile sees.
+                let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
+                let seen = self.inner.catalog.allowed(&asker.access, &ids).await?;
+                if target.asked.seasons.iter().any(|n| !episodes.iter().any(|e| e.season == *n && seen.contains(&e.id)))
+                {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
                 }
                 let mut missing = Vec::new();
@@ -145,15 +152,15 @@ impl Automation {
                 // A show still running has coming episodes to want, though
                 // none is listed yet; an ended one has none.
                 let running = !matches!(target.work.status.as_deref(), Some("ended" | "canceled"));
-                if missing.is_empty() && !(target.asked.coming && running) {
+                if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && running) {
                     return Err(RequestError::AlreadyHere);
                 }
-                missing
+                (missing, failed.iter().any(|id| seen.contains(id)))
             }
         };
         if let Some(own) = &own
             && own.asked.covers(&target.asked)
-            && failed.is_empty()
+            && !failed_seen
         {
             return Err(RequestError::AlreadyHere);
         }

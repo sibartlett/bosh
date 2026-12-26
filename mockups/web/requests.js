@@ -473,15 +473,17 @@
               ref: "tm-the-bear",
               what: "Coming episodes",
               library: "shows",
-              by: ["robin"],
+              // Alex asked too: its page names who made it, its row both.
+              by: ["robin", "alex"],
               state: "requested",
               when: "last week",
             },
-            // Following: a show's coming episodes, fetched as each airs.
+            // Following: a whole show, all that's out of it here and the rest fetched as each airs.
             {
               id: "r8",
               ref: "show-ted-lasso",
-              what: "Coming episodes",
+              what: "Whole show",
+              airing: true,
               library: "shows",
               by: ["simon"],
               state: "requested",
@@ -632,7 +634,7 @@
           head: "Requested",
           sub: comes
             ? `Out ${dateLabel(comes)}`
-            : r.what === "Coming episodes"
+            : r.what === "Coming episodes" || r.airing
               ? "As each one airs"
               : "Waiting for a copy",
           tone: "wait",
@@ -662,6 +664,9 @@
     const list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0];
     return `Requested by ${list}`;
   };
+
+  // On a show's page, only who made it: others who share some of it may have asked for less.
+  const whoMade = (r) => whoAsked({ by: [mine(r) ? me() : r.by[0]] });
 
   /* ---------- Asking: what's requested, and where to ---------- */
 
@@ -800,11 +805,13 @@
         : r.state === "importing" || r.state === "searching"
           ? `<span class="rq-busy" aria-hidden="true"></span>`
           : "";
-    const where = targetsFor(titleOf(r.ref).kind).length > 1 ? ` · for ${esc(libName(r.library))}` : "";
+    const { kind } = titleOf(r.ref);
+    const who = kind === "show" ? whoMade(r) : whoAsked(r);
+    const where = targetsFor(kind).length > 1 ? ` · for ${esc(libName(r.library))}` : "";
     return `<div class="rq-status is-${s.tone}" data-rq-status="${r.id}">
       <p class="rq-status-head">${ic(s.icon)}<span>${esc(s.head)}</span></p>
       ${bar}
-      <p class="rq-status-sub">${[s.sub && esc(s.sub), (r.what ? esc(r.what) + " · " : "") + esc(whoAsked(r)) + where].filter(Boolean).join("<br>")}</p>
+      <p class="rq-status-sub">${[s.sub && esc(s.sub), (r.what ? esc(r.what) + " · " : "") + esc(who) + where].filter(Boolean).join("<br>")}</p>
       <div class="rq-status-actions">${r.state === "failed" && canAgain(r) ? `<button class="action rq-ask" data-rq-again="${r.id}">${ic("again", "rq-icon on-art")}Request again</button>` : ""}</div>
     </div>`;
   }
@@ -1111,8 +1118,7 @@
           : "";
     // The state and Remove are the whole request's: say what it covers, unless that's this season alone.
     const covers = r && r.what !== seasonWhat(n) && r.what;
-    // Whoever made it: others who share some of it may have asked for less.
-    const who = r && whoAsked({ by: [mine(r) ? me() : r.by[0]] });
+    const who = r && whoMade(r);
     const count = missingCount(show, n);
     const html = r
       ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, who].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
@@ -1309,7 +1315,8 @@
       r.state === "failed" && canAgain(r)
         ? `<button type="button" class="btn secondary small" data-rq-again="${r.id}">${ic("again")}Request again</button>`
         : "",
-      canRemove(r) && r.state !== "available"
+      // A ready one too where the profile may not request, or its limits keep some titles from it, and one followed.
+      canRemove(r) && (r.state !== "available" || follows(r) || !mayBeyond())
         ? `<button type="button" class="btn quiet small rq-row-remove" data-rq-remove="${r.id}" aria-label="Remove the request for ${esc(t.title)}">${ic("remove")}Remove</button>`
         : "",
     ].join("");

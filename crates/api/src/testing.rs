@@ -63,7 +63,7 @@ pub mod events {
     use uuid::Uuid;
 
     pub use crate::events::{
-        CHECK_EVERY, EDITS_TOLD_EVERY, HOME_CHANGED_EVERY, KEPT_FOR, Kept, SignIn, Since, events_within,
+        CHECK_EVERY, EDITS_TOLD_EVERY, HOME_CHANGED_EVERY, KEPT_FOR, Kept, Seen, SignIn, Since, events_within,
     };
     use crate::{Audience, Event, Hub};
 

@@ -224,7 +224,7 @@ impl Automation {
     /// Wants and requests past keeping go.
     async fn forget(&self) {
         let before = self.inner.context.now_ms() - KEPT_MS;
-        // Requests whose every want failed 30 days ago are removed, and
+        // Requests done 30 days ago with a want that failed are removed, and
         // taken back in Radarr or Sonarr; one whose service is down, later.
         match self.inner.catalog.requests_failed_before(before).await {
             Ok(failed) => {
@@ -236,11 +236,12 @@ impl Automation {
             }
             Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
         }
-        if let Err(err) = self.inner.catalog.forget_wants(before).await {
-            tracing::warn!("old wants can't be forgotten: {err}");
-        }
+        // Requests first: some keep their wants while they stay.
         if let Err(err) = self.inner.catalog.forget_requests(before).await {
             tracing::warn!("old requests can't be forgotten: {err}");
+        }
+        if let Err(err) = self.inner.catalog.forget_wants(before).await {
+            tracing::warn!("old wants can't be forgotten: {err}");
         }
     }
 

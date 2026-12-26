@@ -46,7 +46,7 @@ async fn only_administrator_main_profiles_get_the_move_and_only_the_account_hold
 }
 
 #[tokio::test]
-async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
+async fn a_requests_wants_are_told_of_as_each_is_met_instead_of_the_list_entry() {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
@@ -66,17 +66,20 @@ async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
          (x'09',x'05','request',x'03','wanted',1,1),(x'10',x'06','request',x'03','wanted',1,2)",
         "INSERT INTO want_requests VALUES(x'09',x'07'),(x'10',x'07')",
         "INSERT INTO notification_events(profile,kind,subject,detail) VALUES(x'02','list_available',x'04','[]')",
-        "UPDATE wants SET state='met' WHERE id=x'09'",
+        "UPDATE wants SET state='met', ended=7 WHERE id=x'09'",
+        "UPDATE wants SET state='met', ended=8 WHERE id=x'10'",
+        "UPDATE wants SET state='met', ended=9 WHERE id=x'10'",
     ] {
         sqlx::query(query).execute(&mut *tx).await.unwrap();
     }
-    let before: Vec<String> =
-        sqlx::query_scalar("SELECT category FROM notification_inbox").fetch_all(&mut *tx).await.unwrap();
-    assert_eq!(before, ["superseded"]);
-    sqlx::query("UPDATE wants SET state='met' WHERE id=x'10'").execute(&mut *tx).await.unwrap();
-    let after: Vec<String> =
-        sqlx::query_scalar("SELECT category FROM notification_inbox ORDER BY seq").fetch_all(&mut *tx).await.unwrap();
-    assert_eq!(after, ["superseded", "requests"]);
+    // Whether each made the request ready for its profile is the worker's to tell.
+    let told: Vec<(String, Option<i64>)> =
+        sqlx::query_as("SELECT category, since FROM notification_inbox ORDER BY seq")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    let told: Vec<_> = told.iter().map(|(category, since)| (category.as_str(), *since)).collect();
+    assert_eq!(told, [("superseded", None), ("requests", Some(7)), ("requests", Some(8))]);
     // With Requests off on every channel, the list's notice is the one there is.
     for (requests, expected) in [
         (r#"{"bosh":false,"push":false,"email":false}"#, "list_available"),

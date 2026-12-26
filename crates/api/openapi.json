@@ -49581,7 +49581,7 @@
           },
           "seasons_waiting": {
             "type": "boolean",
-            "description": "Whether it still waits for a copy of an episode of `seasons` that's\nout, not only for what's still to air."
+            "description": "Whether it still waits for a copy of an episode that's out, of\n`seasons` or of the whole show, not only for what's still to air."
           },
           "state": {
             "type": "string",

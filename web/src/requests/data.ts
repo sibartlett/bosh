@@ -254,7 +254,7 @@ export function onYours(r: RequestView, profile: string): boolean {
 }
 
 /** A request for a whole show or its coming episodes: followed, never finished. */
-export function follows(r: Pick<RequestView, "kind" | "episodes">): boolean {
+export function follows(r: Pick<RequestView, "episodes"> & Partial<Pick<RequestView, "kind">>): boolean {
   return r.kind === "show" && (r.episodes === "all" || r.episodes === "coming");
 }
 
@@ -329,7 +329,7 @@ export interface StateWords {
 /** What a request's state says, in the words DESIGN.md gives it. */
 export function stateWords(
   r: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library"> &
-    Partial<Pick<RequestView, "seasons_waiting" | "wanted">>,
+    Partial<Pick<RequestView, "kind" | "seasons_waiting" | "wanted">>,
   opts: { admin: boolean; library?: string; date?: string | null; now?: number },
 ): StateWords {
   const now = opts.now ?? Date.now();
@@ -377,11 +377,11 @@ export function stateWords(
     }
     default: {
       // Requested: not out yet, as each one airs (once what's out of the
-      // seasons asked for is here), or waiting for a copy.
+      // show or the seasons asked for is here), or waiting for a copy.
       const out =
         opts.date && Date.parse(opts.date) > now ? t("requests:state.out", { date: longDate(opts.date) }) : null;
       // Seasons with no episodes listed have none still to air either.
-      const airing = r.episodes === "coming" || (r.episodes === "seasons" && r.wanted !== 0);
+      const airing = follows(r) || (r.episodes === "seasons" && r.wanted !== 0);
       const sub = out ?? (airing && !r.seasons_waiting ? t("requests:state.asEach") : t("requests:state.waiting"));
       return {
         head: t("requests:state.requested"),
