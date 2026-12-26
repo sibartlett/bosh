@@ -993,6 +993,22 @@ impl Catalog {
         .await?)
     }
 
+    /// The works that arrived for `request` since it was made, by the wants
+    /// met in its library: those forgotten since too
+    /// ([`Self::forget_wants`]), though their copies may have gone.
+    pub async fn arrived_for(&self, request: &RequestRow) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT d.work_id AS "w!: Uuid" FROM wants d JOIN works w ON w.id = d.work_id
+               WHERE w.root_id = ?1 AND d.library_id = ?2 AND d.reason = 'request' AND d.state = 'met'
+                 AND d.ended >= ?3"#,
+            request.work,
+            request.library,
+            request.made
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// Removes a request: its profile leaves each of its wants, and those
     /// no other request is for go, unless met (kept for the work's
     /// history). The work leaves the library if nothing else keeps it
@@ -1140,15 +1156,15 @@ impl Catalog {
 
     /// Gives `request` a met want of each of `works` that arrived in its
     /// library since it was made, met when it did: its own was forgotten
-    /// while its show was running ([`Self::forget_wants`]). One another
-    /// request has is shared. Says which, for open pages: it's no news to
-    /// notify anyone of.
+    /// while its show was running ([`Self::forget_wants`]). One its copy
+    /// met, this request's or another's, is shared. Says which, for open
+    /// pages: it's no news to notify anyone of.
     pub async fn keep_arrived(&self, request: &RequestRow, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
         let ids = crate::ids_json(works);
         let arrived = sqlx::query!(
             r#"SELECT l.work_id AS "work!: Uuid", l.added AS "added!: i64",
                       (SELECT id FROM wants WHERE work_id = l.work_id AND library_id = ?1 AND reason = 'request'
-                         AND state = 'met' AND ended >= ?3 ORDER BY ended LIMIT 1) AS "met?: Uuid"
+                         AND state = 'met' AND ended >= max(?3, l.added) ORDER BY ended LIMIT 1) AS "met?: Uuid"
                FROM library_works l
                WHERE l.library_id = ?1 AND l.work_id IN (SELECT unhex(value) FROM json_each(?2)) AND l.copies > 0
                  AND l.added >= ?3"#,
@@ -1201,12 +1217,14 @@ impl Catalog {
     /// Requests with nothing left to follow, made before `before`: a
     /// movie's, some seasons', or one of `complete` (an ended show's, with
     /// nothing more to want), whose wants were all met before then, or have
-    /// gone. A running show's stays for the episodes still to come.
-    pub async fn forget_requests(&self, before: i64, complete: &[Uuid]) -> Result<u64, CatalogError> {
+    /// gone. A running show's stays for the episodes still to come. The
+    /// requests that went, as they were.
+    pub async fn forget_requests(&self, before: i64, complete: &[Uuid]) -> Result<Vec<RequestRow>, CatalogError> {
         let now = self.context.now_ms();
         let complete = crate::ids_json(complete);
         let mut tx = self.db.write().await?;
-        let works = sqlx::query!(
+        let gone = sqlx::query_as!(
+            StoredRequest,
             r#"DELETE FROM requests WHERE made < ?1
                  AND (episodes = 'seasons'
                       OR (episodes = 'all' AND (SELECT kind FROM works WHERE id = requests.work_id) = 'movie')
@@ -1216,32 +1234,39 @@ impl Catalog {
                  AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
                                  WHERE wr.request_id = requests.id
                                    AND (w.ended IS NULL OR w.ended >= ?1 OR w.state = 'failed'))
-               RETURNING work_id AS "w!: Uuid""#,
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid", work_id AS "work!: Uuid",
+                         library_id AS "library!: Uuid", connection_id AS "connection!: Uuid", episodes, seasons, made,
+                         coming_since"#,
             before,
             complete
         )
         .fetch_all(&mut *tx)
         .await?;
-        for row in &works {
-            crate::scanned::availability(&mut tx, row.w, now).await?;
+        for request in &gone {
+            crate::scanned::availability(&mut tx, request.work, now).await?;
         }
         tx.commit().await?;
-        Ok(works.len() as u64)
+        Ok(gone.into_iter().map(RequestRow::from).collect())
     }
 
     /// Requests with a want that failed, and every one done, before
-    /// `before`: to remove, as their wants have been kept 30 days.
-    /// A movie's, or some seasons'; a whole show's, or its coming
-    /// episodes', stay with their failed wants, ended or not.
-    pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
+    /// `before`: to remove, as their wants have been kept 30 days. A
+    /// movie's, some seasons', or one of `complete`, as
+    /// [`Self::forget_requests`] has it; a running show's stays with its
+    /// failed wants.
+    pub async fn requests_failed_before(&self, before: i64, complete: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+        let complete = crate::ids_json(complete);
         Ok(sqlx::query_scalar!(
             r#"SELECT r.id AS "id!: Uuid" FROM requests r
-               WHERE (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie')
+               WHERE (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie'
+                      OR (r.id IN (SELECT unhex(value) FROM json_each(?2))
+                          AND (SELECT status FROM works WHERE id = r.work_id) IN ('ended', 'canceled')))
                  AND EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
                              WHERE wr.request_id = r.id AND w.state = 'failed')
                  AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
                                  WHERE wr.request_id = r.id AND (w.ended IS NULL OR w.ended >= ?1))"#,
-            before
+            before,
+            complete
         )
         .fetch_all(self.db.read())
         .await?)
@@ -1542,10 +1567,12 @@ impl Catalog {
         Ok(watched.into_iter().map(|w| (w.request, w.profile)).collect())
     }
 
-    /// Wants, newest first, as `filter` says; at most `filter.limit`.
+    /// Wants, newest first, as `filter` says; at most `filter.limit`. Those
+    /// kept past their time, for [`Self::arrived_for`] alone, aren't listed.
     pub async fn wants(&self, filter: &WantsFilter) -> Result<Vec<WantListed>, CatalogError> {
         let (libraries, rules) = (filter.access.libraries_json(), filter.access.rules_json());
         let limit = i64::from(filter.limit.max(1));
+        let kept_since = self.context.now_ms() - crate::wants::WANTS_KEPT_MS;
         let ids = sqlx::query_scalar!(
             r#"SELECT d.id AS "id!: Uuid" FROM wants d JOIN works w ON w.id = d.work_id
                WHERE (?1 IS NULL OR d.by_profile = ?1 OR EXISTS (
@@ -1556,6 +1583,8 @@ impl Catalog {
                  AND (?4 IS NULL OR d.reason = ?4)
                  AND (?5 IS NULL OR d.library_id = ?5)
                  AND (?9 IS NULL OR d.reason != 'recording' OR d.by_profile = ?9)
+                 AND NOT (d.reason = 'request' AND d.state = 'met' AND d.ended < ?10
+                          AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = d.id))
                  AND (?6 IS NULL OR d.library_id IN (SELECT unhex(value) FROM json_each(?6)))
                  AND (?7 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -1594,7 +1623,8 @@ impl Catalog {
             libraries,
             rules,
             limit,
-            filter.recordings_of
+            filter.recordings_of,
+            kept_since
         )
         .fetch_all(self.db.read())
         .await?;

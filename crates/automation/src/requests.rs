@@ -13,6 +13,7 @@ use catalog::{
     Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable, WantProgress,
 };
 use integrations::Health;
+use tokio::sync::OwnedMutexGuard;
 use uuid::Uuid;
 
 use crate::titles::Prior;
@@ -712,28 +713,56 @@ impl Automation {
     /// request added, with no file yet, is taken out with the last of them.
     /// Files are never deleted. With the service down, nothing changes.
     pub async fn remove_request(&self, asker: Uuid, admin: bool, id: Uuid) -> Result<(), RequestError> {
-        let catalog = &self.inner.catalog;
-        // Held by its work, as it is once held: a merge may move it between.
-        let (request, _held) = loop {
-            let Some(work) = catalog.request(id).await?.map(|r| r.work) else { return Err(RequestError::NotFound) };
-            let held = self.hold(work).await;
-            match catalog.request(id).await? {
-                Some(request) if request.work == work => break (request, held),
-                Some(_) => {}
-                None => return Err(RequestError::NotFound),
-            }
-        };
+        let (request, _held) = self.held(id).await?;
         if !admin && request.profile != asker {
             return Err(RequestError::NotFound);
         }
-        let _sending = self.hold(request.connection).await;
-        self.release(&request).await?;
-        let Some((gone, kept)) = catalog.remove_request(id).await? else { return Err(RequestError::NotFound) };
+        let (gone, kept) = self.take_out(&request).await?;
         // Gone for its profile, whether or not others still ask.
         self.tell_removed(&gone, request.library, vec![request.profile]);
         self.tell_removed(&kept, request.library, vec![request.profile]);
         self.tell(&kept.iter().map(|(want, _)| *want).collect::<Vec<_>>()).await;
         Ok(())
+    }
+
+    /// Removes a request whose wants were all done before `before`, one of
+    /// them failed, as [`Self::remove_request`] does: unless, once it's held,
+    /// it was asked for again or its show goes on.
+    pub(crate) async fn remove_failed(&self, id: Uuid, before: i64) -> Result<(), RequestError> {
+        let catalog = &self.inner.catalog;
+        let (request, _held) = self.held(id).await?;
+        let more = self.missing(&request, &self.unwanted(&request).await?).await?;
+        let complete = if more.is_empty() { vec![id] } else { Vec::new() };
+        if !catalog.requests_failed_before(before, &complete).await?.contains(&id) {
+            return Ok(());
+        }
+        let (_, kept) = self.take_out(&request).await?;
+        self.tell_left(&request);
+        self.tell(&kept.into_iter().map(|(want, _)| want).collect::<Vec<_>>()).await;
+        Ok(())
+    }
+
+    /// The request, its work held as it is once held: a merge may move it
+    /// between.
+    async fn held(&self, id: Uuid) -> Result<(RequestRow, OwnedMutexGuard<()>), RequestError> {
+        let catalog = &self.inner.catalog;
+        loop {
+            let Some(work) = catalog.request(id).await?.map(|r| r.work) else { return Err(RequestError::NotFound) };
+            let held = self.hold(work).await;
+            match catalog.request(id).await? {
+                Some(request) if request.work == work => return Ok((request, held)),
+                Some(_) => {}
+                None => return Err(RequestError::NotFound),
+            }
+        }
+    }
+
+    /// Undoes `request`, held, in its service, then removes it: its wants
+    /// that went, and those that stay, each with its work.
+    async fn take_out(&self, request: &RequestRow) -> Result<(Vec<(Uuid, Uuid)>, Vec<(Uuid, Uuid)>), RequestError> {
+        let _sending = self.hold(request.connection).await;
+        self.release(request).await?;
+        self.inner.catalog.remove_request(request.id).await?.ok_or(RequestError::NotFound)
     }
 
     /// Undoes in Radarr or Sonarr, through the connection it was sent to,
@@ -931,7 +960,8 @@ impl Automation {
         self.give_back(connection, fulfiller, &title, going).await
     }
 
-    /// Tells the event stream of `wants`, as they are now.
+    /// Tells the event stream of `wants`, as they are now: not a request's
+    /// that no one asks for any more.
     pub(crate) async fn tell(&self, wants: &[Uuid]) {
         if wants.is_empty() || self.inner.changes.receiver_count() == 0 {
             return;
@@ -943,7 +973,7 @@ impl Automation {
                 return;
             }
         };
-        for want in listed.into_values() {
+        for want in listed.into_values().filter(|w| w.reason != "request" || !w.by.is_empty()) {
             let _ = self.inner.changes.send(WantChange {
                 want: want.id,
                 work: want.work,

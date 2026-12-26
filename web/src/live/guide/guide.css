@@ -721,6 +721,7 @@ dialog.lv-dialog p {
   padding: 20px clamp(20px, 3vw, 28px) 24px;
 }
 .lv-dlg-body h2 {
+  text-align: left;
   font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
   letter-spacing: calc(-0.03em * var(--font-display-tracking));
   overflow-wrap: anywhere;
@@ -938,6 +939,15 @@ html.tv .lv-cell-words {
 .lv-cell.is-rtl .lv-cell-text > strong {
   max-width: min(100%, var(--scw, 100vw) - var(--chw) - 2 * var(--pl));
   text-align: start;
+}
+/* So does a line with an episode's name written right to left, and where the
+   cell does as it was last left (--seen, Guide.tsx). The time has all of that,
+   and the name is cut at its own end, clear of the fade. */
+.lv-cell small > span {
+  max-width: calc(min(var(--scw, 100vw) - var(--chw) - var(--fade-most), var(--seen, 100vw)) - var(--pl));
+}
+.lv-cell small > span > :last-child {
+  margin-right: clamp(0px, 100vw - var(--seen, 100vw), var(--fade-most));
 }
 /* With no tags, each has the clip box's width to itself, as the words do, and
    keeps clear of its fade. */
@@ -1384,6 +1394,7 @@ dialog.lv-picker-dlg:not([open]) {
   white-space: nowrap;
 }
 .lv-start-pop small {
+  text-align: left;
   font-size: var(--text-xs);
   color: var(--color-ink-soft);
   overflow: hidden;

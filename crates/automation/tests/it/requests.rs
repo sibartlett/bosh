@@ -281,7 +281,7 @@ async fn only_a_seasons_request_that_failed_long_ago_is_removed_for_it() {
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query("UPDATE wants SET state = 'failed', ended = 0").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    let removable = setup.catalog.requests_failed_before(setup.now).await.unwrap();
+    let removable = setup.catalog.requests_failed_before(setup.now, &[]).await.unwrap();
     assert_eq!(removable, vec![seasons.request], "a whole show's waits for what's to come");
     assert!(!removable.contains(&whole.request));
 }
@@ -605,13 +605,13 @@ async fn a_seasons_request_keeps_what_arrived_until_all_of_it_is_done() {
 
     // It fails: the request goes once that's as long ago.
     set_wants(&setup, &[episode(2, 2)], "failed", Some(before)).await;
-    assert!(setup.catalog.requests_failed_before(before).await.unwrap().is_empty());
+    assert!(setup.catalog.requests_failed_before(before, &[]).await.unwrap().is_empty());
     set_wants(&setup, &[episode(2, 2)], "failed", Some(1)).await;
-    assert_eq!(setup.catalog.requests_failed_before(before).await.unwrap(), [made.request]);
+    assert_eq!(setup.catalog.requests_failed_before(before, &[]).await.unwrap(), [made.request]);
 
     // It arrives: the request goes with its wants, once that's as long ago.
     set_wants(&setup, &[episode(2, 2)], "met", Some(before)).await;
-    assert!(setup.catalog.requests_failed_before(before).await.unwrap().is_empty());
+    assert!(setup.catalog.requests_failed_before(before, &[]).await.unwrap().is_empty());
     forget().await;
     assert_eq!(states(made.request, &sam.access).await, ["met"], "ready until all of it has had its time");
     set_wants(&setup, &[episode(2, 2)], "met", Some(1)).await;

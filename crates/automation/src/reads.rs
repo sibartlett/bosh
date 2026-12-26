@@ -20,7 +20,7 @@ use automation_api::{
     EpisodeState, Event, EventKind, Fulfiller, FulfillerError, Kind, Part, QueueState, Queued, Searching, Title,
     TitleId,
 };
-use catalog::{Asked, EpisodeOf, RequestRow, WantOn, WantProgress};
+use catalog::{Asked, EpisodeOf, RequestRow, WANTS_KEPT_MS, WantOn, WantProgress};
 use integrations::Role;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -55,8 +55,6 @@ impl Default for Timings {
 
 /// How far back the first read of a connection's history looks.
 const FIRST_HISTORY_MS: i64 = 86_400_000;
-/// How long met, missed and failed wants are kept.
-const KEPT_MS: i64 = 30 * 86_400_000;
 /// How long after its file is there an importing want whose copy the
 /// library's scans haven't found is noted [`NOT_FOUND`].
 const UNFOUND_AFTER_MS: i64 = 30 * 60_000;
@@ -252,19 +250,7 @@ impl Automation {
     /// Wants and requests past keeping go; also called with a manual clock in
     /// tests.
     pub async fn forget(&self) {
-        let before = self.inner.context.now_ms() - KEPT_MS;
-        // Requests done 30 days ago with a want that failed are removed, and
-        // taken back in Radarr or Sonarr; one whose service is down, later.
-        match self.inner.catalog.requests_failed_before(before).await {
-            Ok(failed) => {
-                for request in failed {
-                    if let Err(err) = self.remove_request(Uuid::nil(), true, request).await {
-                        tracing::info!(%request, "a request that failed long ago can't be removed yet: {err}");
-                    }
-                }
-            }
-            Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
-        }
+        let before = self.inner.context.now_ms() - WANTS_KEPT_MS;
         let complete = match self.complete_requests(before).await {
             Ok(complete) => complete,
             Err(err) => {
@@ -272,9 +258,26 @@ impl Automation {
                 Vec::new()
             }
         };
+        // Requests done 30 days ago with a want that failed are removed, and
+        // taken back in Radarr or Sonarr; one whose service is down, later.
+        match self.inner.catalog.requests_failed_before(before, &complete).await {
+            Ok(failed) => {
+                for request in failed {
+                    if let Err(err) = self.remove_failed(request, before).await {
+                        tracing::info!(%request, "a request that failed long ago can't be removed yet: {err}");
+                    }
+                }
+            }
+            Err(err) => tracing::warn!("requests that failed long ago can't be read: {err}"),
+        }
         // Requests first: some keep their wants while they stay.
-        if let Err(err) = self.inner.catalog.forget_requests(before, &complete).await {
-            tracing::warn!("old requests can't be forgotten: {err}");
+        match self.inner.catalog.forget_requests(before, &complete).await {
+            Ok(gone) => {
+                for request in gone {
+                    self.tell_left(&request);
+                }
+            }
+            Err(err) => tracing::warn!("old requests can't be forgotten: {err}"),
         }
         if let Err(err) = self.inner.catalog.forget_wants(before).await {
             tracing::warn!("old wants can't be forgotten: {err}");
@@ -309,11 +312,28 @@ impl Automation {
             .collect();
         let kept = self.inner.catalog.keep_arrived(request, &arrived).await?;
         self.tell(&kept).await;
-        Ok(!episodes.iter().any(|e| !e.here && since.wants(&request.asked, e)))
+        Ok(self.missing(request, &episodes).await?.is_empty())
+    }
+
+    /// Of `unwanted`, those `request` is still to want: not here, listed
+    /// since it was made as it asks, and none that arrived for it before.
+    pub(crate) async fn missing(
+        &self,
+        request: &RequestRow,
+        unwanted: &[EpisodeOf],
+    ) -> Result<Vec<Uuid>, AutomationError> {
+        let since = self.since(request);
+        let mut missing: Vec<Uuid> =
+            unwanted.iter().filter(|e| !e.here && since.wants(&request.asked, e)).map(|e| e.id).collect();
+        if !missing.is_empty() {
+            let arrived: HashSet<Uuid> = self.inner.catalog.arrived_for(request).await?.into_iter().collect();
+            missing.retain(|e| !arrived.contains(e));
+        }
+        Ok(missing)
     }
 
     /// The episodes of `request`'s show it has no want of.
-    async fn unwanted(&self, request: &RequestRow) -> Result<Vec<EpisodeOf>, AutomationError> {
+    pub(crate) async fn unwanted(&self, request: &RequestRow) -> Result<Vec<EpisodeOf>, AutomationError> {
         let catalog = &self.inner.catalog;
         let wanted: HashSet<Uuid> = catalog.request_wanted_works(request.id).await?.into_iter().collect();
         let mut episodes = catalog.episodes_to_request(request.work).await?;
@@ -515,14 +535,7 @@ impl Automation {
             if request.connection != connection {
                 continue;
             }
-            let since = self.since(&request);
-            let new: Vec<Uuid> = self
-                .unwanted(&request)
-                .await?
-                .into_iter()
-                .filter(|e| !e.here && since.wants(&request.asked, e))
-                .map(|e| e.id)
-                .collect();
+            let new = self.missing(&request, &self.unwanted(&request).await?).await?;
             let saved = catalog.add_request_wants(request.id, &new, connection).await?;
             self.tell_removed(&saved.displaced, request.library, Vec::new());
             self.tell(&saved.changed).await;

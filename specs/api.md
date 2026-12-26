@@ -837,10 +837,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   again.
 - When a want changes (made, joined, its state or progress read from
   Radarr or Sonarr, or removed), the profiles that asked for it and see
-  its work and library, and administrators, get `want_changed`, with the `want`, its `work`,
-  `library` and `state` (`removed` once it's gone for that profile); a
-  client reads its requests or the wanted list again
-  ([automation.md](automation.md#the-api)).
+  its work and library, and administrators, get `want_changed`, with the
+  `want`, its `work`, `library` and `state` (`removed` once it's gone for
+  that profile). A request that goes by itself sends one `removed`, with
+  no `want` and its movie or show as the `work`. A client reads its
+  requests or the wanted list again ([automation.md](automation.md#the-api)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

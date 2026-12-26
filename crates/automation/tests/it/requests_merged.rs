@@ -134,7 +134,7 @@ async fn sams(setup: &Setup) -> catalog::RequestRow {
 }
 
 /// The seasons a Sonarr monitors of its one series.
-fn monitored(fake: &FakeServarr) -> Vec<i64> {
+pub(crate) fn monitored(fake: &FakeServarr) -> Vec<i64> {
     let series = fake.series();
     assert_eq!(series.len(), 1);
     let mut numbers: Vec<_> = series[0]["seasons"]

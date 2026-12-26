@@ -10,7 +10,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { sendCommand, type Target } from "../remote/socket";
-import { Icon } from "../ui";
+import { Icon, NamesLine } from "../ui";
 import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
 import { ChannelLogo } from "./logo";
 import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, progressAt } from "./player/data";
@@ -138,16 +138,23 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
         <p className="min-w-0 flex-1">
           <strong className="block truncate font-semibold">{target.name}</strong>
           <small className="block truncate text-xs text-muted">
-            <span className="lv-cast-live">
-              <i aria-hidden="true" />
-              {t("devices.channel.live")}
-            </span>
-            {" · "}
-            {label}
+            <NamesLine
+              lead={
+                <span className="lv-cast-live">
+                  <i aria-hidden="true" />
+                  {t("devices.channel.live")}
+                </span>
+              }
+              text={` · ${label}`}
+              names={[channel.name]}
+            />
           </small>
           {now.now && (
             <small className="block truncate text-xs text-muted">
-              {t("devices.channel.left", { title: now.now.title, count: left })}
+              <NamesLine
+                text={t("devices.channel.left", { title: now.now.title, count: left })}
+                names={[now.now.title]}
+              />
             </small>
           )}
           {now.now && (

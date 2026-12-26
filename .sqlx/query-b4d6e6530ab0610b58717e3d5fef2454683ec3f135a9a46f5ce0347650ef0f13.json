@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id!: Uuid\" FROM requests r\n               WHERE (r.episodes = 'seasons' OR (SELECT kind FROM works WHERE id = r.work_id) = 'movie'\n                      OR (r.id IN (SELECT unhex(value) FROM json_each(?2))\n                          AND (SELECT status FROM works WHERE id = r.work_id) IN ('ended', 'canceled')))\n                 AND EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id\n                             WHERE wr.request_id = r.id AND w.state = 'failed')\n                 AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id\n                                 WHERE wr.request_id = r.id AND (w.ended IS NULL OR w.ended >= ?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b4d6e6530ab0610b58717e3d5fef2454683ec3f135a9a46f5ce0347650ef0f13"
+}

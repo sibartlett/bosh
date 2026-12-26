@@ -38,7 +38,7 @@ import { CastButton } from "../../player/CastPanel";
 import { sayOver } from "../../player/unpressed";
 import { ChannelCastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
-import { usePageTitle } from "../../ui";
+import { NamesLine, usePageTitle } from "../../ui";
 import { giveBack, modalOpen } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
@@ -813,18 +813,23 @@ export default function LivePlayer(props: {
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
                 <h1 id="lv-p-title">
-                  <span className="lv-program-title">{programTitle ?? name}</span>
+                  <span className="lv-program-title" dir="auto">
+                    {programTitle ?? name}
+                  </span>
                   <RecordingPill channel={view} program={now.now} />
                 </h1>
                 <p>
-                  <RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />
-                  {[
-                    label,
-                    now.now ? programLine(now.now) : null,
-                    now.now ? timeSpan(now.now.start, now.now.stop) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <NamesLine
+                    lead={<RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />}
+                    text={[
+                      label,
+                      now.now ? programLine(now.now) : null,
+                      now.now ? timeSpan(now.now.start, now.now.stop) : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    names={[name, now.now?.subtitle]}
+                  />
                 </p>
               </div>
             </div>
@@ -944,7 +949,11 @@ export default function LivePlayer(props: {
                   <i style={{ width: `${(progress ?? 0) * 100}%` }} />
                 </span>
                 <span>{timeOfDay(now.now.stop)}</span>
-                {now.next && <span className="lv-next">{t("watch.next", { title: now.next.title })}</span>}
+                {now.next && (
+                  <span className="lv-next">
+                    <NamesLine text={t("watch.next", { title: now.next.title })} names={[now.next.title]} />
+                  </span>
+                )}
               </div>
             )}
             <div className="p-controls">
@@ -1107,9 +1116,11 @@ export default function LivePlayer(props: {
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
             <span className="sr-only">{t("player:ui.openThe")} </span>
-            <strong>{programTitle ?? name}</strong>
+            <strong dir="auto">{programTitle ?? name}</strong>
             <small>
-              <span className="lv-mini-ch">{label}</span>
+              <span className="lv-mini-ch">
+                <NamesLine text={label} names={[name]} />
+              </span>
               <span aria-hidden="true">·</span>
               <span className="lv-mini-state">
                 {carded ? (

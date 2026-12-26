@@ -14,7 +14,7 @@ import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { BareButton, DialogHead, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
+import { BareButton, DialogHead, Icon, Menu, NamesLine, Problem, Spinner, useModal } from "../../ui";
 import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
@@ -133,18 +133,22 @@ export function ProgramDialog(props: {
         </button>
         <div className="lv-dlg-over">
           <p className="lv-dlg-ch">
-            <span>{channelLabel(channel)}</span>
+            <span>
+              <NamesLine wraps text={channelLabel(channel)} names={[channel.name]} />
+            </span>
           </p>
         </div>
       </div>
       <div className="lv-dlg-body">
         <DialogHead>
-          <h2 id="lv-dlg-title" ref={heading} tabIndex={-1}>
+          <h2 id="lv-dlg-title" ref={heading} tabIndex={-1} dir="auto">
             {p.title}
           </h2>
         </DialogHead>
         <p className="lv-dlg-line">
-          {facts.join(" · ")}
+          <span>
+            <NamesLine wraps text={facts.join(" · ")} names={[p.subtitle]} />
+          </span>
           {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
           {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
         </p>

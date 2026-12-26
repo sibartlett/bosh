@@ -11,7 +11,7 @@ export { DialogHead } from "./DialogHead";
 export { Dialog, useModal } from "./Dialog";
 export { DialogFoot, DialogSave } from "./DialogFoot";
 export { showModal } from "./modal";
-export { directionOf, NamesIn } from "./NamesIn";
+export { directionOf, NamesIn, NamesLine } from "./NamesIn";
 export { inDragOrder, useDragOrder } from "./dragOrder";
 export { EmptyState } from "./EmptyState";
 export { focusFirst, useErrorFocus, useStayed } from "./errorFocus";

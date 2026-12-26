@@ -51,7 +51,7 @@ import {
 } from "./data";
 import { GuideBand } from "./GuideBand";
 import { Failure } from "../../api";
-import { usePageTitle } from "../../ui";
+import { NamesLine, usePageTitle } from "../../ui";
 import { giveBack, modalOpen } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
@@ -806,17 +806,22 @@ export default function CastRemote(props: {
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
                 <h1 id="lv-p-title">
-                  <span className="lv-program-title">{programTitle ?? name}</span>
+                  <span className="lv-program-title" dir="auto">
+                    {programTitle ?? name}
+                  </span>
                   <RecordingPill channel={view} program={now.now} />
                 </h1>
                 <p>
-                  {[
-                    label,
-                    now.now ? programLine(now.now) : null,
-                    now.now ? timeSpan(now.now.start, now.now.stop) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <NamesLine
+                    text={[
+                      label,
+                      now.now ? programLine(now.now) : null,
+                      now.now ? timeSpan(now.now.start, now.now.stop) : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    names={[name, now.now?.subtitle]}
+                  />
                 </p>
               </div>
             </div>
@@ -894,7 +899,11 @@ export default function CastRemote(props: {
                     <i style={{ width: `${(progress ?? 0) * 100}%` }} />
                   </span>
                   <span>{timeOfDay(now.now.stop)}</span>
-                  {now.next && <span className="lv-next">{t("watch.next", { title: now.next.title })}</span>}
+                  {now.next && (
+                    <span className="lv-next">
+                      <NamesLine text={t("watch.next", { title: now.next.title })} names={[now.next.title]} />
+                    </span>
+                  )}
                 </div>
                 <p className="sr-only">
                   {now.next
@@ -1039,7 +1048,7 @@ export default function CastRemote(props: {
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
             <span className="sr-only">{t("cast.openRemoteFor")}</span>
-            {(!carded || cardOf) && <strong>{carded ? cardOf : (programTitle ?? name)}</strong>}
+            {(!carded || cardOf) && <strong dir="auto">{carded ? cardOf : (programTitle ?? name)}</strong>}
             <small>
               {carded ? (
                 <span className="lv-mini-not">
@@ -1049,7 +1058,9 @@ export default function CastRemote(props: {
               ) : (
                 <>
                   <PIcon name="cast" className="lv-mini-cast" />
-                  <span>{t("cast.miniOn", { channel: label, device })}</span>
+                  <span>
+                    <NamesLine text={t("cast.miniOn", { channel: label, device })} names={[name, device]} />
+                  </span>
                 </>
               )}
             </small>

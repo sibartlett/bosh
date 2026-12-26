@@ -20,6 +20,9 @@ use crate::{Catalog, CatalogError, NewLocation, next_seq};
 /// The states a recording's want can be in.
 pub const WANT_STATES: &[&str] = &["wanted", "recording", "met", "missed"];
 
+/// How long met, missed and failed wants are kept.
+pub const WANTS_KEPT_MS: i64 = 30 * crate::covers::DAY_MS;
+
 /// A want to make (automation.md#wants).
 #[derive(Debug, Clone)]
 pub struct NewWant<'a> {
@@ -220,23 +223,33 @@ impl Catalog {
     }
 
     /// Met and missed wants ended before `before` (ms since 1970) go:
-    /// they're kept 30 days for the calendar and the work's history.
+    /// they're kept 30 days for the calendar and the work's history. A
+    /// running show's requests let go of what arrived for them, but the want
+    /// itself is kept while one is there ([`Self::arrived_for`]).
     pub async fn forget_wants(&self, before: i64) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        // A failed want a request is for stays while the request does, so
-        // the episode isn't asked for again unbidden: a movie's or some
-        // seasons' request goes after 30 days, taken back in Radarr or
-        // Sonarr first (`requests_failed_before`); a whole show's, when
-        // removed or asked for again. Some seasons' request, and any of an
-        // ended show, keeps its met wants too, so it reads the same till it
-        // goes (`forget_requests`), whichever of its episodes a profile sees.
-        let done = sqlx::query!(
-            "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1
+        // Some seasons' request, and any of an ended show, keeps its met
+        // wants, so it reads the same till it goes (`forget_requests`),
+        // whichever of its episodes a profile sees.
+        sqlx::query!(
+            "DELETE FROM want_requests
+             WHERE EXISTS (SELECT 1 FROM wants d WHERE d.id = want_id AND d.state = 'met' AND d.ended < ?1)
                AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id
                                JOIN works w ON w.id = r.work_id
-                               WHERE wr.want_id = wants.id
-                                 AND (wants.state = 'failed' OR r.episodes = 'seasons'
-                                      OR w.status IN ('ended', 'canceled')))",
+                               WHERE wr.want_id = want_requests.want_id
+                                 AND (r.episodes = 'seasons' OR w.status IN ('ended', 'canceled')))",
+            before
+        )
+        .execute(&mut *tx)
+        .await?;
+        // One a request still has stays: a failed one too, so the episode
+        // isn't asked for again unbidden.
+        let done = sqlx::query!(
+            "DELETE FROM wants WHERE ended < ?1
+               AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id)
+               AND NOT (reason = 'request' AND state = 'met' AND EXISTS (
+                        SELECT 1 FROM requests r JOIN works w ON w.root_id = r.work_id
+                        WHERE w.id = wants.work_id AND r.library_id = wants.library_id AND r.made <= wants.ended))",
             before
         )
         .execute(&mut *tx)

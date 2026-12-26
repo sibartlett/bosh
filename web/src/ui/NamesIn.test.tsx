@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { directionOf, NAME_SHOWS, NamesIn, shortName } from "./NamesIn";
+import { directionOf, NAME_SHOWS, NamesIn, NamesLine, shortName } from "./NamesIn";
 
 afterEach(cleanup);
 
@@ -72,4 +72,40 @@ test("a name is written the way its first letter is, whatever's before it", () =
     expect(directionOf(name), name).toBe("rtl");
   for (const name of ["Late News", "BBC عربي", "おはよう", "٢٤ Hours", "24/7", "", "\u200eעברית"])
     expect(directionOf(name), name).toBe("ltr");
+});
+
+test("in a line that's cut, a name written right to left is by itself and what's around it stays in its order", () => {
+  const { container } = render(
+    <NamesLine lead={<b>8:00 PM</b>} text=" S2 E3 · הפרק השלישי · 30 min" names={["הפרק השלישי", null]} />,
+  );
+  expect(container.textContent).toBe("8:00 PM S2 E3 · הפרק השלישי · 30 min");
+  expect([...container.querySelectorAll("[dir]")].map((e) => e.textContent)).toEqual(["הפרק השלישי"]);
+  // The dot before a name goes with it where there's no room for the name.
+  expect([...container.firstElementChild!.children].map((e) => e.textContent)).toEqual([
+    "8:00 PM",
+    " S2 E3",
+    " · הפרק השלישי",
+    " · 30 min",
+  ]);
+});
+
+test("a line with only names written left to right is left as it was", () => {
+  const { container } = render(<NamesLine lead={<b>8:00</b>} text=" Seven · Привет" names={["Seven", "Привет"]} />);
+  expect(container.innerHTML).toBe("<b>8:00</b> Seven · Привет");
+});
+
+test("a line that wraps isn't cut in runs: its names only keep their places", () => {
+  const { container } = render(<NamesLine wraps text="S1 E2 · الحلقة · قناة · 2.4 GB" names={["الحلقة", "قناة"]} />);
+  expect(container.innerHTML).toBe("S1 E2 · <bdi>الحلقة</bdi> · <bdi>قناة</bdi> · 2.4 GB");
+});
+
+test("what leads to a name goes with it where the name has no room", () => {
+  const { container } = render(<NamesLine text="101 Seven · on סלון" names={["Seven", "סלון"]} />);
+  expect([...container.firstElementChild!.children].map((e) => e.textContent)).toEqual(["101 Seven", " · on סלון"]);
+});
+
+test("a name a guide broke over two lines is drawn on one", () => {
+  const { container } = render(<NamesLine text={"8:00\u202fPM · שעה\n  שלישית · 1 hr"} names={["שעה\n  שלישית"]} />);
+  expect(container.textContent).toBe("8:00\u202fPM · שעה שלישית · 1 hr");
+  expect(container.querySelector("[dir]")!.textContent).toBe("שעה שלישית");
 });

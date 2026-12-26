@@ -29,7 +29,7 @@ import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
 import { MINI_GAP } from "../../player/store";
 import { useRemote } from "../../remote/socket";
-import { directionOf, Icon, matches, PHONE } from "../../ui";
+import { directionOf, Icon, matches, NamesLine, PHONE } from "../../ui";
 import { directional, onTv, putThere, showWhole } from "../../shell/tv";
 import { drawnScale, shown } from "../../ui/focusable";
 import { useChannelCasts, watchGoesTo } from "../cast";
@@ -468,6 +468,23 @@ export function Guide(props: {
       if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
     }
   }, []);
+  // An episode's name written right to left (NamesLine) begins at its right. In a program begun before the left edge
+  // it's cut to the part that's seen, or its beginning would be what goes: as a row is drawn and once scrolling rests.
+  const cutNames = useCallback((within: Element) => {
+    for (const line of within.querySelectorAll<HTMLElement>(".lv-cell small > span")) {
+      const { x, w } = line.closest<HTMLElement>(".lv-cell")!.dataset;
+      const gone = across.current - Number(x);
+      const seen = Number(w) - gone;
+      line.style.setProperty("--seen", gone > 0 && seen > 0 ? `${seen}px` : "");
+    }
+  }, []);
+  const rowDrawn = useCallback(
+    (row: Element) => {
+      markRow(row);
+      cutNames(row);
+    },
+    [markRow, cutNames],
+  );
   /** Marks the rows that are due. */
   const markRows = () => {
     const rows = rowsBox.current?.children;
@@ -483,6 +500,7 @@ export function Guide(props: {
     const scroll = scroller.current;
     if (!scroll) return;
     let frame = 0;
+    let rest: ReturnType<typeof setTimeout> | undefined;
     let left = scroll.scrollLeft;
     const scrolled = () => {
       cancelAnimationFrame(frame);
@@ -496,6 +514,8 @@ export function Guide(props: {
           left = scroll.scrollLeft;
           placeClock();
           markRows();
+          clearTimeout(rest);
+          rest = setTimeout(() => rowsBox.current && cutNames(rowsBox.current), 150);
         }
       });
     };
@@ -503,6 +523,7 @@ export function Guide(props: {
     return () => {
       scroll.removeEventListener("scroll", scrolled);
       cancelAnimationFrame(frame);
+      clearTimeout(rest);
     };
   }, []);
 
@@ -561,7 +582,10 @@ export function Guide(props: {
   };
   // The rows marked themselves as they were drawn; the opening place above
   // may be further across than that.
-  useLayoutEffect(markRows, [ppm, props.window.from]);
+  useLayoutEffect(() => {
+    markRows();
+    if (rowsBox.current) cutNames(rowsBox.current);
+  }, [ppm, props.window.from]);
 
   // ---- The tab stop, and moving it ----
   const [active, setActive] = useState<Active | null>(null);
@@ -939,7 +963,7 @@ export function Guide(props: {
                   onRun={onRun}
                   onWatch={watch}
                   onFocusKey={onFocusKey}
-                  onDrawn={markRow}
+                  onDrawn={rowDrawn}
                 />
               );
             })}
@@ -1170,7 +1194,9 @@ const Row = memo(function Row(props: {
                           p.title
                         )}
                       </strong>{" "}
-                      <small>{under}</small>
+                      <small>
+                        <NamesLine text={under} names={[p.subtitle]} />
+                      </small>
                     </span>{" "}
                     {(p.new || p.live) && w > 100 && !props.phone && (
                       <span className="lv-cell-tags">
