@@ -4,6 +4,7 @@
 
 mod cast_device;
 mod channels;
+mod giving_up;
 mod moving_off;
 mod transcoder;
 
@@ -239,6 +240,7 @@ impl Setup {
 
     fn cast(&self, device: &Found) -> Cast {
         Cast {
+            id: None,
             device: device.key(),
             work: self.work,
             start_ms: None,
@@ -877,6 +879,7 @@ async fn an_airplay_cast_takes_no_volume() {
         crate::casts::Live {
             caster: SAM,
             asked: 0,
+            named: None,
             device: airplay("127.0.0.1:7000".parse().unwrap()),
             work: s.work,
             title: "Heat".into(),

@@ -21,6 +21,7 @@ import {
   nothingToStop,
   useCastStopsWhileAlone,
   castChannel,
+  giveUpCast,
   DROPPED_WITHIN_MS,
   channelDevices,
   hasVolume,
@@ -52,6 +53,7 @@ import {
 import { GuideBand } from "./GuideBand";
 import { Failure } from "../../api";
 import { NamesLine, usePageTitle } from "../../ui";
+import { newUuid } from "../../profile";
 import { giveBack, modalOpen } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
@@ -208,6 +210,8 @@ export default function CastRemote(props: {
   const stopped = useRef(false);
   /** The last cast or change of channel asked for, counted. */
   const asking = useRef(0);
+  /** What that one is called, to give it up alone. */
+  const cast = useRef<string | null>(null);
   /** What a cast answered while its Stop was asked for: shown if it didn't stop it. */
   const unshown = useRef<{ answer: Cast; show: () => void } | null>(null);
   const stopAgain = (answer: Cast) => {
@@ -327,7 +331,8 @@ export default function CastRemote(props: {
       }
     };
     const asked = ++asking.current;
-    void castChannel(on, channel, { takeOver: attempt.takeOver, replaces, movesFrom: leaving.current }).then(
+    const id = (cast.current = newUuid());
+    void castChannel(on, channel, { id, takeOver: attempt.takeOver, replaces, movesFrom: leaving.current }).then(
       (answer) => {
         // Handed over for the cast to end, which it hasn't: also once the remote has closed.
         if (answer.kind !== "playing" && replaces) void stopSession(replaces, true);
@@ -482,7 +487,10 @@ export default function CastRemote(props: {
       }
     };
     const asked = ++asking.current;
-    void stepChannel(on, direction, { from, takeOver }).then((answer) => heardCast(asked, answer, () => show(answer)));
+    const id = (cast.current = newUuid());
+    void stepChannel(on, direction, { id, from, takeOver }).then((answer) =>
+      heardCast(asked, answer, () => show(answer)),
+    );
   };
   const step = (direction: "next" | "previous") => {
     if (!["playing", "busy", "failed"].includes(phase.kind) && !offAir) return;
@@ -505,8 +513,16 @@ export default function CastRemote(props: {
   };
   // With no connection to send Stop over, its live session is ended: the device has nothing more to play. Not while
   // it starts a channel, which has no session yet.
-  const stopDevice = () =>
-    remote.online || phase.kind === "starting" || !session.current ? stopOn(on) : endSession(session.current, true);
+  const stopDevice = async () => {
+    // What starts goes by its name, as a Stop heard before it would stop whatever plays there till then. The channel
+    // it was changing from stops too.
+    if (phase.kind === "starting" && cast.current) {
+      await giveUpCast(cast.current);
+      const there = currentRemote().targets.find((d) => d.id === on)?.state;
+      if (remote.online ? !there?.channel?.session || there.playing === "idle" : !session.current) return;
+    }
+    await (remote.online || !session.current ? stopOn(on) : endSession(session.current, true));
+  };
   // Why the device wasn't stopped: the remote stays, as it may play on.
   const [notice, setNotice] = useNotice();
   /** Why the device wasn't stopped, seen and heard. As a card does, it opens the small remote to be seen. */

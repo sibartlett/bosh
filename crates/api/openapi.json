@@ -6390,6 +6390,63 @@
         "x-access": "key"
       }
     },
+    "/api/v1/cast/{id}": {
+      "delete": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Gives up the cast of the caller's profile that it named `id`, a title's or\na channel's, and nothing else on the device: stopped if it plays, given up\nif it's starting. One not heard of yet never starts, as this may get here\nfirst: it answers `cast_failed`, with `details.reason` `stopped`.",
+        "operationId": "give_up_cast",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The `id` it was, or is to be, cast with",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It doesn't play, and won't"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The id isn't a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/collections/{id}": {
       "get": {
         "tags": [
@@ -34367,6 +34424,14 @@
             "type": "string",
             "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
           },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A UUID of the caller's making that names this cast, to give it up by\n(`DELETE /cast/{id}`)."
+          },
           "queue_from": {
             "type": [
               "string",
@@ -34415,6 +34480,14 @@
           "device": {
             "type": "string",
             "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A UUID of the caller's making that names this cast, to give it up by\n(`DELETE /cast/{id}`)."
           },
           "moves_from": {
             "type": "array",
@@ -34681,6 +34754,14 @@
             ],
             "format": "uuid",
             "description": "The channel to count from, in place of the one playing there: one that\nwas off air, so that the next is the one after it. The device need play\nnothing."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A UUID of the caller's making that names this cast, to give it up by\n(`DELETE /cast/{id}`)."
           },
           "take_over": {
             "type": [

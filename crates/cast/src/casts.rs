@@ -48,6 +48,10 @@ const DROPPED_WITHIN: Duration = Duration::from_secs(10);
 /// How long after that a device that still plays what it did has kept it: a
 /// status sooner may be from before it let go.
 const KEPT_AFTER: Duration = Duration::from_secs(2);
+/// How long a cast given up before it was heard of is waited for.
+const GIVEN_UP_WITHIN: Duration = Duration::from_secs(300);
+/// How many of those are kept for a profile at most.
+const GIVEN_UP_AT_MOST: usize = 32;
 /// Commands waiting for a cast's follower at most.
 const COMMANDS_AT_MOST: usize = 16;
 /// The kinds of work a device plays: one video each. Shows and seasons
@@ -87,10 +91,19 @@ pub(crate) struct Undone {
     at: Duration,
 }
 
+/// A cast given up before it was heard of ([`Casting::give_up_cast`]).
+pub(crate) struct GivenUp {
+    profile: Uuid,
+    named: Uuid,
+    at: Duration,
+}
+
 /// A cast asked for, a title's or a channel's, until it plays.
 pub(crate) struct AskedFor {
     key: String,
     profile: Uuid,
+    /// What its caster calls it ([`Casting::give_up_cast`]).
+    named: Option<Uuid>,
     /// A channel, or a change of one.
     channel: bool,
     /// The keys of the devices the channel moves from.
@@ -111,21 +124,31 @@ pub(crate) struct Noted {
 }
 
 impl Noted {
-    pub fn title(casting: &Casting, key: &str, profile: Uuid) -> Self {
-        Self::note(casting, key, profile, false, Vec::new())
+    pub fn title(casting: &Casting, key: &str, profile: Uuid, named: Option<Uuid>) -> Self {
+        Self::note(casting, key, profile, named, false, Vec::new())
     }
 
-    pub fn channel(casting: &Casting, key: &str, profile: Uuid, moves_from: Vec<String>) -> Self {
-        Self::note(casting, key, profile, true, moves_from)
+    pub fn channel(casting: &Casting, key: &str, profile: Uuid, named: Option<Uuid>, moves_from: Vec<String>) -> Self {
+        Self::note(casting, key, profile, named, true, moves_from)
     }
 
-    fn note(casting: &Casting, key: &str, profile: Uuid, channel: bool, moves_from: Vec<String>) -> Self {
+    fn note(
+        casting: &Casting,
+        key: &str,
+        profile: Uuid,
+        named: Option<Uuid>,
+        channel: bool,
+        moves_from: Vec<String>,
+    ) -> Self {
         let given_up = CancellationToken::new();
         let mut state = casting.state();
+        if state.given_up.iter().any(|g| g.profile == profile && Some(g.named) == named) {
+            given_up.cancel();
+        }
         state.next_cast += 1;
         let id = state.next_cast;
         let key = key.to_owned();
-        let asked = AskedFor { key, profile, channel, moves_from, session: None, given_up: given_up.clone() };
+        let asked = AskedFor { key, profile, named, channel, moves_from, session: None, given_up: given_up.clone() };
         state.asked_for.insert(id, asked);
         Self { casting: casting.clone(), id, given_up }
     }
@@ -147,6 +170,9 @@ impl Drop for Noted {
 /// What a cast is asked to play.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cast {
+    /// What its caster calls it, to give it up by
+    /// ([`Casting::give_up_cast`]).
+    pub id: Option<Uuid>,
     /// The device's key ([`Found::key`]).
     pub device: String,
     pub work: Uuid,
@@ -202,6 +228,8 @@ pub(crate) struct Live {
     pub caster: Caster,
     /// Its number as it was asked for ([`Noted::id`]).
     pub asked: u64,
+    /// What its caster calls it.
+    pub named: Option<Uuid>,
     pub device: Found,
     pub work: Uuid,
     pub title: String,
@@ -292,7 +320,7 @@ impl Casting {
     /// The cast goes on should the caller go away meanwhile: it plays, or
     /// what it started is ended.
     pub async fn cast(&self, caster: Caster, cast: Cast) -> Result<Started, CastError> {
-        let asked = Noted::title(self, &cast.device, caster.profile);
+        let asked = Noted::title(self, &cast.device, caster.profile, cast.id);
         self.cast_noted(caster, cast, asked).await
     }
 
@@ -328,6 +356,31 @@ impl Casting {
         true
     }
 
+    /// Gives up the cast `profile` calls `named`, wherever it got: stopped if
+    /// it plays, and never started if it's still to come. A Stop may be heard
+    /// before the cast it's for: it's kept until that comes, for
+    /// [`GIVEN_UP_WITHIN`]. Whatever else plays on the device is left alone.
+    pub fn give_up_cast(&self, profile: Uuid, named: Uuid) {
+        let now = self.now();
+        let mut state = self.state();
+        let playing = state.sessions.values().filter(|l| l.caster.profile == profile && l.named == Some(named));
+        let stops: Vec<_> = playing.map(|live| live.stop.clone()).collect();
+        let starting = state.asked_for.values().filter(|a| a.profile == profile && a.named == Some(named));
+        let stops: Vec<_> = stops.into_iter().chain(starting.map(|asked| asked.given_up.clone())).collect();
+        stops.iter().for_each(CancellationToken::cancel);
+        if !stops.is_empty() {
+            return;
+        }
+        state.given_up.retain(|g| now.saturating_sub(g.at) < GIVEN_UP_WITHIN);
+        let theirs = state.given_up.iter().filter(|g| g.profile == profile).count();
+        if theirs >= GIVEN_UP_AT_MOST
+            && let Some(oldest) = state.given_up.iter().position(|g| g.profile == profile)
+        {
+            state.given_up.remove(oldest);
+        }
+        state.given_up.push(GivenUp { profile, named, at: now });
+    }
+
     /// Gives up the titles `profile` is casting to the device of `key`, not
     /// playing yet.
     pub(crate) fn give_up_titles(&self, key: &str, profile: Uuid) {
@@ -339,19 +392,23 @@ impl Casting {
     /// It plays on, and what it was moving to is given up in the same look.
     /// `None` where it's to be cast again: it stopped, or is about to.
     pub(crate) fn moved_back(&self, key: &str, channel: Uuid, profile: Uuid, asked: &Noted) -> Option<Uuid> {
-        let state = self.state();
-        let moves_from = &state.asked_for.get(&asked.id)?.moves_from;
+        let mut state = self.state();
+        let AskedFor { moves_from, named, .. } = state.asked_for.get(&asked.id)?;
+        let (moves_from, named) = (moves_from.clone(), *named);
         if moves_from.is_empty() || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
             return None;
         }
-        let (session, _) = state.sessions.iter().find(|(_, live)| {
+        let (session, live) = state.sessions.iter_mut().find(|(_, live)| {
             live.device.key() == key
                 && live.caster.profile == profile
                 && live.channel.as_ref().is_some_and(|c| c.id == channel)
                 && !live.stop.is_cancelled()
         })?;
-        moved_away(&state, moves_from, profile, asked.id);
-        Some(*session)
+        // It's this cast's now.
+        live.named = named;
+        let session = *session;
+        moved_away(&state, &moves_from, profile, asked.id);
+        Some(session)
     }
 
     /// The sessions of `profile`'s channels on the devices of `keys`, still
@@ -466,6 +523,10 @@ impl Casting {
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
         // Casting turned off from here on, even if on again, gives it up.
         let turned_off = self.state().turned_off;
+        // Given up before it was heard of.
+        if asked.given_up.is_cancelled() {
+            return Err(CastError::Stopped);
+        }
         if !self.inner.listening.reachable() {
             return Err(CastError::Unreachable);
         }
@@ -568,6 +629,7 @@ impl Casting {
                         Live {
                             caster,
                             asked: asked.id,
+                            named: cast.id,
                             device: device.clone(),
                             work: work.id,
                             title: work.title.clone(),

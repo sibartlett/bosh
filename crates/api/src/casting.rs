@@ -87,6 +87,9 @@ pub(crate) struct CastDevices {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CastBody {
+    /// A UUID of the caller's making that names this cast, to give it up by
+    /// (`DELETE /cast/{id}`).
+    id: Option<Uuid>,
     /// The device's id, as the device list gives it, or its id as a target
     /// of the device menu.
     device: String,
@@ -254,6 +257,7 @@ pub(crate) async fn cast(
         return ApiError::new(ErrorCode::BadRequest, "casting.notACast").into_response();
     };
     let request = cast::Cast {
+        id: body.id,
         device: casting.device_key(&body.device),
         work: body.work,
         start_ms: body.start_ms.map(|ms| ms.max(0)),
@@ -285,6 +289,35 @@ pub(crate) async fn cast(
         }
         Err(err) => cast_error(err),
     }
+}
+
+/// Gives up the cast of the caller's profile that it named `id`, a title's or
+/// a channel's, and nothing else on the device: stopped if it plays, given up
+/// if it's starting. One not heard of yet never starts, as this may get here
+/// first: it answers `cast_failed`, with `details.reason` `stopped`.
+#[utoipa::path(
+    delete,
+    path = "/cast/{id}",
+    operation_id = "give_up_cast",
+    tag = "cast",
+    params(("id" = Uuid, Path, description = "The `id` it was, or is to be, cast with")),
+    responses(
+        (status = 204, description = "It doesn't play, and won't"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the household's account", body = ApiError),
+        (status = 404, description = "The id isn't a UUID", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn give_up(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (casting, viewer) = take!(caster(&state, &headers).await);
+    let Ok(Path(id)) = path else { return ApiError::not_found().into_response() };
+    casting.give_up_cast(viewer.profile, id);
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// Has an AirPlay device show a PIN, to pair with: at most every 3
@@ -410,6 +443,9 @@ const MOVES_FROM_AT_MOST: usize = 16;
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CastChannelBody {
+    /// A UUID of the caller's making that names this cast, to give it up by
+    /// (`DELETE /cast/{id}`).
+    id: Option<Uuid>,
     /// The device's id, as the device list gives it, or its id as a target
     /// of the device menu.
     device: String,
@@ -433,6 +469,9 @@ pub(crate) struct CastChannelBody {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChannelStepBody {
+    /// A UUID of the caller's making that names this cast, to give it up by
+    /// (`DELETE /cast/{id}`).
+    id: Option<Uuid>,
     /// The device's id, or its id as a target of the device menu.
     device: String,
     /// `next` (channel up) or `previous` (channel down): the profile's
@@ -580,6 +619,7 @@ pub(crate) async fn cast_channel(
         return ApiError::new(ErrorCode::BadRequest, "casting.notAChannelCast").into_response();
     }
     let request = cast::ChannelCast {
+        id: body.id,
         device: casting.device_key(&body.device),
         channel: body.channel,
         take_over: body.take_over,
@@ -629,7 +669,7 @@ pub(crate) async fn step_channel(
     }
     let key = casting.device_key(&body.device);
     let forward = body.direction == StepDirection::Next;
-    match casting.step_channel(who, &key, forward, body.from, body.take_over).await {
+    match casting.step_channel(who, &key, forward, body.from, body.take_over, body.id).await {
         Ok(started) => channel_started(started),
         Err(err) => channel_error(&state, err, &viewer).await,
     }

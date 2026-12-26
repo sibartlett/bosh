@@ -172,6 +172,12 @@ home video, track, album, artist, playlist, show or season), or a channel:
   also where it opens only after Stop. Another profile's cast, starting or
   playing there, is left alone: where one starts as this one stops, the
   player they may share stays open for it.
+- A caller may name its cast, with an `id` of its own making, and give up that
+  one alone (`DELETE /cast/{id}`): a Stop says only which device, so one that
+  gets there before the cast it's for would stop what played there. A cast
+  given up first is refused when it comes (within 5 minutes), one starting
+  goes as by Stop, and one that plays stops. What else plays or starts on the
+  device is left alone, the profile's own too.
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;

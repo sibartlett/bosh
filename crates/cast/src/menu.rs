@@ -142,6 +142,7 @@ impl Target for CastTarget {
                         at: f.at.and_then(|at| usize::try_from(at).ok()),
                     });
                     let cast = Cast {
+                        id: None,
                         device: self.key.clone(),
                         work,
                         start_ms,
@@ -300,7 +301,7 @@ impl Casting {
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
-        match self.step_channel(who, key, forward, None, None).await {
+        match self.step_channel(who, key, forward, None, None, None).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
             Err(crate::ChannelError::DidntPlay { why, .. }) => Err(target_error(CastError::Failed(why))),
@@ -349,7 +350,7 @@ impl Casting {
         // giving up on the answer.
         let teller = Arc::new(std::sync::Mutex::new(Some(tell)));
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
-        let asked = Noted::title(self, &key, caster.profile);
+        let asked = Noted::title(self, &key, caster.profile, None);
         tokio::spawn(async move {
             let cast = match casting.plays_on(caster, &cast).await {
                 Ok(true) => Ok(()),

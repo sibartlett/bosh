@@ -108,6 +108,8 @@ pub struct ChannelCaster {
 /// Casting a channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelCast {
+    /// What its caster calls it, to give it up by ([`Casting::give_up_cast`]).
+    pub id: Option<Uuid>,
     /// The device's key ([`Found::key`]).
     pub device: String,
     pub channel: Uuid,
@@ -280,7 +282,7 @@ impl Casting {
     /// goes on.
     pub async fn cast_channel(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
         let moves_from = cast.moves_from.iter().filter(|from| **from != cast.device).cloned().collect();
-        let asked = Noted::channel(self, &cast.device, who.caster.profile, moves_from);
+        let asked = Noted::channel(self, &cast.device, who.caster.profile, cast.id, moves_from);
         self.cast_asked(who, cast, asked).await
     }
 
@@ -320,7 +322,8 @@ impl Casting {
     /// the one playing. With no connection free for it, the device stays
     /// on what it plays. Only the caster's profile changes its channel.
     /// `from` counts from that channel instead, whatever plays there: one that
-    /// was off air is stepped past, never onto again.
+    /// was off air is stepped past, never onto again. `id` is what its caster
+    /// calls the change ([`ChannelCast::id`]).
     pub async fn step_channel(
         &self,
         who: ChannelCaster,
@@ -328,13 +331,14 @@ impl Casting {
         forward: bool,
         from: Option<Uuid>,
         take_over: Option<Uuid>,
+        id: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
         let on = match from {
             Some(from) => from,
             None => self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?.1.id,
         };
-        let asked = Noted::channel(self, key, who.caster.profile, Vec::new());
+        let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
         let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
         if !limit.watch {
             return Err(ChannelError::NotAllowed);
@@ -346,8 +350,14 @@ impl Casting {
             .await
             .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
             .ok_or(CastError::NotFound)?;
-        let cast =
-            ChannelCast { device: key.to_owned(), channel: next, take_over, replaces: None, moves_from: Vec::new() };
+        let cast = ChannelCast {
+            id,
+            device: key.to_owned(),
+            channel: next,
+            take_over,
+            replaces: None,
+            moves_from: Vec::new(),
+        };
         self.cast_asked(who, cast, asked).await
     }
 
@@ -358,6 +368,10 @@ impl Casting {
         asked: &Noted,
     ) -> Result<ChannelStarted, ChannelError> {
         let turned_off = self.state().turned_off;
+        // Given up before it was heard of.
+        if asked.given_up.is_cancelled() {
+            return Err(CastError::Stopped.into());
+        }
         let tuning = self.tuning()?;
         if !self.inner.listening.reachable() {
             return Err(CastError::Unreachable.into());
@@ -627,6 +641,7 @@ impl Casting {
                         Live {
                             caster,
                             asked: asked.id,
+                            named: cast.id,
                             device: device.clone(),
                             work: Uuid::nil(),
                             title: channel.label(),

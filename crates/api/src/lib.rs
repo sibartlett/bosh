@@ -1244,6 +1244,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(backups::list, backups::back_up_now))
         .routes(routes!(backups::change))
         .routes(routes!(casting::devices))
+        .routes(routes!(casting::give_up))
         .routes(routes!(casting::show_pin))
         .routes(routes!(casting::pair))
         .routes(routes!(network::get_settings, network::change_settings))

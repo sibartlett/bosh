@@ -195,9 +195,7 @@ async fn serve(
             let _ = fake.interrupted.send(connection);
         }
         let answer = match payload["type"].as_str() {
-            Some("LAUNCH")
-                if fake.hangs_up.load(Ordering::SeqCst) && fake.refuse.load(Ordering::SeqCst) == 0 =>
-            {
+            Some("LAUNCH") if fake.hangs_up.load(Ordering::SeqCst) && fake.refuse.load(Ordering::SeqCst) == 0 => {
                 return;
             }
             Some("LAUNCH") if *fake.opening.borrow() => {

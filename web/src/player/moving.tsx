@@ -6,7 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Failure } from "../api";
-import { castsChannels, nothingToStop, stopOn } from "../live/cast";
+import { castsChannels, giveUpCast, nothingToStop, stopOn } from "../live/cast";
+import { newUuid } from "../profile";
 import { asSaid, sentence, worded, type Sentence } from "../i18n";
 import {
   chooseTarget,
@@ -51,8 +52,8 @@ export function titleDevices(remote: Remote): Target[] {
   return ordered(remote.targets.filter(takesTitles), playsOn(remote)?.id ?? null).first;
 }
 
-/** Plays `what` on `to`: settles once it plays there (a player: once it takes it). */
-async function playThere(to: Target, work: string, title: string | null, what: Moves) {
+/** Plays `what` on `to`, cast as `id`: settles once it plays there (a player: once it takes it). */
+async function playThere(to: Target, id: string, work: string, title: string | null, what: Moves) {
   const asked = {
     work,
     start_ms: what.at,
@@ -64,7 +65,7 @@ async function playThere(to: Target, work: string, title: string | null, what: M
   // The server casts to these, and answers once it knows; the remote's Play says only that it has begun.
   if (castsChannels(to)) {
     notePlay(to.id);
-    await call(api.POST("/api/v1/cast", { body: { device: to.id, ...asked } }));
+    await call(api.POST("/api/v1/cast", { body: { id, device: to.id, ...asked } }));
   } else await sendCommand(to.id, { type: "play", ...(title ? { title } : {}), ...asked });
 }
 
@@ -75,6 +76,8 @@ interface Move {
   played: boolean;
   /** The device wants a PIN first. */
   pairing?: boolean;
+  /** What its cast is called, to give up that one alone. */
+  id?: string;
   /** Which time its device was asked to play something (`notePlay`), once it was. */
   turn?: number;
   /** What came of that: no word at all may mean it plays there yet. */
@@ -169,28 +172,28 @@ export function useMoving(props: {
   };
 
   /**
-   * Stops what `given` began on its device, and nothing asked of it since.
-   * One that waits for a PIN, or its turn, began nothing. The Stop may be
-   * heard before the cast, or before a player has opened, or not get
-   * through: it's said again. `quiet`: a failure isn't said.
+   * Stops what `given` began on its device, and nothing asked of it since or
+   * playing there before. One that waits for a PIN, or its turn, began
+   * nothing. The server gives up a cast by its name, whichever it hears
+   * first. A player's Stop may be heard before it has opened, and either may
+   * not get through: it's said again. `quiet`: a failure isn't said.
    */
   const stopThere = (given: Move, quiet = false) => {
     if (given.pairing || !given.turn) return;
     const { id } = given.to;
+    const cast = castsChannels(given.to) ? given.id : undefined;
     const stop = async () => {
       for (let left = STOPS; left > 0; left--) {
-        if (given.stopped || given.came === "refused" || lastPlay(id) !== given.turn) return;
+        if (given.stopped || given.came === "refused" || (!cast && lastPlay(id) !== given.turn)) return;
         const { came } = given;
         try {
-          await stopOn(id);
-          // One that hadn't been heard of may play there yet: its answer says.
-          given.stopped = !!came;
+          await (cast ? giveUpCast(cast) : stopOn(id));
+          // A player that hadn't heard of it may play it yet: its answer says.
+          given.stopped = !!cast || !!came;
           return;
         } catch (why) {
-          const nothing = nothingToStop(why as Error);
-          // A device that said it plays, and doesn't, was stopped by someone.
-          if (nothing && came === "plays" && castsChannels(given.to)) return;
-          if (!nothing && !quiet) return tell(asSaid((why as Error).message));
+          const again = cast ? !(why as Partial<Failure>).code && left > 1 : nothingToStop(why as Error);
+          if (!again && !quiet) return tell(asSaid((why as Error).message));
         }
         await new Promise((resolve) => setTimeout(resolve, STOP_AGAIN_MS));
       }
@@ -296,7 +299,8 @@ export function useMoving(props: {
     // profile's limit has room for one, this one's has ended by then.
     if (move.current === given && !castsChannels(given.to)) await endHere(given.what);
     if (move.current !== given) return;
-    const asking = playThere(given.to, work, title, given.what);
+    given.id = newUuid();
+    const asking = playThere(given.to, given.id, work, title, given.what);
     given.turn = lastPlay(given.to.id);
     const answer = asking.then(
       () => null,

@@ -168,6 +168,7 @@ function signedIn(routes: Record<string, Route> = {}) {
     }),
     "POST /api/v1/live/sessions/s1/report": () => ({ status: 200, body: watching.state }),
     "DELETE /api/v1/live/sessions/s1": () => ({ status: 204 }),
+    "DELETE /api/v1/cast/*": () => ({ status: 204 }),
     ...routes,
   });
 }
@@ -185,6 +186,13 @@ async function connected(sockets: FakeSocket[], targets: unknown[]): Promise<Fak
 /** Play (and Watch) go to `target`, as chosen in the cast menu. */
 function playGoesTo(target: unknown) {
   act(() => chooseTarget(target as Target));
+}
+
+/** What a cast asked for, without the name it goes by, which is new each time. */
+function asCast(asked: { body?: unknown } | undefined) {
+  const { id, ...cast } = asked!.body as { id: string };
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  return cast;
 }
 
 /** The Stops a socket was sent, in order. */
@@ -280,7 +288,7 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   playGoesTo(kitchen);
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on Kitchen TV" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({
+  expect(asCast(sent.find((s) => s.route === "POST /api/v1/cast/channel"))).toEqual({
     device: "t-kitchen",
     channel: "ch101",
   });
@@ -545,7 +553,7 @@ test("channel up on the remote is the server's, and the remote follows to the ne
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
   await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel/step")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel/step")!.body).toEqual({
+  expect(asCast(sent.find((s) => s.route === "POST /api/v1/cast/channel/step"))).toEqual({
     device: "t-kitchen",
     direction: "next",
   });
@@ -573,7 +581,7 @@ test("no connection free for the device: its card, and one Take over casts at on
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Choose another channel"));
   await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 102 Nine" }));
   await waitFor(() => expect(asked.length).toBe(2));
-  expect(asked[1]).toEqual({ device: "t-kitchen", channel: "ch101", take_over: "k1" });
+  expect(asCast({ body: asked[1] })).toEqual({ device: "t-kitchen", channel: "ch101", take_over: "k1" });
   expect(await screen.findByText("Playing on")).toBeTruthy();
 });
 
@@ -859,7 +867,7 @@ test("the player's cast button moves the channel to a device, handing it this br
   expect(within(panel).getByRole("button", { name: /This browser/, pressed: true })).toBeTruthy();
   await userEvent.click(within(panel).getByRole("button", { name: /Kitchen TV/ }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({
+  expect(asCast(sent.find((s) => s.route === "POST /api/v1/cast/channel"))).toEqual({
     device: "t-kitchen",
     channel: "ch101",
     replaces: "s1",
@@ -923,7 +931,7 @@ test("TV mode sends Watch to a selected channel-capable device", async () => {
   playGoesTo(kitchen);
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on Kitchen TV" }));
   expect(await screen.findByText("Playing on")).toBeTruthy();
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")?.body).toEqual({
+  expect(asCast(sent.find((s) => s.route === "POST /api/v1/cast/channel"))).toEqual({
     device: kitchen.id,
     channel: "ch101",
   });
@@ -1519,34 +1527,39 @@ const refusedOf = (on: { id: string; name: string; number: string }) => ({
 test("Stop while a channel starts keeps the remote until the device is stopped, with no word that the cast failed", async () => {
   const sockets = remoteSockets();
   const cast = starting();
-  signedIn({ "POST /api/v1/cast/channel": cast.handler });
+  const stop = starting();
+  const sent = signedIn({ "POST /api/v1/cast/channel": cast.handler, "DELETE /api/v1/cast/*": stop.handler });
   start("/live/watch/ch101?on=t-kitchen");
-  const socket = await connected(sockets, [kitchen]);
+  const socket = await connected(sockets, [{ ...kitchen, state: { playing: "playing" } }]);
   expect(await screen.findByText("Starting 101 Seven on")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  expect(stopsSent(socket)).toHaveLength(1);
+  const asked = sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body as { id: string };
+  await waitFor(() => expect(sent.at(-1)!.route).toBe(`DELETE /api/v1/cast/${asked.id}`));
   // Not answered: the device may go on to play it.
   expect(screen.getByText("Starting 101 Seven on")).toBeTruthy();
   // The cast it gave up answers first.
   await cast.answer(givenUp);
   expect(screen.queryByRole("heading", { name: /couldn't play|didn't/ })).toBeNull();
   expect(screen.getByText("Starting 101 Seven on")).toBeTruthy();
-  stopAnswered(socket);
+  await stop.answer({ status: 204 });
   await waitFor(() => expect(at.current).toBe("/live"));
+  // Another person's film, playing there till then, plays on: a Stop could get there before the cast.
+  expect(stopsSent(socket)).toHaveLength(0);
   expect(screen.queryByText("Starting 101 Seven on")).toBeNull();
 });
 
 test("Stop that didn't stop a channel starting says why, and the remote goes on to say it plays", async () => {
   const sockets = remoteSockets();
   const cast = starting();
-  signedIn({ "POST /api/v1/cast/channel": cast.handler });
+  const stop = starting();
+  signedIn({ "POST /api/v1/cast/channel": cast.handler, "DELETE /api/v1/cast/*": stop.handler });
   start("/live/watch/ch101?on=t-kitchen");
-  const socket = await connected(sockets, [kitchen]);
+  await connected(sockets, [kitchen]);
   await screen.findByText("Starting 101 Seven on");
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
   // It plays before Stop is answered.
   await cast.answer(started());
-  stopRefused(socket);
+  await stop.answer({ status: 503, body: { code: "unavailable", message: BUSY } });
   await waitFor(() => expect(screen.getAllByText(BUSY)).toHaveLength(2));
   expect(await screen.findByText("Playing on")).toBeTruthy();
 });
@@ -1568,7 +1581,7 @@ test("Stop while a device changes channel is asked of the device, and the change
   await waitFor(() => expect(at.current).toBe("/live"));
 });
 
-test("without the devices' connection, Stop while a device changes channel says it can't, as ending what played wouldn't", async () => {
+test("without the devices' connection, Stop while a device changes channel gives up the change, and ends what played", async () => {
   const sockets = remoteSockets();
   const change = starting();
   const sent = signedIn({
@@ -1583,9 +1596,12 @@ test("without the devices' connection, Stop while a device changes channel says 
   await screen.findByText("Starting 102 Nine on");
   socket.drop();
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  await waitFor(() => expect(screen.getAllByText(UNREACHABLE)).toHaveLength(2));
-  expect(screen.getByText("Starting 102 Nine on")).toBeTruthy();
-  expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+  await waitFor(() => expect(at.current).toBe("/live"));
+  const change102 = sent.find((s) => s.route === "POST /api/v1/cast/channel/step")!.body as { id: string };
+  expect(sent.map((s) => s.route).filter((route) => route.startsWith("DELETE"))).toEqual([
+    `DELETE /api/v1/cast/${change102.id}`,
+    "DELETE /api/v1/live/sessions/c7",
+  ]);
 });
 
 test("a cast that plays after its Stop was answered is stopped again", async () => {
@@ -1596,11 +1612,9 @@ test("a cast that plays after its Stop was answered is stopped again", async () 
     "DELETE /api/v1/live/sessions/c1": () => ({ status: 204 }),
   });
   start("/live/watch/ch101?on=t-kitchen");
-  const socket = await connected(sockets, [kitchen]);
+  await connected(sockets, [kitchen]);
   await screen.findByText("Starting 101 Seven on");
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  // Heard before the cast was: nothing plays there yet.
-  stopRefused(socket, "conflict", "Nothing plays.");
   await waitFor(() => expect(at.current).toBe("/live"));
   await cast.answer(started());
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/c1")).toBe(true));
@@ -1648,17 +1662,19 @@ test("This browser, in the remote's panel, closes the panel to say why the devic
 test("Watch here while a channel starts on the device waits for it to be stopped", async () => {
   const sockets = remoteSockets();
   const cast = starting();
+  const stop = starting();
   const sent = signedIn({
     "POST /api/v1/cast/channel": cast.handler,
+    "DELETE /api/v1/cast/*": stop.handler,
     "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
   });
   start("/live/watch/ch101?on=t-kitchen");
-  const socket = await connected(sockets, [kitchen]);
+  await connected(sockets, [kitchen]);
   await screen.findByText("Starting 101 Seven on");
   await userEvent.click(screen.getByRole("button", { name: "Watch here to pause" }));
   await cast.answer(givenUp);
   expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
-  stopAnswered(socket);
+  await stop.answer({ status: 204 });
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?here"));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
 });
@@ -1721,7 +1737,7 @@ test.each(["whole", "small"])(
     const change = starting();
     const sent = signedIn({ "POST /api/v1/cast/channel/step": change.handler });
     start("/live/watch/ch101?on=t-kitchen");
-    const socket = await connected(sockets, [playing(kitchen)]);
+    const socket = await connected(sockets, [playing(kitchen, { ...seven, session: "c7" })]);
     await screen.findByText("Playing on");
     await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
     await screen.findByText("Starting 102 Nine on");
@@ -1730,6 +1746,7 @@ test.each(["whole", "small"])(
       await waitFor(() => expect(at.current).toBe("/live"));
     }
     await userEvent.click(await screen.findByRole("button", { name: "Stop Seven on Kitchen TV" }));
+    await waitFor(() => expect(stopsSent(socket)).toHaveLength(1));
     await change.answer(started(nine));
     stopRefused(socket);
     await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-kitchen"));
@@ -1828,7 +1845,7 @@ const stopped = (socket: FakeSocket) => stopsSent(socket).map((m) => m.target);
 test("a channel moved to another device is the server's to stop at the first", async () => {
   const { socket, move, sent } = await movingToTheDen();
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({
+  expect(asCast(sent.find((s) => s.route === "POST /api/v1/cast/channel"))).toEqual({
     device: "t-den",
     channel: "ch101",
     moves_from: ["t-kitchen"],
@@ -1845,14 +1862,13 @@ test.each([
   ["Stop", "Stop Seven on Living Room Apple TV", "/live"],
   ["Watch here", "Watch here to pause", "/live/watch/ch101?here"],
 ])("%s while a channel moves to another device stops it at both", async (_, button, then) => {
-  const { socket, move } = await movingToTheDen();
+  const { socket, move, sent } = await movingToTheDen();
   await userEvent.click(screen.getByRole("button", { name: button }));
   expect(stopped(socket)).toEqual(["t-kitchen"]);
   stopAnswered(socket);
-  await waitFor(() => expect(stopped(socket)).toEqual(["t-kitchen", "t-den"]));
   await move.answer(givenUp);
-  expect(at.current).toBe("/live/watch/ch101?on=t-den");
-  stopAnswered(socket);
+  const moved = sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body as { id: string };
+  await waitFor(() => expect(sent.some((s) => s.route === `DELETE /api/v1/cast/${moved.id}`)).toBe(true));
   await waitFor(() => expect(at.current).toBe(then));
 });
 
@@ -1904,7 +1920,7 @@ test("a page loaded again after a move that didn't come to be moves the channel 
   await connected(sockets, [playing(kitchen), den]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
   const casts = sent.filter((s) => s.route === "POST /api/v1/cast/channel");
-  expect(casts.map((c) => c.body)).toEqual([{ device: "t-den", channel: "ch101", moves_from: ["t-kitchen"] }]);
+  expect(casts.map(asCast)).toEqual([{ device: "t-den", channel: "ch101", moves_from: ["t-kitchen"] }]);
   // Moved, it's over: loaded again, or gone back to, the page stops nothing there.
   await waitFor(() => expect(at.state).toEqual({ name: "Seven" }));
   expect(at.current).toBe("/live/watch/ch101?on=t-den");
@@ -1927,7 +1943,7 @@ test("a channel chosen in the guide as another moves stops that one where it mov
   const guide = (await screen.findByRole("heading", { name: "Guide" })).closest("aside")!;
   await userEvent.click(await within(guide).findByRole("button", { name: /Nine/ }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-den"));
-  const casts = () => sent.filter((s) => s.route === "POST /api/v1/cast/channel").map((s) => s.body);
+  const casts = () => sent.filter((s) => s.route === "POST /api/v1/cast/channel").map(asCast);
   await waitFor(() => expect(casts()).toHaveLength(2));
   expect(casts()[1]).toEqual({ device: "t-den", channel: "ch102", moves_from: ["t-kitchen"] });
 });
@@ -1950,7 +1966,7 @@ test("a channel moved back before it has moved is the server's to keep at the fi
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
   const casts = () => sent.filter((s) => s.route === "POST /api/v1/cast/channel");
   await waitFor(() => expect(casts()).toHaveLength(2));
-  expect(casts()[1]!.body).toEqual({ device: "t-kitchen", channel: "ch101", moves_from: ["t-den"] });
+  expect(asCast(casts()[1])).toEqual({ device: "t-kitchen", channel: "ch101", moves_from: ["t-den"] });
   await move.answer(started());
   expect(await screen.findByText("Playing on")).toBeTruthy();
   expect(stopped(socket)).toEqual([]);
@@ -1958,7 +1974,7 @@ test("a channel moved back before it has moved is the server's to keep at the fi
 
 const third = { id: "ch103", name: "Channel 103", number: "103" };
 const stepsSent = (sent: { route: string; body?: unknown }[]) =>
-  sent.filter((s) => s.route === "POST /api/v1/cast/channel/step").map((s) => s.body);
+  sent.filter((s) => s.route === "POST /api/v1/cast/channel/step").map(asCast);
 
 test("Next channel on the off-air card goes on past each channel off air, one a press, on the device", async () => {
   const sockets = remoteSockets();
