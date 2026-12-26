@@ -286,56 +286,42 @@ impl Catalog {
             // The shows to work out next, read before the write so counting
             // them holds no one up: the write works each out again from
             // what it reads, so one changed meanwhile is still right.
-            // A show is its own root. Seek past the previous batch in
-            // (root_id, kind) order instead of sorting the remaining
-            // shows and checking their kept states again for each write.
-            let candidates: Vec<(Uuid, i64)> = if everything {
-                sqlx::query!(
-                    r#"SELECT w.root_id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.root_id AND e.kind = 'episode') AS "episodes!: i64"
-                       FROM works w WHERE w.kind = 'show' AND w.root_id > IFNULL(?1, x'')
-                       ORDER BY w.root_id LIMIT ?2"#,
-                    after,
-                    SHOWS_PER_WRITE
-                )
-                .fetch_all(self.db.read())
-                .await?
-                .into_iter()
-                .map(|r| (r.id, r.episodes))
-                .collect()
-            } else {
-                sqlx::query!(
-                    r#"SELECT w.root_id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.root_id AND e.kind = 'episode') AS "episodes!: i64"
-                       FROM works w
-                       WHERE w.kind = 'show' AND w.root_id > IFNULL(?1, x'')
-                         AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.root_id
-                                           AND k.libraries IS ?3 AND k.rules IS ?4
-                                           AND k.worked_out_on <= ?5
-                                           AND (k.fresh_until IS NULL OR k.fresh_until > ?5))
-                       ORDER BY w.root_id LIMIT ?6"#,
-                    after,
-                    profile,
-                    libraries,
-                    rules,
-                    today,
-                    SHOWS_PER_WRITE
-                )
-                .fetch_all(self.db.read())
-                .await?
-                .into_iter()
-                .map(|r| (r.id, r.episodes))
-                .collect()
-            };
+            // Start by kind so an idle check needn't walk every track
+            // and episode. After the first batch seek in root order (a
+            // show is its own root). Without the index SQLite can check
+            // and sort all remaining shows again for each batch.
+            let candidates = sqlx::query!(
+                r#"WITH shows AS (
+                       SELECT id FROM works WHERE ?1 IS NULL AND kind = 'show'
+                       UNION ALL
+                       SELECT root_id FROM works INDEXED BY works_by_root WHERE root_id > ?1 AND kind = 'show')
+                   SELECT w.id AS "id!: Uuid",
+                          (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS "episodes!: i64"
+                   FROM shows w
+                   WHERE ?2 OR NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?3 AND k.show_id = w.id
+                                            AND k.libraries IS ?4 AND k.rules IS ?5
+                                            AND k.worked_out_on <= ?6
+                                            AND (k.fresh_until IS NULL OR k.fresh_until > ?6))
+                   ORDER BY w.id LIMIT ?7"#,
+                after,
+                everything,
+                profile,
+                libraries,
+                rules,
+                today,
+                SHOWS_PER_WRITE
+            )
+            .fetch_all(self.db.read())
+            .await?;
             // As many shows as make a few thousand episodes, one at least.
             let mut shows = Vec::new();
             let mut episodes = 0i64;
-            for (show, count) in &candidates {
-                if !shows.is_empty() && episodes.saturating_add(*count) > EPISODES_PER_WRITE {
+            for show in &candidates {
+                if !shows.is_empty() && episodes.saturating_add(show.episodes) > EPISODES_PER_WRITE {
                     break;
                 }
-                episodes = episodes.saturating_add(*count);
-                shows.push(*show);
+                episodes = episodes.saturating_add(show.episodes);
+                shows.push(show.id);
             }
             let Some(last) = shows.last().copied() else { break };
             let more = shows.len() < candidates.len()

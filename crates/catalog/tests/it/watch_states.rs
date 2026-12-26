@@ -778,6 +778,32 @@ async fn a_kept_state_goes_when_an_episode_is_dated_ahead() {
 }
 
 #[tokio::test]
+async fn specials_give_way_only_to_numbered_episodes_the_viewer_can_count() {
+    let (_dir, db, catalog, clock) = setup().await;
+    let profile = PROFILES[0];
+    let show = show_id(1);
+    let special = episode_id(1, 0, 0);
+    let numbered = episode_id(1, 1, 0);
+    run(&db, "UPDATE works SET date = ?1 WHERE root_id = ?2 AND kind = 'episode'", &[text(&day(2)), id(show)]).await;
+    run(&db, "UPDATE works SET date = NULL WHERE id = ?1", &[id(special)]).await;
+    run(&db, "UPDATE works SET date = ?1, min_age = 18 WHERE id = ?2", &[text(&day(1)), id(numbered)]).await;
+    catalog.mark_watched(profile, special, Mark::Watched).await.unwrap();
+    let all = Access::everything();
+    let limited = Access::new(None, vec![Rule { age: Some(12), unrated: true, ..Rule::default() }]);
+    let read = async |access: &Access| catalog.show_watch(access, profile, &[show]).await.unwrap()[&show];
+    let before = read(&all).await;
+    assert_eq!((before.episodes, before.files_watched, before.seasons), (1, 1, 1));
+    catalog.keep_watch_states(profile, &all, false, None, &|| false).await.unwrap();
+    clock.advance(Duration::from_secs(86_400));
+    let after = read(&all).await;
+    assert_eq!((after.episodes, after.files_watched, after.seasons), (1, 0, 2));
+    assert_eq!(after.last_watched, None);
+    catalog.keep_watch_states(profile, &all, false, None, &|| false).await.unwrap();
+    assert_eq!(read(&limited).await, before);
+    assert_eq!(read(&all).await, after);
+}
+
+#[tokio::test]
 async fn a_change_while_upkeep_waits_for_the_writer_is_counted() {
     let (_dir, db, catalog, _) = setup().await;
     let profile = PROFILES[0];
