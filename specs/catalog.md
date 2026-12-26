@@ -269,10 +269,9 @@ Parts cover the cases one file per copy doesn't:
   double file goes by the copies the profile sees (in its libraries,
   their files not gone), everywhere it's listed: the second episode is
   in the first's row, or an item of its own when the profile also sees a
-  separate file of it. It goes by the episodes the profile sees too:
-  where its labels or age limit hide the first, the next in the file they
-  allow stands in its place, in a row of its own with the rest in it. A
-  row's numbers are those in it: a file of three whose second has a
+  separate file of it. A profile sees the file whole or not at all: it's
+  hidden when its limits hide any one of its episodes ([Access](#access)).
+  A row's numbers are those in it: a file of three whose second has a
   separate file is "E1, E3". So a season's list, a library, a collection, the
   Jellyfin-compatible API's searches, a smart rule, Next up, a show's
   play queue, search and its watch counts have the same episodes for one
@@ -387,9 +386,9 @@ and those it has watched; a season's episodes are each here (a copy in
 a library the profile sees), missing (aired, or without a date, with
 none) or to air (after today), and a double episode's second is listed
 in its first's row when the only copies of it the profile sees are that
-file's and it sees the first ([Copies](#copies)). A season or
+file's ([Copies](#copies)). A season or
 an episode the profile may not see (a label on it, its season or its
-show) is left out of all of it: the show's seasons and their counts,
+show, or on another episode in its file) is left out of all of it: the show's seasons and their counts,
 its episodes, and, for a limited profile, a show's count of episodes
 here and whether one plays, so its card, the available filter and the
 library's counts agree with what it sees.
@@ -889,8 +888,7 @@ times watched and last watched, and the Jellyfin-compatible API's
   watched by them).
 - **Watched**: every episode of the run with a file of its own, among
   those the person sees, watched (a double episode's second is in its
-  first's file, or stands for the file where the first is hidden from
-  them), and at least one.
+  first's file), and at least one.
   **Started**: not watched, and one of those watched, or a place kept in
   an episode of the run. **Not started**: neither.
 - **Times watched**: the run's files' times watched, added up. **Last
@@ -1670,9 +1668,9 @@ From Pley's rules:
   a next episode. A show never started has no card.
 - **Two episodes in one file** play as one: finishing the file marks
   both watched, and its place is kept on the episode played. Marking
-  either watched or unwatched marks both, where the person sees that file
-  (a half the person may not see apart), and its Undo puts both back, or
-  neither once either's mark has changed since.
+  either watched or unwatched marks both, where the person sees that file,
+  and its Undo puts both back, or neither once either's mark has changed
+  since.
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
@@ -1941,8 +1939,8 @@ From Pley's search, which finds what people mean through slips.
   once, as the first's, with every title in it, whichever of them the
   query's words are in. One of another season than the first's isn't
   named there, so it's itself. "Check a title"
-  ([accounts.md](accounts.md)) answers for each by itself, as a limit may
-  hide one alone.
+  ([accounts.md](accounts.md)) answers for each by itself, as one may have
+  a file of its own too.
 - **Results** come grouped by kind (titles, then Live TV, then people,
   collections and box sets),
   each kind up to a limit (40 by default, 200 at most), with access and
@@ -1991,7 +1989,8 @@ since a number knows to read it again.
   work itself and, for a season or an episode, on its season and show
   too; a hidden label on one episode hides just it, while a shown label
   counts on the show alone: in SQL, a hidden label on the work, its
-  parent or its root, a shown one on its root) and its **age**
+  parent or its root, a shown one on its root; [a file with
+  others](#copies) goes with it) and its **age**
   (`works.min_age`): the age its rating is for, worked out as the rating
   is written (by a match, an NFO, an edit) from the rating's country, or
   the server's for a rating without one, by the table of 29 countries' ratings
@@ -2000,6 +1999,14 @@ since a number knows to read it again.
   ages are worked out again for works without a country of their own
   when the server's changes, and checked at each start (one pass over the
   rated works) for those written before.
+- **A file of several episodes** is hidden whole from a profile when any
+  one of its episodes is: none of them is listed, counted, played,
+  downloaded or streamed from it, by id either, or counted as missing.
+  An episode that also has a copy in another file, of its own or with only
+  episodes the profile sees, is seen by that copy, and offers only it; it's
+  hidden when none of its files that are here is left. The copies in the
+  libraries the profile sees count (`catalog::RULES_SQL`, for a work, and
+  `catalog::FILE_SQL`, for a copy).
 - Artists, albums and tracks are exempt from age limits.
 - What a person sees of a work's copies, availability and counts is of
   the libraries they see: "available" means a copy in one of them plays

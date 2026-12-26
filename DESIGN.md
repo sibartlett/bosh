@@ -1219,10 +1219,11 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by
   the show) isn't listed, isn't counted, isn't next up and is skipped by
-  the queue; it's never drawn as missing. Numbers aren't changed, so a
-  gap can show: with "See it as Robin", Ted Lasso's season 2 goes from 7
-  to 9 and says "11 episodes". A season with nothing left is no tab; a
-  show with nothing left isn't there.
+  the queue; it's never drawn as missing. Two episodes in one file are
+  hidden together. Numbers aren't changed, so a gap can show: with "See it
+  as Robin", Ted Lasso's season 2 goes from 7 to 9 and says "11 episodes".
+  A season with nothing left is no tab; a show with nothing left isn't
+  there.
 - **Episode order**, for administrators, in More where the providers give
   more than one: a dialog of the orders as radio rows (Aired order, "As
   it was first shown: 6 seasons, 36 episodes. From TMDB."; DVD order;

@@ -254,7 +254,8 @@ on:
   a hidden label on one episode hides just it, on a season its
   episodes, while a shown label counts on the show alone, so an
   episode's own label never lets it past an age limit or "only"
-  ([catalog.md](catalog.md#access)).
+  ([catalog.md](catalog.md#access)). A file of several episodes is hidden
+  whole when one of them is.
 - **Streams and conversion** apply in playback: a profile's streams at
   once, and without conversion, only a copy that plays as it is (else
   `limit_reached`, `no_conversion`). Away from home and its quality are
@@ -275,7 +276,9 @@ on:
   among it for an administrator once a library takes requests or while
   Wanting is on ("Requests films and shows.", "No requests."); and Check
   a title: a search among the works the one asking sees, each with
-  whether the profile sees it and why, in order.
+  whether the profile sees it and why, in order. An episode hidden with
+  another in its file says so, naming the other where the one asking sees
+  it: "It's in one file with “Pilot”, which Robin doesn't see."
 - **The API**: `GET`/`PUT /profiles/{id}/limits`, `GET /profiles/{id}/sees`
   and `/profiles/{id}/sees/check?q=`, `GET /labels`,
   `PUT /works/{id}/labels`, and `GET /limits/ratings` (each country's

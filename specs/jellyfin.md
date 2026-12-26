@@ -473,8 +473,9 @@ same limits as the server's own API: an episode is seen where its show is.
   sent: the catalog has no such data yet.
 - **A file of two episodes** is one item, the first's, with
   `IndexNumberEnd`. The second is an item of its own when the profile also
-  sees a separate file of it, or its limits hide the first
-  ([catalog.md](catalog.md#copies)). Apps read `IndexNumberEnd` as every
+  sees a separate file of it ([catalog.md](catalog.md#copies)). A profile
+  whose limits hide one of the two has neither, nor the file as a source
+  of either ([catalog.md](catalog.md#access)). Apps read `IndexNumberEnd` as every
   episode up to that one, so it stops at a gap: a file of three whose
   second is an item of its own has none.
 - **Fields**: `SeriesId`, `SeriesName`, `SeasonId`, `SeasonName`,
