@@ -118,7 +118,9 @@ pub(crate) struct RunView {
     failed_again: Option<u64>,
     /// A short line on what it did, in English, where the kind says one.
     summary: Option<String>,
-    /// For `failed` and `gave_up`, why.
+    /// For `failed` and `gave_up`, why. For `finished`, a key for why its
+    /// one thing couldn't be done, where kept: a guide's or a lineup's
+    /// `refresh_error`, or a download's `error`.
     error: Option<String>,
     /// For `waiting`, what it waits for, as its kind names it: `files`
     /// (new libraries' files to be scanned), `plex` (to answer), `sign_in` (to

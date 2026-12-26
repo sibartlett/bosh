@@ -901,6 +901,39 @@ async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
     assert_eq!(s.fake.requests(), asked, "read once until its films change");
 }
 
+/// A refresh that stopped after the library's last film goes on to the box
+/// sets alone: its run says they were read again, not that nothing was.
+#[tokio::test]
+async fn a_refresh_that_only_read_box_sets_again_says_so() {
+    let s = setup().await;
+    let amelie = s.add("Amélie", Some(2001), &[]).await;
+    s.run().await;
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(3)));
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let jobs = jobs::Jobs::builder(context, s.db.clone()).handler(refresher).build();
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    let stopped = metadata::Refreshed { last: Some(amelie), asked_in: "en-US US".into(), ..Default::default() };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET stale = 1").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE jobs SET checkpoint = ?1").bind(stopped.checkpoint()).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    let filter = jobs::RunFilter { kind: Some(metadata::REFRESH.into()), ..Default::default() };
+    let mut runs = Vec::new();
+    for _ in 0..1_000 {
+        runs = jobs.runs(&filter, 2).await.unwrap();
+        if !runs.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let said: Vec<_> = runs.iter().map(|r| (r.done, r.summary.as_deref())).collect();
+    assert_eq!(said, [(0, Some("1 box set read again"))], "{runs:?}");
+}
+
 #[tokio::test]
 async fn pictures_are_queued_as_each_batch_is_matched() {
     // Fetching pictures is queued once a batch is written, not only when

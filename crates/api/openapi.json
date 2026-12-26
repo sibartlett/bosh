@@ -50831,7 +50831,7 @@
               "string",
               "null"
             ],
-            "description": "For `failed` and `gave_up`, why."
+            "description": "For `failed` and `gave_up`, why. For `finished`, a key for why its\none thing couldn't be done, where kept: a guide's or a lineup's\n`refresh_error`, or a download's `error`."
           },
           "failed": {
             "type": "integer",

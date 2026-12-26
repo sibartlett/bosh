@@ -15,26 +15,27 @@ use uuid::Uuid;
 const BATCH: u32 = 50;
 
 /// Reads the parts of the box sets waiting for them, telling `announcer`
-/// of each written. How many were written; a provider's failure ends the
-/// run, the rest waiting for the next.
+/// of each written, and counting them in `written`: those before a
+/// provider's failure too, which ends the run, the rest waiting for the
+/// next.
 pub(crate) async fn fetch_box_sets(
     catalog: &Catalog,
     provider: &dyn MetadataProvider,
     stop: &impl Fn() -> bool,
     announcer: &crate::Announcer,
-) -> Result<usize, BoxSetsError> {
-    let mut written = 0;
+    written: &mut usize,
+) -> Result<(), BoxSetsError> {
     let mut languages: HashMap<Uuid, Option<String>> = HashMap::new();
     // Each set is asked once a run, whatever it answers: the run goes on
     // past the last one it read.
     let mut after = None;
     loop {
         if stop() {
-            return Ok(written);
+            return Ok(());
         }
         let sets = catalog.box_sets_to_fetch(provider.provider(), after, BATCH).await?;
         let Some(last) = sets.last() else {
-            return Ok(written);
+            return Ok(());
         };
         after = Some(last.id);
         for set in sets {
@@ -62,7 +63,7 @@ pub(crate) async fn fetch_box_sets(
                             .collect(),
                     };
                     if catalog.write_box_set_info(set.id, set.stale, &info).await? {
-                        written += 1;
+                        *written += 1;
                         announcer.send(crate::WorksChange::BoxSet(set.id));
                     }
                 }

@@ -155,9 +155,10 @@ impl Refresher {
             let works = self.catalog.matched_works(library, "movie", refreshed.last, BATCH).await?;
             let Some(last) = works.last().map(|w| w.id) else {
                 // The box sets its films named follow them.
-                match crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop, &self.announcer).await {
-                    Ok(written) => refreshed.box_sets += written,
-                    Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+                let written = &mut refreshed.box_sets;
+                let read = crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop, &self.announcer, written);
+                if let Err(err) = read.await {
+                    tracing::warn!(%library, "box sets can't be read from the provider: {err}");
                 }
                 return Ok(());
             };
@@ -328,8 +329,13 @@ impl Handler for Refresher {
             let mut refreshed = Refreshed::default();
             let result =
                 self.refresh_library(library, job.checkpoint.as_deref(), || job.should_stop(), &mut refreshed).await;
-            job.done((refreshed.refreshed + refreshed.merged) as u64);
-            if refreshed.refreshed + refreshed.merged + refreshed.box_sets > 0 {
+            let titles = refreshed.refreshed + refreshed.merged;
+            job.done(titles as u64);
+            // Titles are said by their count, and box sets aren't titles.
+            if titles == 0 && refreshed.box_sets > 0 {
+                job.summary(crate::box_sets_summary(refreshed.box_sets));
+            }
+            if titles + refreshed.box_sets > 0 {
                 tracing::info!(
                     %library,
                     refreshed = refreshed.refreshed,

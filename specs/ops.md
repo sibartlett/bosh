@@ -869,7 +869,7 @@ out. Each answer says whether it's built:
 | `transcode/` | The transcoder prunes old segments first (not yet) | New conversions refused with `no_space` (not yet); direct play goes on (built) |
 | Recordings' folder | Warns, naming the recordings coming up (not yet) | New recordings don't start, and say why in the guide (not yet) |
 | `backups/` | Older backups beyond the newest 3 removed (not yet) | Backups fail, and health says so (not yet: one fails only once the disk is full, and administrators are told) |
-| `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or 5% of the disk where that's less (built) |
+| `conversions/` (on the data folder's disk) | Files kept after their devices collected them go where that makes enough room; otherwise new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or 5% of the disk where that's less (built) |
 
 - **When a disk is low** is set in Settings → Playback → Low disk space
   (built): a size, 1 to 1,000 GB (5 GB unless set), and a share of the
@@ -882,7 +882,8 @@ out. Each answer says whether it's built:
   low the setting: 5% of a 10 GB disk is 500 MB, and with the share set to
   1% it's low at 500 MB still.
 - Activity shows each disk's free space, and a folder below its first
-  threshold with what it does about it ([web.md](web.md#activity)).
+  threshold with what that affects, or what to do: only what's built
+  ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the
   error says the disk is full (the words aren't built yet).
 

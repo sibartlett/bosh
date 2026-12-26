@@ -4593,9 +4593,10 @@ fails, and someone starting to play.
   last hour; the transcoder as a [meter list](#the-meter-list) (streams
   and video conversions against their limits) and a line on hardware and
   processor conversions; free space as a meter list, a row per disk
-  naming what's on it, a disk under its threshold in `caution` with the
-  rule that applies under it. Links to the transcoder's limits and to
-  Storage sit at the parts' heads, small.
+  naming what's on it, a disk under its threshold in `caution` with, under
+  it, what that affects or what to do: only what Bosh does today. Links
+  to the transcoder's limits and to Storage sit at the parts' heads,
+  small.
 - **Stopping**: Stop… opens a dialog: "Stop Priya's Slow Horses?", where
   it stops and that they can play it again; **A message for Priya** as
   radio rows (No message, three ready ones, Your own words, which opens a
@@ -5004,8 +5005,9 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     stays, focus on it.
   - *Its last run failed*: a `danger` alert before the kind's name, and the
     same `caution-soft` line, saying what failed and why, once. A backup or
-    a guide is one thing, so one that couldn't be made or read says so here
-    ("The guide couldn't be read"), never as a count.
+    a guide is one thing, so one that couldn't be made or read says so here,
+    never as a count, a guide with why, in the words Guides uses where they
+    follow on: "The guide couldn't be read. There's nothing at its address or path."
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what

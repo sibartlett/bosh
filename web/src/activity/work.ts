@@ -8,6 +8,7 @@ import { infiniteQueryOptions } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date, dayKey, timeOfDay } from "../format";
 import { i18n, locale, t } from "../i18n";
+import { knownTrouble } from "../live/data";
 import type { components } from "../schema";
 
 export type KindSummary = components["schemas"]["KindSummaryView"];
@@ -310,11 +311,50 @@ export function endedFailed(run: Run): boolean {
   return run.outcome === "failed" || run.outcome === "gave_up";
 }
 
-/** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't. */
+/** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't, with why or without. */
 export function failedWhole(run: Run): boolean {
-  if (endedFailed(run)) return true;
+  if (endedFailed(run) || run.error) return true;
   const work = workOf(run.kind);
   return !!work && !counted(work) && run.failed > 0 && run.done === 0;
+}
+
+/** Why a guide or a lineup couldn't be read, as its own page says it; null where that only says so again. */
+function sourceTrouble(key: string): string | null {
+  if (key === "live.malformed" || key === "live.refresh_failed") return null;
+  return key === "live.guide_cut_off" ? t("activity:tasks.did.cutOff") : knownTrouble(key);
+}
+
+/** Why a download couldn't be made; null for a key this client has no words for. */
+function downloadTrouble(key: string): string | null {
+  switch (key) {
+    case "conversion":
+      return t("activity:tasks.did.downloadWhy.conversion");
+    case "copy_gone":
+      return t("activity:tasks.did.downloadWhy.copy_gone");
+    case "no_room":
+      return t("activity:tasks.did.downloadWhy.no_room");
+    default:
+      return null;
+  }
+}
+
+/** Job kinds whose runs finish but keep why their one thing couldn't be done, as a key, and its words. */
+const WHY: Record<string, (key: string) => string | null> = {
+  "live.guide": sourceTrouble,
+  "live.refresh": sourceTrouble,
+  "playback.downloads": downloadTrouble,
+};
+
+/**
+ * What a run that failed as a whole couldn't do, and why, or null where it says neither: "The guide couldn't be read.
+ * There's nothing at its address or path." The key itself is never shown.
+ */
+export function wholeFailure(run: Run): string | null {
+  const { kind, summary, error } = run;
+  if (endedFailed(run)) return error ?? summary ?? null;
+  const why = error ? WHY[kind]?.(error) : null;
+  if (!summary || !why) return why ?? summary ?? null;
+  return t("activity:tasks.did.because", { what: summary, why: why.replace(/\.$/, "") });
 }
 
 /** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
@@ -357,11 +397,11 @@ function doneWords({ kind, done }: Run): string {
 
 /** What a run did, in the server's own line or by its count; null for nothing. One that did none says only what failed. */
 function didWords(run: Run): string | null {
-  // The server's own line says what failed itself: "The guide couldn't be read". Identifying's is a list of all
+  if (failedWhole(run)) return wholeFailure(run) ?? t("activity:tasks.did.failed");
+  // The server's own line says what failed itself: "Files: 1 added; can't read A". Identifying's is a list of all
   // it changed: the titles it identified are enough.
   if (run.summary && !(run.kind === "metadata.match" && run.done > 0)) return run.summary;
   if (run.done > 0) return butFailed(doneWords(run), run);
-  if (failedWhole(run)) return t("activity:tasks.did.failed");
   return run.failed > 0 ? failsWords(workOf(run.kind), run.failed) : null;
 }
 

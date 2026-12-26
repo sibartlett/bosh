@@ -257,9 +257,10 @@ impl Matcher {
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
         if title.is_none() {
-            match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
-                Ok(written) => matched.box_sets += written,
-                Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+            let written = &mut matched.box_sets;
+            let read = box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer, written);
+            if let Err(err) = read.await {
+                tracing::warn!(%library, "box sets can't be read from the provider: {err}");
             }
         }
         if matched.changes() > before {
@@ -1034,8 +1035,13 @@ fn match_summary(m: &Matched) -> String {
     let said: Vec<String> =
         parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| jobs::counted(*n as u64, what, what)).collect();
     let titles = (!said.is_empty()).then(|| format!("Titles: {}", said.join(", ")));
-    let sets = (m.box_sets > 0).then(|| jobs::counted(m.box_sets as u64, "box set read again", "box sets read again"));
+    let sets = (m.box_sets > 0).then(|| box_sets_summary(m.box_sets));
     titles.into_iter().chain(sets).collect::<Vec<_>>().join("; ")
+}
+
+/// What a run did to box sets: "2 box sets read again".
+fn box_sets_summary(sets: usize) -> String {
+    jobs::counted(sets as u64, "box set read again", "box sets read again")
 }
 
 impl Handler for Matcher {

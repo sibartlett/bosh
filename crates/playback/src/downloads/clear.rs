@@ -407,11 +407,7 @@ impl Downloads {
 
 /// What a clear-up did, for History: only what it did.
 fn summary(cleared: Cleared) -> String {
-    let count = |n: usize, one: &str, many: &str| match n {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        n => Some(format!("{n} {many}")),
-    };
+    let count = |n: usize, one: &str, many: &str| (n > 0).then(|| jobs::counted(n as u64, one, many));
     let parts: Vec<String> = [
         count(cleared.files, "converted file removed", "converted files removed"),
         count(cleared.ended, "ended download removed", "ended downloads removed"),
@@ -476,6 +472,7 @@ mod tests {
             summary(Cleared { ended: 2, stalled: 1, devices: 3, ..Cleared::default() }),
             "2 ended downloads removed, 1 stalled download to be made again, 3 unseen devices forgotten"
         );
+        assert_eq!(summary(Cleared { ended: 1234, ..Cleared::default() }), "1,234 ended downloads removed");
     }
 
     #[test]
