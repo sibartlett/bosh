@@ -36,6 +36,7 @@ import { followedByList, patchWork, refreshList, setListed, starShort, starWords
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
+import { episodeOf } from "../shows/cards";
 import { markEpisodes, showQuery } from "../shows/progress";
 import { announce, Icon, Menu, swallowClick, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
@@ -457,6 +458,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const { start, status } = usePlayWhere({
     work: work.id,
     title: work.title,
+    show: show ? work.id : (episodeOf(work)?.show ?? null),
     available: show || work.available,
     sayWhy: true,
   });

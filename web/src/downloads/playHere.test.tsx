@@ -87,7 +87,7 @@ function draw(props: Partial<Parameters<typeof PlayButton>[0]> = {}, home?: bool
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/works/w1"]}>
         <Routes>
-          <Route path="/works/:id" element={<PlayButton work="w1" title="Heat" available {...props} />} />
+          <Route path="/works/:id" element={<PlayButton work="w1" title="Heat" show={null} available {...props} />} />
           <Route path="/play/*" element={<Opened />} />
         </Routes>
       </MemoryRouter>

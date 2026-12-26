@@ -22,7 +22,7 @@ type Episode = components["schemas"]["EpisodeCard"];
 type Coming = components["schemas"]["ComingEpisodeCard"];
 
 /** An episode's show and place there, where a row's work is an episode that has them. */
-export function episodeOf(work: WorkInfo): Episode | null {
+export function episodeOf(work: Pick<WorkInfo, "kind" | "episode">): Episode | null {
   return work.kind === "episode" && work.episode ? work.episode : null;
 }
 
@@ -54,6 +54,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
   const { start, status } = usePlayWhere({
     work: work.id,
     title: t("player.short", { show: show.show_title, line }),
+    show: show.show,
     available: work.available,
     sayWhy: true,
   });
@@ -114,7 +115,13 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
   const { t } = useTranslation(["browse", "player"]);
   const { resumes, place, left } = playback(work.resume);
   const unavailable = work.available ? null : t("poster.unavailable");
-  const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
+  const { start, status } = usePlayWhere({
+    work: work.id,
+    title: work.title,
+    show: null,
+    available: work.available,
+    sayWhy: true,
+  });
   return (
     <>
       <button

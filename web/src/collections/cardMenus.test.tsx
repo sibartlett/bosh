@@ -571,7 +571,8 @@ test.each([
   start("/");
   await playFromCard();
   await waitFor(() => expect(at.current).toBe("/play/e1"));
-  expect(at.state).toEqual(state);
+  // From the show, so its next episode follows.
+  expect(at.state).toEqual({ ...state, from: { kind: "show", id: "s1" } });
 });
 
 test("a show card's Play goes to the player chosen in the cast menu, as its page's does", async () => {
@@ -590,6 +591,7 @@ test("a show card's Play goes to the player chosen in the cast menu, as its page
     type: "play",
     work: "e1",
     start_ms: 0,
+    from: { kind: "show", id: "s1" },
   });
   expect(screen.getByText("Starting Slow Horses on Kitchen TV…")).toBeTruthy();
   expect(at.current).toBe("/");
@@ -597,6 +599,30 @@ test("a show card's Play goes to the player chosen in the cast menu, as its page
   const { id } = socket.sent.find((m) => m.type === "command")!;
   socket.say({ type: "error", id: id as number, code: "pairing_needed", message: "That device wants a PIN first." });
   expect(await screen.findByRole("button", { name: "Show a PIN on the TV" })).toBeTruthy();
+});
+
+test("an episode's card's Play names its show; a film's names nothing", async () => {
+  const part = card("e7", "Work Drinks", {
+    kind: "episode",
+    episode: { show: "s1", show_title: "Slow Horses", season: 1, number: 2, next: true },
+  });
+  signedIn({
+    ...home([part, card("w1", "Tenet")]),
+    "GET /api/v1/works/e7": () => ({ status: 200, body: detail("e7", "Work Drinks", { kind: "episode" }) }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
+  });
+  for (const [name, work, from] of [
+    [/Work Drinks/, "e7", { kind: "show", id: "s1" }],
+    [/Tenet/, "w1", undefined],
+  ] as const) {
+    start("/");
+    fireEvent.keyDown(await screen.findByRole("link", { name }), { key: "ContextMenu" });
+    const menu = await screen.findByRole("dialog");
+    await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(at.current).toBe(`/play/${work}`));
+    expect((at.state as { from?: unknown }).from).toEqual(from);
+    cleanup();
+  }
 });
 
 test("a list whose first title is a show starts it where its page's Play does", async () => {

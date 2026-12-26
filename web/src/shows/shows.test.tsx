@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { keptDownload } from "../downloads/testing";
+import { noteListening, streaming, video } from "../player/testing";
 import { at, me, serve, settled, start, type Route } from "../testing";
 
 // The player isn't tested here.
@@ -1361,4 +1362,90 @@ test("a show followed by hand stays as it was when My List changes, with nothing
   await userEvent.click(await screen.findByRole("button", { name: "My List" }));
   await screen.findByRole("button", { name: "In My List" });
   expect(screen.queryByText(/Added to My List/)).toBeNull();
+});
+
+/** What a play answers with: a file played as it is. */
+const stream = {
+  session: "p1",
+  copy: "c1",
+  method: "direct",
+  url: "/api/v1/streams/k3y/file.mp4",
+  seekable: true,
+  start_ms: 0,
+  duration_ms: 2_700_000,
+  audio: 1,
+  quality: { chosen: "auto", playing: "original", offered: [], server_choice: "original" },
+  adaptive: false,
+  original_only: false,
+  reasons: [],
+  subtitles: null,
+  subtitle_tracks: [],
+  parts: [],
+};
+
+test.each([
+  ["Resume", "Resume S1 E2", "e2"],
+  ["From start", "Play S1 E2 from the start", "e2"],
+  ["an episode's row", "Play S1 E1, Failure's Contagious", "e1"],
+  ["an episode's row part way through", /^Resume S1 E2, Work Drinks/, "e2"],
+])("%s on a show's page plays from the show, so its next episode follows", async (_, name, work) => {
+  const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: stream }) });
+  start("/works/s1");
+  const button = await screen.findByRole("button", { name });
+  await userEvent.click(button);
+  await waitFor(() => expect(at.current).toBe(`/play/${work}`));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({
+      work,
+      from: { kind: "show", id: "s1" },
+    }),
+  );
+});
+
+test("an episode played from its show's page goes on to the next at its end", async () => {
+  // As the server does: what's next is the show's only where the queue plays from the show.
+  let follows = false;
+  const upNext = {
+    entry: { id: "q1", work: "e2", kind: "episode", title: "Work Drinks", show: "Slow Horses", season: 1, episode: 2 },
+    from_source: true,
+    autoplay: true,
+    count_s: 10,
+    still_watching: false,
+  };
+  const sent = signedIn({
+    "POST /api/v1/play": (body) => {
+      const asked = body as { work: string; from?: { kind: string } };
+      if (asked.work === "e1") follows = asked.from?.kind === "show";
+      return { status: 200, body: { ...stream, session: asked.work === "e1" ? "p1" : "p2" } };
+    },
+    "GET /api/v1/playback/p1/queue": () => ({
+      status: 200,
+      body: {
+        session: "p1",
+        version: 1,
+        kind: "video",
+        now: { id: "q0", work: "e1", kind: "episode", title: "Failure's Contagious", show: "Slow Horses" },
+        next: [],
+        source: follows ? { kind: "show", id: "s1", title: "Slow Horses", next: [upNext.entry] } : null,
+        held_by: "server",
+        autoplay: true,
+      },
+    }),
+    "POST /api/v1/playback/p1/report": () => ({ status: 200, body: follows ? { next: upNext } : {} }),
+    "POST /api/v1/playback/p2/report": () => ({ status: 200, body: {} }),
+  });
+  noteListening();
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "Play S1 E1, Failure's Contagious" }));
+  await streaming();
+  fireEvent.playing(video());
+  const card = await screen.findByRole("region", { name: /Work Drinks$/ });
+  expect(within(card).getByText(/^Next in Slow Horses/)).toBeTruthy();
+  fireEvent.ended(video());
+  await waitFor(() => expect(at.current).toBe("/play/e2"));
+  await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(2));
+  // Taken from the queue: it names the entry, never a source of its own.
+  const next = sent.filter((s) => s.route === "POST /api/v1/play")[1]!.body;
+  expect(next).toMatchObject({ work: "e2", entry: "q1", replaces: "p1", autoplayed: true });
+  expect(next).not.toHaveProperty("from");
 });

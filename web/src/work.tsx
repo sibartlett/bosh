@@ -195,6 +195,8 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.audio !== undefined ? { audio: chosen.audio } : {}),
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
+  // An episode's page is its show's (`Work`): what plays here is of no show.
+  const plays = { work: work.id, title: work.title, show: null, available: work.available, choice };
   const folders = useFolders(admin);
   const wide = !useMediaQuery(PHONE);
   // A film with no copy here: Request, or its state, in Play's place.
@@ -205,24 +207,8 @@ function Loaded({ work }: { work: WorkDetail }) {
         <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
       )}
       <ActionRow hero={wide}>
-        {asked.lead ?? (
-          <PlayButton
-            work={work.id}
-            title={work.title}
-            resume={work.resume}
-            available={work.available}
-            choice={choice}
-          />
-        )}
-        {work.resume && (
-          <FromTheStart
-            work={work.id}
-            title={work.title}
-            label={t("fromStartOf", { title: work.title })}
-            available={work.available}
-            choice={choice}
-          />
-        )}
+        {asked.lead ?? <PlayButton {...plays} resume={work.resume} />}
+        {work.resume && <FromTheStart {...plays} label={t("fromStartOf", { title: work.title })} />}
         <RowBreak />
         {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
         {asked.remove}

@@ -23,7 +23,16 @@ export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "ava
   Partial<
     Pick<
       WorkInfo,
-      "watched" | "resume" | "backdrop" | "summary" | "origin" | "seasons" | "left" | "watched_episodes" | "in_my_list"
+      | "watched"
+      | "resume"
+      | "backdrop"
+      | "summary"
+      | "origin"
+      | "seasons"
+      | "left"
+      | "watched_episodes"
+      | "in_my_list"
+      | "episode"
     >
   >;
 export type HomeRow = components["schemas"]["HomeRow"];
