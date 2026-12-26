@@ -943,6 +943,50 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
     until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
 }
 
+/// What plays in the web client moved to an app takes its queue with it, in
+/// the app's own: Up next, then the list's titles after it. The browser has
+/// none of it left to carry on (#482).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_moved_to_an_app_takes_its_queue() {
+    let s = server().await;
+    let (_, mut moonfin, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    target(&mut web, &id).await;
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let browser = Uuid::from_u128(9);
+    let left = async || {
+        let session = s.plays(browser).await;
+        let queue = format!("/api/v1/playback/{session}/queue");
+        let added = s.send(Method::POST, &queue, Some(json!({ "works": [s.work, s.work], "at": "last" })), &headers);
+        assert_eq!(added.await.status(), StatusCode::OK);
+        let stopped = json!({ "position_ms": 60_000, "state": "stopped" });
+        s.send(Method::POST, &format!("/api/v1/playback/{session}/report"), Some(stopped), &headers).await;
+        session
+    };
+    let next_there = async || {
+        let session = s.plays(browser).await;
+        let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
+        queue["next"].as_array().unwrap().len()
+    };
+    let play = |n: u64, target: &str, from: &str| {
+        let command = json!({ "type": "play", "work": s.work, "start_ms": 60_000, "queue_from": from });
+        json!({ "type": "command", "id": n, "target": target, "command": command })
+    };
+
+    let session = left().await;
+    // Not sent, it stays with the browser.
+    say(&mut web, play(1, &Uuid::from_u128(404).to_string(), &session)).await;
+    until(&mut web, |m| m["type"] == "error" && m["id"] == 1).await;
+    assert_eq!(next_there().await, 2);
+
+    let session = left().await;
+    say(&mut web, play(2, &id, &session)).await;
+    let sent = next_of(&mut moonfin, "Play").await;
+    assert_eq!(sent["Data"]["ItemIds"], json!(vec![s.id(); 1 + 4]), "{sent}");
+    until(&mut web, |m| m["type"] == "done" && m["id"] == 2).await;
+    assert_eq!(next_there().await, 0, "gone from the browser");
+}
+
 #[tokio::test]
 async fn an_app_stays_a_target_through_what_it_says_again() {
     let s = server().await;

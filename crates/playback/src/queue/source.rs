@@ -61,16 +61,17 @@ impl Queue {
 impl Playback {
     /// The next titles of `source` after its last played, as `access` sees
     /// them: those already in the queue skipped, and those in the file of
-    /// the one before them; [`SOURCE_SHOWN`] at most.
+    /// the one before them; `at_most` of them.
     pub(super) async fn source_next(
         &self,
         profile: Uuid,
         access: &Access,
         source: &Source,
         queued: &[Uuid],
+        at_most: usize,
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let kind = match source.kind {
-            SourceKind::Show => return self.show_next(profile, access, source, queued).await,
+            SourceKind::Show => return self.show_next(profile, access, source, queued, at_most).await,
             SourceKind::Playlist => ListKind::Playlist,
             SourceKind::BoxSet => ListKind::BoxSet,
             SourceKind::Collection => ListKind::Collection,
@@ -101,7 +102,7 @@ impl Playback {
         let after = at.map_or(0, |at| at + 1);
         let last_with = at.map(|_| source.last_with.clone()).unwrap_or_default();
         let steps: Vec<(usize, Uuid)> = items.works.iter().copied().enumerate().skip(after).collect();
-        self.next_of(access, &steps, last_with, queued).await
+        self.next_of(access, &steps, last_with, queued, at_most).await
     }
 
     /// A show source's next episodes (catalog.md#next-up) after the last of
@@ -116,6 +117,7 @@ impl Playback {
         access: &Access,
         source: &Source,
         queued: &[Uuid],
+        at_most: usize,
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let episodes = self.inner_catalog().show_episodes(access, profile, source.id).await?;
         let from = source.last.and_then(|(work, _)| {
@@ -125,10 +127,10 @@ impl Playback {
         let last_with = from.map(|_| source.last_with.clone()).unwrap_or_default();
         let found = catalog::following(&episodes, from);
         let steps: Vec<(usize, Uuid)> = found.into_iter().map(|at| (at, episodes[at].id)).collect();
-        self.next_of(access, &steps, last_with, queued).await
+        self.next_of(access, &steps, last_with, queued, at_most).await
     }
 
-    /// The first [`SOURCE_SHOWN`] of `steps`, each a title and its place in
+    /// The first `at_most` of `steps`, each a title and its place in
     /// the source, that play after a title whose file holds `last_with` too:
     /// those `queued` left out, though what's right after one of them is
     /// still after it.
@@ -138,6 +140,7 @@ impl Playback {
         steps: &[(usize, Uuid)],
         last_with: Vec<Uuid>,
         queued: &[Uuid],
+        at_most: usize,
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let today = today(self.inner_context());
         let mut turn = InTurn::after(last_with);
@@ -146,7 +149,7 @@ impl Playback {
         // collection, a show with nothing left), each larger than the last,
         // as Up next can hold hundreds of them.
         let (mut rest, mut size) = (steps, SOURCE_SHOWN * 4);
-        while !rest.is_empty() && next.len() < SOURCE_SHOWN {
+        while !rest.is_empty() && next.len() < at_most {
             let (page, after) = rest.split_at(size.min(rest.len()));
             (rest, size) = (after, (size * 4).min(PAGE_AT_MOST));
             let works: Vec<Uuid> = page.iter().map(|(_, w)| *w).collect();
@@ -163,7 +166,7 @@ impl Playback {
                 }
             }
         }
-        next.truncate(SOURCE_SHOWN);
+        next.truncate(at_most);
         Ok(next)
     }
 

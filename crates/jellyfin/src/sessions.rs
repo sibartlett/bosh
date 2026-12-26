@@ -46,6 +46,9 @@ use crate::ids::{hex, parse};
 use crate::items::{TICKS_PER_MS, tag};
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
+mod moving;
+use moving::{titles_after, with_queue};
+
 /// Apps whose capabilities are kept at most; past that, those of apps
 /// without a socket open longest unseen are forgotten.
 const APPS_AT_MOST: usize = 4096;
@@ -765,8 +768,11 @@ impl targets::Target for AppTarget {
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
-            let messages = command_messages(&Jellyfin { inner }, self, command, from).await?;
-            self.pass(messages)
+            let (command, moving) = with_queue(&inner, self, command).await;
+            let messages = command_messages(&Jellyfin { inner: inner.clone() }, self, command, from).await?;
+            self.pass(messages)?;
+            moving.iter().for_each(|moving| inner.playback.queue_moved(moving));
+            Ok(())
         })
     }
 }
@@ -820,7 +826,7 @@ async fn command_messages(
             // An app keeps its own queue: it's sent what would go in Up
             // next here, a whole show as its next episode.
             let then = match then {
-                Some(then) if !then.is_empty() => titles_after(jellyfin, app, &then).await,
+                Some(then) if !then.is_empty() => titles_after(&jellyfin.inner, app, &then).await,
                 _ => Vec::new(),
             };
             let play =
@@ -863,18 +869,6 @@ async fn command_messages(
         return Err(TargetError::NotSupported(needs));
     }
     Ok(messages)
-}
-
-/// `works` as `app`'s own queue takes them, within its profile's limits;
-/// none where they can't be: the title they follow plays all the same.
-async fn titles_after(jellyfin: &Jellyfin, app: &AppTarget, works: &[Uuid]) -> Vec<Uuid> {
-    let inner = &jellyfin.inner;
-    let profile = app.who.profile;
-    let Ok(limits) = inner.seer.effective(profile, app.admin.load(Ordering::Relaxed)).await else { return Vec::new() };
-    inner.playback.queue_titles(profile, limits.access, works).await.unwrap_or_else(|err| {
-        tracing::debug!("titles after the one played aren't sent to a Jellyfin app: {err}");
-        Vec::new()
-    })
 }
 
 fn index(index: i64) -> serde_json::Map<String, Value> {

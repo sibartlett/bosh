@@ -1100,6 +1100,33 @@ async fn a_change_sent_as_the_stream_changes_goes_to_the_one_that_took_over() {
     assert_eq!(next(&s.queue(&moved).await), [brazil, heat, alien, fargo]);
 }
 
+/// A browser that takes a queue moved to it, and left one of its own
+/// earlier, carries on the one it took once that's left too (#482).
+#[tokio::test]
+async fn a_browser_picks_up_the_queue_it_left_last() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let there = Uuid::from_u128(11);
+    let own = s.play(alien, json!({ "device": there })).await["session"].as_str().unwrap().to_owned();
+    s.add(&own, &[brazil], "last").await;
+    s.report(&own, 1_000, json!({ "state": "stopped" })).await;
+    s.clock.advance(Duration::from_secs(60));
+
+    let here = s.play(heat, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&here, &[fargo], "last").await;
+    s.report(&here, 1_000, json!({ "state": "stopped" })).await;
+    let moved = s.play(heat, json!({ "device": there, "queue_from": here })).await;
+    let moved = moved["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&moved).await), [fargo]);
+    // The browser it came from has none to carry on.
+    let after = s.play(ronin, json!({})).await;
+    assert_eq!(after["queue_kept"], json!(null), "{after}");
+    s.report(&moved, 1_000, json!({ "state": "stopped" })).await;
+
+    let again = s.play(ronin, json!({ "device": there })).await;
+    assert_eq!(next(&s.queue(again["session"].as_str().unwrap()).await), [fargo], "not the one before it");
+}
+
 /// A browser that shuffles a list sends what follows with `then`: the title
 /// playing, first in the new order too, leaves its old list, and one that
 /// can't be queued (gone, or still to air) is left out alone.

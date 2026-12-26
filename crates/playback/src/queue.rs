@@ -30,10 +30,12 @@ use crate::sessions::{FORGOTTEN_AFTER, LimitsUnread, Playback};
 mod files;
 mod follow;
 mod found;
+mod moving;
 mod put_back;
 mod source;
 pub use follow::ToFollow;
 pub(crate) use found::Turn;
+pub use moving::Moving;
 pub use put_back::{Place, TakenOut};
 pub(crate) use source::StartedFrom;
 
@@ -630,9 +632,8 @@ impl Queues {
         entries: Vec<Entry>,
         at: Option<At>,
     ) -> Result<Option<Change>, QueueError> {
-        let found = self.all.iter().position(|q| {
-            q.session.is_none()
-                && q.profile == profile
+        let found = self.left_last(|q| {
+            q.profile == profile
                 && q.device == device
                 && q.kind == kind
                 && q.held_by == HeldBy::Server
@@ -764,13 +765,10 @@ impl Queues {
     /// Where the queue `takeover` names is: the first of its
     /// `from_sessions` with one it may take.
     fn named(&self, takeover: &Takeover, now: Duration) -> Option<usize> {
-        takeover.from_sessions.iter().find_map(|s| {
-            self.all.iter().position(|q| {
-                let kept = q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
-                let held = q.session == Some(*s) || (q.session.is_none() && q.before.last() == Some(s) && kept);
-                held && takeover.may_take(q)
-            })
-        })
+        takeover
+            .from_sessions
+            .iter()
+            .find_map(|s| self.all.iter().position(|q| q.is_of(*s, now) && takeover.may_take(q)))
     }
 
     /// A new session takes over a queue: the first of `from_sessions` with
@@ -793,12 +791,10 @@ impl Queues {
                 q.key == was.key && q.device == was.device && (q.session.is_some() || kept(q)) && usable(q)
             })
         });
-        let found = waited_for.or_else(|| self.named(&takeover, now)).map(|at| (at, false)).or_else(|| {
-            self.all
-                .iter()
-                .position(|q| q.session.is_none() && q.device == takeover.device && kept(q) && usable(q))
-                .map(|at| (at, true))
-        });
+        let found = waited_for
+            .or_else(|| self.named(&takeover, now))
+            .map(|at| (at, false))
+            .or_else(|| self.left_last(|q| q.device == takeover.device && kept(q) && usable(q)).map(|at| (at, true)));
         let (mut queue, picked_up) = match found {
             Some((at, picked_up)) => (self.all.swap_remove(at), picked_up),
             None => (
@@ -1223,7 +1219,7 @@ impl Playback {
                 if !placed {
                     skipped.extend(works.first().into_iter().chain(&with));
                 }
-                self.source_next(profile, &access, &source, &skipped).await?
+                self.source_next(profile, &access, &source, &skipped, SOURCE_SHOWN).await?
             }
             None => Vec::new(),
         };
