@@ -9,7 +9,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { itemsOrder, showAhead, type Part } from "../queries";
+import { inOrder, itemsOf, showAhead } from "../queries";
 import { count } from "../format";
 import { locale } from "../i18n";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
@@ -43,60 +43,11 @@ import { NoProvider } from "./NoProvider";
 
 type Change = { hidden?: boolean; name?: string; seen?: boolean; start_here?: boolean };
 
-type Groups = { items: GroupEdit[] };
-
-/** The groups' order, with each one's place in the order set by hand. */
-const groupsOrder: Part<Groups, Pick<GroupEdit, "id" | "admin_position">[]> = {
-  of: ({ items }) => items.map(({ id, admin_position }) => ({ id, admin_position })),
-  put: (data, order) => {
-    const places = new Map(order.map(({ id, admin_position }) => [id, admin_position]));
-    const { items } = itemsOrder.put(
-      data,
-      order.map(({ id }) => id),
-    ) as Groups;
-    return {
-      ...data,
-      items: items.map((g) => (places.has(g.id) ? { ...g, admin_position: places.get(g.id) } : g)),
-    };
-  },
-};
-
-/** The changes shown ahead of their answers, the first first: what each makes, and what its groups were `before`. */
-const ahead: { to: Partial<GroupEdit>; before: Map<string, GroupEdit> }[] = [];
-
-/**
- * Shows `ids` as a change makes them (`to`), ahead of its answer. Gives
- * what's called once it's answered, or `failed`: then what it changed is put
- * back, but what a later change has made of that stays: saved, or to be put
- * back to the same if that fails too.
- */
-async function showChange(client: QueryClient, ids: string[], to: Partial<GroupEdit>) {
-  const { queryKey } = adminGroupsQuery;
-  await client.cancelQueries({ queryKey });
-  const items = client.getQueryData<Groups>(queryKey)?.items ?? [];
-  const mine = { to, before: new Map(items.filter((g) => ids.includes(g.id)).map((g) => [g.id, g])) };
-  const show = (change: (g: GroupEdit) => GroupEdit) =>
-    client.setQueryData<Groups>(queryKey, (now) => now && { ...now, items: now.items.map(change) });
-  show((g) => (mine.before.has(g.id) ? { ...g, ...to } : g));
-  ahead.push(mine);
-  return (failed: boolean) => {
-    const at = ahead.indexOf(mine);
-    ahead.splice(at, 1);
-    const later = ahead.slice(at);
-    if (!failed) {
-      // The server has it now, whatever comes of those before.
-      for (const { before } of ahead.slice(0, at))
-        for (const [id, was] of before) if (mine.before.has(id)) before.set(id, { ...was, ...to });
-      return;
-    }
-    for (const [id, was] of mine.before)
-      for (const key of Object.keys(to) as (keyof GroupEdit)[]) {
-        const since = later.find((change) => key in change.to && change.before.has(id));
-        if (since) since.before.set(id, { ...since.before.get(id)!, [key]: was[key] });
-        else show((g) => (g.id === id ? { ...g, [key]: was[key] } : g));
-      }
-  };
-}
+/** Shows `ids` as a change makes them, ahead of its answer ({@link showAhead}). */
+const showChange = (client: QueryClient, ids: string[], to: Partial<GroupEdit>) =>
+  showAhead(client, adminGroupsQuery.queryKey, itemsOf<GroupEdit>(), (was) =>
+    was.map((g) => (ids.includes(g.id) ? { ...g, ...to } : g)),
+  );
 
 /** Changing groups, read again after: the lineup and the groups list follow them. */
 function useGroupChange() {
@@ -116,7 +67,7 @@ function useGroupChange() {
       if (said) say(said);
     },
     onSettled: (_answer, error, _change, answered) => {
-      answered?.(!!error);
+      answered?.(!error);
       void client.invalidateQueries({ queryKey: liveKey });
     },
   });
@@ -143,7 +94,7 @@ function useGroupsChange() {
       if (said) say(said);
     },
     onSettled: (_answer, error, _change, answered) => {
-      answered?.(!!error);
+      answered?.(!error);
       void client.invalidateQueries({ queryKey: liveKey });
     },
   });
@@ -239,15 +190,13 @@ function Ordered({ groups, providers, heading }: { groups: GroupEdit[]; provider
   const order = useMutation({
     scope: { id: "live-group-order" },
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/live/admin/groups/order", { body: { ids } })),
-    onMutate: async (ids) => {
-      const { queryKey } = adminGroupsQuery;
-      await client.cancelQueries({ queryKey });
+    onMutate: (ids) =>
       // The providers' own order is known once it's read again.
-      const order = ids.length
-        ? ids.map((id, n) => ({ id, admin_position: n + 1 }))
-        : groupsOrder.of(client.getQueryData<Groups>(queryKey) ?? { items: [] });
-      return showAhead(client, queryKey, groupsOrder, order);
-    },
+      ids.length
+        ? showAhead(client, adminGroupsQuery.queryKey, itemsOf<GroupEdit>(), (was) =>
+            inOrder(was, ids).map((g, n) => (n < ids.length ? { ...g, admin_position: n + 1 } : g)),
+          )
+        : undefined,
     onSuccess: (_answer, ids) => say(ids.length ? t("groups.orderSaid") : t("groups.providersOrderSaid")),
     onSettled: (_answer, error, _ids, answered) => {
       answered?.(!error);

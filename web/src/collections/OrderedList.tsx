@@ -113,13 +113,16 @@ export function OrderedList(props: {
     root.current?.querySelector<HTMLElement>(selector)?.focus();
   });
 
+  const moveTo = async (key: string, to: number) => {
+    if (await props.onMove?.(key, to)) props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) }));
+  };
   const move = async (row: Row, at: number, by: number) => {
     const to = at + by;
     if (busy.current || to < 0 || to >= rows.length || !props.onMove) return;
     busy.current = true;
     try {
       focusNext.current = `[data-row="${row.key}"] [data-o="${by < 0 ? "up" : "down"}"]`;
-      if (await props.onMove(row.key, to)) props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) }));
+      await moveTo(row.key, to);
     } finally {
       busy.current = false;
     }
@@ -153,9 +156,7 @@ export function OrderedList(props: {
     setDrag(null);
     if (to === from || to < 0) return;
     focusNext.current = `[data-row="${key}"] .ord-main`;
-    void props
-      .onMove(key, to)
-      .then((moved) => moved && props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) })));
+    void moveTo(key, to);
   };
   const ordered = inDragOrder(rows, drag, (row) => row.key);
 

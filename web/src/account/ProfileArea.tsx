@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Library, type Me } from "../api";
-import { showAhead, type Part } from "../queries";
+import { itemsOf, showAhead } from "../queries";
 import { languageChoices, ownLanguageName, serversChoice } from "../settings/places";
 import { shippedLanguages, shownLanguage, supportedLanguage } from "../i18n";
 import { languageName } from "../names";
@@ -403,12 +403,6 @@ function OwnPin({ me, profile }: { me: Me; profile: Profile }) {
   );
 }
 
-/** A profile's libraries, in its order, each shown or hidden. */
-const librariesShown: Part<{ items: Library[] }, Library[]> = {
-  of: ({ items }) => items,
-  put: (data, items) => ({ ...data, items }),
-};
-
 /** The libraries this profile sees, in its own order, each shown or hidden. */
 function LibrariesPart({ profile }: { profile: Profile }) {
   const { t } = useTranslation("account");
@@ -418,7 +412,6 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     scope: { id: `profile-libraries-${profile.id}` },
-    mutationKey: ["profile-libraries", profile.id],
     mutationFn: ({ items }: { items: Library[]; said: string }) =>
       call(
         api.PUT("/api/v1/profiles/{id}/libraries", {
@@ -428,17 +421,15 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       ),
     onMutate: ({ items }) => {
       setSaved(false);
-      return showAhead(client, librariesQuery.queryKey, librariesShown, items);
+      return showAhead(client, librariesQuery.queryKey, itemsOf<Library>(), () => items);
     },
     onSuccess: (_answer, { said }) => {
       setSaved(true);
       say(said);
     },
-    // Asked again once the last queued change is in.
     onSettled: (_answer, error, _change, answered) => {
       answered?.(!error);
-      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1)
-        void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
     },
   });
   const items = libraries.data?.items ?? [];

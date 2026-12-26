@@ -432,7 +432,7 @@ function Editor({ id }: { id: string }) {
     // checked doesn't step back meanwhile.
     mutationFn: async (body: { poster?: ArtworkPick; backdrop?: ArtworkPick; hidden?: boolean }) => {
       const answer = await changeBoxSet(id, body);
-      // Not waited for with no connection: it's made.
+      // Unlike `art.refetch`, this doesn't wait for a connection: the change is made.
       if (body.poster || body.backdrop) await client.refetchQueries({ queryKey: boxSetArtworkQuery(id).queryKey });
       return answer;
     },

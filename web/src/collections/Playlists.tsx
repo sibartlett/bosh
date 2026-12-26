@@ -191,7 +191,9 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const name = playlist.title;
   const rule = playlist.smart && playlist.rule ? readRule(playlist.rule) : null;
   const words = rule ? ruleWords(rule, libraryNames(libraries.data?.items)) : null;
-  const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
+  /** After a change of them. Unlike `entries.refetch`, not waited for with no connection: the change is made. */
+  const entriesAgain = () => client.refetchQueries({ queryKey: entriesPages(id).queryKey });
+  const refresh = () => Promise.all([entriesAgain(), refreshPlaylists(client)]);
   const everything = async () => (await allEntries(id)).map((entry) => entry.work);
   const playAt = (at: number) =>
     starts(async (read) => {
@@ -290,7 +292,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
               void entries.refetch();
               return false;
             }
-            await entries.refetch();
+            await entriesAgain();
             return true;
           }}
           onRemove={async (row, at) => {

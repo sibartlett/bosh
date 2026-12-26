@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, Failure } from "../api";
+import { answerLost, api, call, Failure } from "../api";
 import { t as translate } from "../i18n";
 import { size } from "../format";
 import { readAgain } from "../queries";
@@ -87,7 +87,7 @@ export function RestoreFlow({
       void readAgain(client, backupsQuery.queryKey);
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and follows what the server says.
-      if (error instanceof Failure && error.status === 0 && !error.unsent) {
+      if (answerLost(error)) {
         noteRestored(sent.facts.made);
         setLost(Date.now());
         return;

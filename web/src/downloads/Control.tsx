@@ -25,6 +25,7 @@ import { languageCode, languageName } from "../names";
 import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
+import { readPressed } from "../queries";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, cx, Icon, Menu, Problem, Skeleton, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
@@ -1020,8 +1021,7 @@ function Chooser(props: {
         error.status === 403 &&
         (error.reason === "not_there" || error.reason === "not_sent")
       ) {
-        const left = await client
-          .fetchQuery({ ...devicesQuery, staleTime: 0 })
+        const left = await readPressed(client, { ...devicesQuery, staleTime: 0 })
           .then((answer) => {
             // This device too may have been left out since: as the answer has it, not as drawn.
             const self = answer.devices.find((d) => d.id === deviceId());

@@ -81,9 +81,23 @@ interface Going {
   error: Error | null;
 }
 
-/** Why they aren't in yet, under what they pressed. */
-function NotIn({ going, retry }: { going?: Going; retry?: () => void }) {
-  return going?.error && <Problem className="mt-6" error={going.error} retry={retry} />;
+/** The recovery codes, to keep, and why they aren't in yet. */
+function KeepCodes({ codes, onKept, going }: { codes: string[]; onKept: () => void; going?: Going }) {
+  const { t } = useTranslation("signin");
+  return (
+    <>
+      <RecoveryCodes
+        className="mt-8"
+        codes={codes}
+        done={
+          <Button kind="primary" busy={going?.isPending && t("twoStep.codes.kept")} onClick={onKept}>
+            {t("twoStep.codes.kept")}
+          </Button>
+        }
+      />
+      {going?.error && <Problem className="mt-6" error={going.error} />}
+    </>
+  );
 }
 
 /**
@@ -130,7 +144,7 @@ export function SetUpApp(props: {
             {t("twoStep.continue")}
           </Button>
         </div>
-        <NotIn going={props.going} />
+        {props.going?.error && <Problem className="mt-6" error={props.going.error} />}
         <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
       </>
     );
@@ -139,16 +153,7 @@ export function SetUpApp(props: {
       <>
         <Title>{t("twoStep.keepTitle")}</Title>
         <Lede>{t("twoStep.codes.lede")}</Lede>
-        <RecoveryCodes
-          className="mt-8"
-          codes={codes}
-          done={
-            <Button kind="primary" busy={props.going?.isPending && t("twoStep.codes.kept")} onClick={props.onKept}>
-              {t("twoStep.codes.kept")}
-            </Button>
-          }
-        />
-        <NotIn going={props.going} />
+        <KeepCodes codes={codes} onKept={props.onKept} going={props.going} />
         {!props.offered && (
           <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
         )}
@@ -363,11 +368,9 @@ export function AppForm(props: {
  */
 export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
   // Two-step is on already, with passkeys Require met: only the codes, once.
-  const dueNow = me.account.recovery_codes_due && !me.account.two_step_setup_needed;
   // Its codes shown, it stays so until they're in, though `me`, read again, says they're not due.
-  const wasDue = useRef(false);
-  if (dueNow) wasDue.current = true;
-  const due = wasDue.current;
+  const due = useRef(false);
+  due.current ||= !!me.account.recovery_codes_due && !me.account.two_step_setup_needed;
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -386,7 +389,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
       <Panel width="wider">
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
-        {due ? (
+        {due.current ? (
           <DueCodes onCodes={() => onCodes(true)} onKept={onKept} going={going} />
         ) : (
           <SetUpApp
@@ -469,20 +472,9 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going
       {make.error && !notDue ? (
         <Problem className="mt-8" error={asError(make.error)} retry={() => mutate()} />
       ) : make.data ? (
-        <>
-          <RecoveryCodes
-            className="mt-8"
-            codes={make.data.recovery_codes}
-            done={
-              <Button kind="primary" busy={props.going.isPending && t("twoStep.codes.kept")} onClick={props.onKept}>
-                {t("twoStep.codes.kept")}
-              </Button>
-            }
-          />
-          <NotIn going={props.going} />
-        </>
+        <KeepCodes codes={make.data.recovery_codes} onKept={props.onKept} going={props.going} />
       ) : props.going.error ? (
-        <NotIn going={props.going} retry={props.onKept} />
+        <Problem className="mt-6" error={props.going.error} retry={props.onKept} />
       ) : (
         <Skeleton className="mt-8 h-44 w-full" />
       )}

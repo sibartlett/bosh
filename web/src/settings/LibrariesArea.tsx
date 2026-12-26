@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
-import { awaitedKey, itemsOrder, showAhead } from "../queries";
+import { awaitedKey, inOrder, itemsOf, showAhead } from "../queries";
 import { useFocusNearby } from "../focusNearby";
 import { refreshForgotten } from "../forgetFiles";
 import { i18n, t as translate } from "../i18n";
@@ -86,7 +86,7 @@ export function LibrariesArea() {
     onMutate: (ids) => {
       // Moved at once; put back if the server says no.
       setOrderSaved(false);
-      return showAhead(client, sharedOrderQuery.queryKey, itemsOrder, ids);
+      return showAhead(client, sharedOrderQuery.queryKey, itemsOf<Library>(), (was) => inOrder(was, ids));
     },
     onSuccess: (answer) => {
       // The answer is the administrator's own list, for the rest of the app;

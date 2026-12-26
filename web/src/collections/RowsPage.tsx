@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { showAhead, type Part } from "../queries";
+import { itemsOf, showAhead } from "../queries";
 import { sentAfter } from "../askedAs";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
@@ -39,12 +39,6 @@ export function LibraryRowsPage({ me }: { me: Me }) {
   if (!isAdmin(me)) return <NothingHere />;
   return <Rows key={id} place="library" library={id} />;
 }
-
-/** The rows of a place, in order. */
-const rowsShown: Part<{ items: Collection[] }, Collection[]> = {
-  of: ({ items }) => items,
-  put: (data, items) => ({ ...data, items }),
-};
 
 function Rows({ place, library }: { place: Place; library?: string }) {
   const { t } = useTranslation("collections");
@@ -81,7 +75,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     const ticket = ++latest.current;
     setStatus("saving");
     setFailed(null);
-    const answered = showAhead(client, rowsQuery(place, library).queryKey, rowsShown, next);
+    const answered = showAhead(client, rowsQuery(place, library).queryKey, itemsOf<Collection>(), () => next);
     if (focus) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(focus)?.focus());
     if (words) say(words);
     const put = sentAfter(sending.current, () =>

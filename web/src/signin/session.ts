@@ -2,7 +2,7 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { landing } from "../account/quickConnectLink";
-import { api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
+import { answerLost, api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
 import {
   goingHere,
   movedOnFrom,
@@ -161,16 +161,16 @@ export const picksQuery = {
 };
 
 /**
- * Where someone who's in goes: "Who's watching?" first where the account has
- * more than one profile, else `to`. Fails with no answer, for the press that
- * waits for it to say.
+ * Whether "Who's watching?" comes first for someone who's in: the account has
+ * more than one profile. Fails with no answer, for the press that waits for
+ * it to say.
  */
-export async function wayIn(client: QueryClient, to: () => string): Promise<string> {
+export async function hasChoice(client: QueryClient): Promise<boolean> {
   const picks = await readPressed(client, { ...picksQuery, staleTime: 0 }).catch((error: unknown) => {
     if (error instanceof Failure && error.status === 0) throw error;
     return [];
   });
-  return picks.length > 1 ? "/profiles" : to();
+  return picks.length > 1;
 }
 
 /**
@@ -180,9 +180,10 @@ export async function wayIn(client: QueryClient, to: () => string): Promise<stri
  * answer, for the press to say.
  */
 export async function goIn(client: QueryClient): Promise<string> {
-  const to = await wayIn(client, landing);
-  await readPressed(client, { ...meQuery, staleTime: 0 });
-  return to;
+  // One on its way may be from before what was changed.
+  await client.cancelQueries({ queryKey: meQuery.queryKey });
+  const [choose] = await Promise.all([hasChoice(client), readPressed(client, { ...meQuery, staleTime: 0 })]);
+  return choose ? "/profiles" : landing();
 }
 
 export type Pick = Awaited<ReturnType<typeof picksQuery.queryFn>>[number];
@@ -234,7 +235,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       try {
         return { ...(await switchTo(profile, pin)), gone };
       } catch (error) {
-        if (error instanceof Failure && error.status === 0 && !error.unsent) unanswered.add(gone);
+        if (answerLost(error)) unanswered.add(gone);
         else gone();
         // One whose answer was lost, this or one before it, may have been made all the same: asked at once,
         // if the server can be. Until it's known, nothing's removed on Downloads.

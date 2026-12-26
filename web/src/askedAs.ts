@@ -54,8 +54,9 @@ export function takeUp(profile: string, inAnotherTab = false) {
   round += 1;
   if (inAnotherTab) elsewhere += 1;
   // Signing in leaves nothing of theirs behind.
-  unsaid = inAnotherTab ? "elsewhere" : switchedInAnotherTab(profile) ? null : "ifFailed";
-  for (const one of going) if (one.to === profile) going.delete(one);
+  const asked = [...going].filter(({ to }) => to === profile);
+  unsaid = inAnotherTab ? "elsewhere" : asked.length ? "ifFailed" : null;
+  asked.forEach((one) => going.delete(one));
   goingChanged();
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
   if (!inAnotherTab) showDropped(false);

@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { itemsOrder, showAhead } from "../queries";
+import { inOrder, itemsOf, showAhead } from "../queries";
 import { inTurn } from "../askedAs";
 import { andList, count, size, when } from "../format";
 import { t } from "../i18n";
@@ -99,7 +99,7 @@ export function ProvidersPage() {
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/live/providers/order", { body: { ids } })),
     onMutate: (ids) => {
       setOrderSaved(false);
-      return showAhead(client, providersQuery.queryKey, itemsOrder, ids);
+      return showAhead(client, providersQuery.queryKey, itemsOf<Provider>(), (was) => inOrder(was, ids));
     },
     onSuccess: (_answer, ids) => {
       setOrderSaved(true);

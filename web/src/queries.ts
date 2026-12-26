@@ -9,7 +9,6 @@ import {
   infiniteQueryOptions,
   MutationCache,
   notifyManager,
-  onlineManager,
   QueryCache,
   QueryClient,
   type InvalidateOptions,
@@ -282,9 +281,14 @@ function putIn(client: QueryClient, query: Query | Query<unknown, unknown>, chan
  */
 export function putRight(client: QueryClient, queryKey: QueryKey, change: (data: unknown) => unknown) {
   for (const query of client.getQueryCache().findAll({ queryKey })) {
-    if (query.state.fetchStatus !== "idle") meanwhile.set(query, [...(meanwhile.get(query) ?? []), change]);
+    putInAnswer(query, change);
     putIn(client, query, change);
   }
+}
+
+/** Puts `change` in the answer to a read of `query` on its way, which may be from before it. */
+function putInAnswer(query: Query | Query<unknown, unknown>, change: (data: unknown) => unknown) {
+  if (query.state.fetchStatus !== "idle") meanwhile.set(query, [...(meanwhile.get(query) ?? []), change]);
 }
 
 /** The part of what a query holds that a change makes: how it's read there, and put in it. */
@@ -293,109 +297,118 @@ export interface Part<D, V> {
   put: (data: D, value: V) => D;
 }
 
-/** A list's order, by its items' ids: any it leaves out stay after the rest. */
-export const itemsOrder: Part<{ items: { id: string }[] }, string[]> = {
-  of: ({ items }) => items.map(({ id }) => id),
-  put: (data, ids) => {
-    const places = new Map(ids.map((id, n) => [id, n]));
-    const place = ({ id }: { id: string }) => places.get(id) ?? ids.length;
-    return { ...data, items: [...data.items].sort((a, b) => place(a) - place(b)) };
-  },
+/** A list's items, for {@link showAhead}. */
+export function itemsOf<T>(): Part<{ items: T[] }, T[]> {
+  return allItems as Part<{ items: T[] }, T[]>;
+}
+const allItems: Part<{ items: unknown[] }, unknown[]> = {
+  of: ({ items }) => items,
+  put: (data, items) => ({ ...data, items }),
 };
 
-/** A part shown ahead of the answers to the changes that make it. */
-interface Shown {
-  whose: string | null;
-  /** What the server last said it is: read, or a change it made. */
-  said: unknown;
-  /** What each change not answered yet makes it, the first pressed first. */
-  waiting: { value: unknown }[];
+/** `items` in the order of `ids`: any it leaves out stay after the rest. */
+export function inOrder<T extends { id: string }>(items: T[], ids: string[]): T[] {
+  const places = new Map(ids.map((id, n) => [id, n]));
+  const place = ({ id }: T) => places.get(id) ?? ids.length;
+  return [...items].sort((a, b) => place(a) - place(b));
 }
-const ahead = new WeakMap<object, Map<Part<unknown, unknown>, Shown>>();
 
-/** The latest change waiting shows over what was just read, which is what the server says now. */
-function showWaiting(client: QueryClient, query: Query<unknown, unknown>) {
-  for (const [part, shown] of ahead.get(query) ?? []) {
-    const last = shown.waiting.at(-1);
-    if (!last || movedOnFrom(shown.whose)) continue;
-    shown.said = part.of(query.state.data);
-    putIn(client, query, (data) => part.put(data, last.value));
+/** A part shown ahead of the answers to the changes that make it. */
+interface Ahead {
+  whose: string | null;
+  /** What the server last said it is: as read, with the changes it has made since. */
+  said: unknown;
+  /** The changes not answered yet, the first pressed first. */
+  waiting: ((was: unknown) => unknown)[];
+}
+const ahead = new WeakMap<object, Map<Part<unknown, unknown>, Ahead>>();
+
+/** Shows the changes waiting, over what the server last said. */
+function showOver(
+  client: QueryClient,
+  query: Query | Query<unknown, unknown>,
+  part: Part<unknown, unknown>,
+  held: Ahead,
+) {
+  putIn(client, query, (data) =>
+    part.put(
+      data,
+      held.waiting.reduce((was, change) => change(was), held.said),
+    ),
+  );
+}
+
+/** The changes waiting show over what was just read, which is what the server says now. */
+function showWaiting(client: QueryClient, query: Query | Query<unknown, unknown>) {
+  for (const [part, held] of ahead.get(query) ?? []) {
+    if (movedOnFrom(held.whose)) continue;
+    held.said = part.of(query.state.data);
+    showOver(client, query, part, held);
   }
 }
 
 /**
- * Shows `value` as `part` of what `queryKey` holds, ahead of the answer to
- * the change that makes it, which may be made again before then. Gives what
- * the change calls once it's answered, with whether it was made, before it
- * asks for the query again. What shows then is the latest change still
- * waiting, else what the server last said: never what an earlier change that
- * failed too had shown.
+ * Shows `change` made to the `part` of what `queryKey` holds, ahead of its
+ * answer. Gives what's called once it's answered, with whether it was made,
+ * before the query is asked for again. Refused, what shows is what the
+ * server last said, with the changes still waiting: never what an earlier
+ * one that failed too had shown.
  */
-export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: Part<D, V>, value: V) {
+export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: Part<D, V>, change: (was: V) => V) {
   const query = client.getQueryCache().find({ queryKey, exact: true });
   if (query?.state.data === undefined) return () => undefined;
+  const mine = change as (was: unknown) => unknown;
   const each = part as Part<unknown, unknown>;
-  const parts = ahead.get(query) ?? new Map<Part<unknown, unknown>, Shown>();
+  const parts = ahead.get(query) ?? new Map<Part<unknown, unknown>, Ahead>();
   ahead.set(query, parts);
   const whose = profileNow();
-  let shown = parts.get(each);
+  const had = parts.get(each);
   // Another profile's was forgotten with it.
-  if (!shown || shown.whose !== whose) {
-    shown = { whose, said: each.of(query.state.data), waiting: [] };
-    parts.set(each, shown);
-  }
-  const held = shown;
-  const mine = { value };
+  const held = had?.whose === whose ? had : { whose, said: each.of(query.state.data), waiting: [] };
+  parts.set(each, held);
+  const make = (data: unknown) => each.put(data, mine(each.of(data)));
   held.waiting.push(mine);
-  putIn(client, query, (data) => each.put(data, value));
+  putIn(client, query, make);
   return (made: boolean) => {
     held.waiting.splice(held.waiting.indexOf(mine), 1);
     if (!held.waiting.length && parts.get(each) === held) parts.delete(each);
     // Gone, or forgotten with the profile: there's nothing to put right.
     if (movedOnFrom(whose) || query.state.data === undefined) return;
     if (made) {
-      held.said = value;
-      // A read on its way may answer from before it.
-      if (query.state.fetchStatus !== "idle")
-        meanwhile.set(query, [...(meanwhile.get(query) ?? []), (data) => each.put(data, value)]);
-    }
-    const last = held.waiting.at(-1);
-    putIn(client, query, (data) => each.put(data, last ? last.value : held.said));
+      // Shown already.
+      held.said = mine(held.said);
+      putInAnswer(query, make);
+    } else showOver(client, query, each, held);
   };
 }
 
 /**
  * What `query` reads, for a press that waits for it: as it's kept while
- * that's current, else asked for. A read a page makes by itself waits for a
- * connection; this one fails at once with none, or as it goes, as a change
+ * that's current, else asked for once. A read a page makes by itself waits
+ * for a connection, and is tried again; this one fails at once, as a change
  * does, for the press to say why. Pressed again, it's asked again.
  */
-export function readPressed<T, K extends QueryKey>(
+export async function readPressed<T, K extends QueryKey>(
   client: QueryClient,
   query: { queryKey: K; queryFn: (context: { client: QueryClient }) => Promise<T>; staleTime?: number },
 ): Promise<T> {
-  // Asked beside the page's own read of it, which may be waiting for a connection. A server on this computer answers with none.
-  const alone = async () => {
-    const answer = await query.queryFn({ client });
-    client.setQueryData<unknown>(query.queryKey, answer);
-    return answer;
-  };
-  if (!onlineManager.isOnline()) {
-    const { queryKey } = query;
-    const kept = client.getQueryCache().find<T>({ queryKey, exact: true });
-    const { staleTime } = client.defaultQueryOptions({ ...query, queryFn: undefined });
-    const current = kept?.state.data !== undefined && !kept.isStaleByTime(staleTime as number);
-    return current ? Promise.resolve(kept.state.data as T) : alone();
+  const { queryKey } = query;
+  const held = () => client.getQueryCache().find<T>({ queryKey, exact: true });
+  const { staleTime } = client.defaultQueryOptions({ ...query, queryFn: undefined });
+  const kept = held();
+  if (kept?.state.data !== undefined && !kept.isStaleByTime(staleTime as number)) return kept.state.data;
+  const before = kept?.state;
+  // Beside the page's own read of it, which may be waiting for a connection. A server on this computer answers with none.
+  const answer = await query.queryFn({ client });
+  const now = held()?.state;
+  // Kept for the page, unless something newer is there; out of date still, where that was said meanwhile.
+  if ((now?.dataUpdateCount ?? 0) === (before?.dataUpdateCount ?? 0)) {
+    const changed = now?.isInvalidated && !before?.isInvalidated;
+    client.setQueryData<unknown>(queryKey, answer, changed ? { updatedAt: 0 } : undefined);
+    const query: Query | undefined = client.getQueryCache().find({ queryKey, exact: true });
+    if (query) showWaiting(client, query);
   }
-  return new Promise<T>((done, fail) => {
-    const stop = onlineManager.subscribe((online) => {
-      if (!online) alone().then(done, fail);
-    });
-    client
-      .fetchQuery({ ...query, queryFn: () => query.queryFn({ client }) })
-      .then(done, fail)
-      .finally(stop);
-  });
+  return answer;
 }
 
 /**

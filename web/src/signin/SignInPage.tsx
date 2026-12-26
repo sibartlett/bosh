@@ -34,7 +34,7 @@ import { onTv } from "../shell/tv";
 import { useArrival, waysQuery, oidcWay } from "../sso/data";
 import { ProviderLink, signInAnswer } from "../sso/SignInWays";
 import { Door, Panel, Title, Ways } from "./Door";
-import { meQuery, nowWatching, serverQuery, setupQuery, useSignIn, wayIn, type SignedOutState } from "./session";
+import { hasChoice, meQuery, nowWatching, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 import { ContinueAs, nextAfter, tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
 import { usePasskeysWhere } from "../passkeys/data";
 import { OpenAt } from "../address/Addresses";
@@ -127,12 +127,10 @@ export function SignInPage() {
   // In: with more than one profile on the account, "Who's watching?" first;
   // else where a provider's sign-in was going, or the landing page.
   // Not known, with no connection say: in all the same, as they're signed in.
-  const goIn = (to: string | null = null) => {
-    const there = () => to ?? landing();
-    return wayIn(client, there)
-      .catch(there)
-      .then((way) => navigate(way, { replace: true }));
-  };
+  const goIn = (to: string | null = null) =>
+    hasChoice(client)
+      .catch(() => false)
+      .then((choose) => navigate(choose ? "/profiles" : (to ?? landing()), { replace: true }));
   // Then, an administrator without a second step, once Bosh is on the internet, is offered one.
   const onIn = (me: Me, to: string | null = null) => {
     signedInAtHome(me);

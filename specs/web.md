@@ -3037,13 +3037,13 @@ confirmed web-client session:
 - **A change that can't be sent**: made with no connection, or with the
   server out of reach, it fails at once. That's said by the control, what was
   shown ahead of the answer goes back to what's saved, and nothing is sent later by
-  itself. So does a press that has to read something first: Play on a card, a
-  collection or a playlist, and why a title can't play. Pressed again, it asks again.
-  What a page reads by itself still waits for a connection. That's the default
-  (`web/src/queries.ts`); one that waits for the
+  itself. That's the default (`web/src/queries.ts`); one that waits for the
   network says so there, with why. Only setup's own progress does: it's shown at once,
   and sent once there's a connection. What [downloads](#offline-downloads) keep to send
   later isn't one of these.
+- **A press that reads something first** (Play on a card, a collection or a
+  playlist, and why a title can't play) fails at once in the same way, and asks again when
+  pressed again. What a page reads by itself waits for a connection.
 - **Changed again before it's answered**: a list reordered, or the queue's
   Autoplay, shows the latest change. Where that fails too, it goes back to what the
   server last said, by its last answer, not to an earlier change that failed.

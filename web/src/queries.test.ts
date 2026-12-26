@@ -1,6 +1,6 @@
 import { InfiniteQueryObserver, notifyManager, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { FRESH_FOR, itemsOrder, newQueryClient, pagedQuery, putRight, readPressed, showAhead } from "./queries";
+import { FRESH_FOR, inOrder, itemsOf, newQueryClient, pagedQuery, putRight, readPressed, showAhead } from "./queries";
 
 describe("the query client", () => {
   it("takes browsing's answers as current for a minute, and asks again for what must stay live", () => {
@@ -94,15 +94,28 @@ describe("a read a press waits for", () => {
     expect(query.queryFn).toHaveBeenCalledTimes(1);
   });
 
-  it("fails as the connection goes, not once it's back", async () => {
-    onTestFinished(() => onlineManager.setOnline(true));
+  it("fails at once with the server out of reach, not tried again", async () => {
     const client = newQueryClient();
-    const queryFn = vi.fn(() => new Promise<string>(() => {}));
-    const read = readPressed(client, { queryKey: ["work", "w1"], queryFn });
-    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
-    queryFn.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
-    onlineManager.setOnline(false);
-    await expect(read).rejects.toThrow("Failed to fetch");
+    const queryFn = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+    await expect(readPressed(client, { queryKey: ["work", "w1"], queryFn })).rejects.toThrow("Failed to fetch");
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("answered, doesn't take the place of what was read since, and is out of date if that was said meanwhile", async () => {
+    const client = newQueryClient();
+    let answer!: (now: string) => void;
+    const query = { queryKey: ["work", "w1"], queryFn: () => new Promise<string>((done) => (answer = done)) };
+    const first = readPressed(client, query);
+    client.setQueryData(query.queryKey, "newer");
+    answer("older");
+    await expect(first).resolves.toBe("older");
+    expect(client.getQueryData(query.queryKey)).toBe("newer");
+    const second = readPressed(client, { ...query, staleTime: 0 });
+    await client.invalidateQueries({ queryKey: query.queryKey });
+    answer("as it was");
+    await second;
+    expect(client.getQueryData(query.queryKey)).toBe("as it was");
+    expect(client.getQueryCache().find({ queryKey: query.queryKey })!.isStaleByTime(FRESH_FOR)).toBe(true);
   });
 });
 
@@ -110,15 +123,20 @@ describe("a list's order shown ahead of its answer", () => {
   const list = (...ids: string[]) => ({ items: ids.map((id) => ({ id })) });
   const key = ["order"];
   const shown = (client: ReturnType<typeof newQueryClient>) =>
-    itemsOrder.of(client.getQueryData<ReturnType<typeof list>>(key)!).join("");
+    client
+      .getQueryData<ReturnType<typeof list>>(key)!
+      .items.map(({ id }) => id)
+      .join("");
+  const order = (client: ReturnType<typeof newQueryClient>, ...ids: string[]) =>
+    showAhead(client, key, itemsOf<{ id: string }>(), (was) => inOrder(was, ids));
 
   it("goes back to what's read meanwhile, which it still shows over", async () => {
     const client = newQueryClient();
     let now = list("a", "b", "c");
     const query = { queryKey: key, queryFn: () => Promise.resolve(now), staleTime: 0 };
     await client.fetchQuery(query);
-    const first = showAhead(client, key, itemsOrder, ["b", "a", "c"]);
-    const second = showAhead(client, key, itemsOrder, ["c", "b", "a"]);
+    const first = order(client, "b", "a", "c");
+    const second = order(client, "c", "b", "a");
     // Ordered in another tab, and one added.
     now = list("a", "c", "b", "d");
     await client.fetchQuery(query);
@@ -138,7 +156,7 @@ describe("a list's order shown ahead of its answer", () => {
       queryFn: () => new Promise<ReturnType<typeof list>>((done) => (answer = done)),
       staleTime: 0,
     });
-    const answered = showAhead(client, key, itemsOrder, ["b", "a"]);
+    const answered = order(client, "b", "a");
     await vi.waitFor(() => expect(answer).toBeTruthy());
     answered(true);
     answer(list("a", "b"));

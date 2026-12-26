@@ -14,8 +14,9 @@ import { goIn } from "./session";
 
 type Problems = { current?: string; new?: string };
 
-/** `onGoingIn`: the password is changed, and the page stays until it has gone in. */
-export function ChoosePasswordPage({ me, onGoingIn }: { me: Me; onGoingIn: (going: boolean) => void }) {
+/** `changed`: the password is, but the way in couldn't be read. Pressed again, only that is. */
+export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn: (going: boolean) => void }) {
+  const { me, changed, onGoingIn } = props;
   const { t } = useTranslation(["signin", "setup"]);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -25,12 +26,9 @@ export function ChoosePasswordPage({ me, onGoingIn }: { me: Me; onGoingIn: (goin
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const name = me.account.name;
-  // Changed, though the way in couldn't be read: pressed again, only that is.
-  const [changed, setChanged] = useState(false);
   const change = useMutation({
     mutationFn: async (body: { current: string; new: string }) => {
       if (!changed) await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } }));
-      setChanged(true);
       onGoingIn(true);
       return goIn(client);
     },

@@ -296,9 +296,11 @@ export class Failure extends Error {
   }
 }
 
+/** Whether what failed as `error` was sent, and never answered. */
+export const answerLost = (error: unknown) => error instanceof Failure && error.status === 0 && !error.unsent;
+
 /** Whether what failed as `error` may have been done all the same: its answer was lost, or the server broke. */
-export const mayBeDone = (error: unknown) =>
-  error instanceof Failure && ((error.status === 0 && !error.unsent) || error.status >= 500);
+export const mayBeDone = (error: unknown) => answerLost(error) || (error instanceof Failure && error.status >= 500);
 
 /** Whether what failed as `error` was never sent: there was no connection as it was asked. */
 export const wasUnsent = (error: unknown) => error instanceof Failure && error.unsent;

@@ -39,7 +39,7 @@ export function useAutoplay(): { on: boolean; set: (on: boolean) => Promise<void
       call(
         api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile! } }, body: { playing: { autoplay: on } } }),
       ),
-    onMutate: (on) => showAhead(client, meQuery.queryKey, autoplayOf, on),
+    onMutate: (on) => showAhead(client, meQuery.queryKey, autoplayOf, () => on),
     onSuccess: (answer) => {
       client.setQueryData(["profile", answer.id], answer);
     },

@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { itemsOrder, showAhead } from "../queries";
+import { inOrder, itemsOf, showAhead } from "../queries";
 import { count, when } from "../format";
 import { AreaHead, asError, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
@@ -65,7 +65,7 @@ export function GuidesPage() {
   const order = useMutation({
     scope: { id: "live-guide-order" },
     mutationFn: (ids: string[]) => call(api.PUT("/api/v1/live/guides/order", { body: { ids } })),
-    onMutate: (ids) => showAhead(client, guidesQuery.queryKey, itemsOrder, ids),
+    onMutate: (ids) => showAhead(client, guidesQuery.queryKey, itemsOf<Guide>(), (was) => inOrder(was, ids)),
     onSuccess: () => say(t("guides.orderSaid")),
     onSettled: (_answer, error, _ids, answered) => {
       answered?.(!error);
