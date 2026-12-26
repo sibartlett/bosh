@@ -4594,8 +4594,9 @@ fails, and someone starting to play.
   and video conversions against their limits) and a line on hardware and
   processor conversions; free space as a meter list, a row per disk
   naming what's on it, a disk under its threshold in `caution` with, under
-  it, what that affects or what to do: only what Bosh does today. Links to the transcoder's limits and to
-  Storage sit at the parts' heads, small.
+  it, what that affects or what to do: only what Bosh does today. Links
+  to the transcoder's limits and to Storage sit at the parts' heads,
+  small.
 - **Stopping**: Stop… opens a dialog: "Stop Priya's Slow Horses?", where
   it stops and that they can play it again; **A message for Priya** as
   radio rows (No message, three ready ones, Your own words, which opens a
