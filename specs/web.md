@@ -2844,7 +2844,8 @@ as an unknown one does.
     after it if some did, or with none done only what failed ("2 files
     couldn't be read"). A guide or lineup that couldn't be read says why where its run kept it, in the words the
     guides' page uses ("The guide couldn't be read. There's nothing at its address or path."), and a download that
-    couldn't be made says why as the Downloads page does. Show more keeps focus while it reads and
+    couldn't be made says why as the Downloads page does ("The download couldn't be made. The server couldn’t convert
+    it."). One that failed or gave up says its error. Show more keeps focus while it reads and
     when it can't, then gives it to the first video it brought; one that
     two pages name shows once. Failed
     leaves out a run whose failures a later run of the night all named

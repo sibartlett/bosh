@@ -110,8 +110,9 @@
       "none": "Bosh couldn't read its disks.",
       "low": "Space is low. What counts as low is set in Settings → Playback.",
       "lowData": "New downloads wait until there's room.",
-      "lowTranscoding": "Conversions may not fit: make room.",
+      "lowTranscoding": "Conversions may not fit.",
       "lowBackups": "Backups may not fit: make room, or keep them on a bigger disk.",
+      "lowBackupsLibrary": "Backups and new files may not fit: make room, or keep them on a bigger disk.",
       "lowLibrary": "New files may not fit: make room, or move the library to a bigger disk.",
       "lowTitle_one": "Space is low on the disk with {{names}}.",
       "lowTitle_other": "Space is low on the disks with {{names}}.",
@@ -339,7 +340,8 @@
       "lineup": "updated the lineup",
       "download": "converted",
       "someFailed": "{{shown}} failed",
-      "because": "{{what}}. {{why}}."
+      "because": "{{what}}. {{why}}.",
+      "cutOff": "It stopped part way"
     },
     "counts": {
       "previews": {

@@ -177,17 +177,23 @@ test("free space names what each disk holds, and a low one says what that affect
 });
 
 test("a low disk's row says only what happens there, or what to do", async () => {
-  const holds = ["data", "transcoding", "backups"].map((what) => ({ what, path: `/${what}` }));
-  const disks = holds.map((hold) => ({ free_bytes: 3e9, total_bytes: 5e11, low: true, holds: [hold] }));
+  const on = (...held: string[]) => ({
+    free_bytes: 3e9,
+    total_bytes: 5e11,
+    low: true,
+    holds: held.map((what) => ({ what, path: `/${what}/${held.length}` })),
+  });
+  const disks = [on("data", "transcoding"), on("backups"), on("data", "transcoding", "backups", "library")];
   signedIn({ "GET /api/v1/activity/server": () => ({ status: 200, body: { ...numbers, disks } }) });
   start("/activity/dashboard");
   const free = await screen.findByRole("region", { name: "Free space" });
   await waitFor(() => expect(within(free).getAllByRole("listitem")).toHaveLength(3));
   const low = "Space is low. What counts as low is set in Settings → Playback.";
   expect([...free.querySelectorAll(".m-warn")].map((line) => line.textContent)).toEqual([
-    `${low} New downloads wait until there's room.`,
-    `${low} Conversions may not fit: make room.`,
+    `${low} New downloads wait until there's room. Conversions may not fit.`,
     `${low} Backups may not fit: make room, or keep them on a bigger disk.`,
+    // One disk with everything asks once.
+    `${low} New downloads wait until there's room. Conversions may not fit. Backups and new files may not fit: make room, or keep them on a bigger disk.`,
   ]);
 });
 

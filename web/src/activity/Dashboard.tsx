@@ -558,8 +558,13 @@ function FreeSpace({ disks, error }: { disks?: Disk[]; error: Error | null }) {
                         t("dashboard.disks.low"),
                         what.has("data") ? t("dashboard.disks.lowData") : null,
                         what.has("transcoding") ? t("dashboard.disks.lowTranscoding") : null,
-                        what.has("backups") ? t("dashboard.disks.lowBackups") : null,
-                        what.has("library") ? t("dashboard.disks.lowLibrary") : null,
+                        what.has("backups") && what.has("library")
+                          ? t("dashboard.disks.lowBackupsLibrary")
+                          : what.has("backups")
+                            ? t("dashboard.disks.lowBackups")
+                            : what.has("library")
+                              ? t("dashboard.disks.lowLibrary")
+                              : null,
                       ]
                         .filter(Boolean)
                         .join(" ")}

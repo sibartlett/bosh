@@ -218,14 +218,28 @@ test.each<[string, Partial<Run>, string]>([
     { failed: 1, summary: "The lineup couldn't be read", error: "dns_down" },
     "The lineup couldn't be read. This server's DNS isn't answering. Check its network settings, then try again.",
   ],
+  // Why is left out where it only says so again.
+  [
+    "live.refresh",
+    { failed: 1, summary: "The lineup couldn't be read", error: "live.malformed" },
+    "The lineup couldn't be read",
+  ],
   // A key this client has no words for is never shown.
   [
     "live.guide",
     { failed: 1, summary: "The guide couldn't be read", error: "live.new_one" },
     "The guide couldn't be read",
   ],
-  ["playback.downloads", { failed: 1, error: "conversion" }, "The server couldn’t convert it."],
-  ["playback.downloads", { failed: 1, error: "no_room" }, "The server’s disk doesn’t have room for it."],
+  [
+    "playback.downloads",
+    { failed: 1, summary: "The download couldn't be made", error: "conversion" },
+    "The download couldn't be made. The server couldn’t convert it.",
+  ],
+  [
+    "playback.downloads",
+    { failed: 1, summary: "The download couldn't be made", error: "no_room" },
+    "The download couldn't be made. The server’s disk doesn’t have room for it.",
+  ],
   // One of a kind this client doesn't know keeps its key unshown too.
   ["live.new_kind", { failed: 1, error: "live.not_found" }, "it failed"],
   ["backups.now", { failed: 1, summary: "The backup failed: no folder" }, "The backup failed: no folder"],
@@ -283,7 +297,7 @@ test("a guide or a backup that failed says what failed once, under its row, with
     within(guides)
       .getAllByText(/couldn't/)
       .map((p) => p.textContent),
-  ).toEqual(["The guide couldn't be read. Its guide stopped part way."]);
+  ).toEqual(["The guide couldn't be read. It stopped part way."]);
   expect(within(guides).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
   expect(within(guides).getByText(/^Next /)).toBeTruthy();
   expect(within(backups).getByText("The backup failed: the backups folder isn't there")).toBeTruthy();

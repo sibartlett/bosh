@@ -2840,6 +2840,7 @@ async fn a_download_that_cannot_be_made_is_not_tried_again() {
     let run = s.until_runs(&failures, 1).await.remove(0);
     assert_eq!((run.kind.as_str(), run.done, run.failed), (playback::downloads::DOWNLOADS, 0, 1), "{run:?}");
     assert_eq!((run.outcome, run.error.as_deref()), (jobs::Outcome::Finished, Some("conversion")));
+    assert_eq!(run.summary.as_deref(), Some("The download couldn't be made"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

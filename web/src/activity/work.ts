@@ -319,10 +319,16 @@ export function failedWhole(run: Run): boolean {
   return !!work && !counted(work) && run.failed > 0 && run.done === 0;
 }
 
+/** Why a guide or a lineup couldn't be read, as its own page says it; null where that only says so again. */
+function sourceTrouble(key: string): string | null {
+  if (key === "live.malformed" || key === "live.refresh_failed") return null;
+  return key === "live.guide_cut_off" ? t("activity:tasks.did.cutOff") : knownTrouble(key);
+}
+
 /** Job kinds whose runs finish but keep why their one thing couldn't be done, as a key: worded as its own page does. */
 const WHY: Record<string, (key: string) => string | null> = {
-  "live.guide": knownTrouble,
-  "live.refresh": knownTrouble,
+  "live.guide": sourceTrouble,
+  "live.refresh": sourceTrouble,
   "playback.downloads": (error) => whyFailed({ error, collected: null }),
 };
 
@@ -333,7 +339,7 @@ const WHY: Record<string, (key: string) => string | null> = {
 export function wholeFailure(run: Run): string | null {
   const { kind, summary, error } = run;
   if (endedFailed(run)) return error ?? summary ?? null;
-  const why = (error && WHY[kind]?.(error)) ?? null;
+  const why = error ? WHY[kind]?.(error) : null;
   if (!summary || !why) return why ?? summary ?? null;
   return t("activity:tasks.did.because", { what: summary, why: why.replace(/\.$/, "") });
 }

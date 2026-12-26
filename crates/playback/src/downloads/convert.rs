@@ -355,6 +355,7 @@ impl Downloads {
     async fn cannot_make(&self, job: &JobCx, file: Uuid, why: &str, message: Option<&str>) -> Result<Done, JobError> {
         self.failed(file, why, message).await.map_err(retry)?;
         job.failed_because(why);
+        job.summary("The download couldn't be made");
         Ok(Done::Finished)
     }
 

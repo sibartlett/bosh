@@ -257,9 +257,10 @@ impl Matcher {
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
         if title.is_none() {
-            match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
-                Ok(written) => matched.box_sets += written,
-                Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+            let written = &mut matched.box_sets;
+            let read = box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer, written);
+            if let Err(err) = read.await {
+                tracing::warn!(%library, "box sets can't be read from the provider: {err}");
             }
         }
         if matched.changes() > before {
