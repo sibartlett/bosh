@@ -671,7 +671,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   minute at a time for its new libraries counts as checks, and its own
   page says what it waits for. A run that did something before it
   waited is kept, with what it waits for (`files`, `plex`, `sign_in`,
-  `backup`, `provider`, `sources`). Tasks'
+  `backup`, `provider`, `sources`, `disk_space`). Tasks'
   Coming up leaves checks out, and shows instead when the kind next does
   something worth saying: the daily backup's time, quiet hours' start for
   seek previews, Live TV's next lineup or guide refresh, a schedule that

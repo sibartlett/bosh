@@ -125,8 +125,9 @@ pub(crate) struct RunView {
     /// For `waiting`, what it waits for, as its kind names it: `files`
     /// (new libraries' files to be scanned), `plex` (to answer), `sign_in` (to
     /// Plex), `backup` (another to finish), `provider` (a metadata
-    /// provider to be set up), `sources` (artwork sites to answer); none
-    /// where it said nothing.
+    /// provider to be set up), `sources` (artwork sites to answer),
+    /// `disk_space` (room on the server's disk), `space_for_downloads` (room
+    /// in the space for downloads); none where it said nothing.
     waiting_for: Option<String>,
 }
 

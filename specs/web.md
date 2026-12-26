@@ -2886,7 +2886,8 @@ as an unknown one does.
     says why in its row, and on the title page. A run listed as waiting
     says
     what for, with a clock: "waiting for Plex to answer", "waiting for
-    files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
+    files to be scanned", "waiting for room on the server's disk" (a
+    conversion a nearly full disk stopped), or just "waiting". Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
     numbers (a night or a day, the time each takes, failures over 30
     days) and, for seek previews, the last 7 nights: quiet hours, when

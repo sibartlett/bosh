@@ -420,6 +420,10 @@ export function waitingWords(reason: string | null | undefined): string {
       return t("activity:tasks.did.waitingFor.provider");
     case "sources":
       return t("activity:tasks.did.waitingFor.sources");
+    case "disk_space":
+      return t("activity:tasks.did.waitingFor.disk_space");
+    case "space_for_downloads":
+      return t("activity:tasks.did.waitingFor.space_for_downloads");
     default:
       return t("activity:tasks.did.waiting");
   }
