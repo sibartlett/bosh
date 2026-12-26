@@ -341,9 +341,7 @@ Checked by hand, in two tiers:
 - The macOS tests take the longest to build, mostly the API crate, which
   nearly any change compiles again. To shorten that it has
   [no unit tests](#testing), which would compile it twice, and its handlers
-  are [registered erased](#rust). On macOS the integration tests are built
-  first, so fewer of the largest compiles run side by side in the runner's
-  7 GB of memory.
+  are [registered erased](#rust).
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the

@@ -225,12 +225,6 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      # The largest compiles side by side outgrow the memory of macOS's runner
-      # (7 GB), which slows them all. The crates' own unit tests, which compile
-      # each crate again, wait for the next step.
-      - name: Build integration tests
-        if: runner.os == 'macOS'
-        run: ${{ env.BOSH_CARGO }} nextest list --profile ci --locked --test '*' --list-type binaries-only
       # The server's crates (the workspace's default members); the bench
       # tool runs on Linux and macOS only, and is linted above. Each test
       # runs in a process of its own, tests from every program side by side;
