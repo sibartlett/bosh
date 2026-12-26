@@ -322,6 +322,124 @@ test("another profile's, refused as not this one's to end, isn't said to be canc
   await waitFor(() => expect(said()).toBe("There's nothing here."));
 });
 
+/**
+ * Ronin coming to this device, its × found; `mine` false, it's Kid's, seen in Everyone. `ends` is how it's become by
+ * the time the server has the cancel, which it answers as it would.
+ */
+async function comingRow(ends: () => string = () => "collecting", mine = true) {
+  let state = "collecting";
+  const part = { id: "x4", work: "w4", title: "Ronin", chunks: ["00", "01"], ...(!mine && { profile: "kid" }) };
+  storeKept(keptDownload({ ...part, state: "collecting" }));
+  const canceled: string[] = [];
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => {
+      const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p", state };
+      const list = state === "canceled" ? [] : [ronin];
+      return {
+        status: 200,
+        body: mine
+          ? { downloads: list, others: [] }
+          : { downloads: [], others: list.map((download) => ({ profile: "kid", profile_name: "Kid", download })) },
+      };
+    },
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: { devices: [], may_send: true, may_manage: !mine, chosen: [] },
+    }),
+    "DELETE /api/v1/conversions/x4": (_, url) => {
+      canceled.push(url.search);
+      state = ends();
+      if (url.searchParams.get("coming") === "true" && state !== "collecting")
+        return { status: 409, body: { code: "conflict", message: "That can't change now." } };
+      state = "canceled";
+      stored.kept.delete("x4");
+      return { status: 204 };
+    },
+  });
+  if (!mine) await userEvent.click(await screen.findByRole("radio", { name: "Everyone" }));
+  const cancel = await screen.findByRole("button", { name: /^Cancel (Kid’s )?Ronin for this device$/ });
+  /** The whole file here, the page not told. */
+  const arrive = () => storeKept(keptDownload({ ...part, have: 2 }));
+  return { cancel, canceled, arrive };
+}
+const trash = () => screen.findByRole("button", { name: /^Remove (Kid’s )?Ronin from this device$/ });
+const HERE = "Ronin had already reached this device.";
+
+test("× on one that's whole here since the page was drawn leaves it, says so, and gives its trash can focus", async () => {
+  const { cancel, canceled, arrive } = await comingRow();
+  arrive();
+  await userEvent.click(cancel);
+  const remove = await trash();
+  expect(remove.closest("section")!.querySelector("h2")!.textContent).toMatch(/^On this device/);
+  expect(screen.queryByRole("heading", { name: /^Coming to this device/ })).toBeNull();
+  await waitFor(() => expect(said()).toBe(HERE));
+  await waitFor(() => expect(document.activeElement).toBe(remove));
+  expect(canceled).toEqual([]);
+  expect(stored.kept.get("x4")?.state).toBe("on_device");
+});
+
+test.each([
+  ["this profile's", true, HERE],
+  ["another profile's", false, `Kid’s ${HERE}`],
+])("× on %s that arrives before the server has the cancel leaves it, and says so", async (_, mine, words) => {
+  const { cancel, canceled, arrive } = await comingRow(() => (arrive(), "on_device"), mine);
+  await userEvent.click(cancel);
+  const remove = await trash();
+  await waitFor(() => expect(said()).toBe(words));
+  await waitFor(() => expect(document.activeElement).toBe(remove));
+  expect(canceled).toEqual(["?coming=true"]);
+  expect(stored.kept.get("x4")?.state).toBe("on_device");
+});
+
+test("one drawn as here while its cancel is on the way takes focus then, and keeps it", async () => {
+  let answer = () => {};
+  const { cancel, arrive } = await comingRow(() => "on_device");
+  const held = new Promise<void>((done) => (answer = done));
+  const fetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+    if (args[0] instanceof Request && args[0].method === "DELETE") await held;
+    return fetch(...args);
+  });
+  await userEvent.click(cancel);
+  arrive();
+  await act(() => readHere(me.profile.id, me.account.id));
+  const remove = await trash();
+  expect(document.activeElement).toBe(remove);
+  answer();
+  await waitFor(() => expect(said()).toBe(HERE));
+  expect(document.activeElement).toBe(remove);
+});
+
+test("one that arrives as × is pressed takes no focus that wasn't on it", async () => {
+  const { cancel, arrive } = await comingRow();
+  arrive();
+  // As Safari has it, where pressing a button doesn't focus it.
+  cancel.addEventListener("mousedown", (event) => event.preventDefault());
+  await userEvent.click(cancel);
+  await trash();
+  await waitFor(() => expect(said()).toBe(HERE));
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("× on one that fails first isn't said to have arrived, nor canceled", async () => {
+  const { cancel, canceled } = await comingRow(() => "failed");
+  await userEvent.click(cancel);
+  expect(await screen.findByRole("button", { name: "Clear Ronin" })).toBeTruthy();
+  await waitFor(() => expect(said()).toBe("Nothing was still on its way to this device."));
+  expect(canceled).toEqual(["?coming=true"]);
+});
+
+test("× on one still on its way cancels it, and focus goes to the control nearest it", async () => {
+  const { cancel, canceled } = await comingRow();
+  await userEvent.click(cancel);
+  await waitFor(() => expect(said()).toBe("Canceled Ronin."));
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Heat from this device" })),
+  );
+  expect(canceled).toEqual(["?coming=true"]);
+});
+
 test("one removed from this device gives focus to the row beside it", async () => {
   storeKept(keptDownload({ id: "d2", work: "w2", title: "Ronin" }));
   await rowPlays(true, { "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });

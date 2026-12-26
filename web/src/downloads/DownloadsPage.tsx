@@ -8,7 +8,7 @@ import { usePreferences } from "../notices";
 // it's the whole app: what's here, what was coming (still), and a quiet
 // line that the server can't be reached.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
@@ -34,7 +34,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
-import { alreadyThere, carryOut, useGone, type Coming, type Gone } from "./gone";
+import { alreadyThere, carryOut, noneComing, useGone, type Coming, type Gone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -42,6 +42,7 @@ import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
   cancelDownload,
+  cancelOneComing,
   endDownload,
   downloadsQuery,
   forHere,
@@ -511,13 +512,39 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
   // Another profile's gone may only be this one's to manage no more: not said to be ended.
-  const cancel = (s: Seen, said: string): Ended =>
+  const clear = (s: Seen, said: string): Ended =>
     (s.owner ? cancelDownload : endDownload)(s.download)
       .then(
         () => announce(said),
         (error: Error) => announce(error.message),
       )
       .then(() => ({ listed: client.invalidateQueries({ queryKey: ["downloads"] }) }));
+  // The one whose × was pressed with focus on it: found to be here, its row's trash can takes that.
+  const canceling = useRef<string | null>(null);
+  // One that arrives meanwhile stays, as from its title's menu.
+  const cancel = async (s: Seen, title: string, focused: boolean): Ended => {
+    const { id } = s.download;
+    const by = profileNow();
+    const device = t("forThis");
+    if (focused) canceling.current = id;
+    let said: string;
+    let arrived = false;
+    try {
+      const canceled = await cancelOneComing(s.download, !!s.owner);
+      arrived = canceled === "arrived";
+      if (arrived) said = alreadyThere({ title, device });
+      else said = canceled ? t("said.canceled", { title }) : noneComing(device);
+    } catch (error) {
+      said = (error as Error).message;
+    }
+    // The next profile's page, by now: neither said nor shown to it.
+    if (movedOnFrom(by)) return;
+    if (!arrived && canceling.current === id) canceling.current = null;
+    announce(said);
+    // Read again, as the page may not have heard that it's here.
+    const read = arrived ? readHere(myProfile, access.me?.account.id) : undefined;
+    return { listed: Promise.all([read, client.invalidateQueries({ queryKey: ["downloads"] })]) };
+  };
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
@@ -572,6 +599,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                     inReach={inReach}
                     away={away}
                     onRemove={removing}
+                    canceling={canceling}
                   />
                 ))}
               </ul>
@@ -608,7 +636,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 here={here}
                 me={everyone ? me : null}
                 behind={s === firstReady ? (manages && behindName ? behindName : "") : null}
-                onCancel={(title) => cancel(s, t("said.canceled", { title }))}
+                onCancel={(title, focused) => cancel(s, title, focused)}
               />
             ))}
             {keptComing.map((k) => (
@@ -627,7 +655,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 me={everyone ? me : null}
                 askable={!s.owner}
                 onClear={(title) =>
-                  cancel(s, endedWords(endsAs(s), title, shortName(s.download.device, server.devices)))
+                  clear(s, endedWords(endsAs(s), title, shortName(s.download.device, server.devices)))
                 }
               />
             ))}
@@ -699,7 +727,7 @@ function profileNames(server: Server, me: string): Map<string, string> {
 }
 
 /** Answered, what ended goes from the page now, or once the list is read again. */
-type Ended = Promise<{ listed: Promise<void> } | void>;
+type Ended = Promise<{ listed: Promise<unknown> } | void>;
 
 /** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. And whether it's ending, till the row goes. */
 function useEnd(end: () => Ended | undefined): [() => void, boolean] {
@@ -733,6 +761,8 @@ function HereRow(props: {
   /** Whether the server says this device is away from home: its play plays the download then. */
   away: boolean;
   onRemove: (k: Kept, info: RowInfo) => Ended | undefined;
+  /** The one whose × was pressed as it came, whose focus its trash can takes. */
+  canceling: RefObject<string | null>;
 }) {
   const { t } = useTranslation("downloads");
   const k = props.kept;
@@ -745,8 +775,16 @@ function HereRow(props: {
   const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
   const [remove, removing] = useEnd(() => props.onRemove(k, info));
+  const row = useRef<HTMLLIElement>(null);
+  const { canceling } = props;
+  useLayoutEffect(() => {
+    if (canceling.current !== k.id) return;
+    canceling.current = null;
+    if (lost()) row.current?.querySelector<HTMLElement>(":scope > button")?.focus();
+  }, [canceling, k.id]);
   return (
     <Row
+      ref={row}
       info={info}
       shown="on_device"
       locked={held}
@@ -775,7 +813,7 @@ function ComingRow(props: {
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
   behind: string | null;
-  onCancel: (title: string) => Ended;
+  onCancel: (title: string, focused: boolean) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -788,9 +826,13 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
-  const [cancel, canceling] = useEnd(() => props.onCancel(name));
+  const row = useRef<HTMLLIElement>(null);
+  const [cancel, canceling] = useEnd(() =>
+    props.onCancel(name, row.current?.contains(document.activeElement) ?? false),
+  );
   return (
     <Row
+      ref={row}
       info={info}
       shown={s.shown}
       withShow

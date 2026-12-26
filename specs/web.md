@@ -571,7 +571,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   menu leaves one that has just arrived too, and says so in the same words
   ("… this device." for this one); a season's counts those it canceled, or
   says "Nothing was still on its way to iPad.", as a title's does where its
-  download failed or was gone instead.
+  download failed or was gone instead. × under Coming to this device, on the
+  Downloads page, does as a title's.
 - **An older device of the same name**: a browser whose storage was cleared
   comes back as a new device, leaving its old record. On Other devices, a
   profile that manages the account's is told in the older one's section
