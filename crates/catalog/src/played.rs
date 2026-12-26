@@ -245,14 +245,44 @@ impl Catalog {
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
                                                     AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
-                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                    AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                  GROUP BY p.file_id
                ), audio AS (
                  SELECT json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
@@ -330,14 +360,34 @@ impl Catalog {
                                          JOIN files hf ON hf.id = hp.file_id JOIN locations hl ON hl.id = hf.location_id
                                          WHERE hc.work_id = w.id AND hc.id IN (SELECT copy_id FROM hidden_copies)
                                            AND hl.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             work,
             libraries,
             rules,
@@ -361,10 +411,21 @@ impl Catalog {
                                                 JOIN locations m ON m.id = g.location_id
                                                 WHERE q.copy_id = c.id
                                                   AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                ORDER BY c.added DESC, c.id DESC, p.position"#,
             work,
             libraries,
-            kept
+            kept,
+            rules
         )
         .fetch_all(&mut *read)
         .await?;
@@ -775,14 +836,34 @@ impl Catalog {
                              AND (?6 IS NULL OR v.library_id = ?6
                                   OR (w.kind = 'episode' AND (w.parent_id = ?6 OR w.root_id = ?6)))
                              AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
-                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+                 AND (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?4, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?4, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                GROUP BY p.work_id),
                page AS (SELECT work_id, ROW_NUMBER() OVER (ORDER BY updated DESC, work_id) AS n FROM found
                         ORDER BY n LIMIT ?2 OFFSET ?7)
@@ -829,14 +910,44 @@ impl Catalog {
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
                                                     AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
-                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                    AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                  GROUP BY x.id, c.id)
                SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing AND away AND NOT skips) AS "offline!: i64"
                FROM unavailable GROUP BY id"#, ids, libraries, rules
@@ -848,16 +959,27 @@ impl Catalog {
     /// one, in milliseconds.
     pub async fn durations(&self, access: &Access, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::ids_json(works);
-        let libraries = access.libraries_json();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"SELECT c.work_id AS "work!: Uuid", c.duration AS "duration!: i64" FROM visible_copies c
                WHERE c.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND c.duration > 0
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                        JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                        AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                ORDER BY c.added, c.id"#,
             wanted,
-            libraries
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;

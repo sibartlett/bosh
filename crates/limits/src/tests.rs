@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use catalog::{Library, WorkAccess, WorkChecked};
+use catalog::{Access, FileChecked, Library, WorkAccess, WorkChecked};
 use uuid::Uuid;
 
 use super::*;
@@ -321,6 +321,7 @@ fn checked(min_age: Option<u8>, labels: &[&str], libraries: &[(u128, &str)]) -> 
             .iter()
             .map(|(id, name)| Library { id: Uuid::from_u128(*id), name: (*name).into(), kind: "movies".into() })
             .collect(),
+        files: Vec::new(),
     }
 }
 
@@ -341,20 +342,34 @@ fn check_says_why_in_order() {
             .collect::<Vec<_>>()
     };
     let why = |r: &crate::Reason| r.text.key().rsplit('.').next().unwrap_or_default().to_owned();
-    let v = check(&checked(Some(0), &[], &[(2, "Movies")]), "Kids", &kids, None, NOW);
+    let v = check(&checked(Some(0), &[], &[(2, "Movies")]), &Access::everything(), "Kids", &kids, None, NOW);
     assert!(!v.sees);
     assert_eq!(words(&v), [(true, "notInLibraries".to_owned())]);
-    let v = check(&checked(Some(0), &["Scary"], &[(1, "Kids Movies")]), "Kids", &kids, None, NOW);
+    let v =
+        check(&checked(Some(0), &["Scary"], &[(1, "Kids Movies")]), &Access::everything(), "Kids", &kids, None, NOW);
     assert_eq!(words(&v), [(false, "inLibraries".to_owned()), (true, "hidden".to_owned())]);
-    let v = check(&checked(Some(12), &["Family Night"], &[(1, "Kids Movies")]), "Kids", &kids, None, NOW);
+    let v = check(
+        &checked(Some(12), &["Family Night"], &[(1, "Kids Movies")]),
+        &Access::everything(),
+        "Kids",
+        &kids,
+        None,
+        NOW,
+    );
     assert!(v.sees);
     assert_eq!(why(&v.reasons[1]), "aboveAgeLabelled");
-    let v = check(&checked(None, &[], &[(1, "Kids Movies")]), "Kids", &kids, None, NOW);
+    let v = check(&checked(None, &[], &[(1, "Kids Movies")]), &Access::everything(), "Kids", &kids, None, NOW);
     assert_eq!(why(&v.reasons[1]), "unratedHidden");
     // The main profile's own limits come first.
     let main = Limits { age: Some(AgeLimit::Age { age: 10 }), ..Limits::default() };
-    let v =
-        check(&checked(Some(12), &["Family Night"], &[(1, "Kids Movies")]), "Kids", &kids, Some((&main, "Sam")), NOW);
+    let v = check(
+        &checked(Some(12), &["Family Night"], &[(1, "Kids Movies")]),
+        &Access::everything(),
+        "Kids",
+        &kids,
+        Some((&main, "Sam")),
+        NOW,
+    );
     assert!(!v.sees);
     assert_eq!(why(v.reasons.last().unwrap()), "mainFirst");
     assert!(v.reasons.last().unwrap().text.to_string().starts_with("Sam's own limits come first"));
@@ -364,7 +379,7 @@ fn check_says_why_in_order() {
 fn whose_limits_they_are_is_said_as_the_name_ends() {
     let limits = Limits { age: Some(AgeLimit::Age { age: 9 }), ..Limits::default() };
     let own = |age: u8, name: &str| {
-        let v = check(&checked(Some(age), &[], &[(1, "Movies")]), name, &limits, None, NOW);
+        let v = check(&checked(Some(age), &[], &[(1, "Movies")]), &Access::everything(), name, &limits, None, NOW);
         v.reasons.last().unwrap().text.to_string()
     };
     assert_eq!(own(0, "Kids"), "It's rated 0, for all ages, within Kids' 9.");
@@ -372,7 +387,7 @@ fn whose_limits_they_are_is_said_as_the_name_ends() {
     assert_eq!(own(12, "Kids"), "It's rated 12, for 12 and over, above Kids' 9.");
     assert_eq!(own(12, "Robin"), "It's rated 12, for 12 and over, above Robin's 9.");
     let work = checked(Some(12), &[], &[(1, "Movies")]);
-    let v = check(&work, "Mila", &Limits::default(), Some((&limits, "Alexis")), NOW);
+    let v = check(&work, &Access::everything(), "Mila", &Limits::default(), Some((&limits, "Alexis")), NOW);
     assert_eq!(
         v.reasons.last().unwrap().text.to_string(),
         "Alexis' own limits come first. It's rated 12, for 12 and over, above Alexis' 9."
@@ -509,4 +524,46 @@ fn an_administrators_main_profile_may_always_request_and_its_others_never() {
     assert!(!may_request(&member(main), &off), "off for a new profile");
     assert!(may_request(&member(main), &on));
     assert!(may_request(&member(other), &on));
+}
+
+/// An episode in a file with others is seen by the file: whole or not at
+/// all, unless another file of its is. Only what the person asking sees is
+/// named.
+#[test]
+fn check_answers_for_an_episode_by_its_files() {
+    let kids = Limits { age: Some(AgeLimit::Age { age: 8 }), hidden: strings(&["Scary"]), ..Limits::default() };
+    let library = Uuid::from_u128(1);
+    let other = |min_age, own: &[&str]| {
+        let mut other = WorkChecked { title: "Next Door".into(), ..checked(min_age, &[], &[(1, "TV")]) };
+        other.access.own_labels = strings(own);
+        other
+    };
+    let file = |here, others: Vec<WorkChecked>| FileChecked { library: Some(library), here, others };
+    let said = |files: Vec<FileChecked>, asker: &Access, own: &Limits, ceiling| {
+        let work = WorkChecked { files, ..checked(Some(6), &[], &[(1, "TV")]) };
+        let v = check(&work, asker, "Kids", own, ceiling, NOW);
+        (v.sees, v.reasons.last().unwrap().text.to_string())
+    };
+    let all = Access::everything();
+    let named = "It's in one file with “Next Door”, which Kids doesn't see.".to_owned();
+    for hidden in [other(Some(12), &[]), other(Some(6), &["scary"])] {
+        let files = vec![file(true, vec![other(Some(6), &[]), hidden.clone()])];
+        assert_eq!(said(files.clone(), &all, &kids, None), (false, named.clone()));
+        // The main profile's limits hold too.
+        assert_eq!(said(files.clone(), &all, &Limits::default(), Some((&kids, "Sam"))), (false, named.clone()));
+        // Someone who doesn't see it either isn't told its title.
+        let limited = Effective::of(&kids, None, NOW).access;
+        let (sees, text) = said(files.clone(), &limited, &kids, None);
+        assert_eq!((sees, text.contains("Next Door")), (false, false), "{text}");
+        // A file of its own shows it, while it's here.
+        let own = |here| [files.clone(), vec![file(here, Vec::new())]].concat();
+        assert!(said(own(true), &all, &kids, None).0);
+        assert!(!said(own(false), &all, &kids, None).0);
+        // One in a library the profile doesn't see is as if it weren't there.
+        let elsewhere = Limits { libraries: Some(vec![library]), ..kids.clone() };
+        let mut files = own(true);
+        files[1].library = Some(Uuid::from_u128(2));
+        assert!(!said(files, &all, &elsewhere, None).0);
+    }
+    assert!(said(vec![file(true, vec![other(Some(6), &[])])], &all, &kids, None).0);
 }

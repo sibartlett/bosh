@@ -1187,6 +1187,49 @@ async fn the_usual_subtitles_are_said_before_a_download_is_asked_for() {
     assert_eq!(usual(&s, "sam", &heat, "size=720p").await.0, StatusCode::NOT_FOUND);
 }
 
+/// A download of a file of two episodes goes as a title that becomes hidden
+/// does, once either is: refused, and removed from its device.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_goes_once_another_episode_of_its_file_is_hidden() {
+    let s = server().await;
+    s.add_kid().await;
+    s.execute(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq) VALUES
+           (x'000000000000000000000000000000a1', 'show', NULL, x'000000000000000000000000000000a1', 'en', 'Show', 'show', 1, 'provider', 0),
+           (x'000000000000000000000000000000a2', 'season', x'000000000000000000000000000000a1', x'000000000000000000000000000000a1', 'en', 'Season 1', 'season', 1, 'provider', 0),
+           (x'000000000000000000000000000000a3', 'episode', x'000000000000000000000000000000a2', x'000000000000000000000000000000a1', 'en', 'Second', 'second', 2, 'provider', 0);
+         UPDATE works SET kind = 'episode', parent_id = x'000000000000000000000000000000a2',
+                          root_id = x'000000000000000000000000000000a1', \"index\" = 1 WHERE kind = 'movie';
+         UPDATE library_works SET kind = 'episode', parent_id = x'000000000000000000000000000000a2',
+                                  root_id = x'000000000000000000000000000000a1';
+         INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT x'000000000000000000000000000000a4', x'000000000000000000000000000000a3', origin, added, seq, id FROM copies;
+         INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT x'000000000000000000000000000000a4', position, file_id FROM copy_parts;",
+    )
+    .await;
+    let limits = limits::Limits { downloads: true, hidden: vec!["Sad".into()], ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    s.device("kid", SAMS_PHONE, "iPhone, Safari").await;
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("kid").await;
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    let url = check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
+    let first = s.send("nobody", Method::GET, &url, None, Some("bytes=0-99")).await;
+    assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+
+    s.execute(
+        "INSERT INTO work_tags (work_id, kind, value) VALUES (x'000000000000000000000000000000a3', 'label', 'Sad')",
+    )
+    .await;
+    let next = s.send("nobody", Method::GET, &url, None, Some("bytes=100-199")).await;
+    assert_eq!(next.status(), StatusCode::NOT_FOUND, "refused at the next chunk");
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    assert_eq!(check_in["downloads"][0]["action"], "remove", "{check_in}");
+    assert_eq!(check_in["downloads"][0]["download"]["error"], "not_allowed");
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND, "nor asked for again");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;

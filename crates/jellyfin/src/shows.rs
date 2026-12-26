@@ -100,9 +100,8 @@ pub(crate) async fn tree(jellyfin: &Jellyfin, caller: &Caller, show: Uuid) -> Jf
 
 /// An item's `IndexNumberEnd`: the last episode that follows on from its
 /// `first` without a gap, of the `others` its file holds. Apps read it as
-/// every episode up to that one, so an episode past a gap (one listed by
-/// itself, or one the profile can't see) is left out of it: "E1", not
-/// "E1-E3", of a file whose second is listed by itself.
+/// every episode up to that one, so an episode past a gap is left out of it:
+/// "E1", not "E1-E3", of a file whose second is listed by itself.
 pub(crate) fn run_end(first: i64, others: impl IntoIterator<Item = i64>) -> Option<i64> {
     let others: HashSet<i64> = others.into_iter().collect();
     let end = (first..).find(|n| !others.contains(&(n + 1)))?;
@@ -597,7 +596,7 @@ mod tests {
         for (others, end) in [
             (vec![2], Some(2)),
             (vec![3, 2], Some(3)),
-            // The second listed by itself, or hidden from the profile.
+            // The second listed by itself.
             (vec![3], None),
             (vec![2, 4], Some(2)),
             // Of the season after.

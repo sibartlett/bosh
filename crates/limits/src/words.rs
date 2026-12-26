@@ -4,7 +4,7 @@
 //! written in the request's language by the API.
 
 use catalog::ratings::{AGE_AT_MOST, limit_age, names_age, rating_for};
-use catalog::{AGE_EXEMPT, Library, WorkChecked};
+use catalog::{AGE_EXEMPT, Access, FileChecked, Library, WorkChecked, seen_by_its_files};
 use i18n::Text;
 use uuid::Uuid;
 
@@ -223,14 +223,23 @@ fn first_of(on: Month) -> Text {
 
 /// Whether a profile named `name`, with `own` limits within `ceiling` (its
 /// main profile's, with its name) where there's one, sees `work`, and why.
-/// `work`'s libraries are those the person asking may know of.
-pub fn check(work: &WorkChecked, name: &str, own: &Limits, ceiling: Option<(&Limits, &str)>, now: Month) -> Verdict {
-    let sees_library = |l: &Library| {
-        own.libraries.as_ref().is_none_or(|ids| ids.contains(&l.id))
-            && ceiling.is_none_or(|(c, _)| c.libraries.as_ref().is_none_or(|ids| ids.contains(&l.id)))
+/// Only the libraries and episodes that `asker`, the person asking, sees are
+/// named.
+pub fn check(
+    work: &WorkChecked,
+    asker: &Access,
+    name: &str,
+    own: &Limits,
+    ceiling: Option<(&Limits, &str)>,
+    now: Month,
+) -> Verdict {
+    let sees_library = |library: Uuid| {
+        own.libraries.as_ref().is_none_or(|ids| ids.contains(&library))
+            && ceiling.is_none_or(|(c, _)| c.libraries.as_ref().is_none_or(|ids| ids.contains(&library)))
     };
-    let all: Vec<String> = work.libraries.iter().map(|l| l.name.clone()).collect();
-    let reach: Vec<String> = work.libraries.iter().filter(|l| sees_library(l)).map(|l| l.name.clone()).collect();
+    let known = || work.libraries.iter().filter(|l| asker.sees_library(l.id));
+    let all: Vec<String> = known().map(|l| l.name.clone()).collect();
+    let reach: Vec<String> = known().filter(|l| sees_library(l.id)).map(|l| l.name.clone()).collect();
     if reach.is_empty() {
         let text = Text::new("limits.why.notInLibraries").with("libraries", listed(&all)).with("name", name);
         return Verdict { sees: false, reasons: vec![Reason { against: true, text }] };
@@ -253,6 +262,25 @@ pub fn check(work: &WorkChecked, name: &str, own: &Limits, ceiling: Option<(&Lim
             return Verdict { sees: false, reasons };
         }
     }
+    // An episode in a file with others: the file is seen whole or not at all.
+    let shown = |other: &WorkChecked| {
+        !rule_verdict(other, name, own, now).against
+            && ceiling.is_none_or(|(top, main)| !rule_verdict(other, main, top, now).against)
+    };
+    let files = || work.files.iter().filter(|f| f.library.is_none_or(sees_library));
+    let whole = |f: &FileChecked| f.others.iter().all(shown);
+    if !seen_by_its_files(files().map(|f| (whole(f), f.here))) {
+        let of = files().find(|f| !whole(f)).and_then(|f| f.others.iter().find(|other| !shown(other)).zip(Some(f)));
+        let named = of.filter(|(_, file)| {
+            file.library.is_none_or(|l| asker.sees_library(l)) && file.others.iter().all(|o| asker.allows(&o.access))
+        });
+        let text = match named {
+            Some((other, _)) => Text::new("limits.why.sameFile").with("title", other.title.clone()),
+            None => Text::new("limits.why.sameFileUnnamed"),
+        };
+        reasons.push(Reason { against: true, text: text.with("name", name) });
+        return Verdict { sees: false, reasons };
+    }
     Verdict { sees: true, reasons }
 }
 
@@ -264,7 +292,13 @@ fn rule_verdict(work: &WorkChecked, name: &str, limits: &Limits, now: Month) -> 
     };
     let against = |text: Text| Reason { against: true, text };
     let allows = |text: Text| Reason { against: false, text };
-    let hidden = has(&limits.hidden);
+    // Hidden ones count on a season or an episode of its own too.
+    let mut hidden = has(&limits.hidden);
+    for label in &work.access.own_labels {
+        if limits.hidden.iter().any(|x| x.eq_ignore_ascii_case(label)) && !hidden.contains(label) {
+            hidden.push(label.clone());
+        }
+    }
     if !hidden.is_empty() {
         return against(Text::new("limits.why.hidden").with("labels", listed(&hidden)).with("name", name));
     }

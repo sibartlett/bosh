@@ -680,7 +680,8 @@ async fn labels_on_an_episode_a_season_or_the_show_limit_a_profile() {
 }
 
 /// "Check a title" answers for the episode asked about, though a search has
-/// it in the row of the other in its file, which a limit may hide alone.
+/// it in the row of the other in its file, and by that file: hidden with the
+/// other, which it names.
 #[tokio::test]
 async fn a_title_checked_is_itself_in_a_double_file() {
     let s = server().await;
@@ -691,15 +692,26 @@ async fn a_title_checked_is_itself_in_a_double_file() {
         sqlx::query(rated).bind(episode).bind(age).execute(&mut *tx).await.unwrap();
     }
     tx.commit().await.unwrap();
-    let limits = json!({ "age": { "how": "age", "age": 12 } });
-    s.put("sam", &format!("/api/v1/profiles/{}/limits", KID.profile), limits).await;
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.put("sam", &limits, json!({ "age": { "how": "age", "age": 12 } })).await;
     let found = s.get("sam", "/api/v1/search?q=biscuits").await;
     assert_eq!(ids(&found["titles"]), [s1e1]);
-    for (title, id, sees) in [("pilot", s1e1, false), ("biscuits", s1e2, true)] {
+    let checked = async |title: &str, id: Uuid| {
         let checked = s.get("sam", &format!("/api/v1/profiles/{}/sees/check?q={title}", KID.profile)).await;
         assert_eq!(ids(&checked["items"]), [id], "{title}: {checked}");
-        assert_eq!(checked["items"][0]["sees"], sees, "{title}: {checked}");
-    }
+        let reasons = checked["items"][0]["reasons"].as_array().unwrap().clone();
+        (checked["items"][0]["sees"] == true, reasons.last().unwrap()["text"].as_str().unwrap().to_owned())
+    };
+    assert_eq!(checked("pilot", s1e1).await, (false, "It's rated Rated, for 16 and over, above Kid's 12.".to_owned()));
+    let with = "It's in one file with “Pilot”, which Kid doesn't see.";
+    assert_eq!(checked("biscuits", s1e2).await, (false, with.to_owned()));
+    // An episode's own label hides it, as its show's does.
+    s.put("sam", &limits, json!({ "hidden": ["Too sad"] })).await;
+    assert!(checked("biscuits", s1e2).await.0);
+    s.put("owner", &format!("/api/v1/works/{s1e1}/labels"), json!({ "labels": ["Too sad"] })).await;
+    let labelled = "It's labeled Too sad, which Kid never sees. A hidden label wins over everything else.";
+    assert_eq!(checked("pilot", s1e1).await, (false, labelled.to_owned()));
+    assert_eq!(checked("biscuits", s1e2).await, (false, with.to_owned()));
 }
 
 #[tokio::test]

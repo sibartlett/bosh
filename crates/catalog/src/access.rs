@@ -9,11 +9,15 @@
 //! [`Rule`], and a work is seen only when every rule allows it: a profile
 //! held within its main profile's limits has two.
 //!
+//! A file is seen only when every episode in it is allowed, and an episode
+//! in a file with others only by a file seen (catalog.md#copies).
+//!
 //! In SQL, an access is two values bound to every such query: the
 //! libraries, as a JSON array of hex ids or NULL for every library, and the
-//! rules, as a JSON array or NULL for none. The rules' check is the same
-//! text in every query ([`RULES_SQL`], for a works row named `w`), which a
-//! test holds them to.
+//! rules, as a JSON array or NULL for none, which has the libraries too.
+//! The rules' check is the same text in every query ([`RULES_SQL`], for a
+//! works row named `w`), and so is a copy's ([`FILE_SQL`], for each query
+//! that picks or reads a work's copies), which a test holds them to.
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -228,25 +232,67 @@ impl Access {
         self.libraries.as_deref().map(crate::ids_json)
     }
 
-    /// The rules, bound to a query: NULL for none.
+    /// The rules, bound to a query: NULL for none. The first has the
+    /// libraries too, as [`RULES_SQL`] looks for a file of an episode's
+    /// among those seen.
     pub(crate) fn rules_json(&self) -> Option<String> {
-        (!self.rules.is_empty()).then(|| Value::Array(self.rules.iter().map(Rule::to_json).collect()).to_string())
+        let mut rules: Vec<Value> = self.rules.iter().map(Rule::to_json).collect();
+        let ids = self.libraries.as_ref().map(|ids| ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>());
+        rules.first_mut()?["libraries"] = json!(ids);
+        Some(Value::Array(rules).to_string())
     }
 }
 
 /// The rules' check, for a works row `w`, with `?R` the rules: a hidden
 /// label on the work, its parent or its root hides it, while a shown label
-/// counts on its root alone (a season's or an episode's show). Every
-/// query that checks them has this text, its parameter's number in place
-/// of `R` (a test compares them).
-pub const RULES_SQL: &str = "(?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+/// counts on its root alone (a season's or an episode's show). An episode
+/// in a file with others is hidden with the file ([`FILE_SQL`]), unless a
+/// file seen that isn't gone has it too; for one in no such file, that's
+/// answered by its copies' index. Every query that checks them has this
+/// text, its parameter's number in place of `R` (a test compares them).
+pub const RULES_SQL: &str = "(?R IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))";
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?R IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?R, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?R, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))";
+
+/// Whether the rules `?R` allow every episode in the file of the copy `c`:
+/// a file is seen whole or not at all. Every query that picks or reads a
+/// copy of a work seen has this text, its own names in place of `c` and
+/// `R` (a test compares them).
+pub const FILE_SQL: &str = "(?R IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))";
 
 #[cfg(test)]
 mod tests {
@@ -271,20 +317,41 @@ mod tests {
         }
     }
 
+    /// Every query has [`RULES_SQL`] or [`FILE_SQL`] as it's here, with one
+    /// parameter for the rules, and none reads them its own way.
     #[test]
     fn every_query_checks_the_rules_alike() {
-        let canonical = crate::sql_copies::unnumbered(RULES_SQL);
-        let start = "IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (";
-        let (mut checks, mut alike) = (0, 0);
-        // This file's constant is what the others are checked against.
-        for (name, source) in crate::sql_copies::sources().into_iter().filter(|(name, _)| name != "access.rs") {
-            let source = crate::sql_copies::unnumbered(&source);
-            let (found, same) = (source.matches(start).count(), source.matches(canonical.as_str()).count());
-            assert_eq!(same, found, "a query in {name} checks the rules differently from RULES_SQL");
-            (checks, alike) = (checks + found, alike + same);
+        use crate::sql_copies::{alike, sources, squashed};
+        let start = "IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?";
+        let in_file =
+            "IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id WHERE (y.id = ";
+        let (rules, file) = (squashed(RULES_SQL), squashed(FILE_SQL));
+        let parts = |text: &str| text.matches("r WHERE NOT (").count();
+        let (mut works, mut copies) = (0, 0);
+        // This file's constants are what the others are checked against.
+        for (name, source) in sources().into_iter().filter(|(name, _)| name != "access.rs") {
+            // The texts of double_files.rs name their parameters by letter.
+            let source = squashed(source.split("#[cfg(test)]").next().unwrap()).replace("?R", "?1").replace("?L", "?2");
+            // From the parenthesis before the parameter.
+            let opens = |at: usize| source[..at].rfind('(').unwrap();
+            let mut known = 0;
+            for (at, _) in source.match_indices(start) {
+                let same = alike(&rules, &source[opens(at)..]).is_some();
+                assert!(same, "a query in {name} checks the rules differently from RULES_SQL");
+                // The file's text within it is counted below.
+                (works, known) = (works + 1, known + parts(&rules) - parts(&file));
+            }
+            for (at, _) in source.match_indices(in_file) {
+                let copy = source[at + in_file.len()..].split('.').next().unwrap();
+                let asked =
+                    file.replace("c.part_of", &format!("{copy}.part_of")).replace("c.id", &format!("{copy}.id"));
+                let same = alike(&asked, &source[opens(at)..]).is_some();
+                assert!(same, "a query in {name} checks a copy's file differently from FILE_SQL");
+                (copies, known) = (copies + 1, known + parts(&file));
+            }
+            assert_eq!(parts(&source), known, "a query in {name} reads the rules its own way");
         }
-        assert!(checks >= 60, "{checks} checks found");
-        assert_eq!(alike, checks);
+        assert!(works >= 60 && copies >= works + 20, "{works} of works and {copies} of copies found");
     }
 
     #[test]

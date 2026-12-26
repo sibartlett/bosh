@@ -357,3 +357,191 @@ async fn an_episode_passed_over_is_watched_once_its_file_is() {
         assert_eq!(watched().await, [both; 2], "at {position}");
     }
 }
+
+/// S1E5 put in the file of S1E1 and S1E2, which then has three.
+async fn three_in_one(s: &Server) {
+    let (e1, e5) = (s.episode(1, 1).await, s.episode(1, 5).await);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "DELETE FROM copy_parts WHERE copy_id IN (SELECT id FROM copies WHERE work_id = ?2) AND ?1 IS NOT NULL",
+        "UPDATE copies SET part_of = (SELECT id FROM copies WHERE work_id = ?1) WHERE work_id = ?2",
+        "INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT c.id, 1, (SELECT p.file_id FROM copy_parts p JOIN copies f ON f.id = p.copy_id WHERE f.work_id = ?1)
+         FROM copies c WHERE c.work_id = ?2",
+    ] {
+        sqlx::query(sql).bind(e1).bind(e5).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+impl Server {
+    /// Labels `episode` alone of the show's.
+    async fn sad(&self, episode: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("DELETE FROM work_tags WHERE kind = 'label'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        self.put("owner", &format!("/api/v1/works/{episode}/labels"), json!({ "labels": ["Too sad"] })).await;
+    }
+
+    /// The kid's limits: nothing too sad.
+    async fn limited(&self) {
+        let limits = json!({ "hidden": ["too sad"] });
+        self.put("sam", &format!("/api/v1/profiles/{}/limits", KID.profile), limits).await;
+    }
+
+    /// The kid asks for `work` to play, with `more`.
+    async fn kid_plays(&self, work: Uuid, more: Value) -> Response {
+        // Long enough after the last that it isn't one of too many.
+        self.clock.advance(Duration::from_secs(60));
+        let mut body = json!({ "work": work, "device": DEVICE, "profile": browser() });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        self.send("kid", Method::POST, "/api/v1/play", Some(body)).await
+    }
+}
+
+/// A file is hidden with any one of its episodes, the first, the middle or
+/// the last: none of them is listed, counted, named, found, played or
+/// answered for by its id.
+#[tokio::test]
+async fn a_file_is_hidden_from_a_profile_with_any_one_of_its_episodes() {
+    let s = server().await;
+    three_in_one(&s).await;
+    let [e1, e2, e3, e5] = s.first_season().await;
+    let s2e1 = s.episode(2, 1).await;
+    let titles = [(e1, "Pilot"), (e2, "Biscuits"), (e5, "Tan Lines")];
+    let show = format!("/api/v1/shows/{}", s.show);
+    let season1 = format!("{show}/seasons/1");
+    let list = s.playlist("Mixed", &[e1, e3, e2, e5, s2e1]).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE playlists SET profile_id = ?1 WHERE id = ?2")
+        .bind(KID.profile)
+        .bind(list)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let pages = [
+        show.clone(),
+        season1.clone(),
+        "/api/v1/home".to_owned(),
+        format!("/api/v1/playlists/{list}"),
+        "/api/v1/search?q=pilot".to_owned(),
+        "/api/v1/search?q=biscuits".to_owned(),
+        "/api/v1/search?q=tan%20lines".to_owned(),
+    ];
+    // Sam, with no limits, is told the same whatever's labelled.
+    let sams = async || {
+        let mut told = Vec::new();
+        for uri in [&show, &season1, &"/api/v1/search?q=biscuits".to_owned()] {
+            told.push(s.get("sam", uri).await);
+        }
+        told
+    };
+    let before = sams().await;
+    assert_eq!(season(&before[0], 1)["episodes"], 5);
+    s.limited().await;
+    for (hidden, _) in titles {
+        s.sad(hidden).await;
+        for uri in &pages {
+            let answer = s.send("kid", Method::GET, uri, None).await;
+            let status = answer.status();
+            let told = String::from_utf8(answer.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+            assert_eq!(status, StatusCode::OK, "{uri}: {told}");
+            for (id, title) in titles {
+                assert!(!told.contains(&id.to_string()) && !told.contains(title), "{uri} names {title}: {told}");
+            }
+        }
+        // The two files left in the run, and S1E4, which is missing.
+        let page = s.show_page("kid").await;
+        assert_eq!((page["episodes"].clone(), page["next"]["id"].clone()), (json!(2), json!(e3)), "{page}");
+        assert_eq!((&season(&page, 1)["episodes"], &season(&page, 1)["missing"]), (&json!(2), &json!(1)), "{page}");
+        assert_eq!(ids(&s.get("kid", &season1).await["episodes"]).first(), Some(&e3));
+        for (id, title) in titles {
+            for (method, uri, body) in [
+                (Method::GET, format!("/api/v1/works/{id}"), None),
+                (Method::GET, format!("/api/v1/works/{id}/playlists"), None),
+                (Method::PUT, format!("/api/v1/works/{id}/watched"), Some(json!({ "watched": true }))),
+            ] {
+                let answer = s.send("kid", method, &uri, body).await;
+                assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{title}: {uri}");
+            }
+            assert_eq!(s.kid_plays(id, json!({})).await.status(), StatusCode::NOT_FOUND, "{title}");
+        }
+        // The show and the list go on past it.
+        for from in [json!({ "kind": "show", "id": s.show }), json!({ "kind": "playlist", "id": list, "at": 1 })] {
+            let played = json(s.kid_plays(e3, json!({ "from": from })).await).await;
+            let session = played["session"].as_str().unwrap();
+            let queue = s.get("kid", &format!("/api/v1/playback/{session}/queue")).await;
+            assert_eq!(works(&queue["source"]["next"]), [s2e1], "{queue}");
+        }
+        assert_eq!(sams().await, before);
+    }
+    // The show marked, and its counts, leave it out.
+    let marked = s.put("kid", &format!("{show}/watched"), json!({ "watched": true })).await;
+    assert_eq!(ids(&marked["episodes"]), [e3, s2e1], "{marked}");
+    let cards = s.get("kid", &format!("/api/v1/libraries/{}/works", s.library)).await;
+    assert_eq!((&cards["items"][0]["watched"], &cards["items"][0]["left"]), (&json!(true), &json!(0)), "{cards}");
+}
+
+/// An episode with a file of its own too is listed and plays by that one
+/// alone, on its own; a label on it hides both files.
+#[tokio::test]
+async fn an_episode_of_a_hidden_file_shows_by_a_file_of_its_own() {
+    let s = server_with(&[SECOND]).await;
+    let [e1, e2, e3, e5] = s.first_season().await;
+    let (own, double) = (s.copy_of(e2, false).await, s.copy_of(e2, true).await);
+    let copies = async |who: &str| ids(&s.get(who, &format!("/api/v1/works/{e2}")).await["copies"]);
+    s.limited().await;
+    assert_eq!(copies("kid").await.len(), 2);
+    s.sad(e1).await;
+    assert_eq!(copies("kid").await, [own]);
+    assert_eq!(copies("sam").await.len(), 2);
+    let season1 = s.get("kid", &format!("/api/v1/shows/{}/seasons/1", s.show)).await;
+    let first = &season1["episodes"][0];
+    assert_eq!((&first["id"], first.get("also")), (&json!(e2), None), "{season1}");
+    assert!(!season1.to_string().contains(&e1.to_string()), "{season1}");
+    let found = s.get("kid", "/api/v1/search?q=biscuits").await;
+    assert_eq!(ids(&found["titles"]), [e2]);
+    // The other file isn't played, asked for or not.
+    let from = json!({ "from": { "kind": "show", "id": s.show }, "copy": double });
+    let played = s.kid_plays(e2, from).await;
+    if played.status() == StatusCode::OK {
+        assert_eq!(json(played).await["copy"], json!(own));
+    }
+    let played = json(s.kid_plays(e2, json!({ "from": { "kind": "show", "id": s.show } })).await).await;
+    assert_eq!(played["copy"], json!(own), "{played}");
+    let session = played["session"].as_str().unwrap();
+    let queue = s.get("kid", &format!("/api/v1/playback/{session}/queue")).await;
+    assert_eq!(works(&queue["source"]["next"]), [e3, e5, s.episode(2, 1).await]);
+    let marked = s.put("kid", &format!("/api/v1/works/{e2}/watched"), json!({ "watched": true })).await;
+    assert!(!marked.to_string().contains(&e1.to_string()), "{marked}");
+    assert!(!s.catalog.people_data(KID.profile, &[e1]).await.unwrap().get(&e1).is_some_and(|d| d.watched));
+
+    s.sad(e2).await;
+    for id in [e1, e2] {
+        let work = s.send("kid", Method::GET, &format!("/api/v1/works/{id}"), None).await;
+        assert_eq!(work.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+/// What plays ends once a label on another episode of its file hides it, as
+/// a title's own does; the same episode from a file of its own goes on.
+#[tokio::test]
+async fn a_label_on_one_episode_ends_the_play_of_its_file() {
+    let s = server_with(&[SECOND]).await;
+    let [e1, e2, ..] = s.first_season().await;
+    s.limited().await;
+    for (double, after) in [(true, StatusCode::GONE), (false, StatusCode::OK)] {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("DELETE FROM work_tags WHERE kind = 'label'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let copy = s.copy_of(e2, double).await;
+        let played = json(s.kid_plays(e2, json!({ "copy": copy })).await).await;
+        assert_eq!(played["copy"], json!(copy), "{played}");
+        let report = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+        let playing = Some(json!({ "position_ms": 5_000, "state": "playing" }));
+        assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
+        s.sad(e1).await;
+        assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), after, "{double}");
+    }
+}

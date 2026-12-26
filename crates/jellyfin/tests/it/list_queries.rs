@@ -486,6 +486,112 @@ async fn a_double_files_second_is_an_item_by_the_copies_a_profile_sees() {
     }
 }
 
+/// A file is hidden with any one of its episodes, the first, the middle or
+/// the last: none is in a list, a count or an answer by its id.
+#[tokio::test]
+async fn a_file_is_hidden_with_any_one_of_its_episodes() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let season_1 = hex(season(&s.db, severance, 1).await);
+    let show = hex(severance);
+    // The file of the third and fourth has the fifth too.
+    let fifth = work(&s.db, "episode", "The Grim Barbarity").await;
+    for sql in [
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT ?1, ?1, 'scanned', 0, 0, part_of FROM copies WHERE part_of IS NOT NULL",
+        "INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT ?1, 1, p.file_id FROM copy_parts p JOIN copies c ON c.part_of = p.copy_id WHERE c.id = ?1",
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+         SELECT lw.library_id, ?1, lw.parent_id, lw.root_id, lw.kind, 1, 1, 0 FROM library_works lw
+         JOIN works w ON w.id = lw.work_id WHERE w.title = 'In Perpetuity'",
+    ] {
+        run(&s.db, sql, fifth).await;
+    }
+    let titles = ["In Perpetuity", "The You You Are", "The Grim Barbarity"];
+    let profile = Uuid::parse_str(&user).unwrap();
+    for title in ["Good News About Hell", "Half Loop"] {
+        let episode = work(&s.db, "episode", title).await;
+        s.catalog.mark_watched(profile, episode, catalog::Mark::Watched).await.unwrap();
+    }
+    let lists = |rest: &'static [&'static str], next: &'static [&'static str], file: &'static [&'static str]| {
+        vec![
+            (format!("/Shows/{show}/Episodes?seasonId={season_1}&isMissing=false"), rest),
+            (format!("/Items?ParentId={season_1}&IsMissing=false"), rest),
+            (format!("/Items?ParentId={season_1}&Recursive=true&IncludeItemTypes=Episode&SortBy=IndexNumber"), rest),
+            (format!("/Shows/{show}/Episodes?seasonId={season_1}&isMissing=true"), &[][..]),
+            (format!("/Items?ParentId={season_1}&IsMissing=true"), &[][..]),
+            (format!("/Shows/NextUp?seriesId={show}"), next),
+            ("/Shows/NextUp".to_owned(), next),
+            ("/Items?Recursive=true&IncludeItemTypes=Episode&SearchTerm=perpetuity".to_owned(), file),
+            ("/Items?Recursive=true&IncludeItemTypes=Episode&SearchTerm=you%20you".to_owned(), file),
+            ("/Items?Recursive=true&IncludeItemTypes=Episode&SearchTerm=barbarity".to_owned(), file),
+        ]
+    };
+    let whole = &["Good News About Hell", "Half Loop", "In Perpetuity"][..];
+    let first = &["In Perpetuity"][..];
+    finds(&s, &token, &lists(whole, first, first)).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(&s, &token, &lists(whole, first, first)).await;
+    for hidden in titles {
+        run(&s.db, "DELETE FROM work_tags WHERE kind = 'label' AND ?1 IS NOT NULL", severance).await;
+        let episode = work(&s.db, "episode", hidden).await;
+        run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", episode).await;
+        finds(&s, &token, &lists(&["Good News About Hell", "Half Loop"], &[], &[])).await;
+        for at in [&show, &season_1] {
+            let opened = s.get(&token, &format!("/Items/{at}")).await;
+            assert_eq!(opened["UserData"]["UnplayedItemCount"], 0, "{hidden}");
+        }
+        assert_eq!(s.get(&token, &format!("/Items/{season_1}")).await["ChildCount"], 2, "{hidden}");
+        let latest = s.get(&token, "/Items/Latest?groupItems=false").await;
+        assert!(!names(latest.as_array().unwrap()).iter().any(|name| titles.contains(name)), "{hidden}: {latest}");
+        for title in titles {
+            let id = hex(work(&s.db, "episode", title).await);
+            // Not one of too many asked for in a minute.
+            s.clock.advance(std::time::Duration::from_secs(60));
+            assert!(s.items(&token, &format!("/Items?ids={id}")).await.is_empty(), "{title} with {hidden}");
+            for (method, uri) in [
+                (Method::GET, format!("/Users/{user}/Items/{id}")),
+                (Method::POST, format!("/Items/{id}/PlaybackInfo?UserId={user}")),
+                (Method::GET, format!("/Items/{id}/Images/Primary")),
+                (Method::POST, format!("/UserPlayedItems/{id}")),
+                (Method::GET, format!("/Videos/{id}/stream?static=true")),
+                (Method::GET, format!("/Items/{id}/Download")),
+            ] {
+                let answer = s.send(method.clone(), &uri, None, Some(&token)).await;
+                assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{title} with {hidden}: {method} {uri}");
+            }
+        }
+    }
+}
+
+/// An episode of a hidden file is an item by a file of its own, the only one
+/// it's played from.
+#[tokio::test]
+async fn an_episode_of_a_hidden_file_is_an_item_by_a_file_of_its_own() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let [first, second] =
+        [work(&s.db, "episode", "Good News About Hell").await, work(&s.db, "episode", "Half Loop").await];
+    let season_1 = hex(season(&s.db, work(&s.db, "show", "Severance").await, 1).await);
+    double_file(&s, "Half Loop").await;
+    limit(&s, &user, hiding("Gore")).await;
+    let sources = async |id: Uuid| {
+        let item = s.get(&token, &format!("/Users/{user}/Items/{}", hex(id))).await;
+        assert!(item.get("IndexNumberEnd").is_none(), "{item}");
+        item["MediaSources"].as_array().unwrap().len()
+    };
+    assert_eq!([sources(first).await, sources(second).await], [2, 2]);
+    for (hidden, other, left) in
+        [(first, second, ["Half Loop", "In Perpetuity"]), (second, first, ["Good News About Hell", "In Perpetuity"])]
+    {
+        run(&s.db, "DELETE FROM work_tags WHERE kind = 'label' AND ?1 IS NOT NULL", first).await;
+        run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", hidden).await;
+        finds(&s, &token, &[(format!("/Items?ParentId={season_1}&IsMissing=false"), &left)]).await;
+        assert_eq!(sources(other).await, 1);
+    }
+}
+
 /// The filters apps send that Bosh once left out, listing everything
 /// (Jellyfin 12's `BaseItemRepository.TranslateQuery`).
 #[tokio::test]

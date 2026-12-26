@@ -68,7 +68,7 @@ mod wants;
 mod watch_state;
 mod watched;
 
-pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
+pub use access::{AGE_EXEMPT, Access, FILE_SQL, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
 pub use alike::{alike, found_by, nearest_key};
 pub use artwork::{
@@ -97,13 +97,13 @@ pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
     FIRST_WITH_PICTURES, SQUARE_LAYOUT, WIDE_LAYOUT, first_works,
 };
-pub use double_files::{FOLLOWS_SQL, OWN_FILE_SQL};
+pub use double_files::{FOLLOWS_SQL, OWN_FILE_SQL, seen_by_its_files};
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use having::{Having, PictureSize};
 pub use home_rows::{BecauseYouWatched, ComingEpisode};
 pub use kept_pictures::PICTURES_WAIT_MS;
-pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels};
+pub use labels::{FileChecked, LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use library_covers::LIBRARY_COVER_WORKS;
 pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};

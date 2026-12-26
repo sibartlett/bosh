@@ -855,8 +855,8 @@ pub(crate) async fn check(
         return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     }
     // The person asking finds only what they may see themselves, and is
-    // told only of the libraries they see. Of two episodes in one file, a
-    // limit may hide one: each is answered for by itself.
+    // told only of the libraries they see. Each of a file's episodes is
+    // answered for by itself, as one may have a file of its own too.
     let asker = take!(effective(&state, &viewer).await);
     let found = match state.search.works_apart(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
         Ok(found) => found,
@@ -886,10 +886,10 @@ pub(crate) async fn check(
     };
     let items = works
         .into_iter()
-        .map(|mut work| {
-            work.libraries.retain(|l| asker.access.sees_library(l.id));
+        .map(|work| {
             let verdict = limits::check(
                 &work,
+                &asker.access,
                 &asking.target.name,
                 &own,
                 ceiling.as_ref().map(|(top, name)| (top, name.as_str())),

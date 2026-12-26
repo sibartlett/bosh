@@ -10,6 +10,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::access::{AGE_EXEMPT, WorkAccess};
+use crate::double_files::Files;
 use crate::matched::labels_too;
 use crate::{Access, Catalog, CatalogError, Library, invalid, next_seq};
 
@@ -30,6 +31,20 @@ pub struct WorkChecked {
     pub access: WorkAccess,
     /// The libraries it's in, in the shared order.
     pub libraries: Vec<Library>,
+    /// For an episode in a file with others, each of its copies.
+    pub files: Vec<FileChecked>,
+}
+
+/// A copy of an episode, as "Check a title" reads it: a file is seen whole
+/// or not at all ([`crate::FILE_SQL`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChecked {
+    /// None for a copy without files.
+    pub library: Option<Uuid>,
+    /// It isn't gone.
+    pub here: bool,
+    /// The other episodes in its file.
+    pub others: Vec<WorkChecked>,
 }
 
 /// `labels`, each trimmed, kept once whatever its case (the first
@@ -150,14 +165,34 @@ impl Catalog {
                WHERE w.id = ?1
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             work,
             libraries,
             rules
@@ -170,24 +205,54 @@ impl Catalog {
     /// Those of `works` that `access` sees, by [`Catalog::sees`]'s rules,
     /// in one query.
     pub async fn sees_all(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        self.seen_among(access.libraries_json(), access.rules_json(), works).await
+    }
+
+    /// Those of `works` in one of `libraries` that `rules` allow, both as
+    /// an access binds them.
+    async fn seen_among(
+        &self,
+        libraries: Option<String>,
+        rules: Option<String>,
+        works: &[Uuid],
+    ) -> Result<HashSet<Uuid>, CatalogError> {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
         let ids = crate::ids_json(works);
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let seen = sqlx::query_scalar!(
             r#"SELECT w.id AS "id!: Uuid" FROM works w
                WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             ids,
             libraries,
             rules
@@ -203,7 +268,7 @@ impl Catalog {
         if access.rules().is_empty() {
             return Ok(works.iter().copied().collect());
         }
-        self.sees_all(&Access::new(None, access.rules().to_vec()), works).await
+        self.seen_among(None, access.rules_json(), works).await
     }
 
     /// [`Catalog::sees_all`], counting a work whose copies in the libraries
@@ -224,14 +289,34 @@ impl Catalog {
                                  JOIN files hf ON hf.id = hp.file_id JOIN locations hl ON hl.id = hf.location_id
                                  WHERE hc.work_id = w.id AND hc.id IN (SELECT copy_id FROM hidden_copies)
                                    AND hl.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             ids,
             libraries,
             rules
@@ -242,9 +327,10 @@ impl Catalog {
     }
 
     /// Which of `copies` `access` doesn't reach: each with a part in a
-    /// library it doesn't see, so [`Catalog::work_to_play`] doesn't offer
-    /// it; and with `gone_too`, each gone, whose library can't be told.
-    /// An access that sees every library reaches them all. Their works
+    /// library it doesn't see, or in a file with an episode its rules hide,
+    /// so [`Catalog::work_to_play`] doesn't offer it; and with `gone_too`,
+    /// each gone, whose library can't be told, unless it sees every one.
+    /// An access that sees everything reaches them all. Their works
     /// are checked apart ([`Catalog::sees_all`]).
     pub async fn copies_out_of_reach(
         &self,
@@ -252,22 +338,33 @@ impl Catalog {
         copies: &[Uuid],
         gone_too: bool,
     ) -> Result<HashSet<Uuid>, CatalogError> {
-        if copies.is_empty() || access.libraries_json().is_none() {
+        if copies.is_empty() || access.is_everything() {
             return Ok(HashSet::new());
         }
         let ids = crate::ids_json(copies);
-        let libraries = access.libraries_json();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let out_of_reach = sqlx::query_scalar!(
             r#"SELECT a.id AS "id!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) a
                LEFT JOIN copies c ON c.id = a.id
-               WHERE (c.id IS NULL AND ?3)
-                  OR EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
+               WHERE (c.id IS NULL AND ?3 AND ?2 IS NOT NULL)
+                  OR (?2 IS NOT NULL AND EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                              JOIN locations m ON m.id = g.location_id
                              WHERE q.copy_id = c.id
-                               AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2)))"#,
+                               AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                  OR (c.id IS NOT NULL AND NOT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))"#,
             ids,
             libraries,
-            gone_too
+            gone_too,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -284,14 +381,34 @@ impl Catalog {
                WHERE w.parent_id IS NULL
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                              AND (?1 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?1))))
-                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+                 AND (?2 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?2, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?2, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             libraries,
             rules
         )
@@ -309,59 +426,18 @@ impl Catalog {
     /// order given: the works search found for the person asking.
     pub async fn works_checked(&self, works: &[Uuid]) -> Result<Vec<WorkChecked>, CatalogError> {
         let mut read = self.db.read().begin().await?;
+        let files = Files::read(&mut read, Some(works)).await?;
         let mut checked = Vec::with_capacity(works.len());
         for &work in works {
-            let Some(row) = sqlx::query!(
-                r#"SELECT w.id AS "id!: Uuid", w.title, w.year, w.kind, w.content_rating, w.min_age
-                   FROM works w WHERE w.id = ?1"#,
-                work
-            )
-            .fetch_optional(&mut *read)
-            .await?
-            else {
-                continue;
-            };
-            // A season's, an episode's or an extra's are its top-level
-            // work's, as the rules read them.
-            let labels = sqlx::query_scalar!(
-                "SELECT t.value FROM works w JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
-                 WHERE w.id = ?1 ORDER BY t.position, t.value",
-                row.id
-            )
-            .fetch_all(&mut *read)
-            .await?;
-            let own_labels = sqlx::query_scalar!(
-                "SELECT t.value FROM works w JOIN work_tags t ON t.work_id IN (w.id, w.parent_id)
-                     AND t.work_id <> w.root_id AND t.kind = 'label'
-                 WHERE w.id = ?1 ORDER BY t.position, t.value",
-                row.id
-            )
-            .fetch_all(&mut *read)
-            .await?;
-            let in_libraries = sqlx::query!(
-                r#"SELECT b.id AS "id!: Uuid", b.name, b.kind FROM library_works lw
-                   JOIN libraries b ON b.id = lw.library_id
-                   WHERE lw.work_id = ?1 ORDER BY b.position, b.name"#,
-                row.id
-            )
-            .fetch_all(&mut *read)
-            .await?
-            .into_iter()
-            .map(|b| Library { id: b.id, name: b.name, kind: b.kind })
-            .collect();
-            checked.push(WorkChecked {
-                id: row.id,
-                title: row.title,
-                year: row.year,
-                content_rating: row.content_rating,
-                access: WorkAccess {
-                    kind: row.kind,
-                    min_age: row.min_age.and_then(|a| u8::try_from(a).ok()),
-                    labels,
-                    own_labels,
-                },
-                libraries: in_libraries,
-            });
+            let Some(mut found) = work_checked(&mut read, work).await? else { continue };
+            for copy in files.copies(work) {
+                let mut others = Vec::new();
+                for other in files.others(work, copy) {
+                    others.extend(work_checked(&mut read, other).await?);
+                }
+                found.files.push(FileChecked { library: copy.library, here: copy.here, others });
+            }
+            checked.push(found);
         }
         Ok(checked)
     }
@@ -387,6 +463,62 @@ impl Catalog {
         }
         Ok(changed)
     }
+}
+
+/// `work` as "Check a title" reads it, but for its files.
+async fn work_checked(read: &mut sqlx::SqliteConnection, work: Uuid) -> Result<Option<WorkChecked>, CatalogError> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT w.id AS "id!: Uuid", w.title, w.year, w.kind, w.content_rating, w.min_age
+               FROM works w WHERE w.id = ?1"#,
+        work
+    )
+    .fetch_optional(&mut *read)
+    .await?
+    else {
+        return Ok(None);
+    };
+    // A season's, an episode's or an extra's are its top-level
+    // work's, as the rules read them.
+    let labels = sqlx::query_scalar!(
+        "SELECT t.value FROM works w JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
+             WHERE w.id = ?1 ORDER BY t.position, t.value",
+        row.id
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    let own_labels = sqlx::query_scalar!(
+        "SELECT t.value FROM works w JOIN work_tags t ON t.work_id IN (w.id, w.parent_id)
+                 AND t.work_id <> w.root_id AND t.kind = 'label'
+             WHERE w.id = ?1 ORDER BY t.position, t.value",
+        row.id
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    let in_libraries = sqlx::query!(
+        r#"SELECT b.id AS "id!: Uuid", b.name, b.kind FROM library_works lw
+               JOIN libraries b ON b.id = lw.library_id
+               WHERE lw.work_id = ?1 ORDER BY b.position, b.name"#,
+        row.id
+    )
+    .fetch_all(&mut *read)
+    .await?
+    .into_iter()
+    .map(|b| Library { id: b.id, name: b.name, kind: b.kind })
+    .collect();
+    Ok(Some(WorkChecked {
+        id: row.id,
+        title: row.title,
+        year: row.year,
+        content_rating: row.content_rating,
+        access: WorkAccess {
+            kind: row.kind,
+            min_age: row.min_age.and_then(|a| u8::try_from(a).ok()),
+            labels,
+            own_labels,
+        },
+        libraries: in_libraries,
+        files: Vec::new(),
+    }))
 }
 
 /// [`Catalog::set_rating_country`] in the caller's transaction.

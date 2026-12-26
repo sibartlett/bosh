@@ -344,12 +344,12 @@ async fn a_searchs_nearest_names_come_first() {
     let one = ids(&all, &by_name(&[name])).await;
     assert_eq!(one, ids(&all, &by_name(&[name, (WorksSort::Folders, false)])).await);
 
-    // The double file is as near as its second's name, unless that's hidden.
+    // The double file is as near as its second's name, and hidden with it.
     let pair = Uuid::from_u128(0xa03);
     let place = |ids: &[Uuid]| ids.iter().position(|id| *id == pair);
     assert_eq!(place(&one), Some(3), "after the movies that are");
     let hidden = Access::new(None, vec![Rule { hidden: vec!["Gore".into()], ..Rule::default() }]);
-    assert_eq!(place(&ids(&hidden, &by_name(&[name])).await), Some(8), "after those with a word it begins");
+    assert_eq!(place(&ids(&hidden, &by_name(&[name])).await), None);
 
     // Whole in letters with marks of their own, which the index splits at.
     f.movie(film("दंगल की रात", 2010), LIBRARY).await;
