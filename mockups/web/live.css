@@ -144,7 +144,6 @@
   height: auto;
   padding: 0.4em 0.6em;
   font-size: clamp(20px, 3.2vw, 40px);
-  border-radius: var(--radius-md);
 }
 
 /* The recording mark: a red dot and the word, never a fill */

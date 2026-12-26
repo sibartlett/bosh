@@ -5181,7 +5181,7 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   On phones and in short windows the head and these controls fold into
   one toolbar ([On phones and short windows](#live-tv), below).
 - **Channel logos** sit in one plate, the same shape everywhere: 8:5,
-  `radius-xs`, a 1px `line` inner edge. The provider's picture is fitted
+  `radius-xs` at every size, a 1px `line` inner edge. The provider's picture is fitted
   **whole** (contained, never cropped), inset by 7% of the plate's width
   (2px at least), so a wide wordmark, a tall crest and an emblem over its
   name all show whole. The picture is placed in the plate's box with

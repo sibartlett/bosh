@@ -784,7 +784,6 @@ dialog.lv-dialog p {
 .lv-dlg-plate .lv-dlg-logo {
   --logo-w: 176px;
   font-size: clamp(20px, 3.2vw, 40px);
-  border-radius: var(--radius-md);
 }
 .lv-rule-head {
   display: flex;
@@ -1732,7 +1731,6 @@ dialog [tabindex="-1"]:focus {
 .lv-card-art .lv-logo.is-plate {
   --logo-w: 112px;
   font-size: clamp(18px, 2.4vw, 28px);
-  border-radius: var(--radius-md);
 }
 .lv-card-art .lv-logo.is-badge {
   position: absolute;
