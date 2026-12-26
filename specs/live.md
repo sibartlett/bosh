@@ -1144,7 +1144,9 @@ the routes in `crates/api/src/live_recordings.rs`.
 - **Stopping.** `DELETE /live/recordings/{id}` alone takes one scheduled off
   the schedule, not to be scheduled again, and stops one that records,
   dropping what it wrote. A rule for one program or movie goes with it, in
-  the same write: both go, or neither. Sent again, it changes nothing. It never touches one that has ended: `422
+  the same write: both go, or neither. The answer has the `rule` that went,
+  for a client's Undo to make again (null where none did). Sent
+  again, it changes nothing, and answers none. It never touches one that has ended: `422
   invalid`, with `details.reason: recording_ended`. A recording has ended
   once its task has finished recording, before its file is imported, and the
   check and the stop are one step, so one that ends as its stop comes is

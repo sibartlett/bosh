@@ -52,6 +52,7 @@ import {
   scheduledBy,
   scheduleQuery,
   unrecord,
+  type Unrecorded,
   whenWords,
   type Recording,
   type Rule,
@@ -137,9 +138,9 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
         <StopQuestion
           recording={stopping}
           onClose={() => setStopping(null)}
-          onStopped={(words, was) => {
+          onStopped={(words, back) => {
             setSaid(words);
-            note({ words, undo: undoOf(stopping, was, true, context, t) });
+            note({ words, undo: undoOf(stopping, back, true, context, t) });
           }}
         />
       )}
@@ -181,45 +182,43 @@ interface Undone {
  * How a dropped airing comes back. A one-off's rule went with it, so it's
  * made again (only the profile's own: a rule is made for the profile
  * that makes it). A series' skip or stop is put back, so its rule records
- * it again; a stopped one records the rest. None for one with no rule, or
- * whose rule couldn't be read: a one-off's would have gone with it, with
- * nothing left to put it back.
+ * it again; a stopped one records the rest. None for one with nothing to
+ * bring it back.
  */
 function undoOf(
   r: Recording,
-  rule: Rule | undefined,
+  back: Unrecorded,
   stopped: boolean,
   context: Context,
   t: TFunction<"live">,
 ): DoneNote["undo"] {
-  const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const again = stopped ? t("rec.undoneStop", { title: r.title }) : t("rec.undoneRecord", { title: r.title });
   /** What to say of what the schedule has for it now. */
-  const saidOf = (back: Recording | null): Undone => {
+  const saidOf = (now: Recording | null): Undone => {
     // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
-    if (!back) return { words: t("rec.undonePutBack", { title: r.title }) };
-    if (back.state === "conflict") return { words: t("rec.undoneWillMiss", { title: r.title }), missed: true };
+    if (!now) return { words: t("rec.undonePutBack", { title: r.title }) };
+    if (now.state === "conflict") return { words: t("rec.undoneWillMiss", { title: r.title }), missed: true };
     return { words: again };
   };
-  if (oneOff) {
-    if (rule.profile !== context.profile) return undefined;
-    const was = rule;
+  if (!back) return undefined;
+  if (back !== "skipped") {
+    if (back.profile !== context.profile) return undefined;
     return {
       run: async () => {
         const make = () =>
           call(
             api.POST("/api/v1/live/rules", {
               body: {
-                kind: was.kind,
+                kind: back.kind,
                 channel: r.channel,
                 start: r.program_start,
-                library: was.library,
-                only_this_channel: was.channel != null,
-                padding_before: was.padding_before,
-                padding_after: was.padding_after,
-                keep: was.keep,
-                keep_latest: was.keep_latest,
-                priority: was.priority,
+                library: back.library,
+                only_this_channel: back.channel != null,
+                padding_before: back.padding_before,
+                padding_after: back.padding_after,
+                keep: back.keep,
+                keep_latest: back.keep_latest,
+                priority: back.priority,
               },
             }),
           );
@@ -228,7 +227,6 @@ function undoOf(
       },
     };
   }
-  if (!rule) return undefined;
   return { run: async () => saidOf(await putBack(r)) };
 }
 
@@ -387,10 +385,10 @@ function ScheduledRow({
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const drop = useMutation({
     mutationFn: () => unrecord(r, rule),
-    onSuccess: async (was) => {
+    onSuccess: async (back) => {
       const words = t("rec.unrecorded", { title: r.title });
       context.onSaid(words);
-      context.onDone({ words, undo: undoOf(r, was, false, context, t) });
+      context.onDone({ words, undo: undoOf(r, back, false, context, t) });
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
     // Its time passed unheard: said above once its row has gone, and in the row till then.

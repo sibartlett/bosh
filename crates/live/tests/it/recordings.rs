@@ -1227,7 +1227,7 @@ async fn a_profile_has_one_rule_a_program_or_series() {
 }
 
 /// Whether a stop was refused because its recording has ended.
-fn ended(r: &Result<(), live::LiveError>) -> bool {
+fn ended<T>(r: &Result<T, live::LiveError>) -> bool {
     matches!(r, Err(live::LiveError::Invalid { field: "id", why: RECORDING_ENDED }))
 }
 
@@ -1330,7 +1330,7 @@ async fn a_stop_before_the_end_stops_and_again_changes_nothing() {
     // too, it can still be put back.
     s.at(10).await;
     s.until_written(now, 0).await;
-    s.recordings.stop_recording(&sam(), now).await.unwrap();
+    assert!(s.recordings.stop_recording(&sam(), now).await.unwrap().is_none(), "a series' rule stays");
     s.until_stopped().await;
     assert_eq!(s.state_of(now).await, RecordingState::Canceled);
     assert_eq!(s.written(now), 0);
@@ -1374,17 +1374,19 @@ async fn a_one_offs_rule_goes_with_its_stop_or_not_at_all() {
     s.execute("DROP TRIGGER kept").await;
 
     // Under way, both go at once, and what else is recorded stays. Sent
-    // again, it changes nothing.
-    for _ in 0..2 {
-        s.recordings.stop_recording(&sam(), news_airs).await.unwrap();
+    // again, it changes nothing. What went is answered, once.
+    for went in [Some(news), None] {
+        let rule = s.recordings.stop_recording(&sam(), news_airs).await.unwrap();
+        assert_eq!(rule.map(|rule| rule.id), went);
         assert_eq!(s.state_of(news_airs).await, RecordingState::Canceled);
         assert!(!kept(news).await);
     }
     assert!(kept(who).await && kept(film).await);
 
     // A movie's still to come, the same; and made again, it's scheduled.
-    for _ in 0..2 {
-        s.recordings.stop_recording(&sam(), film_airs).await.unwrap();
+    for went in [Some(film), None] {
+        let rule = s.recordings.stop_recording(&sam(), film_airs).await.unwrap();
+        assert_eq!(rule.map(|rule| (rule.id, rule.library)), went.map(|film| (film, s.movies)));
         assert!(!kept(film).await);
         assert!(!s.schedule(&sam()).await.iter().any(|r| r.title == "Film Night"));
     }

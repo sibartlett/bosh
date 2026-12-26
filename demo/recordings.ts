@@ -359,10 +359,11 @@ export function demoRecordings(
         const item = scheduled.splice(upcoming, 1)[0]!;
         const rule = item.rule ? rules.get(item.rule) : undefined;
         // A rule for one program or movie goes with its recording.
-        if (rule && !recurring(rule) && url.searchParams.get("ended") !== "true") dropRule(rule.id);
+        const gone = rule && !recurring(rule) && url.searchParams.get("ended") !== "true" ? ruleView(rule) : null;
+        if (gone) dropRule(gone.id);
         else if (item.rule) skipped.set(id, item);
         settle();
-        return empty();
+        return json({ rule: gone });
       }
       const completed = recorded.findIndex((r) => r.id === id);
       if (completed < 0) return missing();
@@ -371,7 +372,7 @@ export function demoRecordings(
         return invalid("id", words, { reason: "recording_ended" });
       }
       recorded.splice(completed, 1);
-      return empty();
+      return json({ rule: null });
     }
     if (method === "POST" && restore) {
       const item = skipped.get(id);

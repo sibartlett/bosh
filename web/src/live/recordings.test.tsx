@@ -126,6 +126,9 @@ const recording = (more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
+/** What stopping a recording answers: the rule that went with it, a one-off's. */
+const stopped = (gone: ReturnType<typeof rule> | null = null) => ({ status: 200, body: { rule: gone } });
+
 /** Signed in to a lineup of two channels, recording, with what's given winning. */
 function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
@@ -195,7 +198,7 @@ test("Record makes a rule of one for the program, then the detail says when it r
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [recording()] : [] } }),
     "DELETE /api/v1/live/recordings/rec1": () => {
       made = false;
-      return { status: 204 };
+      return stopped(rule());
     },
   });
   const dialog = await openSilo();
@@ -765,7 +768,7 @@ test("what was recorded is listed with what it became, and deleting one asks fir
     }),
     "DELETE /api/v1/live/recordings/rec5": (_, url) => {
       deleted.push(url.search);
-      return { status: 204 };
+      return stopped();
     },
   });
   start("/live/recordings/recorded");
@@ -853,7 +856,7 @@ test("stopping a one-off under way asks first, then sends one request, which its
         items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
       },
     }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(rule()),
   });
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
@@ -866,19 +869,21 @@ test("stopping a one-off under way asks first, then sends one request, which its
   expect(changes).toEqual(["DELETE /api/v1/live/recordings/rec1"]);
 });
 
-/** The page's rules, read before the recording's was made, are without it, and it can't be read now. */
+/** The page's rules, read before the recording's was made, are without it, and it can't be read by itself. */
 const noRules: Record<string, Route> = {
   "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
   "GET /api/v1/live/rules/r1": () => broken,
 };
 
-test("a recording is stopped though neither its rule nor the schedule can be read, with no Undo that can't work", async () => {
+test("a recording is stopped, and Undo makes its rule again, though neither its rule nor the schedule could be read before", async () => {
   let unread = false;
   const now = recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 });
   const sent = signedIn({
     ...noRules,
     "GET /api/v1/live/schedule": () => (unread ? broken : { status: 200, body: { items: [now] } }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(rule()),
+    "POST /api/v1/live/recordings/rec1/restore": () => ({ status: 404, body: { code: "not_found" } }),
+    "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ id: "r2" }) }),
   });
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
@@ -890,7 +895,15 @@ test("a recording is stopped though neither its rule nor the schedule can be rea
     "DELETE /api/v1/live/recordings/rec1",
   ]);
   expect(await screen.findByText(/^Stopped recording Silo/, { selector: ".lv-notice span" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toMatchObject({
+      kind: "program",
+      channel: "ch101",
+      start: tonight,
+    }),
+  );
+  expect(sent.some((s) => s.route === "GET /api/v1/live/rules/r1")).toBe(false);
 });
 
 test("an airing that's gone while its rule can't be read isn't said not to record", async () => {
@@ -904,6 +917,25 @@ test("an airing that's gone while its rule can't be read isn't said not to recor
   expect((await screen.findAllByText("Something went wrong.")).length).toBeGreaterThan(0);
   expect(screen.queryByText(/^Won’t record/)).toBeNull();
   expect(screen.queryByText("Not found.")).toBeNull();
+});
+
+const notFound = { status: 404, body: { code: "not_found", message: "Not found." } };
+
+test.each([
+  ["gone, its rule with it,", notFound, notFound],
+  ["stopped already, its rule with it,", stopped(), notFound],
+  ["stopped already, its rule unreadable,", stopped(), broken],
+])("an airing that's %s has no Undo that can't work", async (_, answer, ruleAnswer) => {
+  signedIn({
+    ...noRules,
+    "GET /api/v1/live/rules/r1": () => ruleAnswer,
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => answer,
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: /^(Skip this one|Don’t record): Silo/ }));
+  expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
 
 /** Recordings with Silo recording and a film after it, asked whether to stop Silo. */
@@ -1031,7 +1063,7 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
       // Long enough to be drawn as it works, as a server's answers are.
       await new Promise((done) => setTimeout(done, 20));
       gone = true;
-      return { status: 204 };
+      return stopped(rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" }));
     },
     "POST /api/v1/live/rules": async () => {
       await new Promise((done) => setTimeout(done, 20));
@@ -1072,7 +1104,7 @@ test("Skip this one on a series says so, and Undo puts the airing back on its ru
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: skipped ? [] : [recording()] } }),
     "DELETE /api/v1/live/recordings/rec1": () => {
       skipped = true;
-      return { status: 204 };
+      return stopped();
     },
     "POST /api/v1/live/recordings/rec1/restore": () => {
       skipped = false;
@@ -1099,7 +1131,7 @@ test("Undo after a series' Stop waits for the stop to finish, then records the r
         items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
       },
     }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(),
     "POST /api/v1/live/recordings/rec1/restore": () => {
       tries += 1;
       if (tries === 1)
@@ -1141,7 +1173,7 @@ test("Undo after a one-off's Stop makes its rule again", async () => {
         ],
       },
     }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(rule()),
     "POST /api/v1/live/rules": () => {
       by = "r2";
       return { status: 201, body: rule({ id: "r2" }) };
@@ -1188,8 +1220,8 @@ test("a skip put back into a conflict says it will be missed, and a refusal that
   signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), recording({ id: "rec2" })] } }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
-    "DELETE /api/v1/live/recordings/rec2": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(),
+    "DELETE /api/v1/live/recordings/rec2": () => stopped(),
     "POST /api/v1/live/recordings/rec1/restore": () => ({
       status: 200,
       body: { recording: recording({ state: "conflict" }) },
@@ -1227,7 +1259,7 @@ test("a skip put back with nothing to record says only that it's put back", asyn
   signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(),
     "POST /api/v1/live/recordings/rec1/restore": () => ({ status: 200, body: { recording: null } }),
   });
   start("/live/recordings");
@@ -1252,7 +1284,7 @@ test.each([
   signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [other, ...remade] : [recording()] } }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(rule()),
     "POST /api/v1/live/rules": () => {
       made = true;
       return { status: 201, body: rule({ id: "r2" }) };
@@ -1273,7 +1305,8 @@ test("a one-off's Undo whose schedule can't be read says it's put back, and make
       broken
         ? { status: 500, body: { code: "internal", message: "It broke." } }
         : { status: 200, body: { items: [recording()] } },
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    // Its answer lost and sent again: stopped already, its rule gone with it.
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(),
     "POST /api/v1/live/rules": () => {
       made += 1;
       broken = true;

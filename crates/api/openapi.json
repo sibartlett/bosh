@@ -17089,8 +17089,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Stopped, skipped or deleted"
+          "200": {
+            "description": "Stopped, skipped or deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoppedRecording"
+                }
+              }
+            }
           },
           "400": {
             "description": "`ended` can't be read",
@@ -53563,6 +53570,23 @@
           "playback",
           "asked"
         ]
+      },
+      "StoppedRecording": {
+        "type": "object",
+        "description": "What stopping a recording answers.",
+        "properties": {
+          "rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Rule",
+                "description": "The rule that went with it, to be made again with `add_recording_rule`; null where none\ndid."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Subject": {
         "type": "object",

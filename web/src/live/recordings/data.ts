@@ -96,44 +96,42 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
   return program.movie;
 }
 
+/** How a recording dropped is brought back (`unrecord`). */
+export type Unrecorded = Rule | "skipped" | null;
+
 /**
  * Don't record one airing. The server drops a one-off's rule with it, all or
- * nothing; a series' rule skips the airing. Answers its rule, as it was,
- * where it has one that could be read.
+ * nothing, and answers it; a series' rule stays, and skips the airing.
+ * Answers how Undo brings it back: the one-off's rule made again, "skipped"
+ * for a recording to put back, null for neither. `known`: the recording's
+ * rule, where the page has read it.
  */
-export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
-  let rule = known;
-  // Why its rule couldn't be read, where it couldn't.
-  let unread: unknown;
-  await inTurn([
-    // Its rule, asked for when the rules aren't read yet: Undo makes a one-off's again. The stop doesn't need it.
+export function unrecord(recording: Recording, known: Rule | undefined): Promise<Unrecorded> {
+  const readRule = forNow((id: string) => call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+  const dropRule = forNow((id: string) => call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+  const ruleNow = async () => (recording.rule ? unlessGone(readRule(recording.rule)) : undefined);
+  return inTurn([
     async () => {
-      const id = recording.rule;
-      if (rule || !id) return;
       try {
-        rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
-      } catch (error) {
-        unread = error;
-      }
-    },
-    async () => {
-      const dropRule = forNow((id: string) =>
-        call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })),
-      );
-      try {
-        await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+        const stopped = await call(
+          api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }),
+        );
+        if (stopped.rule) return stopped.rule;
+        // Sent again, it was stopped already, and its rule had gone with it.
+        if (known) return isOneOff(known) ? known : "skipped";
+        return (await ruleNow().catch(() => undefined)) ? "skipped" : null;
       } catch (error) {
         // One still to come may have gone since the page read it: with its rule, or as the guide changed, which
         // leaves its rule. A one-off's goes too; a series' may have scheduled the airing anew.
-        const series = rule && !isOneOff(rule);
-        if (!isGone(error) || recording.state === "recording" || series) throw error;
-        // Its rule may still be there to record it: nothing was done, and why isn't that it's gone.
-        if (unread) throw unread;
-        if (rule) await unlessGone(dropRule(rule.id));
+        if (!isGone(error) || recording.state === "recording") throw error;
+        const rule = known ?? (await ruleNow());
+        if (!rule) return null;
+        if (!isOneOff(rule)) throw error;
+        await unlessGone(dropRule(rule.id));
+        return rule;
       }
     },
   ]);
-  return rule;
 }
 
 /** Whether the server refused a stop because the recording has ended, which it leaves whole. */
