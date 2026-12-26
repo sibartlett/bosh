@@ -1,4 +1,6 @@
 // A move from Plex as the server tells of it, for tests: Moving in's own, and the forms' (../forms).
+import type { components } from "../schema";
+
 export const minutes = (n: number) => Date.UTC(2026, 10, 23, 15, n);
 
 export const progress = (more: object = {}) => ({
@@ -41,8 +43,8 @@ export const progress = (more: object = {}) => ({
       matched: 0,
       changed: 0,
       kept_here: 0,
-      not_kept: [] as { why: string; count: number; titles: string[] }[],
-    },
+      // The server leaves out an empty `not_kept`.
+    } as components["schemas"]["MatchCounts"],
     edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} },
     artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
     markers: { copies: 0, had_own: 0, parts: 0 },

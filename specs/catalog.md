@@ -529,7 +529,7 @@ for profiles that use another system.
   show rated in the library's country stays so if the provider stops
   rating it there. Between two other countries it takes the pick, even one
   for a lower age: the old rating was lowered or isn't given any more. A rating always replaces "NR", and "NR" never replaces
-  a rating. A rating kept without a country (from before they stood in)
+  a rating. A rating kept without a country
   counts as the library's country's. A rematch takes what the rule picks.
 - A rating the owner types has no country, so it's read as the server's
   country's ([accounts.md](accounts.md#age-limits)), unless it's the
@@ -914,8 +914,7 @@ times watched and last watched, and the Jellyfin-compatible API's
   Both are checks: a run that changed nothing isn't kept as a run, and
   one that did is in Activity → Tasks' History as "Counting what's been
   watched". A daily pass that's stopped goes on, next time, after the
-  last show it finished. A database from before has none until it first
-  runs, a minute after start; meanwhile every show is worked out as it's
+  last show it finished. A show with none kept is worked out as it's
   read.
 - Built: `catalog::watch_state` (the rule's query, `WATCH_SQL`, which
   every query that reads it has, a test holding them alike), the job, and
@@ -1550,13 +1549,9 @@ make again):
 | Top Unwatched | Top Rated, unwatched by the viewer | Home (from RQ9) |
 
 Top Unwatched starts on Home after Recently Added (decided by the
-owner, RQ9; built in RQ10): a new library's is put there, and a server
-from before gets each movie and show library's put there once, after
-its Recently Added (last, where an administrator took that Recently
-Added off Home), unless an administrator has already placed it. A
+owner, RQ9; built in RQ10): a new library's is put there. A
 built-in goes on Home only while Home has room (50 rows, as an
-administrator's pins); with too little, the libraries whose Recently
-Added is higher on Home get theirs. Administrators move or remove it as
+administrator's pins). Administrators move or remove it as
 any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 

@@ -453,7 +453,7 @@ function problemsOf(progress: RunProgress) {
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
   // Said by the report whatever was chosen, so Done doesn't say everything came.
   const labelsLost = care.edits.not_kept?.labels ?? 0;
-  const matchesLost = care.matches.not_kept.reduce((sum, lost) => sum + lost.count, 0);
+  const matchesLost = (care.matches.not_kept ?? []).reduce((sum, lost) => sum + lost.count, 0);
   const picturesUnread = care.artwork.unreadable;
   const waitingLive = waitingForLive(care);
   return {

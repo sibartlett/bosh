@@ -1228,8 +1228,7 @@ profile it's for:
   request may see and do, whatever it names.
 - **Naming none** works as it did before: other clients, older web
   clients, and addresses that carry a key of their own. So does a request
-  with no session cookie (a token, an app). A server from before this
-  ignores the name.
+  with no session cookie (a token, an app).
 - **Streams** (the events, the logs being followed) are refused as they're
   opened, and one already open ends within 30 seconds of the switch.
 - The remote control's socket names none as it opens: it
