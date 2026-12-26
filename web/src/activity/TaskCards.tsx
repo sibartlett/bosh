@@ -24,7 +24,7 @@ import { usable } from "../navigation/rows";
 import { retryPreviews, useTriedAlone } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
-import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
+import { buttonClass, Button, Icon, NamesIn, Problem, Spinner, type IconName } from "../ui";
 import { focusable } from "../ui/focusable";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
@@ -87,6 +87,8 @@ export interface CardModel {
   state: string;
   /** What the state leaves out, as its tooltip: a scan's folder. */
   title?: string;
+  /** What the state names: a library or a connection. */
+  names?: string[];
   /** Waits for a time: quiet hours, or a failed run's next try. */
   timed?: boolean;
   /** Turned off everywhere. */
@@ -100,7 +102,7 @@ export interface CardModel {
     | { done: number; total: number; unit: "steps"; label: string };
   last?: string;
   /** What failed: items of a run, runs waiting to try again, or the last run itself. */
-  fails?: { of: "items" | "runs" | "run"; count: number; words: string; retry: boolean };
+  fails?: { of: "items" | "runs" | "run"; count: number; words: string; names?: string[]; retry: boolean };
   /** Failures being tried again, in place of the failures' box until they end: how many, and which it's on. */
   trying?: { count: number; on: string; making: boolean; progress: number | null };
   actions: Action[];
@@ -150,6 +152,10 @@ function onWords(subject: Jobs["running"][number]["subject"]): { what: string; t
   if (subject?.library) return { what: subject.library, title: subject.path ?? undefined };
   return { what: subjectWords(subject) };
 }
+
+/** Of `runs`, the names people gave what they were of, as `NamesIn` sets them apart. */
+const namesOf = (runs: { subject?: Run["subject"] }[]) =>
+  runs.flatMap(({ subject }) => subject?.library ?? subject?.connection ?? []);
 
 /** Where the move from Plex is: its step, "step 5 of 13", and a bar; or what it waits for. */
 function movingState(move: MoveState | undefined): Pick<CardModel, "state" | "progress"> | null {
@@ -289,6 +295,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
           words: unread.length
             ? tr("tasks.did.because", { what: failedWords(id, unread).replace(/\.$/, ""), why: waiting })
             : waiting,
+          names: namesOf(unread),
           retry: true,
         }
       : failed.length > 0
@@ -298,6 +305,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
             count: failedCount(failed),
             // The row already says the run failed; the box says why, or how many did.
             words: failedWords(id, failed),
+            names: namesOf(failed),
             retry: false,
           }
         : run && run.failed > 0 && !readsSources
@@ -332,6 +340,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       tone: "busy",
       icon: "spinner",
       state: what ? tr("tasks.state.workingOn", { what }) : tr("tasks.state.working"),
+      names: running && namesOf([running]),
       title,
       last,
       fails,
@@ -722,7 +731,7 @@ export function TaskRow(props: {
       </p>
       <div className="wl-now">
         <p className="wl-state" title={card.title}>
-          {card.state}
+          <NamesIn text={card.state} names={card.names ?? []} />
           {card.pct !== undefined && <span className="wl-pct"> · {percent(card.pct)}</span>}
         </p>
         {card.line && <p className="wl-line">{card.line}</p>}
@@ -973,7 +982,9 @@ function Fails({
   return (
     <div className="wl-fail">
       <Icon name="alert" className="wl-icon" />
-      <p>{fails.words}</p>
+      <p>
+        <NamesIn text={fails.words} names={fails.names ?? []} />
+      </p>
       {fails.retry && (
         <Button
           kind="quiet"

@@ -3534,7 +3534,7 @@ and nothing scrolls sideways:
 - **A chip in a rule** (labels, people, genres, collections) keeps to one
   line, then "…".
 - **In a sentence** (the plan of a move from Plex, an invitation's summary,
-  What Kids sees, a rule in words), each name past 40 characters is cut to
+  What Kids sees, a rule in words, what failed in Tasks), each name past 40 characters is cut to
   39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
   for sentences the server words too. A name written right to left is set
   apart, so names beside it keep their order.

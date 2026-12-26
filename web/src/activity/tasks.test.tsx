@@ -400,6 +400,21 @@ describe("with several guides", () => {
     expect(within(row).getByText("2 failed: Antenna and Cable")).toBeTruthy();
   });
 
+  test("a name written right to left keeps its place, and a long one is cut", async () => {
+    const [hebrew, long] = ["אנטנה", "The antenna on the roof of the house by the lake"];
+    const row = await shown({
+      failing: [
+        { ...cutOff, subject: named(hebrew), connection: "a" },
+        { ...gone, subject: named(long), connection: "c" },
+      ],
+    });
+    const box = within(row).getByText(/^2 failed: /);
+    expect([...box.querySelectorAll("bdi")].map((b) => b.firstChild?.textContent)).toEqual([
+      hebrew,
+      "The antenna on the roof of the house by…",
+    ]);
+  });
+
   test("a row at work on one names it", async () => {
     const work = { id: "w", kind: "live.guide", class: "live", holds: [], started: ago(1000), done: 0, failed: 0 };
     signedIn({
@@ -627,6 +642,18 @@ describe("with several folders", () => {
     expect(groupOf(row)).toBe("Up to date");
     expect(within(row).queryByRole("button", { name: /see which/ })).toBeNull();
   });
+});
+
+test("Past runs sets apart a connection's name written right to left", async () => {
+  const subject = { library: null, path: null, connection: "אנטנה" };
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({
+      status: 200,
+      body: { items: [run("live.guide", { id: "a", subject, done: 1 })], total: 1, next: null },
+    }),
+  });
+  start("/activity/tasks");
+  expect((await screen.findByText("אנטנה")).tagName).toBe("BDI");
 });
 
 test("Past runs names the connection whose guide or lineup a run read, for as long as there's one", async () => {
