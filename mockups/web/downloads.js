@@ -676,7 +676,9 @@
     if (!w)
       return `<button type="button" class="sheet-secondary dl-control" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="Download ${esc(label)}">${ic("download")}<span>Download</span></button>`;
     const pct = w.pct != null ? ` <span class="dl-pct">${w.pct}%</span>` : "";
-    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${labelled(esc(w.label), w.short, w.narrow)}${pct}</span></button>`;
+    // As on the narrowest phones, where they're what's read on it (downloads.css).
+    const read = w.narrow && matchMedia("(max-width: 360px)").matches ? `${w.narrow}, ` : "";
+    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${read}${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${labelled(esc(w.label), w.short, w.narrow)}${pct}</span></button>`;
   }
   window.downloadControl = (id, name) => control(id, name);
   // The offline player says the size it was downloaded at.

@@ -3,8 +3,8 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 
 /**
- * Whether CSS draws what `ref` holds at this width: read again as the button
- * it's in changes width, and as its `text` does.
+ * Whether CSS draws what `ref` holds: read again as the button it's in
+ * changes width, as the words do (a new text size), and as its `text` does.
  */
 export function useDrawn(ref: RefObject<HTMLElement | null>, text: string | undefined): boolean {
   const [drawn, setDrawn] = useState(false);
@@ -16,6 +16,7 @@ export function useDrawn(ref: RefObject<HTMLElement | null>, text: string | unde
     if (!button || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(read);
     watch.observe(button);
+    watch.observe(element!.parentElement!);
     return () => watch.disconnect();
   }, [ref, text]);
   return drawn;

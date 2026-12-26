@@ -424,6 +424,22 @@ test("one drawn as here while its cancel is on the way takes focus then, and kee
   expect(document.activeElement).toBe(remove);
 });
 
+test("one drawn as here, but canceled after all, hands focus on as it goes", async () => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  const { cancel, arrive } = await comingRow(() => held.then(() => "collecting"));
+  await userEvent.click(cancel);
+  arrive();
+  await act(() => readHere(me.profile.id, me.account.id));
+  expect(document.activeElement).toBe(await trash());
+  answer();
+  await waitFor(() => expect(said()).toBe("Canceled Ronin."));
+  // Its next check-in lists it no more.
+  stored.kept.delete("x4");
+  await act(() => readHere(me.profile.id, me.account.id));
+  await waitFor(() => expect(document.activeElement?.closest("li")?.textContent).toContain("Heat"));
+});
+
 test("one that arrives as × is pressed takes no focus that wasn't on it", async () => {
   const { cancel, arrive } = await comingRow();
   arrive();

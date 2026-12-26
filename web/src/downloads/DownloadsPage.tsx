@@ -778,6 +778,7 @@ function HereRow(props: {
   const row = useRef<HTMLLIElement>(null);
   const { canceling } = props;
   const tookFocus = useRef(-PRESSED_TWICE_MS);
+  const [took, setTook] = useState(false);
   useLayoutEffect(() => {
     const pressed = canceling.current;
     if (pressed?.id !== k.id) return;
@@ -787,7 +788,13 @@ function HereRow(props: {
     const preventScroll = window.scrollY !== pressed.scrollY;
     row.current?.querySelector<HTMLElement>(":scope > button")?.focus({ preventScroll });
     tookFocus.current = performance.now();
+    setTook(true);
   }, [canceling, k.id]);
+  // Canceled after all, this row goes too, and hands focus on.
+  useFocusNearby(took);
+  useEffect(() => {
+    if (took) setTook(false);
+  }, [took]);
   // The trash can doesn't ask: a second press of × mustn't remove what the first left.
   const press = () => performance.now() - tookFocus.current >= PRESSED_TWICE_MS && remove();
   return (
