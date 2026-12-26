@@ -545,7 +545,10 @@ GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=no
   listing order. Title order includes # and A to Z, even when empty.
   Year, release date, latest episode, date added and last watched give the
   years present.
-  Other orders give an empty array. On `/works`, pass a value as `from`
+  Other orders give an empty array. Ask for `include_stops=true` on
+  `/works` to get the same array as `stops` alongside any page. It counts
+  all matches, including those outside the page. Otherwise the field is absent.
+  On `/works`, pass a value as `from`
   (encode # as `%23`) for the first match at or past that stop in this
   direction. Date sorts also accept `YYYY-MM-DD`. The page's `start` counts
   the matches before it. Pass its `previous` as `before` to read the page

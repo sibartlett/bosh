@@ -43,8 +43,6 @@ def step(binary, folder, titles, name):
     for clock in ("cpu", "wall"):
         for call in samples[0]:
             metrics[f"{call}_{clock}_ms"] = [sample[call][clock + "_us"] / 1000 for sample in samples]
-        metrics[f"pair_{clock}_ms"] = [(s["grid"][clock + "_us"] + s["counts"][clock + "_us"]) / 1000
-                                       for s in samples]
     return metrics
 
 
@@ -64,12 +62,23 @@ def run():
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
                     cases[case] = step(binary, folder, titles, profile)
-    print(json.dumps({"revision": revision, "workload": "library-v1", "system": platform.system(),
+    print(json.dumps({"revision": revision, "workload": "library-v2", "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 
 
-def compare(before, after):
-    for key in ("workload", "system", "arch"):
+def compare(before, after, combined):
+    if combined:
+        if (before["workload"], after["workload"]) != ("library-v1", "library-v2"):
+            raise SystemExit("--combined compares library-v1 with library-v2")
+        # v1 timed the two reads separately and summed each pair. Only
+        # the sum has a counterpart in v2, which times a single call.
+        for metrics in before["cases"].values():
+            for call in ("grid", "counts"):
+                for clock in ("cpu", "wall"):
+                    del metrics[f"{call}_{clock}_ms"]
+    elif before["workload"] != after["workload"]:
+        raise SystemExit("Different workload")
+    for key in ("system", "arch"):
         if before[key] != after[key]:
             raise SystemExit(f"Different {key}")
     a, b = before["cases"], after["cases"]
@@ -96,10 +105,11 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run")
     diff = commands.add_parser("compare")
+    diff.add_argument("--combined", action="store_true", help="compare the v1 pair with the v2 combined call")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
     args = parser.parse_args()
     if args.command == "run":
         run()
     else:
-        compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
+        compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()), args.combined)

@@ -13132,6 +13132,15 @@
             }
           },
           {
+            "name": "include_stops",
+            "in": "query",
+            "description": "On /works, include the same jump counts as /letters for the entire filtered listing.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "description": "title (default), year, released, latest_episode (a show's newest that's out), added, audience_rating,\ncritic_rating, content_rating, duration, times_watched, last_watched or random.",
@@ -13949,6 +13958,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "include_stops",
+            "in": "query",
+            "description": "On /works, include the same jump counts as /letters for the entire filtered listing.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -56182,6 +56200,16 @@
             "type": "integer",
             "description": "Number of matches before this page.",
             "minimum": 0
+          },
+          "stops": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibraryStop"
+            },
+            "description": "Jump counts in listing order, only when requested."
           },
           "total": {
             "type": "integer",

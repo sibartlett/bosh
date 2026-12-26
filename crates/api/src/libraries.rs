@@ -1223,6 +1223,8 @@ pub(crate) async fn forget_missing(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorksQuery {
+    /// On /works, include the same jump counts as /letters for the entire filtered listing.
+    include_stops: Option<bool>,
     /// title (default), year, released, latest_episode (a show's newest that's out), added, audience_rating,
     /// critic_rating, content_rating, duration, times_watched, last_watched or random.
     sort: Option<String>,
@@ -1250,6 +1252,9 @@ pub(crate) struct WorksQuery {
 /// A page of a library's works.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WorkList {
+    /// Jump counts in listing order, only when requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stops: Option<Vec<LibraryStop>>,
     /// Number of matches before this page.
     start: usize,
     /// Pass as before to get the preceding page.
@@ -1639,13 +1644,16 @@ async fn listing(
     };
     let cpu = state.jobs.cpu();
     let access = &effective.access;
+    let stops = |rows: Vec<(String, usize)>| {
+        rows.into_iter().map(|(value, count)| LibraryStop { value, count }).collect::<Vec<_>>()
+    };
     if letters {
         return match state.catalog.library_letters(cpu, access, id, &filter, order).await {
-            Ok(stops) => Json(stops.into_iter().map(|(value, count)| LibraryStop { value, count }).collect::<Vec<_>>())
-                .into_response(),
+            Ok(rows) => Json(stops(rows)).into_response(),
             Err(err) => internal(&err),
         };
     }
+    let order = if query.include_stops.unwrap_or(false) { order.with_stops() } else { order };
     let page = match state.catalog.library_window(cpu, access, id, &filter, order, (place, limit)).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
@@ -1658,7 +1666,8 @@ async fn listing(
         Ok(items) => items,
         Err(err) => return internal(&err),
     };
-    Json(WorkList { items, previous, next, start: page.start, total: page.total as i64 }).into_response()
+    Json(WorkList { stops: page.stops.map(stops), items, previous, next, start: page.start, total: page.total as i64 })
+        .into_response()
 }
 
 /// The genres among a library's works, for its Filters.
