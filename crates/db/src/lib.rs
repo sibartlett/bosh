@@ -31,6 +31,13 @@ pub use test_util::migrated;
 /// The schema, brought up to date by [`Db::migrate`].
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// Fails a build that didn't read `.cargo/config.toml`, whose flags for
+/// SQLite it needs: nothing else would say why it's slow.
+const _: () = assert!(
+    option_env!("LIBSQLITE3_FLAGS").is_some(),
+    "SQLite's flags aren't set: build from the repository, with its .cargo/config.toml"
+);
+
 /// How long a write waits for the writer before it fails.
 const WRITER_WAIT: Duration = Duration::from_secs(60);
 /// How long a read waits for a free connection before it fails.
@@ -366,6 +373,15 @@ mod tests {
         let db = Db::open_with(&path, 2, v1).await.unwrap();
         assert!(matches!(db.schema().await, Err(DbError::Newer(2))));
         db.close().await;
+    }
+
+    /// As `.cargo/config.toml` has it compiled.
+    #[tokio::test]
+    async fn sqlite_counts_no_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let options: Vec<String> = sqlx::query_scalar("PRAGMA compile_options").fetch_all(db.read()).await.unwrap();
+        assert!(options.iter().any(|o| o == "DEFAULT_MEMSTATUS=0"), "{options:?}");
     }
 
     /// A database from before the baseline, as the builds before the first

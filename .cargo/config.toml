@@ -1,3 +1,10 @@
+# SQLite is compiled not to count the memory it uses: the count has one lock
+# for the whole process, which every connection takes as it allocates, so
+# many people at once would wait for each other. A build that doesn't read
+# this file doesn't compile (crates/db/src/lib.rs).
+[env]
+LIBSQLITE3_FLAGS = { value = "-DSQLITE_DEFAULT_MEMSTATUS=0", force = true }
+
 # Windows links with rust-lld, which comes with the toolchain, rather than
 # MSVC's link.exe: test builds link much faster (#456). It still uses the
 # MSVC and Windows SDK libraries Visual Studio's Build Tools install.
