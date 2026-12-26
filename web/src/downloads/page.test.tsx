@@ -578,6 +578,16 @@ test("canceled there, one that arrives while Undo is offered is listed as downlo
   expect(canceled()).toEqual([]);
 });
 
+test("one that arrives while Undo is offered takes no focus that wasn't on Undo", async () => {
+  const { client, arrive } = await canceledArrival();
+  // As Safari has it, where pressing a button doesn't focus it.
+  (document.activeElement as HTMLElement).blur();
+  arrive();
+  await act(() => client.invalidateQueries({ queryKey: ["downloads"] }));
+  await screen.findByRole("button", { name: /^Remove Arrival from iPhone/ });
+  expect(document.activeElement).toBe(document.body);
+});
+
 test("one its device is to remove says when it goes, with nothing more to do", async () => {
   signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({

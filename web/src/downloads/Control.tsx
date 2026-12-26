@@ -837,9 +837,14 @@ function Chooser(props: {
   const rung = rungFor(sizes);
   const originalCopy = copyFor("original");
   const kbpsOf = (size: Size) => sizes.find((x) => x.size === size)?.kbps ?? Infinity;
+  /** Whether the original's copy hasn't a language picked that the ladder's has: the pick stays ahead of it. */
+  const loses = (pick: string | null, lookup: typeof subsIn) =>
+    pick !== null && lookup(pick, originalCopy) === null && lookup(pick, copyFor(rung)) !== null;
   // The original instead, where it can be had with what's picked and is no larger.
   const likely =
     originalCopy !== null &&
+    !loses(pickedSubs, subsIn) &&
+    !loses(pickedAudio, audioIn) &&
     !burnsIn(originalCopy, subsIn(pickedSubs, originalCopy), audioIn(pickedAudio, originalCopy)) &&
     kbpsOf("original") <= kbpsOf(rung)
       ? "original"
@@ -1845,7 +1850,8 @@ function SeasonEntry(props: {
                   title={t("row.remove")}
                   label={t("season.remove", { number: subject.season })}
                   busy={busy}
-                  onClick={() => props.onRemove({ kept: here })}
+                  ending={switching}
+                  onClick={() => !switching && props.onRemove({ kept: here })}
                 />
               )}
             </>

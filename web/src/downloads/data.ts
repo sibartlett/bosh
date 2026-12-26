@@ -94,9 +94,12 @@ export const endDownload = (d: Pick<Download, "id">) =>
 
 /** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
 export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<boolean> {
+  const cancel = forNow(() =>
+    call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })),
+  );
   // Whole here, though the server may still have to be told.
   if (forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device") return false;
-  return call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
+  return cancel().then(
     () => true,
     (error: unknown) => {
       // A switch of profile refuses with a 409 of its own.

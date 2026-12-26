@@ -1108,6 +1108,38 @@ describe("a film's Size list", () => {
     );
   });
 
+  test("doesn't suggest the original over a language picked that its copy hasn't", async () => {
+    // The copy that makes the ladder has French as text; the smaller one, copied as it is, has none.
+    const works = {
+      ...tenet,
+      copies: [
+        { ...copy, id: "c4k", download_subtitles: [{ language: "fr", forced: false, burned: false }] },
+        { ...copy, original_kbps: 4_800, download_subtitles: [] },
+      ],
+      downloads: [
+        { size: "original", copy: "c1", kbps: 4_992 },
+        { size: "1080p", copy: "c4k", kbps: 8_192 },
+        { size: "720p", copy: "c4k", kbps: 4_192 },
+      ],
+    };
+    signedIn([download("x1", MAC, "on_device")], { "GET /api/v1/works/w1": () => ({ status: 200, body: works }) });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^Original/ });
+    const checked = () => choose.querySelector<HTMLInputElement>("input:checked")!.value;
+    const subtitles = within(choose).getByLabelText<HTMLSelectElement>("Subtitles");
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    await user.selectOptions(subtitles, "fr");
+    expect(checked()).toBe("720p");
+    await user.selectOptions(within(choose).getByLabelText("For"), IPAD);
+    expect([checked(), subtitles.value]).toEqual(["1080p", "fr"]);
+    await user.selectOptions(subtitles, "");
+    expect(checked()).toBe("original");
+  });
+
   test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
     const usualPictures = {
       ...withOriginal,

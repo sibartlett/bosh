@@ -1485,16 +1485,18 @@ function ElsewhereRow(props: {
     pressed.current = true;
     props.onGone(gone, under ? props.device : null);
   };
-  // Canceled, but it got there (or failed) first: it stays, and is drawn as it is.
-  const arrived = props.gone !== undefined && props.gone.comingTo !== null && !under;
-  useEffect(() => {
-    if (!arrived) return;
-    put(false);
+  // Canceled, but it got there (or failed) first: it stays, put back before this is seen. Focus is the row's only
+  // where it was on Undo.
+  const canceled = (props.gone?.comingTo ?? null) !== null;
+  useLayoutEffect(() => {
+    if (!canceled || under || props.fixed) return;
+    pressed.current = row.current?.contains(document.activeElement) ?? false;
+    props.onGone(false);
     announce(noneComing(props.device));
   });
   // Removed elsewhere since, it's no longer this page's to undo. However it ended, it's drawn as one that's
   // going, as it's listed once the page is left: no failure any more.
-  if (props.gone && !arrived && s.shown !== "removing")
+  if (props.gone && s.shown !== "removing")
     return (
       <Row
         ref={row}
@@ -1506,14 +1508,14 @@ function ElsewhereRow(props: {
         owner={s.owner}
         line={
           <StateLine shown="removing">
-            {ends === "goes" ? t("other.removedThere") : ends === "canceled" ? t("other.canceled") : t("other.removed")}
+            {canceled ? t("other.canceled") : ends === "goes" ? t("other.removedThere") : t("other.removed")}
           </StateLine>
         }
         end={
           <button
             type="button"
             className="dl-small-button"
-            aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
+            aria-label={canceled ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
             aria-disabled={props.fixed || undefined}
             onClick={() => {
               if (props.fixed) return;
