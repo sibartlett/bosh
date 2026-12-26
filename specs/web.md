@@ -2061,7 +2061,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   the remote once the server has it, also while the channel starts or the
   device changes channel, which it gives up; Watch here plays the channel
   here only then. When the server can't be reached within 10 seconds, or
-  refuses, the remote stays and says why, a small one opening to say it.
+  refuses, the remote stays and says why, a small one opening to say it. So
+  does a remote whose device refused a change of channel. Over a page or a
+  dialog with changes not saved, a small one says it in its bar until it's
+  opened.
   While the channel moves from another device, both stop it there first,
   and stay if they can't. Pressed before the devices are listed, when the
   remote has cast nothing, Stop closes it, and Watch here waits for them

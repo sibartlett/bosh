@@ -416,7 +416,9 @@ export default function LivePlayer(props: {
     if (!plays || !notSent || !takeUnsaid(notSent)) return;
     const why = t("watch.notSentTo", { name: notSent.name });
     setWhyHere(why);
-    say(why);
+    // Over a dialog, the player behind isn't heard.
+    if (modalOpen()) sayOver(why);
+    else say(why);
   }, [plays, notSent]);
   // Not once it has stopped: nothing plays here, nor while it's tuned again.
   useEffect(() => {

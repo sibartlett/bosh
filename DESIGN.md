@@ -5846,6 +5846,10 @@ the device plays from live with no pause or seek. The mock's **Live TV
   for Cinema Classics, so Kitchen TV stays on Cinema One." with **Who's
   using them**, which opens that card. Pressed again the same way it goes on
   from the channel the device didn't play; the other way, from the one it plays.
+- **A change refused, or a Stop that didn't.** The device plays its channel
+  on, and the remote's note says why. A small remote opens to say it. Over
+  changes not saved, on a page or in a dialog, it stays small and says it
+  on its own line, read out over the dialog, until it's opened.
 - **Stopped, and why.** A cast that stops opens its remote with a card
   (a small remote opens to say it, or over changes not saved waits, as the
   small player does: the channel the card is about, "Not playing on Kitchen
@@ -5887,8 +5891,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
   picture, or as soon as Play is sent there with a channel playing here, the
   player's note in the corner says why for 8 seconds:
   "Channels can't be sent to Study laptop, so this one plays here." The
-  small player says it on its own line. It's said, and read out, once, until
-  Play is sent somewhere else or the page is loaded again, and never after Watch here (`#live/watch/seven/state-not-sent`).
+  small player says it on its own line. It's said, and read out, once, over
+  an open dialog too, until Play is sent somewhere else or the page is loaded
+  again, and never after Watch here (`#live/watch/seven/state-not-sent`).
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
   This player is its remote now."), playing, changing channel, stopping
   ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.

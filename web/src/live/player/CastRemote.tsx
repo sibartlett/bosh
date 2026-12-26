@@ -519,13 +519,31 @@ export default function CastRemote(props: {
   };
   // Why the device wasn't stopped: the remote stays, as it may play on.
   const [notice, setNotice] = useNotice();
-  /** Why the device wasn't stopped, seen and heard. As a card does, it opens the small remote to be seen. */
+  // The same, in the small remote's bar until it's opened, which says it there.
+  const [waits, setWaits] = useState<string | null>(null);
+  useEffect(() => {
+    if (mini || !waits) return;
+    setNotice(waits);
+    setWaits(null);
+  }, [mini]);
+  // Older news than a card.
+  useEffect(() => {
+    if (carded) setWaits(null);
+  }, [carded]);
+  /**
+   * Why the device wasn't stopped, or didn't change channel, seen and heard. As a card does, it opens the small
+   * remote to be seen, or over changes not saved waits.
+   */
   const tellWhy = (why: string) => {
     // A refusal still to be said is older news.
     clearTimeout(refusal.current);
+    if (latest.current.mini && !latest.current.onCard()) {
+      setWaits(why);
+      sayOver(why);
+      return;
+    }
     say(why);
     setNotice(why);
-    if (latest.current.mini) latest.current.onExpand();
   };
   useEffect(() => {
     if (untold) tellWhy(untold);
@@ -548,6 +566,7 @@ export default function CastRemote(props: {
     const uncast = phase.kind === "listing";
     stopping.current = true;
     setNotice(null);
+    setWaits(null);
     if (uncast) await new Promise<void>((resolve) => (onReady.current = resolve));
     // Those it leaves first: the remote is this device's, should one of them play on.
     const failed = await stopLeaving()
@@ -1073,6 +1092,7 @@ export default function CastRemote(props: {
                 </>
               )}
             </small>
+            {waits && <small className="p-mini-said">{waits}</small>}
           </button>
           <button
             type="button"
