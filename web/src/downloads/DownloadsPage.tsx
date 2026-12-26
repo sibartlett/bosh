@@ -34,7 +34,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
-import { carryOut, useGone } from "./gone";
+import { carryOut, sayArrived, useGone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -1334,7 +1334,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       canRetry={!s.owner && server.maySend && device.may_download && device.id !== deviceId()}
                       me={everyone ? me : null}
                       gone={gone.has(s.download.id)}
-                      onGone={(on) => setGone(s.download.id, on)}
+                      canceled={(gone.get(s.download.id)?.comingTo ?? null) !== null}
+                      onGone={(on, comingTo) => setGone(s.download.id, on, comingTo)}
                       fixed={fixed}
                     />
                   ))}
@@ -1462,7 +1463,9 @@ function ElsewhereRow(props: {
   device: string;
   me: { id: string; name: string } | null;
   gone: boolean;
-  onGone: (on: boolean) => void;
+  /** Gone as canceled on its way there, so it stays if it arrives first. */
+  canceled: boolean;
+  onGone: (on: boolean, comingTo?: string | null) => void;
   /** It can't be removed or put back now. */
   fixed: boolean;
 }) {
@@ -1483,11 +1486,18 @@ function ElsewhereRow(props: {
   }, [props.gone]);
   const put = (gone: boolean) => {
     pressed.current = true;
-    props.onGone(gone);
+    props.onGone(gone, under ? props.device : null);
   };
+  // Canceled, but it got there (or failed) first: it stays, and is drawn as it is.
+  const arrived = props.canceled && !under;
+  useEffect(() => {
+    if (!arrived) return;
+    put(false);
+    sayArrived(props.device);
+  });
   // Removed elsewhere since, it's no longer this page's to undo. However it ended, it's drawn as one that's
   // going, as it's listed once the page is left: no failure any more.
-  if (props.gone && s.shown !== "removing")
+  if (props.gone && !arrived && s.shown !== "removing")
     return (
       <Row
         ref={row}

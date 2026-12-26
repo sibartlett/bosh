@@ -223,18 +223,19 @@ async function saved() {
  */
 async function switchTo(profile: string, pin: string | undefined): Promise<{ me: Me; dropped: boolean }> {
   const from = profileTakenUp();
-  const removed = goneOf(from);
-  const ask = async (removing: string[]): Promise<Me> => {
+  const gone = goneOf(from);
+  const some = gone.removed.length + gone.canceled.length > 0;
+  const ask = async (removing: boolean): Promise<Me> => {
     const answer = api.POST("/api/v1/auth/switch", {
       body: {
         profile,
         pin: pin || null,
         playback: lastPosition(),
         device: deviceId(),
-        ...(removing.length ? { removed: removing } : {}),
+        ...(removing ? gone : {}),
       },
       // Whose removals they are, so they're never carried out as another's.
-      ...(from && removing.length ? { headers: { [PROFILE]: from } } : {}),
+      ...(from && removing ? { headers: { [PROFILE]: from } } : {}),
     });
     // Made, though the page heard of it from another request first.
     const made = await answer.then(
@@ -244,11 +245,11 @@ async function switchTo(profile: string, pin: string | undefined): Promise<{ me:
     return made ?? call(answer);
   };
   try {
-    return { me: await ask(removed), dropped: false };
+    return { me: await ask(some), dropped: false };
   } catch (error) {
-    if (!removed.length || !(error instanceof Failure && error.code === SWITCHED)) throw error;
+    if (!some || !(error instanceof Failure && error.code === SWITCHED)) throw error;
     // They can't be removed as the one who removed them any more.
-    return { me: await ask([]), dropped: true };
+    return { me: await ask(false), dropped: true };
   }
 }
 

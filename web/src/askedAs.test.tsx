@@ -447,6 +447,7 @@ describe("a switch here", () => {
     }).result;
 
   const removedWith = (body: unknown) => (body as { removed?: string[] }).removed;
+  const canceledWith = (body: unknown) => (body as { canceled?: string[] }).canceled;
 
   test("carries out with it what was removed on Downloads, Undo still offered, as the profile before", async () => {
     let asked: unknown;
@@ -461,8 +462,11 @@ describe("a switch here", () => {
     act(() => here.current.gone[1]("d1", true));
     act(() => here.current.gone[1]("d2", true));
     act(() => here.current.gone[1]("d2", false));
+    // Canceled on its way: apart, as one that arrives first stays.
+    act(() => here.current.gone[1]("d3", true, "iPad"));
     await act(() => here.current.switching.mutateAsync({ profile: "kid" }));
     expect(removedWith(asked)).toEqual(["d1"]);
+    expect(canceledWith(asked)).toEqual(["d3"]);
     expect(done).toEqual(["Sam: POST /api/v1/auth/switch"]);
     expect(here.current.gone[0].size).toBe(0);
     expect(isDropped()).toBe(false);

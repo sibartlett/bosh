@@ -531,6 +531,53 @@ test("canceling another device's download goes through the API transport when le
   await waitFor(() => expect(routed).toContain("DELETE /api/v1/conversions/x1"));
 });
 
+/** Alex's Arrival on its way to the iPhone, canceled on Other devices with Undo still offered; `arrive` has it get there. */
+async function canceledArrival() {
+  let arrival = download("x1", IPHONE, "Arrival", "collecting");
+  const arrive = () => void (arrival = { ...arrival, state: "on_device" });
+  const sent = signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [arrival], others: [] } }),
+    "DELETE /api/v1/conversions/x1": (_, url) => {
+      if (url.searchParams.get("coming") === "true" && arrival.state === "on_device")
+        return { status: 409, body: { code: "conflict", message: "That can't change now." } };
+      arrival = { ...arrival, removing: true };
+      return { status: 204 };
+    },
+  });
+  const { client } = start("/downloads/other");
+  await userEvent.click(await screen.findByRole("button", { name: /^Cancel Arrival for iPhone/ }));
+  await screen.findByRole("button", { name: "Undo canceling Arrival" });
+  const said = () => document.getElementById("announce")!.textContent;
+  const canceled = () => sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.url.search);
+  return { client, arrive, said, canceled };
+}
+const NONE_COMING = /^Nothing was still on its way to iPhone/;
+
+test("canceled there but arrived before the page is left, it stays, and that's said", async () => {
+  const { arrive, said, canceled } = await canceledArrival();
+  // The page hasn't heard.
+  arrive();
+  await userEvent.click(
+    within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+  );
+  await waitFor(() => expect(said()).toMatch(NONE_COMING));
+  expect(canceled()).toEqual(["?coming=true"]);
+});
+
+test("canceled there, one that arrives while Undo is offered is listed as downloaded again, focus on its trash can", async () => {
+  const { client, arrive, said, canceled } = await canceledArrival();
+  arrive();
+  await act(() => client.invalidateQueries({ queryKey: ["downloads"] }));
+  const remove = await screen.findByRole("button", { name: /^Remove Arrival from iPhone/ });
+  expect(remove.closest("li")!.textContent).toContain("Downloaded · 720p");
+  await waitFor(() => expect(said()).toMatch(NONE_COMING));
+  expect(document.activeElement).toBe(remove);
+  await userEvent.click(
+    within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+  );
+  expect(canceled()).toEqual([]);
+});
+
 test("one its device is to remove says when it goes, with nothing more to do", async () => {
   signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({

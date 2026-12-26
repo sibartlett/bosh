@@ -446,7 +446,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
-  so); offline, none of it, as it's the server's. A failed download offers
+  so; one canceled that reaches its device first stays there, its row back
+  as it was, and that's said); offline, none of it, as it's the server's. A failed download offers
   **Try again** for the current profile when it can still send to that
   device. Wherever it's offered, the server asks for the same again
   (`POST /api/v1/conversions/{id}/again`): the destination, quality,
@@ -559,10 +560,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   one, as the Downloads page's does, and × clears them. One the server
   refuses stays as it was, with why, and the others go on. Where every
   one asked for failed, on every device, its control says "Download
-  failed", as a title's does (decided in #492). Another device's share
-  can be ended from it: × cancels what's on its way there, leaving any that
+  failed", as a title's does (decided in #492). A device's share
+  can be ended from it, this one's too: × cancels what's on its way there,
+  leaving any that
   arrives meanwhile and saying how many it canceled, and the trash can,
-  asked first, removes what's there the next time Bosh opens on it. Both
+  asked first, removes what's there, from another device the next time Bosh
+  opens on it. × in a title's menu leaves one that has just arrived too, and says
+  nothing was on its way. Both
   are the profile's own downloads alone, and do nothing while a switch of
   profile is asked for.
 - **An older device of the same name**: a browser whose storage was cleared
@@ -3437,7 +3441,7 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     made in another tab doesn't wait: the page only hears of it afterward.
 - **Switched here**, downloads removed on Other devices with Undo still
   offered are removed by the switch itself, as the profile before
-  (`removed`, [accounts.md](accounts.md#switching-profile)). A switch
+  (`removed`, and `canceled` for those still on their way, [accounts.md](accounts.md#switching-profile)). A switch
   that's refused (a wrong PIN) removes none, and Undo stays. Until it's
   answered, Remove, Cancel, Clear and Undo there do nothing and say
   nothing; if the answer is lost, until the page knows who's signed in.

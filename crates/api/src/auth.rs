@@ -1297,6 +1297,11 @@ pub(crate) struct SwitchRequest {
     /// switched. A switch refused cancels none. At most 500.
     #[serde(default)]
     removed: Vec<Uuid>,
+    /// Those it canceled on their way to their devices, their Undo still
+    /// offered: as `removed`, with `coming`, so one that has arrived stays.
+    /// At most 500.
+    #[serde(default)]
+    canceled: Vec<Uuid>,
 }
 
 /// Switches this session to another profile of the account
@@ -1332,8 +1337,8 @@ pub(crate) async fn switch(
             // All of them, even if the browser leaves: it can't ask again as the profile before.
             // Those waiting for a new password or two-step can't cancel any themselves.
             let waits = viewer.password_change_needed || viewer.two_step_setup_needed;
-            let removed = if waits { Vec::new() } else { request.removed };
-            let canceling = tokio::spawn(crate::downloads::cancel_all(state.clone(), before, removed));
+            let (removed, coming) = if waits { Default::default() } else { (request.removed, request.canceled) };
+            let canceling = tokio::spawn(crate::downloads::cancel_all(state.clone(), before, removed, coming));
             crate::play::stop_at(&state, viewer.profile, request.playback).await;
             if let (Some(device), Some(tuning)) = (request.device, state.tuning.get()) {
                 tuning.leave_device(viewer.profile, device);

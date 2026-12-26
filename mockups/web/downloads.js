@@ -1054,18 +1054,22 @@
             under,
           });
         }
-        // Another device's: × for what's on its way there, at once, then the trash can for what's there, asked first.
-        const to = esc(longName(x.device));
+        // × for what's on its way there, at once, then the trash can for what's there, asked first.
+        const to = x.mine ? "this device" : esc(longName(x.device));
         const button = (what, label, title, icon) =>
           `<button type="button" class="dl-x" data-dl-${what}="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="${label}" title="${title}">${ic(icon)}</button>`;
-        const end = !x.mine
-          ? (x.coming
-              ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${to}`, "Cancel", "close")
-              : "") +
-            (x.done ? button("remove-season-from", `Remove season ${s.season} from ${to}`, "Remove", "trash") : "")
-          : x.done && here_
-            ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
-            : "";
+        const end =
+          (x.coming
+            ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${to}`, "Cancel", "close")
+            : "") +
+          (x.done && (here_ || !x.mine)
+            ? button(
+                x.mine ? "remove-season" : "remove-season-from",
+                `Remove season ${s.season} from ${to}`,
+                "Remove",
+                "trash",
+              )
+            : "");
         return whereRow(x.device, x.mine, {
           line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? ` · <span class="dl-nowrap">${x.coming} more coming</span>` : ""}`,
           // While some are still to come: a share all there says so in its line.
@@ -1269,7 +1273,7 @@
         .ds.filter((d) => d.state !== "on_device");
       list.forEach(drop);
       menu().hidePopover();
-      redraw(`Canceled ${plural(list.length, "episode")} for ${shortName(to)}.`, key);
+      redraw(`Canceled ${plural(list.length, "episode")} for ${deviceName(to)}.`, key);
       return;
     }
     const seasonFrom = e.target.closest("[data-dl-remove-season-from]");
@@ -2124,11 +2128,11 @@
       link(`?dl=menu#title/${TENET}`, "Film: Download’s menu"),
       link(`?dl=menu&copy=hevc#title/${TENET}`, "Film: Download’s menu, in HEVC (no Original for the iPad)"),
       link(`?dl=menu&copy=hdr#title/${TENET}`, "Film: Download’s menu, its video can’t be copied"),
+      link(`?dl=menu&copy=small#title/${TENET}`, "Film: Download’s menu, its video smaller than 1080p’s"),
       link(`?dl=menu&subs=unknown#title/${TENET}`, "Film: Download’s menu, subtitles with no language"),
       link(`?dl=loading#title/${TENET}`, "Film: Download’s menu, before it’s known where it is"),
       link(`?dl=queued${t}`, "Film: queued"),
       link(`?dl=converting${t}`, "Film: converting"),
-      link(`?dl=menu&copy=small#title/${TENET}`, "Film: Download’s menu, its video smaller than 1080p’s"),
       link(`?dl=waiting${t}`, "Film: waiting for iPhone"),
       link(`?dl=collecting${t}`, "Film: downloading"),
       link(`?dl=room${t}`, "Film: needs room"),

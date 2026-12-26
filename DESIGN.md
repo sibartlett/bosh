@@ -2987,12 +2987,11 @@ Downloads**, its states by `?dl=…`).
   **Download the other 3** (to that device, where it could be asked for
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"
-  `muted` beside it; for this device, the trash can at the row's end
-  ("Remove season 5 from this device", asked first). Another device's row
-  has the same at its end: × for what's on its way there ("Cancel the 2
-  episodes coming to iPad · Bosh app"), at once, then the trash can for
-  what's there ("Remove season 5 from iPad · Bosh app"), which asks first:
-  "The 3 files on iPad go the next time Bosh opens there. They can be
+  `muted` beside it. At the row's end, this device's and another's: × for
+  what's on its way there ("Cancel the 2 episodes coming to this device",
+  "… to iPad · Bosh app"), at once, then the trash can for what's there
+  ("Remove season 5 from this device"), which asks first; for another
+  device, "The 3 files on iPad go the next time Bosh opens there. They can be
   downloaded again while Bosh is reachable. The 2 still on their way
   aren’t canceled.", Cancel and a filled danger **Remove 3 downloads**.
   Neither does anything while a switch of profile is asked for. A device where every
@@ -3257,7 +3256,10 @@ or iPad), so each device's line says so.
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
-  canceled can only be asked for again. A title's Download menu closes
+  canceled can only be asked for again. One canceled that reaches its
+  device before the page is left stays there: its row is back as
+  Downloaded, its trash can taking focus from Undo, and "Nothing was still
+  on its way to iPad." is announced. A title's Download menu closes
   once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:
   where this device can't keep any, the panel stays and one `muted` line

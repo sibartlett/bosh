@@ -15,7 +15,7 @@ import { deviceName, keepsNone } from "./device";
 import { smooth } from "./smooth";
 import type { components } from "../schema";
 import type { Here } from "./collector";
-import type { Kept, Rung, Size } from "./kept";
+import { keptById, type Kept, type Rung, type Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
 export type OtherDownload = components["schemas"]["OtherDownloadView"];
@@ -93,8 +93,10 @@ export const endDownload = (d: Pick<Download, "id">) =>
   });
 
 /** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
-export const cancelComing = (d: Pick<Download, "id">) =>
-  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
+export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<boolean> {
+  // Whole here, though the server may still have to be told.
+  if (forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device") return false;
+  return call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
     () => true,
     (error: unknown) => {
       // A switch of profile refuses with a 409 of its own.
@@ -102,6 +104,7 @@ export const cancelComing = (d: Pick<Download, "id">) =>
       throw error;
     },
   );
+}
 
 /** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */
 export const goesAtOnce = (d: Pick<Download, "device">) => forHere(d) && !keepsNone();

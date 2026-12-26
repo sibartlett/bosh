@@ -610,15 +610,24 @@ async fn a_switch_removes_the_downloads_the_profile_before_removed_and_a_refused
     let (status, body) = s.call(Method::PUT, &format!("/api/v1/profiles/{sams}/pin"), &sam, Some(pin)).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let mut tx = s.db.write().await.unwrap();
-    for (id, profile) in [(1, sams), (2, sams), (3, kids), (4, kids)] {
+    // The last two are on their way as they're canceled; one arrives first.
+    for (id, profile, state) in [
+        (1, sams, "waiting"),
+        (2, sams, "waiting"),
+        (3, kids, "waiting"),
+        (4, kids, "waiting"),
+        (5, sams, "collecting"),
+        (6, sams, "on_device"),
+    ] {
         sqlx::query(
             "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked)
-             VALUES (?1, ?2, ?3, ?4, ?4, '720p', 0, 0, 'waiting', 0)",
+             VALUES (?1, ?2, ?3, ?4, ?4, '720p', 0, 0, ?5, 0)",
         )
         .bind(Uuid::from_u128(id))
         .bind(account)
         .bind(profile)
         .bind(s.work)
+        .bind(state)
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -633,32 +642,33 @@ async fn a_switch_removes_the_downloads_the_profile_before_removed_and_a_refused
             .map(Uuid::as_u128)
             .collect::<Vec<_>>()
     };
-    let switch = async |to: Uuid, pin: Option<&str>, removed: &[u128]| {
-        let removed: Vec<Uuid> = removed.iter().map(|id| Uuid::from_u128(*id)).collect();
-        let body = json!({ "profile": to, "pin": pin, "removed": removed });
+    let ids = |of: &[u128]| of.iter().map(|id| Uuid::from_u128(*id)).collect::<Vec<Uuid>>();
+    let switch = async |to: Uuid, pin: Option<&str>, removed: &[u128], canceled: &[u128]| {
+        let body = json!({ "profile": to, "pin": pin, "removed": ids(removed), "canceled": ids(canceled) });
         s.call(Method::POST, "/api/v1/auth/switch", &sam, Some(body)).await
     };
 
     // Sam manages the account's downloads, so the kid's goes too; one already gone is let be.
-    let (status, body) = switch(kids, None, &[9, 1, 3]).await;
+    // Of those canceled on their way, the one there already stays.
+    let (status, body) = switch(kids, None, &[9, 1, 3], &[5, 6]).await;
     assert_eq!((status, profile_of(&body)), (StatusCode::OK, kids), "{body}");
-    assert_eq!(left().await, [2, 4]);
+    assert_eq!(left().await, [2, 4, 6]);
 
     // A wrong PIN removes nothing.
-    let (status, body) = switch(sams, Some("0000"), &[4]).await;
+    let (status, body) = switch(sams, Some("0000"), &[4], &[4]).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_pin")));
-    assert_eq!(left().await, [2, 4]);
+    assert_eq!(left().await, [2, 4, 6]);
 
     // The kid, now, removes its own and not Sam's, though it's Sam's session after.
-    let (status, body) = switch(sams, Some("1234"), &[2, 4]).await;
+    let (status, body) = switch(sams, Some("1234"), &[2, 4], &[]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(left().await, [2]);
+    assert_eq!(left().await, [2, 6]);
 
     // An account that must change its password first cancels nothing, here as elsewhere.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE accounts SET password_change_needed = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    let (status, body) = switch(kids, None, &[2]).await;
+    let (status, body) = switch(kids, None, &[2], &[2]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(left().await, [2]);
+    assert_eq!(left().await, [2, 6]);
 }

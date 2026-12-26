@@ -12,7 +12,7 @@ import { deviceId } from "../profile";
 import * as thisDevice from "./device";
 import { clearedOf, controlWords, downloadsOf, seasonShares, seasonWords } from "./states";
 import { endsAs } from "./words";
-import { forgetStored, keptDownload, storeKept } from "./testing";
+import { forgetStored, keptDownload, stored, storeKept } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -954,6 +954,30 @@ describe("a film's Download menu", () => {
     await vi.waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/x1")).toBe(true));
     expect(screen.queryByRole("dialog", { name: /^Remove/ })).toBeNull();
   });
+
+  test("another device's × leaves the title there when it arrives as it's pressed, and says so", async () => {
+    let there = download("x1", IPAD, "collecting");
+    const sent = signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [there], others: [] } }),
+      "DELETE /api/v1/conversions/x1": (_, url) => {
+        // It arrives here, after the press and before the server takes the cancel, which it answers as it would.
+        there = { ...there, state: "on_device" };
+        if (url.searchParams.get("coming") === "true")
+          return { status: 409, body: { code: "conflict", message: "That can't change now." } };
+        there = { ...there, removing: true };
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: /^Downloading on iPad/ }));
+    await user.click(await screen.findByRole("button", { name: "Cancel Tenet for iPad · Bosh app" }));
+    expect(await screen.findByRole("button", { name: "On iPad: Tenet" })).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.getElementById("announce")!.textContent).toBe("Nothing was still on its way to iPad."),
+    );
+    expect(sent.filter((s) => s.route.startsWith("DELETE"))).toHaveLength(1);
+  });
 });
 
 /** The chooser of `work`, Tenet; `asked`, what Download then sends. */
@@ -1040,30 +1064,6 @@ describe("a film's Size list", () => {
     );
   });
 
-  test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
-    const usualPictures = {
-      ...withOriginal,
-      copies: [
-        {
-          ...withOriginal.copies[0]!,
-          download_usual: [{ audio: null, subtitles: { language: "fr", forced: false, burned: true } }],
-        },
-      ],
-    };
-    signedIn([download("x1", MAC, "on_device")], {
-      "GET /api/v1/works/w1": () => ({ status: 200, body: usualPictures }),
-    });
-    const user = userEvent.setup();
-    start("/works/w1");
-    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
-    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
-    const choose = await screen.findByRole("group", { name: "Download Tenet" });
-    await within(choose).findByRole("radio", { name: /^1080p/ });
-    expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
-    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "");
-    expect(within(choose).getByRole("radio", { name: /^Original/ })).toBeTruthy();
-  });
-
   test("suggests the original where it's no larger than the size that would be, for each device", async () => {
     // Between 1080p's 8,192 and 720p's 4,192.
     const small = {
@@ -1106,6 +1106,30 @@ describe("a film's Size list", () => {
     await vi.waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ size: "540p" }),
     );
+  });
+
+  test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
+    const usualPictures = {
+      ...withOriginal,
+      copies: [
+        {
+          ...withOriginal.copies[0]!,
+          download_usual: [{ audio: null, subtitles: { language: "fr", forced: false, burned: true } }],
+        },
+      ],
+    };
+    signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: usualPictures }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^1080p/ });
+    expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "");
+    expect(within(choose).getByRole("radio", { name: /^Original/ })).toBeTruthy();
   });
 
   test("says each size, its picture and its tracks of the copy the server takes for it", async () => {
@@ -1862,30 +1886,6 @@ describe("a season's Download menu", () => {
     await said("Nothing was still on its way to iPad.");
   });
 
-  test("another device's trash can asks first, then removes only what's there; Cancel leaves it", async () => {
-    const sent = onIpad();
-    const user = userEvent.setup();
-    start("/works/s1/season-1");
-    const control = await screen.findByRole("button", { name: /^1 of 2 on iPad/ });
-    const ask = async () => {
-      await user.click(control);
-      await user.click(screen.getByRole("button", { name: "Remove season 1 from iPad · Bosh app" }));
-      return screen.findByRole("dialog", { name: "Remove season 1 from iPad · Bosh app?" });
-    };
-    let dialog = await ask();
-    expect(dialog.textContent).toContain("The file on iPad goes the next time Bosh opens there.");
-    expect(dialog.textContent).toContain("The 1 still on its way isn’t canceled.");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await vi.waitFor(() => expect(document.activeElement).toBe(control));
-    expect(ended(sent)).toEqual([]);
-    dialog = await ask();
-    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await vi.waitFor(() =>
-      expect(document.getElementById("announce")!.textContent).toBe(
-        "1 download goes from iPad the next time Bosh opens there.",
-      ),
-    );
-    expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x1"]);
   test("this device's × cancels what's still coming, leaving what's kept, and what arrives as it's pressed", async () => {
     storeKept(keptDownload({ id: "x1", work: "e1" }));
     let there = [
@@ -1959,6 +1959,30 @@ describe("a season's Download menu", () => {
     );
   });
 
+  test("another device's trash can asks first, then removes only what's there; Cancel leaves it", async () => {
+    const sent = onIpad();
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    const control = await screen.findByRole("button", { name: /^1 of 2 on iPad/ });
+    const ask = async () => {
+      await user.click(control);
+      await user.click(screen.getByRole("button", { name: "Remove season 1 from iPad · Bosh app" }));
+      return screen.findByRole("dialog", { name: "Remove season 1 from iPad · Bosh app?" });
+    };
+    let dialog = await ask();
+    expect(dialog.textContent).toContain("The file on iPad goes the next time Bosh opens there.");
+    expect(dialog.textContent).toContain("The 1 still on its way isn’t canceled.");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(control));
+    expect(ended(sent)).toEqual([]);
+    dialog = await ask();
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await vi.waitFor(() =>
+      expect(document.getElementById("announce")!.textContent).toBe(
+        "1 download goes from iPad the next time Bosh opens there.",
+      ),
+    );
+    expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x1"]);
   });
 
   test("removing from another device, refused, says why in the question", async () => {

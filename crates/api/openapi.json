@@ -53739,6 +53739,14 @@
           "profile"
         ],
         "properties": {
+          "canceled": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Those it canceled on their way to their devices, their Undo still\noffered: as `removed`, with `coming`, so one that has arrived stays.\nAt most 500."
+          },
           "device": {
             "type": [
               "string",

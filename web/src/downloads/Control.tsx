@@ -1517,6 +1517,14 @@ function FailedEnd(props: {
   );
 }
 
+/** A download's device, in what's said once it's acted on: "this device", "iPad". */
+const inSentence = (device: string, devices: AccountDevice[] | undefined) =>
+  device === deviceId() ? t("downloads:forThis") : shortName(device, devices);
+
+/** What's said where nothing was canceled: it had all arrived there, failed or gone. */
+const noneComing = (device: string, devices: AccountDevice[] | undefined) =>
+  t("downloads:said.canceledNone", { device: inSentence(device, devices) });
+
 /** One download in a title's menu: its device's row, its state, and what can be done with it. */
 function Entry(props: {
   subject: Subject;
@@ -1537,6 +1545,16 @@ function Entry(props: {
   const cancel = () => endDownload(d);
   const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
+  // One that reaches its device meanwhile stays, as a season's does.
+  const cancelOnWay = () => {
+    let canceled = false;
+    return act(
+      async () => {
+        canceled = await cancelComing(d);
+      },
+      () => (canceled ? ended : noneComing(d.device, props.devices)),
+    );
+  };
   const ended = endedWords(
     s.shown === "on_device" && s.kept ? "removed" : endsAs(s),
     title,
@@ -1581,7 +1599,7 @@ function Entry(props: {
         title={t("row.cancel")}
         label={t("end.cancelFor", { title, device })}
         busy={busy}
-        onClick={() => void act(cancel, ended)}
+        onClick={() => void cancelOnWay()}
       />,
     );
   return (
@@ -1656,9 +1674,9 @@ const clearReplaced = (cleared: Download[]) =>
 
 /**
  * One device's share of a season: how much is there, the rest offered
- * under it, and what's there removed (another device's still on its way
- * canceled too); or, where every one failed, how
- * many, with Try again and × as a title's failed one has.
+ * under it, what's still on its way canceled and what's there removed; or,
+ * where every one failed, how many, with Try again and × as a title's
+ * failed one has.
  */
 function SeasonEntry(props: {
   subject: Subject;
@@ -1688,9 +1706,9 @@ function SeasonEntry(props: {
   const rest = props.eps.filter((e) => !asked.some((d) => d.work === e.id));
   const canRest = rest.length > 0 && props.askable;
   const canRemove = here.length > 0 && share.mine;
-  // Another device's: what's there, and what's on its way, as each of a title's rows ends one of them.
+  // What's there on another device, and what's on its way to any, as each of a title's rows ends one of them.
   const there = share.mine ? [] : share.downloads.filter((d) => d.state === "on_device");
-  const onWay = share.mine ? [] : share.downloads.filter((d) => d.state !== "on_device");
+  const onWay = share.downloads.filter((d) => seen(d, props.here).shown !== "on_device");
   // While a switch of profile made here is asked for, nothing of the season is ended: whose it'd be isn't known.
   const switching = useSyncExternalStore(onSwitching, isSwitching);
   const restMs = rest.reduce((sum, e) => sum + msOf(e), 0);
@@ -1807,12 +1825,14 @@ function SeasonEntry(props: {
                   ending={switching}
                   onClick={() =>
                     !switching &&
-                    void act(cancelOnWay, () => {
-                      const device = shortName(share.device, props.devices);
-                      return canceled.current
-                        ? t("said.canceledCount", { count: canceled.current, device })
-                        : t("said.canceledNone", { device });
-                    })
+                    void act(cancelOnWay, () =>
+                      canceled.current
+                        ? t("said.canceledCount", {
+                            count: canceled.current,
+                            device: inSentence(share.device, props.devices),
+                          })
+                        : noneComing(share.device, props.devices),
+                    )
                   }
                 />
               )}
