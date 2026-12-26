@@ -25,7 +25,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting, moved_away};
+use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting, Stepped, moved_away};
 use crate::devices::{Found, Protocol};
 use crate::player::{Ended, Event, Failure, Launched, Media, Player, State as Playing};
 use crate::{CastError, Caster, Casting, State, menu};
@@ -335,7 +335,7 @@ impl Casting {
     /// device last refused `profile` that way, while the same one plays on;
     /// else `None`, the one playing.
     pub(crate) fn steps_from(&self, key: &str, profile: Uuid, forward: bool) -> Option<Uuid> {
-        let refused = on_device(&self.state(), key, profile)?.1.refused;
+        let refused = on_device(&self.state(), key, profile)?.1.stepped.refused;
         refused.filter(|(way, _)| *way == forward).map(|(_, channel)| channel)
     }
 
@@ -356,8 +356,40 @@ impl Casting {
         take_over: Option<Uuid>,
         id: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
+        let tuning = self.tuning()?;
         let playing = self.channel_on(key, who.caster.profile);
-        let stepped = self.step_here(who, key, forward, from, take_over, id).await;
+        let on = from.or(playing.as_ref().map(|(_, on)| on.id)).ok_or(CastError::NotFound)?;
+        let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
+        let number = asked.id;
+        let stepped: Result<ChannelStarted, ChannelError> = async {
+            let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
+            if !limit.watch {
+                return Err(ChannelError::NotAllowed);
+            }
+            let seeing = Seeing { profile: who.caster.profile, groups: limit.groups };
+            let next = tuning
+                .live()
+                .step_from(&seeing, on, forward)
+                .await
+                .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
+                .ok_or(CastError::NotFound)?;
+            // Past those it couldn't play, round to the one it plays: that plays on.
+            if from.is_some()
+                && let Some((session, channel)) = self.stays_on(key, who.caster.profile, next, &asked)
+            {
+                return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
+            }
+            let cast = ChannelCast {
+                id,
+                device: key.to_owned(),
+                channel: next,
+                take_over,
+                replaces: None,
+                moves_from: Vec::new(),
+            };
+            self.cast_asked(who, cast, asked).await
+        }
+        .await;
         // It says where the next step that way goes on from. The other way, or
         // round to the one playing, forgets it, as does the next that plays.
         let refused = match &stepped {
@@ -370,54 +402,13 @@ impl Casting {
         };
         if let Some((session, _)) = playing
             && let Some(live) = self.state().sessions.get_mut(&session)
+            // One asked for before the last that's over says nothing now.
+            && live.stepped.asked < number
         {
-            let before = live.refused.filter(|(way, _)| stepped.is_err() && *way == forward);
-            live.refused = refused.or(before);
+            let before = live.stepped.refused.filter(|(way, _)| stepped.is_err() && *way == forward);
+            live.stepped = Stepped { asked: number, refused: refused.or(before) };
         }
         stepped
-    }
-
-    async fn step_here(
-        &self,
-        who: ChannelCaster,
-        key: &str,
-        forward: bool,
-        from: Option<Uuid>,
-        take_over: Option<Uuid>,
-        id: Option<Uuid>,
-    ) -> Result<ChannelStarted, ChannelError> {
-        let tuning = self.tuning()?;
-        let on = match from {
-            Some(from) => from,
-            None => self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?.1.id,
-        };
-        let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
-        let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
-        if !limit.watch {
-            return Err(ChannelError::NotAllowed);
-        }
-        let seeing = Seeing { profile: who.caster.profile, groups: limit.groups };
-        let next = tuning
-            .live()
-            .step_from(&seeing, on, forward)
-            .await
-            .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
-            .ok_or(CastError::NotFound)?;
-        // Past those it couldn't play, round to the one it plays: that plays on.
-        if from.is_some()
-            && let Some((session, channel)) = self.stays_on(key, who.caster.profile, next, &asked)
-        {
-            return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
-        }
-        let cast = ChannelCast {
-            id,
-            device: key.to_owned(),
-            channel: next,
-            take_over,
-            replaces: None,
-            moves_from: Vec::new(),
-        };
-        self.cast_asked(who, cast, asked).await
     }
 
     async fn cast_channel_here(
@@ -557,7 +548,7 @@ impl Casting {
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.
-        let mut changing = Changing::mark(self, &key, caster.profile, &channel.name);
+        let mut changing = Changing::mark(self, &key, caster.profile, &channel.name, asked.id);
         // Stopped already: nothing is tuned, or taken over, for it.
         if asked.given_up.is_cancelled() {
             return Err(CastError::Stopped.into());
@@ -725,7 +716,7 @@ impl Casting {
                             stop: stop.clone(),
                             shown_to,
                             channel: Some(channel.clone()),
-                            refused: None,
+                            stepped: Stepped::default(),
                         },
                     );
                     Ok(loaded)
@@ -803,14 +794,14 @@ impl Casting {
 /// meanwhile.
 struct Changing {
     casting: Casting,
-    /// The session changing, and this change's id.
+    /// The session changing, and this change's number as it was asked for.
     marked: Option<(Uuid, u64)>,
     played: bool,
 }
 
 /// A channel cast's change of channel on its device.
 pub(crate) struct Change {
-    id: u64,
+    asked: u64,
     to: String,
     /// Once the change is over, whether it plays.
     played: Option<bool>,
@@ -818,15 +809,13 @@ pub(crate) struct Change {
 
 impl Changing {
     /// Marks `profile`'s channel cast on the device of `key`, if there's one,
-    /// changing to `to`.
-    fn mark(casting: &Casting, key: &str, profile: Uuid, to: &str) -> Self {
+    /// changing to `to` by the cast `asked`, but where a later one marked it.
+    fn mark(casting: &Casting, key: &str, profile: Uuid, to: &str, asked: u64) -> Self {
         let mut state = casting.state();
         let playing = on_device(&state, key, profile).map(|(old, _)| old);
-        let marked = playing.map(|old| {
-            state.next_cast += 1;
-            let id = state.next_cast;
-            state.changing.insert(old, Change { id, to: to.to_owned(), played: None });
-            (old, id)
+        let marked = playing.filter(|old| state.changing.get(old).is_none_or(|c| c.asked < asked)).map(|old| {
+            state.changing.insert(old, Change { asked, to: to.to_owned(), played: None });
+            (old, asked)
         });
         drop(state);
         Changing { casting: casting.clone(), marked, played: false }
@@ -842,12 +831,12 @@ impl Drop for Changing {
     /// Says how the change came out, unless a later one marked the cast
     /// meanwhile: kept until the cast's follower reads it.
     fn drop(&mut self) {
-        if let Some((old, id)) = self.marked {
+        if let Some((old, asked)) = self.marked {
             let mut state = self.casting.state();
             let following = state.sessions.contains_key(&old);
             match state.changing.get_mut(&old) {
-                Some(change) if change.id == id && following => change.played = Some(self.played),
-                Some(change) if change.id == id => drop(state.changing.remove(&old)),
+                Some(change) if change.asked == asked && following => change.played = Some(self.played),
+                Some(change) if change.asked == asked => drop(state.changing.remove(&old)),
                 _ => {}
             }
         }
@@ -978,8 +967,9 @@ async fn settle(
             () = superseded.cancelled() => return Settled::Over(Over::Superseded),
             () = stop.cancelled() => {}
             ending = waiting.endings.recv() => match ending {
-                // Its change took its place: it waits on, ended.
-                Ok(ending) if ending.session == f.session && ending.reason == EndReason::Replaced && to.is_some() => ended = true,
+                // Its change took its place, or one asked for before it
+                // played: it waits on, ended.
+                Ok(ending) if ending.session == f.session && ending.reason == EndReason::Replaced => ended = true,
                 Ok(ending) if ending.session == f.session => return Settled::Ended(Gone::Ended(ending.reason)),
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return Settled::Over(Over::Why(StopReason::Lost, ended)),
@@ -990,8 +980,12 @@ async fn settle(
                 None => *waiting.commanded = false,
             },
             _ = settle.tick() => {
-                if !ended && let Err(gone) = tuning.keep(f.caster.profile, f.session, None) {
-                    return Settled::Ended(gone);
+                if !ended {
+                    match tuning.keep(f.caster.profile, f.session, None) {
+                        Ok(()) => {}
+                        Err(Gone::Ended(EndReason::Replaced)) => ended = true,
+                        Err(gone) => return Settled::Ended(gone),
+                    }
                 }
             }
         }
@@ -1031,36 +1025,23 @@ impl ChannelFollowing {
             },
             Gone::NotFound => Over::Why(StopReason::Lost, true),
         };
-        let over = loop {
+        // How it's over, or why its viewer ended.
+        let heard = loop {
             tokio::select! {
                 biased;
-                () = superseded.cancelled() => break Over::Superseded,
-                () = stop.cancelled() => break Over::Stopped(true),
+                () = superseded.cancelled() => break Ok(Over::Superseded),
+                () = stop.cancelled() => break Ok(Over::Stopped(true)),
                 ending = endings.recv() => match ending {
-                    // Replaced by its own change of channel, or one asked for
-                    // before it played, which hasn't played yet: whether it
-                    // does says what this one was.
-                    Ok(ending) if ending.session == session && ending.reason == EndReason::Replaced
-                        && (casting.changing_to(session).is_some() || casting.asked_after(&following.key, caster.profile, asked)) =>
-                    {
-                        let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
-                        break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, true).await {
-                            Settled::Over(over) => over,
-                            Settled::Ended(gone) => ended_why(gone),
-                            Settled::Newer => Over::Superseded,
-                            Settled::Failed { to, .. } => Over::Why(StopReason::ChangeFailed { to }, true),
-                        };
-                    }
                     Ok(ending) if ending.session == session => {
-                        break ended_why(Gone::Ended(ending.reason));
+                        break Err(Gone::Ended(ending.reason));
                     }
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         if let Err(gone) = tuning.keep(caster.profile, session, None) {
-                            break ended_why(gone);
+                            break Err(gone);
                         }
                     }
-                    Err(broadcast::error::RecvError::Closed) => break Over::Why(StopReason::Lost, false),
+                    Err(broadcast::error::RecvError::Closed) => break Ok(Over::Why(StopReason::Lost, false)),
                 },
                 event = events.recv() => match event {
                     Some(Event::Status { state: playing, .. }) => {
@@ -1080,7 +1061,7 @@ impl ChannelFollowing {
                             Playing::Buffering => PlayState::Buffering,
                         };
                         if let Err(gone) = tuning.keep(caster.profile, session, Some(as_played)) {
-                            break ended_why(gone);
+                            break Err(gone);
                         }
                     }
                     Some(Event::Volume(percent)) => {
@@ -1097,30 +1078,30 @@ impl ChannelFollowing {
                     // it not, this one was lost.
                     event @ (Some(Event::Ended(_)) | None) => {
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
-                        break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
+                        break Ok(match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
                             Settled::Over(over) => over.media_ended(),
                             Settled::Ended(gone) => ended_why(gone).media_ended(),
                             Settled::Newer => Over::Superseded,
                             // Its connection went to a change that didn't start.
-                            Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to: Some(to) }, true),
+                            Settled::Failed { to, ended: true } => Over::Left(StopReason::ChangeFailed { to }, true),
                             // It kept its connection: the device dropped it,
                             // for the cast that failed if one just did, unless
                             // the device itself went away.
-                            Settled::Failed { ended, .. } => {
+                            Settled::Failed { ended: false, .. } => {
                                 let dropped = !matches!(event, None | Some(Event::Ended(Ended::Lost)));
                                 let undone = casting.undone_since(&following.key, cast_id, caster.profile);
                                 let why = match undone.filter(|_| dropped) {
                                     Some(to) => StopReason::ChangeFailed { to },
                                     None => StopReason::Lost,
                                 };
-                                Over::Left(why, ended)
+                                Over::Left(why, false)
                             }
-                        };
+                        });
                     }
                 },
                 command = commands.recv(), if commanded => match command {
                     Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
-                    Some(Control::Stop) => break Over::Stopped(true),
+                    Some(Control::Stop) => break Ok(Over::Stopped(true)),
                     // A channel plays from live: no pause or seek.
                     Some(Control::Play | Control::Pause | Control::Seek(_)) => {}
                     None => commanded = false,
@@ -1128,12 +1109,28 @@ impl ChannelFollowing {
                 _ = ask.tick() => {
                     player.status().await;
                     match tuning.read_ago(caster.profile, session) {
-                        Ok(ago) if ago >= FETCHES_WITHIN => break Over::Why(StopReason::Lost, false),
+                        Ok(ago) if ago >= FETCHES_WITHIN => break Ok(Over::Why(StopReason::Lost, false)),
                         Ok(_) => {}
-                        Err(gone) => break ended_why(gone),
+                        Err(gone) => break Err(gone),
                     }
                 }
             }
+        };
+        let over = match heard {
+            Ok(over) => over,
+            // By its own change of channel, or one asked for before it played,
+            // which may not have played yet: whether it does says what this
+            // one was.
+            Err(Gone::Ended(EndReason::Replaced)) => {
+                let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
+                match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, true).await {
+                    Settled::Over(over) => over,
+                    Settled::Ended(gone) => ended_why(gone),
+                    Settled::Newer => Over::Superseded,
+                    Settled::Failed { to, .. } => Over::Why(StopReason::ChangeFailed { to }, true),
+                }
+            }
+            Err(gone) => ended_why(gone),
         };
         let stopped = match over {
             Over::Superseded => {

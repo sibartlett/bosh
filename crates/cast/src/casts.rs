@@ -253,9 +253,17 @@ pub(crate) struct Live {
     pub shown_to: Arc<HashSet<Uuid>>,
     /// A Live TV channel, in place of a work: its session is a live one.
     pub channel: Option<crate::channels::OnChannel>,
-    /// The channel the device last refused as this one played on, and
-    /// whether it was asked for as channel up: where a remote that only
-    /// sends commands goes on from.
+    /// What channel up or down on it last came to, as it played on.
+    pub stepped: Stepped,
+}
+
+/// Where a remote that only sends commands goes on from.
+#[derive(Default)]
+pub(crate) struct Stepped {
+    /// The step's number as it was asked for.
+    pub asked: u64,
+    /// The channel the device refused, and whether it was asked for as
+    /// channel up.
     pub refused: Option<(bool, Uuid)>,
 }
 
@@ -493,8 +501,8 @@ impl Casting {
 
     /// Closes Google's player, however long it takes to open, where the cast
     /// `cast_id`, which ended, left it open on `device`, unless a cast plays
-    /// there: a newer one starting is waited for, which may never reach the
-    /// player. One that was `given_up` closes it though an older cast played
+    /// there: a newer one starting, or still tuned, is waited for, which may
+    /// never reach the player. One that was `given_up` closes it though an older cast played
     /// there, whose place its stream may have taken; one that failed, only if
     /// the device says that one plays no more. One that had only asked for the
     /// player closes it if it opens to stay empty.
@@ -506,8 +514,14 @@ impl Casting {
         let (casting, key, address) = (self.clone(), device.key(), device.address);
         tokio::spawn(async move {
             let mut settle = tokio::time::interval(SETTLE_EVERY);
-            // Also one stopped already: it leaves the player to this.
-            while casting.state().pending.contains_key(&key) {
+            // Also one stopped already: it leaves the player to this. One
+            // tuned still, which this gave way to, may load in the player.
+            let coming = || {
+                let state = casting.state();
+                let mut asked = state.asked_for.values().filter(|a| a.key == key);
+                state.pending.contains_key(&key) || asked.any(|a| !a.given_up.is_cancelled())
+            };
+            while coming() {
                 settle.tick().await;
             }
             // Whether it's this one's to close, and then whether an older cast
@@ -683,7 +697,7 @@ impl Casting {
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
                             channel: None,
-                            refused: None,
+                            stepped: Stepped::default(),
                         },
                     );
                     // Under this lock, as whoever finds it here may move it on

@@ -1742,6 +1742,53 @@ async fn a_channel_that_played_as_a_later_change_was_asked_for_is_stopped_only_i
     s.casts_become(0).await;
 }
 
+#[tokio::test]
+async fn a_change_that_gave_way_leaves_the_player_open_for_the_later_one_still_tuned() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 1).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    s.feeds.held.lock().unwrap().insert("Charlie".into());
+    let (sam, key) = (sam(), tv.key());
+    let (sent_since, second) = tokio::join!(
+        async {
+            was_overtaken(&s.casting.step_channel(sam.clone(), &key, true, None, None, None).await);
+            // Bravo's stream was sent; Charlie's feed sends nothing yet.
+            let closes = tokio::time::timeout(Duration::from_millis(600), closed(&mut sent)).await;
+            knobs.silent.store(false, Ordering::SeqCst);
+            s.feeds.held.lock().unwrap().clear();
+            assert!(closes.is_err(), "its player was closed");
+            sent
+        },
+        async {
+            s.opens_become("Bravo", 1).await;
+            while !knobs.loading.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            s.cast(&sam, &tv, charlie).await
+        }
+    );
+    assert_eq!(second.unwrap().channel.name, "Charlie");
+    never_closed(&mut { sent_since });
+}
+
+#[tokio::test]
+async fn a_channel_replaced_by_a_change_thats_over_already_is_stopped_and_its_caster_told() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: None });
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+}
+
 /// Channel up or down on `tv`, from a remote that only sends commands. A
 /// second on, as a device takes only so many casts in one.
 async fn presses(s: &Setup, tv: &Found, command: Command) -> Result<(), TargetError> {
@@ -1828,4 +1875,25 @@ async fn a_remote_that_only_sends_commands_comes_round_to_the_channel_playing() 
     s.feeds.failing.lock().unwrap().clear();
     presses(&s, &tv, Command::Next).await.unwrap();
     assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Bravo");
+}
+
+#[tokio::test]
+async fn a_step_over_after_a_later_one_says_nothing_of_where_the_next_goes_on_from() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().insert("Bravo".into());
+    let ((), ()) = tokio::join!(
+        async { assert!(presses(&s, &tv, Command::Next).await.is_err(), "it gave way to Delta") },
+        async {
+            s.opens_become("Bravo", 1).await;
+            knobs.refuse.store(1, Ordering::SeqCst);
+            assert!(presses(&s, &tv, Command::Previous).await.is_err(), "it's refused");
+        }
+    );
+    presses(&s, &tv, Command::Previous).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
 }
