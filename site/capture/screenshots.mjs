@@ -486,6 +486,8 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     }
     if (path === "live" && fixture.artwork) await page.getByText("Northline 6", { exact: true }).first().waitFor();
     const subject = capture.subject ? await capture.subject(page) : null;
+    // Leave the focus ring out of every picture but the TV’s.
+    if (!capture.focus) await page.evaluate(() => document.activeElement?.blur());
     // Leave room around the controls when the article rounds the image corners.
     if (subject && capture.pad) {
       await subject.evaluate((element) => {
@@ -520,9 +522,6 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
         new Promise((_, reject) => setTimeout(() => reject(new Error("Visible artwork did not load")), 10_000)),
       ]);
     });
-
-    // Only a TV shows where focus is.
-    if (!capture.focus) await page.evaluate(() => document.activeElement?.blur());
 
     if (outputFile(capture).endsWith(".jpg")) {
       const jpeg = resolve(directory, capture.file);
