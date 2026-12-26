@@ -5,11 +5,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "./ahead";
 import { Failure } from "./api";
 import { forgetShellShown } from "./shell";
 import { at, me, serve, start } from "./testing";
 import { withFirst } from "./library";
 import { FolderPicker, Logo, Stale } from "./ui";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.settings(), pages.account()]);
 
 // Areas that fail, beside ones that don't.
 vi.mock("./settings/PlaybackArea", () => ({

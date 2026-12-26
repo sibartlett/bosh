@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
-import { chooseTarget, currentRemote, sendCommand, type Target } from "../remote/socket";
+import { chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
 import { STOPPED_EVENT } from "../shell/events";
 import {
   at,
@@ -163,9 +163,12 @@ afterEach(() => {
     chooseTarget(null);
   });
   cleanup();
+  // A Stop to the laptop said again goes no further than its test: to the next one's, it's one asked for since.
+  notePlay("t-laptop");
   forgetSession("s1");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 async function connected(sockets: FakeSocket[], targets: unknown[]) {
@@ -500,14 +503,17 @@ test("a cast is given up again where that didn't get through, and once is enough
     [CAST]: answer.route,
     [GIVE_UP]: () => (through ? { status: 204 } : { status: 504 }),
   });
+  // The second before it's said again passes when it's told to.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   await choose(/^Kitchen TV/);
   await answer.sent();
   await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
   await vi.waitFor(() => expect(givenUp()).toEqual([0]));
   through = true;
-  await vi.waitFor(() => expect(givenUp()).toEqual([0, 0]), { timeout: 3_000 });
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  await vi.waitFor(() => expect(givenUp()).toEqual([0, 0]));
   await answer.answer(REFUSED);
-  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
   expect(givenUp()).toEqual([0, 0]);
   expect(at.current).toBe("/play/w1");
 });
@@ -518,12 +524,15 @@ test("a player told to play it, which heard Stop before it had opened, is stoppe
     act(async () =>
       socket.say({ type: "error", id: commands().at(-1)!.id, code: "conflict", message: "Nothing plays." }),
     );
+  // The second before it's said again passes when it's told to.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   await choose(/^Laptop/);
   await vi.waitFor(() => expect(commands()).toHaveLength(1));
   await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
   await vi.waitFor(() => expect(commands()).toHaveLength(2));
   await nothing();
-  await vi.waitFor(() => expect(commands()).toHaveLength(3), { timeout: 3_000 });
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  await vi.waitFor(() => expect(commands()).toHaveLength(3));
   act(() => socket.say({ type: "done", id: commands()[0]!.id }));
   await vi.waitFor(() => expect(commands()).toHaveLength(4));
   expect(commands().at(-1)).toMatchObject({ target: "t-laptop", command: { type: "stop" } });
@@ -629,20 +638,21 @@ test("a move to another browser given up before it's told never starts there", a
   await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
   await stop.answer({ status: 200, body: {} });
   await vi.waitFor(() => expect(plays()).toHaveLength(2));
-  // A Stop said again for the test before may still come.
-  expect(commands().filter((c) => c.command.type === "play")).toEqual([]);
+  expect(commands()).toEqual([]);
 });
 
 test("a Stop said again to a player stops nothing it was asked for since", async () => {
   const { socket, commands } = await playing();
+  // The second before it's said again passes when it's told to.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   await choose(/^Laptop/);
   await vi.waitFor(() => expect(commands()).toHaveLength(1));
   await userEvent.click(screen.getByRole("button", { name: "Stop and close the player" }));
   const stops = () => commands().filter((c) => c.command.type === "stop");
   await vi.waitFor(() => expect(stops()).toHaveLength(1));
   act(() => void sendCommand("t-laptop", { type: "play", work: "w2" }).catch(() => undefined));
-  act(() => socket.say({ type: "error", id: stops()[0]!.id, code: "conflict", message: "Nothing plays." }));
-  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  await act(async () => socket.say({ type: "error", id: stops()[0]!.id, code: "conflict", message: "Nothing plays." }));
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
   expect(stops()).toHaveLength(1);
 });
 

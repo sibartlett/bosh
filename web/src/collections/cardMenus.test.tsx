@@ -5,8 +5,12 @@ import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from "@
 import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { chooseTarget } from "../remote/socket";
 import { at, itemNames, me, noConnection, remoteSockets, serve, start, type Route, UNREACHABLE } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 vi.mock("hls.js", () => ({ default: class {} }));
 

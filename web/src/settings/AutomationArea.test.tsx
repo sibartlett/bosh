@@ -4,6 +4,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetTakenUp } from "../askedAs";
 import { held } from "../forms/testing";
 import {
@@ -19,6 +20,9 @@ import {
   UNREACHABLE,
   type Route,
 } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 vi.mock("hls.js", () => ({ default: class {} }));
 

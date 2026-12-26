@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { at, me, serve, settled, start, type Route } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.account();
 
 vi.mock("hls.js", () => ({ default: class {} }));
 afterEach(() => {

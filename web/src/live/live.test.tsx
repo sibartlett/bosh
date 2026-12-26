@@ -22,7 +22,7 @@ import { everyPage, knownTrouble } from "./data";
 import { pages } from "../ahead";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
-await Promise.all([pages.settings(), pages.live()]);
+await Promise.all([pages.settings(), pages.live(), pages.account()]);
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 

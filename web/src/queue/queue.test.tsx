@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { workQuery } from "../api";
 import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
@@ -16,6 +17,9 @@ import { forgetPageVersion, noteLost } from "../shell/serverReach";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
 import type { components } from "../schema";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.player(), pages.account(), import("../downloads/OfflinePlayer")]);
 
 vi.mock("hls.js", () => ({
   default: class {

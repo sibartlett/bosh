@@ -6,6 +6,9 @@ import { forgetDoorShown } from "../signin/Door";
 import { at, noConnection, serve, start, UNREACHABLE, type Handler } from "../testing";
 import { forgetProgress } from "./progress";
 
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await import("./SetupPage");
+
 const code = "K7QM-3XRP-9TWD";
 const made = new Date(2026, 10, 24, 3, 0).toISOString();
 const facts = {

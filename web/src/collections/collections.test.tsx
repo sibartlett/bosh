@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { chooseTarget } from "../remote/socket";
 import {
   at,
@@ -27,6 +28,9 @@ import {
   type Group,
 } from "./rules";
 
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
+
 vi.mock("hls.js", () => ({ default: class {} }));
 
 beforeEach(() => {
@@ -38,6 +42,7 @@ afterEach(() => {
   document.documentElement.classList.remove("tv");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
@@ -263,14 +268,18 @@ test("past a screenful the Collections tab offers a search, and says when nothin
       return { status: 200, body: { items } };
     },
   });
-  const user = userEvent.setup();
+  // The pause that sends a search passes when it's told to: a busy computer could make one between two letters.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   start("/libraries/l1/collections");
   const find = await screen.findByRole("searchbox", { name: "Find a collection in Movies" });
   expect(screen.getByText("25 collections").getAttribute("role")).toBe("status");
   await user.type(find, "shelf 1");
+  // Asked once the typing stopped, not for each letter.
+  expect(asked).toEqual([]);
+  await act(() => vi.advanceTimersByTimeAsync(250));
   expect(await screen.findByText("10 found")).toBeTruthy();
   expect(screen.getAllByRole("listitem")).toHaveLength(10);
-  // Asked once the typing stopped, not for each letter.
   expect(asked).toEqual(["shelf 1"]);
   expect(at.current).toBe("/libraries/l1/collections?q=shelf+1");
   await user.clear(find);

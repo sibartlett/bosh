@@ -1,10 +1,14 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
 import { broken, held } from "../forms/testing";
 import { me, serve, settled, start, type Route } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 type Kind = components["schemas"]["BackgroundKind"];
 

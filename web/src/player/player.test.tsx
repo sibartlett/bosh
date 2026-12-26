@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { answers, decodeFailure, segmentsOf, type Loaded } from "./failures";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import {
   at,
   events,
@@ -42,6 +43,9 @@ import { Details } from "./panels";
 import { SeekBar } from "./SeekBar";
 import { beside, noteListening, streaming, takeOver, video } from "./testing";
 import type { Entry, NextUp } from "../queue/data";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 /** Markers before the server's answer. */
 const NO_MARKERS: Markers = { chapters: [], intros: [], credits: [], credits_ms: null, preview: null };
@@ -1016,17 +1020,16 @@ test("what failed is asked for again in the stream's first rendition: its init s
   await expect(files("gone.m3u8", at(0))).rejects.toThrow();
 });
 
+/** Never answers, until given up. Each is kept in `asked`: collected as garbage, it would never hear that it is. */
+const neverAnswers = (asked: Request[]) => (request: Request) =>
+  new Promise((_, reject) => {
+    asked.push(request);
+    request.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  });
+
 test("what failed is waited for 5 s at most, and no longer once the player lets it go", async () => {
   const asked: Request[] = [];
-  // A server that never answers, until the request is given up.
-  vi.stubGlobal(
-    "fetch",
-    (request: Request) =>
-      new Promise((_, reject) => {
-        asked.push(request);
-        request.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      }),
-  );
+  vi.stubGlobal("fetch", neverAnswers(asked));
   vi.useFakeTimers();
   try {
     const open = new AbortController();
@@ -1053,22 +1056,17 @@ test("what failed is waited for 5 s at most, and no longer once the player lets 
 
 test("one segment that fails settles it, without waiting for another still being made", async () => {
   const playlist = "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-ENDLIST\n";
-  let given = false;
+  const making: Request[] = [];
   vi.stubGlobal("fetch", (request: Request) => {
     if (request.url.endsWith(".m3u8")) return Promise.resolve(new Response(playlist));
     if (request.url.endsWith("a.ts")) return Promise.resolve(new Response(null, { status: 404 }));
-    return new Promise((_, reject) =>
-      request.signal.addEventListener("abort", () => {
-        given = true;
-        reject(new DOMException("aborted", "AbortError"));
-      }),
-    );
+    return neverAnswers(making)(request);
   });
   vi.useFakeTimers();
   try {
     const loaded = { from: 0, to: 6_000, ahead: true };
     expect(await answers("http://localhost/main.m3u8", loaded, new AbortController().signal)).toBe(false);
-    expect(given).toBe(true);
+    expect(making.map((request) => request.signal.aborted)).toEqual([true]);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();

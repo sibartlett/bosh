@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { forgetDoorShown } from "./Door";
 
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await import("./InvitePage");
+
 beforeEach(() => forgetDoorShown());
 
 afterEach(() => {

@@ -1,9 +1,13 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../../ahead";
 import { forgetShellShown } from "../../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../../shell/tv";
 import { at, me, serve, start, type Handler } from "../../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60e3).toISOString();
 const REQUEST = "0d4c2f5e-8a61-4b1e-9f2a-3c7d5e6f7a8b";

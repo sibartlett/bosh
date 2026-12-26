@@ -4,6 +4,7 @@
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import {
   broken,
   describedAs,
@@ -31,6 +32,9 @@ import {
 import { forgetDoorShown } from "../signin/Door";
 import { noConnection, settled, start, type Route } from "../testing";
 import { browser as page, forgetArrival } from "./data";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.account();
 
 const PROVIDER = "f0000000-0000-4000-8000-000000000001";
 const CONFIRM = "POST /api/v1/auth/confirm";

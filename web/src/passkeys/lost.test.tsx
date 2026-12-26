@@ -3,10 +3,14 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { broken, held, press, refused, type } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { settled, start, type Route } from "../testing";
 import { accountServer, heldWindow, HERE, macBook, makingOptions, meWith, sentTo } from "./testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.account(), import("./SetUpPasskey")]);
 
 beforeEach(() => forgetDoorShown());
 

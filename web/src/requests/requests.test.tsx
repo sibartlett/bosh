@@ -1,11 +1,15 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { at, me, noConnection, serve, settled, start, UNREACHABLE, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 import type { Me } from "../api";
 import { askedFor, goingOfWants, stateWords, whatAsked, type RequestView } from "./data";
 import { missingSeasons } from "./WorkRequest";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.settings(), pages.player()]);
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
