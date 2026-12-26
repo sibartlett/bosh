@@ -36,9 +36,12 @@ impl State {
     /// Whether a change of channel asked after `zap` on `profile`'s `device`
     /// played, or is starting.
     pub(super) fn overtaken(&self, profile: Uuid, device: Uuid, zap: u64) -> bool {
-        let starting = self.joining.values().filter_map(|j| j.viewer.as_ref());
         self.later_zap(profile, device, zap)
-            || starting.into_iter().any(|j| j.viewer.profile == profile && j.device == device && j.zap > zap)
+            || self
+                .joining
+                .values()
+                .filter_map(|j| j.viewer.as_ref())
+                .any(|j| j.viewer.profile == profile && j.device == device && j.zap > zap)
     }
 }
 
@@ -93,7 +96,15 @@ impl Tuning {
             };
             let _ = tokio::time::timeout(inner.timings.first_bytes, wait).await;
         }
-        if tuner.state().offline || !tuner.is_live() {
+        // Not there as far as its provider said by now: that's why nothing
+        // came, though it may still be asked.
+        let not_there = {
+            let mut state = tuner.state();
+            let not_there = state.not_there && state.bytes_in == 0;
+            state.waited_out |= not_there;
+            state.offline || not_there
+        };
+        if not_there || !tuner.is_live() {
             return Err(TuneError::Offline);
         }
         let transcoder = inner.transcoder();

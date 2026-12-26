@@ -234,11 +234,9 @@ pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, own: 
             (t.clone(), InUse { holder, idle: !recording && !watched })
         })
         .collect();
-    if own.is_some() {
-        holding.sort_by_key(|(t, _)| {
-            (state.sessions.values().any(|s| s.tuner.id == t.id), state.starting(t.id).next().is_some())
-        });
-    }
+    holding.sort_by_key(|(t, _)| {
+        (state.sessions.values().any(|s| s.tuner.id == t.id), state.starting(t.id).next().is_some())
+    });
     holding
 }
 
@@ -327,7 +325,7 @@ mod tests {
                 feed: 1,
                 provider: Arc::new(Idle(live_api::LiveCapabilities::default())),
                 provider_name: String::new(),
-                tried: vec![1],
+                left: std::collections::BTreeMap::new(),
                 connected: false,
                 failing_over: false,
                 offline: false,
@@ -335,12 +333,15 @@ mod tests {
                 error: None,
                 bytes_in: 0,
                 last_byte: Duration::ZERO,
+                last_played: Duration::ZERO,
                 last_activity: Duration::ZERO,
                 rate: (Duration::ZERO, 0, 0),
                 switch_to: Some(1),
                 leaving: Some(old),
                 picture: None,
                 moves: 0,
+                not_there: false,
+                waited_out: false,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),

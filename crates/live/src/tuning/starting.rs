@@ -2,7 +2,7 @@
 //! feed with a connection free, let go or taken over; moved to another of
 //! the channel's feeds as one fails; what its pull tells; and stopped.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -85,6 +85,11 @@ impl State {
     /// Whether a recording holds `tuner`, or is joining it.
     pub(super) fn records(&self, tuner: Uuid) -> bool {
         self.recordings.contains_key(&tuner) || self.joiners(tuner).any(|j| j.viewer.is_none())
+    }
+
+    /// Whether anyone watches or records `tuner`, or waits for it to start.
+    pub(super) fn is_wanted(&self, tuner: Uuid) -> bool {
+        self.records(tuner) || self.viewers_on(tuner).next().is_some()
     }
 }
 
@@ -194,7 +199,7 @@ impl Inner {
         zap: u64,
         channel: &ChannelRow,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
-        self.tuner_with(channel, Holder::LocalViewers, Some((watch, zap))).await
+        self.tuner_with(channel, Some((watch, zap))).await
     }
 
     /// The channel's running tuner, or a new one, held by the one asking
@@ -202,7 +207,6 @@ impl Inner {
     pub(super) async fn tuner_with(
         self: &Arc<Self>,
         channel: &ChannelRow,
-        claimant: Holder,
         watch: Option<(&Watch, u64)>,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
         let _starting = self.starting.lock().await;
@@ -212,7 +216,7 @@ impl Inner {
         {
             return Err(TuneError::Ended(EndReason::Replaced));
         }
-        let tuner = self.choose_tuner(channel, claimant, watch).await?;
+        let tuner = self.choose_tuner(channel, watch).await?;
         let now = self.now();
         tuner.state().last_activity = now;
         let starting = watch.map(|(w, zap)| Starting {
@@ -231,11 +235,11 @@ impl Inner {
     async fn choose_tuner(
         self: &Arc<Self>,
         channel: &ChannelRow,
-        claimant: Holder,
         watch: Option<(&Watch, u64)>,
     ) -> Result<Arc<Tuner>, TuneError> {
-        let own = watch.map(|(watch, zap)| Own::of(watch, zap));
-        let watch = watch.map(|(watch, _)| watch);
+        let asking = watch.map(|(watch, zap)| (watch, Own::of(watch, zap)));
+        let own = asking.as_ref().map(|(_, own)| own);
+        let claimant = if asking.is_some() { Holder::LocalViewers } else { Holder::LocalRecording };
         let running = self.state().tuners.values().find(|t| t.channel.id == channel.id && t.is_live()).cloned();
         if let Some(tuner) = running {
             return Ok(tuner);
@@ -244,7 +248,7 @@ impl Inner {
         if feeds.is_empty() {
             return Err(TuneError::Offline);
         }
-        let max_height = watch.and_then(|w| w.plays.fits_lines());
+        let max_height = watch.and_then(|(w, _)| w.plays.fits_lines());
         // Each provider's decision, once.
         let mut decisions: HashMap<Uuid, (Decision, Holding)> = HashMap::new();
         let mut limits: HashMap<Uuid, u32> = HashMap::new();
@@ -254,7 +258,7 @@ impl Inner {
             }
             let limit = self.limit_of(feed).await;
             limits.insert(feed.provider, limit);
-            let in_use = self.in_use_but(feed.provider, own.as_ref());
+            let in_use = self.in_use_but(feed.provider, own);
             let uses = self.uses(&in_use, feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
             decisions.insert(feed.provider, (decide(claimant, limit, reserve, &uses), in_use));
@@ -277,14 +281,14 @@ impl Inner {
                 let halted = &in_use[*at].0;
                 // What this takes the place of can't go on without its
                 // connection: it ends now, whether or not this one starts.
-                if let Some(own) = &own {
+                if let Some(own) = own {
                     self.give_way(halted, own);
                 }
                 self.halt(halted).await;
             }
             return self.start(channel, feeds, index).await;
         }
-        if claimant == Holder::LocalRecording {
+        let Some((watch, own)) = asking else {
             for index in order.iter().copied() {
                 if let Some((Decision::Record(at), in_use)) = decisions.get(&feeds[index].provider) {
                     let taken = in_use[*at].0.clone();
@@ -295,8 +299,7 @@ impl Inner {
                 }
             }
             return Err(TuneError::NoConnectionFree(Vec::new()));
-        }
-        let (Some(watch), Some(own)) = (watch, own) else { return Err(TuneError::NoConnectionFree(Vec::new())) };
+        };
         let viewer = &watch.viewer;
         // Taking one over, where they may.
         if let Some(connection) = watch.take_over {
@@ -387,7 +390,7 @@ impl Inner {
                 feed: index,
                 provider,
                 provider_name: name,
-                tried: vec![index],
+                left: BTreeMap::new(),
                 connected: false,
                 failing_over: false,
                 offline: false,
@@ -395,12 +398,15 @@ impl Inner {
                 error: None,
                 bytes_in: 0,
                 last_byte: now,
+                last_played: now,
                 last_activity: now,
                 rate: (now, 0, 0),
                 switch_to: None,
                 leaving: None,
                 picture: None,
                 moves: 0,
+                not_there: false,
+                waited_out: false,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),
@@ -498,7 +504,7 @@ impl Inner {
                 state.moved_to(index);
                 state.provider = provider;
                 state.provider_name = name;
-                state.tried = vec![index];
+                state.left.clear();
                 state.connected = false;
                 state.switch_to = Some(index);
                 drop(state);
@@ -555,14 +561,19 @@ impl Inner {
             && state.joiners(tuner.id).next().is_none()
     }
 
-    /// The next feed a failing tuner moves to: one not tried yet, whose
+    /// The next feed a failing tuner moves to: one not left yet, or left a
+    /// while before another last played ([`TunerState::left`]), whose
     /// provider has a connection free, the tuner's own counted free.
     /// The tuner is moved to it at once, nothing awaited between deciding
     /// and moving, so a background retry sees its provider taken.
     pub(crate) async fn next_feed(self: &Arc<Self>, tuner: &Tuner) -> Option<()> {
-        let tried = tuner.state().tried.clone();
-        let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
-        order.sort_by_key(|i| (tuner.feeds[*i].offline(), tuner.feeds[*i].position, *i));
+        let (left, played) = {
+            let state = tuner.state();
+            (state.left.clone(), state.last_played)
+        };
+        let again = |at: &Duration| played.saturating_sub(*at) >= self.timings.retry_every;
+        let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| left.get(i).is_none_or(again)).collect();
+        order.sort_by_key(|i| (left.contains_key(i), tuner.feeds[*i].offline(), tuner.feeds[*i].position, *i));
         for index in order {
             let feed = &tuner.feeds[index];
             let Some(provider) = self.provider(feed.provider) else { continue };
@@ -578,7 +589,6 @@ impl Inner {
                 state.moved_to(index);
                 state.provider = provider;
                 state.provider_name = name;
-                state.tried.push(index);
                 // Failed over: a move asked for meanwhile is over, and the
                 // connection it left closed.
                 state.switch_to = None;

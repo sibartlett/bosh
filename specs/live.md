@@ -753,13 +753,17 @@ Wave 2 settled these:
   make only once the channel is asked for), and a feed that played before
   then. Another feed is tried at once here too; with none, the same feed is
   asked again 5 times, over 12 s in all, before the channel is offline. A
-  playlist passed over for a feed that plays isn't marked offline, as being
+  viewer whose wait for the first bytes (15 s, below) ends meanwhile, as a
+  provider may be slow to answer, hears the channel is offline, and the
+  asking ends with the last who waits for it. A playlist passed over for a feed that plays isn't marked offline, as being
   asked once may be what makes it. One that breaks, ends or sends nothing for
   15 s is connected again, 5 times at most with a wait
   doubling from 0.5 s, counted afresh after 4 MiB came; then the next feed
-  not tried whose provider has a connection free (its own counted free).
+  not left before whose provider has a connection free (its own counted free).
   It's written on in the same buffer, positions going on from the last
-  feed's, so viewers keep their place. Players see `failing_over` in their
+  feed's, so viewers keep their place. Once none is, a feed left is
+  moved to again, only where another still played 10 minutes after, so
+  feeds that don't last can't take turns without end. Players see `failing_over` in their
   state meanwhile. When no feed is left the channel is offline and its
   sessions end (`offline`).
 - **An HLS feed connected again** goes on from the segment after the last

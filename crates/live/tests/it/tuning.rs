@@ -51,7 +51,7 @@ enum Mode {
     /// Answers, then sends nothing.
     Hang,
     /// Answers, then holds its first bytes until the test sets the feed to
-    /// play: a feed slow to start.
+    /// play: a feed slow to start. A file isn't answered for till then.
     Slow,
 }
 
@@ -86,6 +86,9 @@ async fn file(State(feeds): State<Shared>, Path(name): Path<String>) -> Response
     if feeds.modes.lock().unwrap().get(&name) == Some(&Mode::Refuse) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    while feeds.modes.lock().unwrap().get(&name) == Some(&Mode::Slow) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     match feeds.files.lock().unwrap().get(&name).cloned() {
         Some(body) => {
             let kind = if name.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
@@ -109,7 +112,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     let guard = Open(open);
     let (feeds, key) = (feeds.clone(), name.trim_end_matches(".ts").to_owned());
     let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
-        let failed = feeds.modes.lock().unwrap().get(&key) == Some(&Mode::Fail);
+        let failed = matches!(feeds.modes.lock().unwrap().get(&key), Some(Mode::Fail | Mode::Refuse));
         let (feeds, key) = (feeds.clone(), key.clone());
         async move {
             // A feed that fails ends what it's sending.
@@ -715,6 +718,68 @@ async fn a_playlist_that_never_comes_is_offline() {
 }
 
 #[tokio::test]
+async fn a_playlist_not_answered_for_in_time_is_said_not_to_be_there() {
+    let waits = Timings { first_bytes: Duration::from_secs(1), backoff: Duration::from_millis(100), ..timings() };
+    let s = setup_timed(None, waits).await;
+    s.hls_provider("a", "news.m3u8").await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let (watching, ()) = tokio::join!(s.watch(&sam, news, 1), async {
+        until("it isn't there", || s.asked("news.m3u8") == 1).await;
+        // The next try's answer comes only once the viewer has stopped waiting.
+        s.mode("news.m3u8", Mode::Slow);
+    });
+    assert!(matches!(watching, Err(TuneError::Offline)), "{watching:?}");
+    // That answer is the last: nobody waits for another.
+    let asked = s.asked("news.m3u8");
+    s.mode("news.m3u8", Mode::Play);
+    until("it stopped", || s.tuning.tuners() == 0).await;
+    assert_eq!(s.asked("news.m3u8"), asked);
+    assert!(s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_playlist_isnt_asked_for_again_once_its_viewer_has_stopped_waiting() {
+    // The next try would come just after the viewer hears.
+    let waits = Timings { first_bytes: Duration::from_millis(500), backoff: Duration::from_millis(400), ..timings() };
+    let s = setup_timed(None, waits).await;
+    s.hls_provider("a", "news.m3u8").await;
+    let news = s.channel("News").await;
+    assert!(matches!(s.watch(&viewer(1, false, "Sam"), news, 1).await, Err(TuneError::Offline)));
+    until("it stopped", || s.tuning.tuners() == 0).await;
+    assert_eq!(s.asked("news.m3u8"), 1);
+    assert!(s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_recording_still_waits_for_a_playlist_its_viewer_has_stopped_waiting_for() {
+    let waits = Timings { first_bytes: Duration::from_millis(500), backoff: Duration::from_millis(400), ..timings() };
+    let s = setup_timed(None, waits).await;
+    s.hls_provider("a", "news.m3u8").await;
+    let news = s.channel("News").await;
+    let _recording = s.tuning.record(news).await.unwrap();
+    assert!(matches!(s.watch(&viewer(1, false, "Sam"), news, 1).await, Err(TuneError::Offline)));
+    // There at last, it's watched beside the recording: heard once that it
+    // wasn't there, that isn't said again.
+    s.hls("news", 0..3, &fake::gop(0, 3), None);
+    until("it's read", || s.asked("news2.ts") >= 1).await;
+    s.watch(&viewer(1, false, "Sam"), news, 1).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_playlist_that_isnt_there_is_said_so_though_another_feed_broke_after_it() {
+    let waits = Timings { first_bytes: Duration::from_millis(500), backoff: Duration::from_secs(30), ..timings() };
+    let s = setup_timed(None, waits).await;
+    s.hls_provider("a", "news.m3u8").await;
+    s.provider("b", &[("News Two", "news.uk")]).await;
+    s.mode("NewsTwo", Mode::Refuse);
+    let news = s.channel("News").await;
+    let watching = s.watch(&viewer(1, false, "Sam"), news, 1).await;
+    assert!(matches!(watching, Err(TuneError::Offline)), "{watching:?}");
+    assert_eq!((s.asked("news.m3u8"), s.asked("NewsTwo")), (1, 1));
+}
+
+#[tokio::test]
 async fn a_playlist_waited_for_that_plays_isnt_left_said_to_be_offline() {
     let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
     let a = s.hls_provider("a", "news.m3u8").await;
@@ -809,6 +874,58 @@ async fn a_feed_that_played_is_waited_for_though_another_isnt_there() {
     })
     .await;
     assert!(!s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_feed_left_for_another_is_tried_again_once_that_one_has_played_a_while() {
+    let s = setup_timed(None, Timings { retry_every: Duration::from_secs(600), ..timings() }).await;
+    s.provider("a", &[("News", "news.uk")]).await;
+    s.provider("b", &[("News Two", "news.uk")]).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let state = || s.tuning.state_of(sam.profile, watching.session);
+    // Refused: one not there is waited for besides.
+    let fails_over = async |from: &str, to: &str| {
+        s.mode(from, Mode::Refuse);
+        until("the other plays", || s.open(to) == 1 && state().is_ok_and(|s| s.connected)).await;
+        s.mode(from, Mode::Play);
+    };
+
+    // Each plays ten minutes and fails: the other is there again, both ways.
+    for (from, to) in [("News", "NewsTwo"), ("NewsTwo", "News"), ("News", "NewsTwo")] {
+        s.clock.advance(Duration::from_secs(600));
+        s.wrote(&sam, watching.session).await;
+        fails_over(from, to).await;
+    }
+
+    // With less played since one was left, it isn't moved to again, however
+    // long ago that was: they'd take turns without end.
+    s.clock.advance(Duration::from_secs(590));
+    s.wrote(&sam, watching.session).await;
+    let asked = s.asked("News");
+    s.mode("NewsTwo", Mode::Refuse);
+    until("it ended", || matches!(state(), Err(Gone::Ended(EndReason::Offline)))).await;
+    assert_eq!(s.asked("News"), asked);
+}
+
+#[tokio::test]
+async fn a_feed_not_tried_yet_comes_before_one_left() {
+    let s = setup_timed(None, Timings { retry_every: Duration::from_secs(600), ..timings() }).await;
+    for (provider, name) in [("a", "News"), ("b", "News Two"), ("c", "News Three")] {
+        s.provider(provider, &[(name, "news.uk")]).await;
+    }
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    for (from, to) in [("News", "NewsTwo"), ("NewsTwo", "NewsThree")] {
+        s.clock.advance(Duration::from_secs(600));
+        s.wrote(&sam, watching.session).await;
+        s.mode(from, Mode::Refuse);
+        until("the next plays", || s.open(to) == 1).await;
+        s.mode(from, Mode::Play);
+    }
+    assert_eq!(s.asked("News"), 2, "once as it was refused, and not since");
 }
 
 #[tokio::test]
