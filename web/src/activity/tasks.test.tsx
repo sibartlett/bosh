@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { Failure } from "../api";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
@@ -323,6 +323,102 @@ test("a guide or a backup that failed says what failed once, under its row, with
   }
 });
 
+describe("with several guides", () => {
+  const why = { failed: 1, summary: "The guide couldn't be read" };
+  const read = run("live.guide", { id: "read", job: "a", done: 1 });
+  const cutOff = run("live.guide", { ...why, id: "cut", job: "b", error: "live.guide_cut_off", ended: ago(3 * HOUR) });
+  const gone = run("live.guide", { ...why, id: "gone", job: "c", error: "live.not_found", ended: ago(4 * HOUR) });
+  const lineup = run("live.refresh", { failed: 1, summary: "The lineup couldn't be read", ended: ago(3 * HOUR) });
+  /** The Live TV guide's row, with its kinds as given. */
+  const shown = async (guide: Partial<Summary>, more: Summary[] = [], retrying: object[] = []) => {
+    signedIn({
+      "GET /api/v1/jobs/kinds": () => {
+        const { items } = kinds([
+          summary("live.guide", { next: soon(3 * HOUR), last_run: read, failing: [], ...guide }),
+        ]);
+        return { status: 200, body: { items: [...items, ...more] } };
+      },
+      "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying, retrying_total: retrying.length } }),
+    });
+    start("/activity/tasks");
+    return card("Live TV guide");
+  };
+
+  test("one that failed stays under Needs attention once another was read after it", async () => {
+    const row = await shown({ failing: [cutOff] });
+    expect(within(row).getByText("The guide couldn't be read. It stopped part way.")).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: updated the guide, but 1 failed$/)).toBeTruthy();
+    expect(within(row).getByText(/^Next /)).toBeTruthy();
+    expect(groupOf(row)).toBe("Needs attention");
+    // See which leads to the kind's failed runs, as it does for the last one.
+    await userEvent.click(within(row).getByRole("button", { name: "Live TV guide: see which failed" }));
+    expect(screen.getByRole("radio", { name: /^Failed/ })).toHaveProperty("checked", true);
+    expect(screen.getByRole("combobox", { name: "Kind" })).toHaveProperty("value", "guide");
+  });
+
+  test("two that failed are counted, a lineup among them", async () => {
+    const lineups = summary("live.refresh", { last_run: lineup, failing: [lineup] });
+    const row = await shown({ failing: [cutOff] }, [lineups]);
+    expect(within(row).getByText("2 failed")).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: updated the guide, but 2 failed$/)).toBeTruthy();
+    expect(groupOf(row)).toBe("Needs attention");
+  });
+
+  test("a connection whose guide and lineup both failed is one failure, with why", async () => {
+    const connection = "tuner";
+    const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, connection }] });
+    const row = await shown({ last_run: gone, failing: [{ ...gone, connection }] }, [lineups]);
+    expect(within(row).getByText("The lineup couldn't be read")).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  });
+
+  test("the last run says that it failed where the others did too", async () => {
+    const row = await shown({ last_run: cutOff, failing: [cutOff, gone] });
+    expect(within(row).getByText("2 failed")).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  });
+
+  test("one that's been removed is no longer a failure to look at", async () => {
+    const row = await shown({ last_run: gone });
+    expect(groupOf(row)).toBe("Scheduled");
+    expect(within(row).queryByRole("button", { name: /see which/ })).toBeNull();
+    expect(within(row).getByText(/^Last ran .*: The guide couldn't be read\. There's nothing at/)).toBeTruthy();
+  });
+
+  test("a connection's two that failed in the same second are said by the one that's the last run", async () => {
+    const [connection, ended] = ["tuner", ago(HOUR)];
+    const lineups = { ...lineup, connection, ended };
+    const guide = { ...gone, connection, ended };
+    const row = await shown({ last_run: guide, failing: [guide] }, [
+      summary("live.refresh", { last_run: lineups, failing: [lineups] }),
+    ]);
+    expect(within(row).getByText(/^The guide couldn't be read\. There's nothing at/)).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  });
+
+  // Whichever of a connection's two failed last, and for another connection's too.
+  test.each([
+    ["another's", "other", 3 * HOUR],
+    ["the same connection's, failed later", "tuner", HOUR],
+    ["the same connection's, failed earlier", "tuner", 5 * HOUR],
+  ])("one that failed needs attention while a job waits to try again: %s", async (_, connection, since) => {
+    const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
+    const failed = { outcome: "failed", error: "busy", ended: ago(2 * HOUR), connection: "tuner" } as const;
+    const waits = run("live.guide", { ...failed, id: "waits", job: "d" });
+    const unread = { ...lineup, connection, ended: ago(since) };
+    const lineups = summary("live.refresh", { last_run: unread, failing: [unread] });
+    const row = await shown({ state: "retrying", last_run: waits, failing: [waits] }, [lineups], [again]);
+    expect(
+      await within(row).findByText("The lineup couldn't be read. 1 run failed and waits to try again."),
+    ).toBeTruthy();
+    // The last run says why itself where the box doesn't.
+    const said = since < 2 * HOUR ? "it failed" : "busy";
+    expect(within(row).getByText(new RegExp(`^Last ran .*: ${said}$`))).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /try the failures/i })).toBeTruthy();
+    expect(groupOf(await card("Live TV guide"))).toBe("Needs attention");
+  });
+});
+
 test.each<[string, Partial<Run>]>([
   ["couldn't be read", { failed: 1, summary: "The guide couldn't be read" }],
   ["ended in a failure", { outcome: "failed", error: "The guide couldn't be read" }],
@@ -398,6 +494,8 @@ test("a run that ended waiting says what for, never nothing new", () => {
   expect(waiting("backup")).toBe("waiting for the backup to finish");
   expect(waiting(null)).toBe("waiting");
   expect(waiting("something_new")).toBe("waiting");
+  expect(waiting("disk_space")).toBe("waiting for room on the server's disk");
+  expect(waiting("space_for_downloads")).toBe("waiting for room in the space for downloads");
   // What it did before it waited comes first.
   expect(waiting("plex", { done: 3 })).toBe("3 done · waiting for Plex to answer");
   expect(waiting("files", { summary: "1 step done, 240 titles read" })).toBe(
@@ -461,8 +559,6 @@ test("a row per kind, grouped: seek previews waiting is scheduled, the rest up t
   expect(screen.queryByRole("listitem", { name: /Ordering/ })).toBeNull();
   // Within a group, most urgent first: seek previews, waiting for quiet hours, come last.
   expect(backups.compareDocumentPosition(seek) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(waiting("disk_space")).toBe("waiting for room on the server's disk");
-  expect(waiting("space_for_downloads")).toBe("waiting for room in the space for downloads");
   // The order line, and Coming up without frequent checks.
   expect(screen.getByText(/^Work goes in one order/)).toBeTruthy();
   const coming = screen.getByRole("region", { name: "Coming up" });

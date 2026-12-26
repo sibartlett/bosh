@@ -2820,7 +2820,9 @@ as an unknown one does.
     filters Past runs to the kind and moves focus there.
   - **Rows are grouped by state**, in order: Working, Needs attention
     (can't run, a failed run, failures to look at or being tried again,
-    or a move from Plex that needs signing in again), Scheduled (waiting
+    or a move from Plex that needs signing in again; a guide or a lineup
+    that couldn't be read until it's read again or removed, though others
+    were read since), Scheduled (waiting
     for quiet hours or a time, a failed run's next try among them), Up to
     date, Paused (and seek previews turned off everywhere); an empty group
     doesn't show. A
@@ -2987,7 +2989,10 @@ confirmed web-client session:
   up's entries say `check: true` for a frequent check for work.
 - `GET /api/v1/jobs/kinds`: each kind's `state` (`running`, `paused`,
   `retrying`, `waiting` or `idle`), `last_run`, `last_checked`, `next`
-  (when it next does something worth saying) and `next_check`.
+  (when it next does something worth saying) and `next_check`; for Live
+  TV's guides and its lineups, `failing` too: the last run of each that
+  couldn't be read, the latest first. Such a run names its `connection`,
+  as one that has both a guide and a lineup is one thing that failed.
 - `GET /api/v1/jobs/runs?kind=&failures=true&after=&limit=`: the runs
   kept, newest first by when they ended, a listing
   ([api.md](api.md#listings)). `failures=true` leaves out runs whose

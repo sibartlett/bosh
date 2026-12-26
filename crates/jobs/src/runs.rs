@@ -583,6 +583,30 @@ pub(crate) async fn last_of_each_kind(db: &Db) -> Result<Vec<Run>, DbError> {
     Ok(rows.into_iter().map(Run::from).collect())
 }
 
+/// The last run of each of `subjects` that has failures, the latest first.
+/// One canceled said nothing of how its subject stands, so the one before
+/// it does.
+pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<Run>, DbError> {
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT r.id AS "id!: Uuid", r.job_id AS "job_id!: Uuid", r.kind AS "kind!", r.subject AS "subject!",
+                  r.class AS "class!", r.started AS "started!", r.ended AS "ended!", r.outcome AS "outcome!",
+                  r.stopped_for, r.done AS "done!", r.failed AS "failed!", r.skipped AS "skipped!", r.summary, r.error,
+                  r.tried_again AS "tried_again!: bool", r.waiting_for
+           FROM json_each(?2) AS s
+           JOIN job_runs r ON r.id = (SELECT id FROM job_runs
+                                      WHERE kind = ?1 AND subject = s.value AND outcome <> 'canceled'
+                                      ORDER BY ended DESC, id DESC LIMIT 1)
+           ORDER BY r.ended DESC, r.id DESC"#,
+        kind,
+        subjects,
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(Run::from).filter(Run::has_failures).collect())
+}
+
 /// Each kind's last check that found nothing to do.
 pub(crate) async fn checks(db: &Db) -> Result<HashMap<String, i64>, DbError> {
     let rows = sqlx::query!("SELECT kind, last_checked FROM job_kind_checks").fetch_all(db.read()).await?;

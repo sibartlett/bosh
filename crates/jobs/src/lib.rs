@@ -214,6 +214,15 @@ pub trait Handler: Send + Sync + 'static {
         Box::pin(std::future::ready(None))
     }
 
+    /// What this kind reads, each with runs of its own: the subjects of the
+    /// guides, or the lineups, there are now. One that couldn't be read is
+    /// said until it's read again or gone, whatever ran after it
+    /// ([`KindSummary::failing`]). `None` for a kind that isn't one of
+    /// those, whose last run says how it stands.
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(std::future::ready(None))
+    }
+
     /// The job failed for good: record it on its subject (a file with
     /// problems, a connection unhealthy). Not called for a job queued again
     /// while it ran: it runs again instead. An error keeps the job, and
@@ -1244,6 +1253,12 @@ impl Jobs {
         let mut kinds: Vec<String> = self.inner.handlers.keys().map(|k| (*k).to_owned()).collect();
         kinds.extend(last.keys().filter(|k| !self.inner.handlers.contains_key(k.as_str())).cloned());
         kinds.sort();
+        let mut failing = HashMap::new();
+        for (kind, handler) in &self.inner.handlers {
+            if let Some(sources) = handler.sources().await {
+                failing.insert(*kind, runs::failing(db, kind, &sources).await?);
+            }
+        }
         Ok(kinds
             .into_iter()
             .map(|kind| {
@@ -1270,6 +1285,7 @@ impl Jobs {
                 }
                 KindSummary {
                     last_run: last.get(&kind).cloned(),
+                    failing: failing.remove(kind.as_str()),
                     last_checked: checks.get(&kind).copied(),
                     state,
                     next,
@@ -1799,6 +1815,9 @@ pub struct KindSummary {
     pub state: KindState,
     /// Its last run kept.
     pub last_run: Option<Run>,
+    /// The last run of each of its sources that couldn't be read, the
+    /// latest first ([`Handler::sources`]).
+    pub failing: Option<Vec<Run>>,
     /// Its last check that found nothing to do (milliseconds since 1970).
     pub last_checked: Option<i64>,
     /// When it next does something worth saying: a schedule's run that

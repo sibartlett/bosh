@@ -102,6 +102,13 @@ impl Live {
         Ok(providers.chain(guides).min())
     }
 
+    /// Every provider.
+    async fn all_providers(&self) -> Result<Vec<Uuid>, LiveError> {
+        Ok(sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_providers ORDER BY position"#)
+            .fetch_all(self.0.db.read())
+            .await?)
+    }
+
     /// Every guide.
     pub async fn all_guides(&self) -> Result<Vec<Uuid>, LiveError> {
         Ok(sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_guides ORDER BY position"#)
@@ -176,11 +183,21 @@ fn due_summary(lineups: usize, guides: usize) -> String {
     format!("{} to refresh", due.into_iter().flatten().collect::<Vec<_>>().join(" and "))
 }
 
+/// The subjects of the jobs that read `sources`; none when they can't be
+/// known now.
+fn subjects(sources: Result<Vec<Uuid>, LiveError>) -> Option<Vec<String>> {
+    Some(sources.ok()?.iter().map(Uuid::to_string).collect())
+}
+
 struct Refresh(Live);
 
 impl Handler for Refresh {
     fn kind(&self) -> &'static str {
         REFRESH
+    }
+
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move { subjects(self.0.all_providers().await) })
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
@@ -220,6 +237,10 @@ struct Guide(Live);
 impl Handler for Guide {
     fn kind(&self) -> &'static str {
         GUIDE
+    }
+
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move { subjects(self.0.all_guides().await) })
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {

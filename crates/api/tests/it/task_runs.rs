@@ -46,11 +46,12 @@ impl Handler for Work {
 }
 
 struct Server {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     db: db::Db,
     api: Served,
     accounts: Accounts,
     jobs: jobs::Jobs,
+    live: live::Live,
     clock: Arc<ManualClock>,
 }
 
@@ -62,6 +63,8 @@ async fn server() -> Server {
     let accounts = Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -102,9 +105,12 @@ async fn server() -> Server {
         class: Class::Upkeep,
         check: false,
     };
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone())
-        .handler(Arc::new(Work))
-        .handler(previews)
+    let live = live::Live::new(context.clone(), db.clone(), connections.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(Arc::new(Work)).handler(previews);
+    let jobs = live
+        .handlers()
+        .into_iter()
+        .fold(jobs, |jobs, handler| jobs.handler(handler))
         .schedule(check)
         .schedule(daily)
         .cpu(jobs::CpuPool::new(1))
@@ -120,7 +126,7 @@ async fn server() -> Server {
     )
     .with_playback(playback)
     .with_machine(machine);
-    Server { _dir: dir, db, api: api.into(), accounts, jobs, clock }
+    Server { dir, db, api: api.into(), accounts, jobs, live, clock }
 }
 
 impl Server {
@@ -391,6 +397,101 @@ async fn an_item_done_since_or_gone_no_longer_waits_on_its_failure() {
     let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(101)), Some(&sam)).await;
     let still: Vec<_> = run["items"].as_array().unwrap().iter().map(|i| i["still_failed"].clone()).collect();
     assert_eq!(still, [true, false, false], "{run}");
+}
+
+impl Server {
+    /// A guide or a lineup read from `file` in the data folder.
+    async fn source(&self, integration: &str, role: integrations::Role, file: &str, holds: &str) -> Uuid {
+        let path = self.holds(file, holds);
+        let connections = self.live.connections();
+        let kind = connections.registry().get(integration).unwrap().clone();
+        let settings = json!({ "file": path });
+        let info = connections.store().create(kind.as_ref(), file, &[role], settings).await.unwrap();
+        connections.open(info.id).await.unwrap();
+        self.live.adopt().await.unwrap();
+        info.id
+    }
+
+    fn holds(&self, file: &str, holds: &str) -> std::path::PathBuf {
+        let path = self.dir.path().join(file);
+        std::fs::write(&path, holds).unwrap();
+        path
+    }
+
+    /// Runs the job of `kind` for `source`, a second after the one before,
+    /// and waits for its run to be kept.
+    async fn read(&self, kind: &str, source: Uuid) {
+        let runs = async || self.jobs.runs(&jobs::RunFilter::default(), 200).await.unwrap().len();
+        let before = runs().await;
+        self.clock.advance(Duration::from_secs(1));
+        self.jobs.queue(kind, &source.to_string(), Class::Live, true).await.unwrap();
+        for _ in 0..1_000 {
+            if runs().await > before {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{kind} never ran");
+    }
+}
+
+const GUIDE: &str = "<tv><channel id=\"one\"><display-name>One</display-name></channel></tv>";
+
+/// Each guide and each lineup is read by runs of its own, so one that
+/// couldn't be read is still said once others were read after it, until it's
+/// read itself, or removed.
+#[tokio::test]
+async fn a_source_that_could_not_be_read_is_said_until_it_is_read_or_removed() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let runner = s.jobs.clone();
+    tokio::spawn(async move { runner.run().await.unwrap() });
+    // Why each source of `kind` that couldn't be read couldn't, the latest
+    // first; and whether the kind's last run read its own.
+    let said = async |kind: &str| {
+        let (status, kinds) = call(&s, "/api/v1/jobs/kinds", Some(&sam)).await;
+        assert_eq!(status, StatusCode::OK, "{kinds}");
+        let kind = kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == kind).unwrap().clone();
+        let failing = kind["failing"].as_array().unwrap_or(&Vec::new()).clone();
+        let why: Vec<String> = failing.iter().map(|r| r["error"].as_str().unwrap().to_owned()).collect();
+        (why, kind["last_run"]["done"] == 1)
+    };
+    let cut_off = || "live.guide_cut_off".to_owned();
+
+    let first = s.source("xmltv", integrations::Role::GuideSource, "first.xml", GUIDE).await;
+    let second = s.source("xmltv", integrations::Role::GuideSource, "second.xml", GUIDE).await;
+    s.holds("first.xml", "<tv><channel id=\"one\">");
+    s.read(live::GUIDE, first).await;
+    assert_eq!(said(live::GUIDE).await, (vec![cut_off()], false));
+    s.read(live::GUIDE, second).await;
+    assert_eq!(said(live::GUIDE).await, (vec![cut_off()], true), "still, with another read after it");
+
+    // Both at once, then only the one not read again.
+    std::fs::remove_file(s.dir.path().join("second.xml")).unwrap();
+    s.read(live::GUIDE, second).await;
+    assert_eq!(said(live::GUIDE).await, (vec!["live.not_found".to_owned(), cut_off()], false));
+    s.holds("first.xml", GUIDE);
+    s.read(live::GUIDE, first).await;
+    assert_eq!(said(live::GUIDE).await, (vec!["live.not_found".to_owned()], true));
+    s.live.discard_connection(second).await.unwrap();
+    assert_eq!(said(live::GUIDE).await, (vec![], true), "gone with it");
+
+    // A lineup is read with runs of its own kind.
+    let channels = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One\nhttp://127.0.0.1:1/one.ts\n";
+    let lineup = s.source("m3u", integrations::Role::LiveProvider, "list.m3u", channels).await;
+    std::fs::remove_file(s.dir.path().join("list.m3u")).unwrap();
+    s.read(live::REFRESH, lineup).await;
+    s.read(live::GUIDE, first).await;
+    assert_eq!(said(live::REFRESH).await, (vec!["live.not_found".to_owned()], false));
+    assert_eq!(said(live::GUIDE).await, (vec![], true));
+
+    // A kind that isn't of such sources says it by its last run.
+    let (_, kinds) = call(&s, "/api/v1/jobs/kinds", Some(&sam)).await;
+    let read = kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == live::REFRESH).unwrap();
+    assert_eq!(read["failing"][0]["connection"], lineup.to_string(), "{read}");
+    let work = kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == KIND).unwrap();
+    assert!(work.get("failing").is_none(), "{work}");
+    s.jobs.stop();
 }
 
 #[tokio::test]

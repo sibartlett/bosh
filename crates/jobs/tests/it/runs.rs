@@ -418,11 +418,24 @@ async fn runs_are_pruned_after_30_days() {
 /// A run kept as if a backlog's job had made it: when it started, how it
 /// ended, and the items it named, `true` for one it couldn't do.
 async fn kept(s: &Setup, id: u128, job: u128, started: i64, outcome: &str, items: &[(u128, bool)]) {
+    kept_of(s, ("test.work", "backlog"), id, job, started, outcome, items).await;
+}
+
+/// The same, of a job of another kind and subject.
+async fn kept_of(
+    s: &Setup,
+    of: (&str, &str),
+    id: u128,
+    job: u128,
+    started: i64,
+    outcome: &str,
+    items: &[(u128, bool)],
+) {
     let count = |failed: bool| i64::try_from(items.iter().filter(|i| i.1 == failed).count()).unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
-         VALUES (?1, ?2, 'test.work', 'backlog', ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+         VALUES (?1, ?2, ?9, ?10, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
     )
     .bind(uuid::Uuid::from_u128(id))
     .bind(uuid::Uuid::from_u128(job))
@@ -432,6 +445,8 @@ async fn kept(s: &Setup, id: u128, job: u128, started: i64, outcome: &str, items
     .bind(outcome)
     .bind(count(false))
     .bind(count(true))
+    .bind(of.0)
+    .bind(of.1)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -523,6 +538,83 @@ async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     // Busy minutes: the runs went in this minute.
     let busy = jobs.busy_minutes(&[now - HOUR, now - 60_000]).await.unwrap();
     assert_eq!(busy, [0, 1]);
+    running.stop().await;
+}
+
+/// Reads guides, each with runs of its own.
+struct Guides {
+    there: Mutex<Vec<&'static str>>,
+    unreadable: Mutex<Vec<&'static str>>,
+}
+
+impl Handler for Guides {
+    fn kind(&self) -> &'static str {
+        "test.guides"
+    }
+
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
+        let there = self.there.lock().unwrap().iter().map(|g| (*g).to_owned()).collect();
+        Box::pin(std::future::ready(Some(there)))
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            if self.unreadable.lock().unwrap().contains(&job.subject.as_str()) {
+                job.failed_because("live.not_found");
+            } else {
+                job.done(1);
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_source_whose_last_run_failed_is_said_whatever_ran_after_it() {
+    let s = setup().await;
+    let guides = Arc::new(Guides { there: Mutex::new(vec!["a", "b", "new"]), unreadable: Mutex::new(vec!["a", "b"]) });
+    let jobs = Jobs::builder(s.context.clone(), s.db.clone())
+        .handler(guides.clone())
+        .handler(Backlog::new(0))
+        .cpu(CpuPool::new(1))
+        .build();
+    let running = Running::start(&jobs);
+    let read = async |subject: &str| {
+        let before = all_runs(&jobs).await.len();
+        s.clock.advance(Duration::from_secs(1));
+        jobs.queue("test.guides", subject, Class::New, false).await.unwrap();
+        until("it's read", async || all_runs(&jobs).await.len() > before).await;
+    };
+    let failing = async || {
+        let kinds = jobs.kind_summaries().await.unwrap();
+        let runs = kinds.iter().find(|k| k.kind == "test.guides").unwrap().failing.clone().unwrap();
+        runs.into_iter().map(|r| r.subject).collect::<Vec<_>>()
+    };
+    assert_eq!(failing().await, [""; 0], "none read yet");
+    read("a").await;
+    read("b").await;
+    assert_eq!(failing().await, ["b", "a"], "the latest first");
+
+    // Another read, and the same one's canceled, change nothing.
+    guides.unreadable.lock().unwrap().retain(|g| *g != "b");
+    read("b").await;
+    kept_of(&s, ("test.guides", "a"), 9, 9, s.now(), "canceled", &[]).await;
+    s.clock.advance(Duration::from_secs(120));
+    assert_eq!(failing().await, ["a"]);
+
+    // Read again, or gone.
+    guides.unreadable.lock().unwrap().clear();
+    read("a").await;
+    assert_eq!(failing().await, [""; 0]);
+    guides.unreadable.lock().unwrap().push("a");
+    read("a").await;
+    assert_eq!(failing().await, ["a"]);
+    guides.there.lock().unwrap().retain(|g| *g != "a");
+    assert_eq!(failing().await, [""; 0]);
+
+    // A kind with no such sources has its last run alone.
+    let kinds = jobs.kind_summaries().await.unwrap();
+    assert!(kinds.iter().find(|k| k.kind == "test.work").unwrap().failing.is_none());
     running.stop().await;
 }
 

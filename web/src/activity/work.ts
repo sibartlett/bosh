@@ -357,14 +357,17 @@ export function wholeFailure(run: Run): string | null {
   return t("activity:tasks.did.because", { what: summary, why: why.replace(/\.$/, "") });
 }
 
-/** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
-export function runWords(run: Run): string {
+/**
+ * What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. After
+ * what one did, `others` counts the sources that runs of their own couldn't read.
+ */
+export function runWords(run: Run, others = 0): string {
   if (endedFailed(run)) return t("activity:tasks.did.failed");
   if (run.outcome === "canceled") {
     const canceled = t("activity:tasks.did.canceled");
-    return failedWhole(run) ? (run.summary ?? canceled) : butFailed(canceled, run);
+    return failedWhole(run) ? (run.summary ?? canceled) : butFailed(canceled, run.failed);
   }
-  const did = didWords(run);
+  const did = didWords(run, others);
   // A run that ended waiting says what for, after what it did.
   if (run.outcome === "waiting") {
     const waiting = waitingWords(run.waiting_for);
@@ -375,7 +378,7 @@ export function runWords(run: Run): string {
 }
 
 /** `what` a run came to, and how many it couldn't do, if any. */
-function butFailed(what: string, { failed }: Run): string {
+function butFailed(what: string, failed: number): string {
   return failed > 0 ? t("activity:tasks.did.butFailed", { what, count: failed, shown: count(failed) }) : what;
 }
 
@@ -396,12 +399,12 @@ function doneWords({ kind, done }: Run): string {
 }
 
 /** What a run did, in the server's own line or by its count; null for nothing. One that did none says only what failed. */
-function didWords(run: Run): string | null {
+function didWords(run: Run, others: number): string | null {
   if (failedWhole(run)) return wholeFailure(run) ?? t("activity:tasks.did.failed");
   // The server's own line says what failed itself: "Files: 1 added; can't read A". Identifying's is a list of all
   // it changed: the titles it identified are enough.
   if (run.summary && !(run.kind === "metadata.match" && run.done > 0)) return run.summary;
-  if (run.done > 0) return butFailed(doneWords(run), run);
+  if (run.done > 0) return butFailed(doneWords(run), run.failed + others);
   return run.failed > 0 ? failsWords(workOf(run.kind), run.failed) : null;
 }
 

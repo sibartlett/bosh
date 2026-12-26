@@ -40649,6 +40649,16 @@
           "state"
         ],
         "properties": {
+          "failing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, and its lineups): the last run of each source that\ncouldn't be read, the latest first, empty when all could. A source is\nhere until it's read again or removed, whichever others were read\nsince. Left out for every other kind, whose `last_run` says it."
+          },
           "kind": {
             "type": "string"
           },
@@ -50812,6 +50822,14 @@
         "properties": {
           "class": {
             "$ref": "#/components/schemas/ClassName"
+          },
+          "connection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a run that read a Live TV guide or lineup, the connection it\nread: one may have both. Left out for every other kind."
           },
           "done": {
             "type": "integer",
