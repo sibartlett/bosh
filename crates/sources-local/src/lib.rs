@@ -54,6 +54,8 @@ const MAX_DEPTH: usize = 64;
 /// The most a read asks the file system for at once. Each is a trip to a
 /// blocking thread: 64 KiB at a time took over 50% more processor time.
 const CHUNK: usize = 256 * 1024;
+/// And the least, for a small file or range.
+const SMALL_CHUNK: usize = 4 * 1024;
 
 /// The `local` integration.
 #[derive(Debug, Default)]
@@ -429,17 +431,20 @@ impl Source for LocalSource {
                 None => (0, u64::MAX),
             };
             let (root, rel) = self.file(path).await?;
-            let file = blocking({
+            let (file, size) = blocking({
                 let path = path.clone();
-                move || open_file(&root, &rel, &path).map(|(file, _)| file)
+                move || open_file(&root, &rel, &path)
             })
             .await?;
             let mut file = File::from_std(file);
             file.seek(SeekFrom::Start(start)).await.map_err(|err| unreadable(path, err))?;
             let reader = file.take(end - start);
-            let chunks = stream::try_unfold(reader, |mut reader| async move {
-                let left = usize::try_from(reader.limit()).unwrap_or(CHUNK);
-                let mut buf = BytesMut::with_capacity(CHUNK.min(left));
+            // A small file takes a small buffer; one that grew since is still
+            // read whole.
+            let asked = usize::try_from(end.min(size).saturating_sub(start)).unwrap_or(CHUNK);
+            let chunk = asked.clamp(SMALL_CHUNK, CHUNK);
+            let chunks = stream::try_unfold(reader, move |mut reader| async move {
+                let mut buf = BytesMut::with_capacity(chunk);
                 match reader.read_buf(&mut buf).await? {
                     0 => Ok(None),
                     _ => Ok(Some((buf.freeze(), reader))),
