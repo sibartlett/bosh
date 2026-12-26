@@ -60,7 +60,10 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// `watch_shows (id)` table of the shows wanted. It makes `watch`: a row
 /// for each wanted show with an episode counted, kept or worked out now
 /// (`watch_live` has those worked out now, with when the state goes stale,
-/// `watch_kept` those read). Its parameters, each its number in place of
+/// `watch_lookup` has each wanted show with its usable state). A kept
+/// count of zero means no episode counts. Only a NULL from the left
+/// join needs the episodes read, so there is no second set of kept IDs
+/// to build and search. Its parameters, each its number in place of
 /// its letter: `?P` the profile, `?T` today (YYYY-MM-DD), `?L` and
 /// `?R` the access's libraries and rules.
 ///
@@ -71,11 +74,11 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// SQLite from using its index. One parameter without it recompiles the
 /// whole query, so the rest of each query needs it too: where a column is
 /// compared with `=`, and in `LIMIT`.
-pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
-    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+pub const WATCH_SQL: &str = r#"watch_lookup AS MATERIALIZED (
+    SELECT x.id AS show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?P AND k.show_id = x.id
-    WHERE (k.libraries IS ?L OR NOT EXISTS (
+    FROM watch_shows x LEFT JOIN show_watch k ON k.profile_id = +?P AND k.show_id = x.id
+      AND (k.libraries IS ?L OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?L IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?L)))
@@ -106,10 +109,10 @@ watch_episodes AS MATERIALIZED (
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?P AND p.work_id = w.id) AS played
-    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    FROM watch_lookup x CROSS JOIN works w ON w.root_id = x.show_id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
     LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?P
-    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+    WHERE x.episodes IS NULL
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?L IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?L))))
       AND (?R IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
@@ -157,7 +160,7 @@ watch_live AS (
     FROM watch_run GROUP BY show_id),
 watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
-           last_played FROM watch_kept WHERE episodes > 0
+           last_played FROM watch_lookup WHERE episodes > 0
     UNION ALL
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0)"#;
@@ -283,12 +286,15 @@ impl Catalog {
             // The shows to work out next, read before the write so counting
             // them holds no one up: the write works each out again from
             // what it reads, so one changed meanwhile is still right.
+            // A show is its own root. Seek past the previous batch in
+            // (root_id, kind) order instead of sorting the remaining
+            // shows and checking their kept states again for each write.
             let candidates: Vec<(Uuid, i64)> = if everything {
                 sqlx::query!(
-                    r#"SELECT w.id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS "episodes!: i64"
-                       FROM works w WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
-                       ORDER BY w.id LIMIT ?2"#,
+                    r#"SELECT w.root_id AS "id!: Uuid",
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.root_id AND e.kind = 'episode') AS "episodes!: i64"
+                       FROM works w WHERE w.kind = 'show' AND w.root_id > IFNULL(?1, x'')
+                       ORDER BY w.root_id LIMIT ?2"#,
                     after,
                     SHOWS_PER_WRITE
                 )
@@ -299,15 +305,15 @@ impl Catalog {
                 .collect()
             } else {
                 sqlx::query!(
-                    r#"SELECT w.id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS "episodes!: i64"
+                    r#"SELECT w.root_id AS "id!: Uuid",
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.root_id AND e.kind = 'episode') AS "episodes!: i64"
                        FROM works w
-                       WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
-                         AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id
+                       WHERE w.kind = 'show' AND w.root_id > IFNULL(?1, x'')
+                         AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.root_id
                                            AND k.libraries IS ?3 AND k.rules IS ?4
                                            AND k.worked_out_on <= ?5
                                            AND (k.fresh_until IS NULL OR k.fresh_until > ?5))
-                       ORDER BY w.id LIMIT ?6"#,
+                       ORDER BY w.root_id LIMIT ?6"#,
                     after,
                     profile,
                     libraries,
@@ -352,12 +358,12 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
             let inserted = sqlx::query!(
-                r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
-watch_kept AS MATERIALIZED (
-    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+                r#"WITH watch_shows AS (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
+watch_lookup AS MATERIALIZED (
+    SELECT x.id AS show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
-    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+    FROM watch_shows x LEFT JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
+      AND (k.libraries IS ?4 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
@@ -388,10 +394,10 @@ watch_episodes AS MATERIALIZED (
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
-    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    FROM watch_lookup x CROSS JOIN works w ON w.root_id = x.show_id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
     LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?2
-    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+    WHERE x.episodes IS NULL
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
       AND (?5 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
@@ -439,7 +445,7 @@ watch_live AS (
     FROM watch_run GROUP BY show_id),
 watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
-           last_played FROM watch_kept WHERE episodes > 0
+           last_played FROM watch_lookup WHERE episodes > 0
     UNION ALL
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0)
@@ -613,12 +619,12 @@ async fn show_watch_in(
     let wanted = ids_json(shows);
     let (libraries, rules) = (access.libraries_json(), access.rules_json());
     Ok(sqlx::query!(
-        r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
-watch_kept AS MATERIALIZED (
-    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+        r#"WITH watch_shows AS (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
+watch_lookup AS MATERIALIZED (
+    SELECT x.id AS show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
-    WHERE (k.libraries IS ?4 OR NOT EXISTS (
+    FROM watch_shows x LEFT JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
+      AND (k.libraries IS ?4 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
@@ -649,10 +655,10 @@ watch_episodes AS MATERIALIZED (
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
-    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    FROM watch_lookup x CROSS JOIN works w ON w.root_id = x.show_id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
     LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?2
-    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+    WHERE x.episodes IS NULL
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
       AND (?5 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
@@ -700,7 +706,7 @@ watch_live AS (
     FROM watch_run GROUP BY show_id),
 watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
-           last_played FROM watch_kept WHERE episodes > 0
+           last_played FROM watch_lookup WHERE episodes > 0
     UNION ALL
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0)
@@ -858,7 +864,7 @@ mod tests {
     #[test]
     fn every_query_works_a_shows_watch_state_out_alike() {
         let canonical = squashed(WATCH_SQL);
-        let start = "watch_kept AS MATERIALIZED (";
+        let start = "watch_lookup AS MATERIALIZED (";
         let (mut uses, mut matched) = (0, 0);
         for (_, source) in crate::sql_copies::sources() {
             let source = squashed(&source);

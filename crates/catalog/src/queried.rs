@@ -468,7 +468,7 @@ impl Catalog {
 watched_by AS MATERIALIZED (
                  -- A row when any of them is by watching.
                  SELECT 1 FROM sorts WHERE sort IN ('times', 'played_at', 'watched') AND ?18 IS NOT NULL LIMIT 1),
-watch_shows AS MATERIALIZED (
+watch_shows AS (
                  -- The shows a watch sort reads, in the libraries asked for.
                  SELECT sh.id FROM watched_by CROSS JOIN works sh
                  WHERE sh.kind = 'show'
@@ -477,11 +477,11 @@ watch_shows AS MATERIALIZED (
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
                                AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))),
-watch_kept AS MATERIALIZED (
-    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+watch_lookup AS MATERIALIZED (
+    SELECT x.id AS show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?18 AND k.show_id = x.id
-    WHERE (k.libraries IS ?3 OR NOT EXISTS (
+    FROM watch_shows x LEFT JOIN show_watch k ON k.profile_id = +?18 AND k.show_id = x.id
+      AND (k.libraries IS ?3 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -512,10 +512,10 @@ watch_episodes AS MATERIALIZED (
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?18 AND p.work_id = w.id) AS played
-    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    FROM watch_lookup x CROSS JOIN works w ON w.root_id = x.show_id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
     LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?18
-    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+    WHERE x.episodes IS NULL
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
       AND (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -563,7 +563,7 @@ watch_live AS (
     FROM watch_run GROUP BY show_id),
 watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
-           last_played FROM watch_kept WHERE episodes > 0
+           last_played FROM watch_lookup WHERE episodes > 0
     UNION ALL
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0),
