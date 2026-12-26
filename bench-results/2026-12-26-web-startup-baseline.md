@@ -17,6 +17,14 @@ that accepts Brotli, 100,274 bytes over the [target](../specs/web.md#performance
 | Session preload | 18,995 |
 | Data preload | 1,840 |
 
+Both Docker builds (amd64 and arm64) of the same client in #1041
+measured 350,465 bytes, 191 more than the Mac build with Node.
+Running Vite under Bun on the Mac produced the same six files and
+sizes as Docker. To repeat after the normal build, run
+`bun --bun run vite build` and then `bun scripts/initial-js.mjs` in
+`web/`. The temporary limit rounds up to 351,000 bytes to cover both
+environments.
+
 ## Signed-in Home
 
 Headless Chromium 159.0.8154.6 on macOS, with a 390 × 844 touch viewport.

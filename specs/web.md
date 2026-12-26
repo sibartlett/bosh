@@ -3418,8 +3418,8 @@ confirmed web-client session:
 
 - The targets are an interactive first screen within 2 seconds on a
   mid-range phone over a home network and at most 250 KB (250,000 bytes)
-  of initial JavaScript. The build currently allows 350,274 bytes to
-  prevent growth while the client is over budget. It counts each script
+  of initial JavaScript. The temporary build limit is 351,000 bytes,
+  rounded up to allow for differences between builds. It counts each script
   and script preload in the built page once, including module preloads,
   using the Brotli file where available and the original otherwise.
   [CI](practices.md#ci) also measures how soon Home responds to a tap in

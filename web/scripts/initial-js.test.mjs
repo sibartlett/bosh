@@ -43,7 +43,7 @@ test("fails if the entry disappears or a referenced file is missing", () => {
   expect(() => initialScripts(empty)).toThrow(/entry/);
 });
 
-test("accepts the baseline and fails on one more byte", () => {
-  expect(checkBudget(350_274)).toContain("target 250000");
-  expect(() => checkBudget(350_275)).toThrow(/Exceeds/);
+test("accepts the temporary ceiling and fails on one more byte", () => {
+  expect(checkBudget(351_000)).toContain("target 250000");
+  expect(() => checkBudget(351_001)).toThrow(/Exceeds/);
 });
