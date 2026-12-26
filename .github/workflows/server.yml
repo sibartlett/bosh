@@ -168,8 +168,10 @@ jobs:
           toolchain: stable
       - run: rustup toolchain install
       # Keep Windows builds and temporary files on the trusted Dev Drive.
-      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+      - id: dev-drive
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
+        continue-on-error: true
         with:
           drive-size: 40GB
           mount-path: ../dev-drive
@@ -178,6 +180,21 @@ jobs:
             CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
             TMP,{{ DEV_DRIVE }}/tmp
             TEMP,{{ DEV_DRIVE }}/tmp
+      # Once in a while the drive can't be set up. An ordinary folder in its
+      # place does, more slowly. The paths stay the same, letter for letter:
+      # rust-cache's key and version are made from them.
+      - name: Go on without the Dev Drive
+        if: steps.dev-drive.outcome == 'failure'
+        shell: pwsh
+        run: |
+          $folder = Join-Path (Split-Path $env:GITHUB_WORKSPACE) dev-drive
+          # A half-made drive may be mounted there already.
+          if ((Get-Item $folder -ErrorAction Ignore).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            mountvol $folder /D
+          }
+          New-Item -ItemType Directory -Force -Path $folder
+          "CARGO_TARGET_DIR=$folder/target", "TMP=$folder/tmp", "TEMP=$folder/tmp" >> $env:GITHUB_ENV
+          echo "::warning::The Dev Drive couldn't be set up. This job builds in an ordinary folder, more slowly."
       - if: runner.os == 'Windows'
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path $env:TMP

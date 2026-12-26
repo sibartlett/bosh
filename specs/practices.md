@@ -324,7 +324,8 @@ Checked by hand, in two tiers:
   toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
   Nextest runs the binaries listed by the build step without rebuilding
   them. Windows keeps builds and temporary files on a Dev
-  Drive, which the virus scanner doesn't hold up; on Linux the tests'
+  Drive, which the virus scanner doesn't hold up; when one can't be set up,
+  the job warns and goes on in an ordinary folder. On Linux the tests'
   temporary files are kept in memory.
 - CI and `bun scripts/check.mjs` give the tests a new temporary
   folder for each run (`BOSH_TEST_DB_DIR`, a full path). A test that needs an
