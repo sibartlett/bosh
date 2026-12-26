@@ -107,9 +107,10 @@ test("changed as the connection goes, it says so at once, and pressed again goes
 });
 
 test("changed, though its answer was lost, pressed again it goes in rather than sending the password given again", async () => {
-  const sent = server(true);
+  const sam = { id: "s", name: "Sam", role: "member", main: false, current: false, pin_needed: false, picture: null };
+  const sent = server(true, [sam]);
   const user = userEvent.setup();
-  start("/");
+  const { client } = start("/");
   await user.type(await screen.findByLabelText("The password you were given"), "given one");
   await user.type(screen.getByLabelText("New password"), "only mine now");
   const answered = globalThis.fetch;
@@ -120,8 +121,11 @@ test("changed, though its answer was lost, pressed again it goes in rather than 
   });
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
   expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  // What was sent may be the password now, so it isn't changed here; nor does the page go, read again.
+  expect(screen.getByLabelText<HTMLInputElement>("New password").readOnly).toBe(true);
+  await client.invalidateQueries({ queryKey: ["me"] });
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
-  expect(await screen.findByRole("button", { name: /user menu/i })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
 });
 

@@ -23,7 +23,7 @@ import {
   type RefetchQueryFilters,
 } from "@tanstack/react-query";
 import { Failure, retry } from "./api";
-import { begunFor, movedOnFrom, profileNow, savedBeforeSwitching } from "./askedAs";
+import { begunFor, forNow, movedOnFrom, profileNow, savedBeforeSwitching } from "./askedAs";
 
 /** How long an answer is current. */
 export const FRESH_FOR = 60_000;
@@ -379,8 +379,9 @@ export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: P
   return (made: boolean) => {
     held.waiting.splice(held.waiting.indexOf(mine), 1);
     if (!held.waiting.length && parts.get(each) === held) parts.delete(each);
-    // Forgotten with the profile, or as they signed out: there's nothing to put right.
-    if (movedOnFrom(whose) || client.getQueryCache().get(query.queryHash) !== query) return;
+    // Forgotten with the profile, as its limits changed or as they signed out: there's nothing to put right.
+    const gone = query.state.data === undefined || client.getQueryCache().get(query.queryHash) !== query;
+    if (gone || movedOnFrom(whose)) return;
     if (made) {
       // Shown already.
       held.said = mine(held.said);
@@ -397,7 +398,12 @@ export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: P
  */
 export async function readPressed<T, K extends QueryKey>(
   client: QueryClient,
-  query: { queryKey: K; queryFn: (context: { client: QueryClient }) => Promise<T>; staleTime?: number },
+  query: {
+    queryKey: K;
+    queryFn: (context: { client: QueryClient }) => Promise<T>;
+    staleTime?: number;
+    retry?: boolean;
+  },
 ): Promise<T> {
   const options = client.defaultQueryOptions({ ...query, queryFn: undefined });
   const held: Query = client.getQueryCache().build(client, options as object as { queryKey: QueryKey });
@@ -409,7 +415,10 @@ export async function readPressed<T, K extends QueryKey>(
   pressed.set(held, reading.add(changes));
   try {
     // Beside the page's own read of it, which may be waiting for a connection. A server on this computer answers with none.
-    const read = await orAgain(() => query.queryFn({ client }));
+    const read = await orAgain(
+      forNow(() => query.queryFn({ client })),
+      options.retry !== false,
+    );
     const answer = changes.reduce<unknown>((data, change) => change(data), read);
     // Kept for the page, unless something newer is there: out of date where it was said to have changed meanwhile.
     if (held.state.dataUpdateCount === dataUpdateCount && client.getQueryCache().get(held.queryHash) === held) {
@@ -422,13 +431,13 @@ export async function readPressed<T, K extends QueryKey>(
   }
 }
 
-/** Asks again, as a page's read does, where the server failed or was busy: not where it gave no answer. */
-async function orAgain<T>(ask: () => Promise<T>): Promise<T> {
+/** Asks `again`, as a page's read does, where the server failed or was busy: not where it gave no answer. */
+async function orAgain<T>(ask: () => Promise<T>, again: boolean): Promise<T> {
   for (let failures = 0; ; failures++) {
     try {
       return await ask();
     } catch (error) {
-      if (!(error instanceof Failure && error.status >= 500 && retry(failures, error))) throw error;
+      if (!(again && error instanceof Failure && error.status >= 500 && retry(failures, error))) throw error;
       await new Promise((done) => setTimeout(done, 1000 * 2 ** failures));
     }
   }

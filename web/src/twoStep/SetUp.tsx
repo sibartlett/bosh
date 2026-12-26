@@ -474,7 +474,10 @@ function DueCodes(props: { onCodes: () => void; onKept: () => void; going: Going
   // Made meanwhile elsewhere (another tab): nothing to show here, so on in.
   const notDue = make.error instanceof Failure && make.error.reason === "recovery_codes_not_due";
   useEffect(() => {
-    if (notDue) props.onKept();
+    if (!notDue) return;
+    // The page stays until they're in, as with codes shown.
+    props.onCodes();
+    props.onKept();
   }, [notDue]);
   return (
     <>

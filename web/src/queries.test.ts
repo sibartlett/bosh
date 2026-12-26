@@ -172,6 +172,15 @@ describe("a list's order shown ahead of its answer", () => {
     expect(shown(client)).toBe("acbd");
   });
 
+  it("refused once it's forgotten, as a profile's limits change, puts nothing back", () => {
+    const client = newQueryClient();
+    client.setQueryData(key, list("a", "b"));
+    const answered = order(client, "b", "a");
+    void client.resetQueries({ queryKey: key });
+    answered(false);
+    expect(client.getQueryData(key)).toBeUndefined();
+  });
+
   it("refused once they've signed out, puts nothing of theirs back", () => {
     const client = newQueryClient();
     client.setQueryData(key, list("a", "b"));

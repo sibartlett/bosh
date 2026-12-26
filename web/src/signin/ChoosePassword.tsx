@@ -3,7 +3,7 @@
 // anything else; the server refuses everything else until they do. With
 // the one they were given, through the account's own password change.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { startTransition, useId, useRef, useState, type FormEvent } from "react";
+import { startTransition, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { answerLost, api, call, Failure, tryAgainIn, type Me } from "../api";
@@ -11,13 +11,12 @@ import { readPressed } from "../queries";
 import { Rules } from "../setup/FirstAccount";
 import { Button, Field, Notice, useErrorFocus, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
-import { goIn, meQuery } from "./session";
+import { goIn, meQuery, signedOut } from "./session";
 
 type Problems = { current?: string; new?: string };
 
-/** `changed`: the password is, but the way in couldn't be read. Pressed again, only that is. */
-export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn: (going: boolean) => void }) {
-  const { me, changed, onGoingIn } = props;
+/** `onStay`: the page stays until it has gone in, though `me`, read again, may no longer ask for it. */
+export function ChoosePasswordPage({ me, onStay }: { me: Me; onStay: (stays: boolean) => void }) {
   const { t } = useTranslation(["signin", "setup"]);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -27,22 +26,24 @@ export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn:
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const name = me.account.name;
-  // Sent before, and never answered: whether it was changed is asked first, as the password given may be good no more.
-  const lost = useRef(false);
-  const madeBefore = async () =>
-    lost.current && !(await readPressed(client, { ...meQuery, staleTime: 0 })).account.password_change_needed;
+  // Changed, or sent and never answered: it may have been. What was sent stays as it is, for the next press.
+  const [sent, setSent] = useState<"changed" | "lost" | null>(null);
   const change = useMutation({
     mutationFn: async (body: { current: string; new: string }) => {
-      if (!changed && !(await madeBefore())) {
-        lost.current = false;
+      // Asked first where it may have been, as the password given may be good no more.
+      const made =
+        sent === "changed" ||
+        (sent === "lost" && !(await readPressed(client, { ...meQuery, staleTime: 0 })).account.password_change_needed);
+      if (!made)
         await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })).catch(
           (error: unknown) => {
-            lost.current = answerLost(error);
+            setSent(answerLost(error) ? "lost" : null);
+            onStay(answerLost(error));
             throw error;
           },
         );
-      }
-      onGoingIn(true);
+      setSent("changed");
+      onStay(true);
       return goIn(client);
     },
     // In, as anyone signing in is: "Who's watching?" when there's a choice.
@@ -50,10 +51,12 @@ export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn:
       // Together, or the page they were going to first shows for a moment.
       startTransition(() => {
         void navigate(to, { replace: true });
-        onGoingIn(false);
+        onStay(false);
       });
     },
     onError: (error, body) => {
+      // The pages hear of it by their own read.
+      if (signedOut(error)) void client.invalidateQueries({ queryKey: meQuery.queryKey });
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; else the given one was wrong.
       const refused = error.fields.password ?? error.fields.new;
@@ -119,7 +122,7 @@ export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn:
             type="password"
             autoComplete="current-password"
             value={current}
-            readOnly={change.isPending || changed}
+            readOnly={change.isPending || sent !== null}
             error={problems.current}
             onChange={(event) => {
               setCurrent(event.target.value);
@@ -133,7 +136,7 @@ export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn:
               type="password"
               autoComplete="new-password"
               value={next}
-              readOnly={change.isPending || changed}
+              readOnly={change.isPending || sent !== null}
               error={problems.new}
               describedBy={rulesId}
               onChange={(event) => {
