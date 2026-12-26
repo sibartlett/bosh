@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use crate::requests::{hidden, set_wants};
 use crate::requests_merged::monitored;
-use crate::{ALEX, DAY, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, season_of, shows, sql, states};
+use crate::{
+    ALEX, DAY, HEAT, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, movies, season_of, shows, sql, states,
+};
 
 /// The rest of [`shows`]'s episodes: the first is here already.
 const MISSING: [(u32, u32); 3] = [(1, 2), (2, 1), (2, 2)];
@@ -351,4 +353,22 @@ async fn an_open_page_is_told_once_as_a_request_leaves_by_itself() {
     assert_eq!(told(40).await, [removed(SAM), removed(ALEX)]);
     assert!(left(&setup).await.is_empty());
     assert!(told(41).await.is_empty());
+}
+
+/// Live TV forgets old wants too, at its own hour.
+#[tokio::test]
+async fn a_movies_request_stays_ready_until_its_let_go_whoever_forgets_old_wants() {
+    let setup = movies().await;
+    let made = setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap().request;
+    arrives(&setup, HEAT, 1).await;
+    let before = setup.now + 2 * DAY;
+    setup.catalog.forget_wants(before).await.unwrap();
+    assert_eq!(
+        states(&setup, made, &Access::everything()).await,
+        [(HEAT, "met".to_owned())],
+        "Ready to watch, not Requested"
+    );
+    assert_eq!(setup.catalog.forget_requests(before, &[]).await.unwrap().len(), 1);
+    setup.catalog.forget_wants(before).await.unwrap();
+    assert!(setup.wants().await.is_empty());
 }

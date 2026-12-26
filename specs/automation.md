@@ -366,6 +366,8 @@ What building phase 7's requests settled, beyond the above:
     it stays, so it reads the same: ready, not waiting for each one to air.
     A running show's lets go of them after 30 days, and has them again once
     the show ends.
+  - A movie's request keeps its met want too, so it reads Ready to watch
+    till it goes. Live TV lets old wants go as well, at an hour of its own.
   - An episode that arrived and was deleted isn't wanted again, though its
     want was let go.
   - None of this sends a notification.
