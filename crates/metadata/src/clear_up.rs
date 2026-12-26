@@ -125,10 +125,8 @@ impl Handler for ClearUp {
                 return Ok(done);
             }
             job.done(cleared.gone as u64);
-            job.summary(match cleared.gone {
-                1 => "Cleared 1 picture nothing used".to_owned(),
-                n => format!("Cleared {n} pictures nothing used"),
-            });
+            let pictures = jobs::counted(cleared.gone as u64, "picture", "pictures");
+            job.summary(format!("Cleared {pictures} nothing used"));
             tracing::info!(looked = cleared.looked, gone = cleared.gone, "pictures nothing used were cleared");
             Ok(done)
         })

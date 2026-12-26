@@ -692,8 +692,10 @@ impl Handler for Prune {
             let runs = job.jobs().prune_runs().await.map_err(|err| JobError::retry(err.to_string()))?;
             job.done(pruned.plays);
             job.summary(format!(
-                "Removed {} plays, {} minutes of numbers and {runs} runs of background work",
-                pruned.plays, pruned.minutes
+                "Removed {}, {} and {}",
+                jobs::counted(pruned.plays, "play", "plays"),
+                jobs::counted(pruned.minutes, "minute of numbers", "minutes of numbers"),
+                jobs::counted(runs, "run of background work", "runs of background work"),
             ));
             if pruned.plays > 0 || pruned.minutes > 0 {
                 tracing::info!(
