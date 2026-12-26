@@ -307,7 +307,9 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
               retry: false,
             }
           : undefined;
-  const last = lastWords(run, summaries, data, boxed, others);
+  // Several folders are only counted, so the last run says why its own failed.
+  const whySaid = boxed && !(counted(id) && failed.length > 1);
+  const last = lastWords(run, summaries, data, whySaid, others);
   if (state("paused")) {
     const paused = data.jobs?.waiting.find((k) => jobKinds.includes(k.kind) && k.paused)?.paused;
     return {
@@ -929,8 +931,9 @@ function Fails({
             file: id,
             ask: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id } } })).then(() => null),
           })),
-          ...unread.map(({ id }) => ({
-            file: id,
+          ...unread.map(({ id, connection }) => ({
+            // A connection's guide and lineup are one failure in the box, so they're counted as one here.
+            file: connection ?? id,
             ask: () =>
               call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id } } })).then(
                 ({ not_tried }) => not_tried[0]?.reason ?? null,
@@ -945,11 +948,13 @@ function Fails({
       };
       // No answer: a job that ended, or went, meanwhile.
       const answers = await inTurn([read, (asks) => settle(asks.map(asked))]);
-      const not = answers.flatMap((answer) => {
-        const { file, reason } = answer ?? { file: "", reason: "settled" as const };
-        return reason ? [{ file, reason }] : [];
-      });
-      return { retried: answers.length - not.length, not };
+      const said = answers.map((answer, i) => answer ?? { file: `gone ${i}`, reason: "settled" as const });
+      const tried = new Set(said.filter(({ reason }) => !reason).map(({ file }) => file));
+      // By file: a connection's two are one, tried if either is.
+      const not = new Map(
+        said.flatMap(({ file, reason }) => (reason && !tried.has(file) ? [[file, { file, reason }] as const] : [])),
+      );
+      return { retried: tried.size, not: [...not.values()] };
     },
     onError: () => {
       // Some may have gone through when one didn't: as when all did. With none, the button stays, focus on it.

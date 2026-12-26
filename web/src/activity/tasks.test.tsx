@@ -438,6 +438,35 @@ describe("with several guides", () => {
     expect(asked.sort()).toEqual(["POST /api/v1/jobs/d/run-now", "POST /api/v1/jobs/runs/unread/retry"]);
   });
 
+  test("Try them again counts a connection's guide and lineup as one, as the box does", async () => {
+    const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
+    const antenna = { subject: named("Antenna"), connection: "a" };
+    const guides = summary("live.guide", {
+      state: "retrying",
+      last_run: read,
+      failing: [{ ...cutOff, ...antenna, id: "guide" }],
+    });
+    const lineups = summary("live.refresh", {
+      last_run: lineup,
+      failing: [{ ...lineup, ...antenna, id: "lineup" }],
+    });
+    signedIn({
+      "GET /api/v1/jobs/kinds": () => ({ status: 200, body: { items: [...kinds([guides]).items, lineups] } }),
+      "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [again], retrying_total: 1 } }),
+      "POST /api/v1/jobs/d/run-now": () => ({ status: 202, body: {} }),
+      "POST /api/v1/jobs/runs/guide/retry": () => ({ status: 202, body: { retried: 1, not_tried: [] } }),
+      // Read since: the other is tried, so the connection is.
+      "POST /api/v1/jobs/runs/lineup/retry": () => ({
+        status: 202,
+        body: { retried: 0, not_tried: [{ reason: "settled", files: 1 }] },
+      }),
+    });
+    start("/activity/tasks");
+    const row = await card("Live TV guide");
+    await userEvent.click(await within(row).findByRole("button", { name: "Live TV guide: try the failures again" }));
+    expect((await screen.findByText(/^Trying 2 again\./)).textContent).not.toContain("done or gone");
+  });
+
   test.each([
     ["the lineup that couldn't be read", ["Antenna"], "Updating the guide now, and the lineup that couldn't be read."],
     ["how many there are", ["Antenna", "Cable"], "Updating the guide now, and the 2 lineups that couldn't be read."],
@@ -583,6 +612,14 @@ describe("with several folders", () => {
     const last = await shown({ last_run: broke, failing: [broke] });
     expect(within(last).getByText("Its last run failed")).toBeTruthy();
     expect(within(last).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  });
+
+  test("the last one says why its scan failed where others are only counted with it", async () => {
+    const broke = { ...closed, failed: 0, summary: null, outcome: "gave_up", error: "The disk is full." } as const;
+    const other = { ...closed, id: "other", subject: { library: "Shows", path: "/shows" }, failed_now: 1 };
+    const row = await shown({ last_run: broke, failing: [broke, other] });
+    expect(within(row).getByText("Its last run failed")).toBeTruthy();
+    expect(within(row).getByText(/^Last ran .*: The disk is full\.$/)).toBeTruthy();
   });
 
   test("one that can be read again, or was removed, is no longer said", async () => {

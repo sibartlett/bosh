@@ -1131,9 +1131,14 @@ impl Jobs {
     }
 
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
-    /// went. History's daily prune does it.
+    /// went. The one that says a [source](Handler::sources) couldn't be read
+    /// is kept while it can't. History's daily prune does it.
     pub async fn prune_runs(&self) -> Result<u64, DbError> {
-        runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT))).await
+        let mut keep = Vec::new();
+        for kind in self.inner.handlers.keys() {
+            keep.extend(self.unread_sources(kind).await?.into_iter().flatten().map(|f| f.run.id));
+        }
+        runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT)), &keep).await
     }
 
     /// What each kind did over the last `days` days (today the last, in

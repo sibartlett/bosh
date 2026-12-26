@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job_id: Uuid\", kind, subject, class, started, ended, outcome,\n                  stopped_for, done, failed, skipped, summary, error, tried_again AS \"tried_again: bool\",\n                  waiting_for\n           FROM job_runs\n           WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND kind = ?1 AND subject = ?2\n             AND ((outcome IN ('failed', 'gave_up') AND (?3 IS NULL OR ended >= ?3)) OR (failed > 0 AND ?4))\n           ORDER BY ended DESC, id DESC LIMIT 1",
+  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job_id: Uuid\", kind, subject, class, started, ended, outcome,\n                  stopped_for, done, failed, skipped, summary, error, tried_again AS \"tried_again: bool\",\n                  waiting_for\n           FROM job_runs\n           WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND +kind = ?1 AND subject = ?2\n             AND ((outcome IN ('failed', 'gave_up') AND (?3 IS NULL OR ended >= ?3)) OR (failed > 0 AND ?4))\n           ORDER BY ended DESC, id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -202,5 +202,5 @@
       true
     ]
   },
-  "hash": "d85903945c6c42543590caf066f1737bec87ff7ae82c6ce0fe513c729bfb0401"
+  "hash": "bad64fd4f632b161970c237a7018c1530fcf99d6ba6892b6dc990d3c98a0cc10"
 }

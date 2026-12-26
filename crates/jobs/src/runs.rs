@@ -460,14 +460,27 @@ pub(crate) async fn retried(db: &Db, run: Uuid, items: &[Uuid]) -> Result<(), Db
     Ok(())
 }
 
-/// Removes runs that ended before `before`, and checks as old: how many
-/// runs went.
-pub(crate) async fn prune(db: &Db, before: i64) -> Result<u64, DbError> {
+/// Removes runs that ended before `before`, but for `keep`, and checks as
+/// old: how many runs went.
+pub(crate) async fn prune(db: &Db, before: i64, keep: &[Uuid]) -> Result<u64, DbError> {
+    let keep = ids_json(keep);
     let mut tx = db.write().await?;
-    sqlx::query!("DELETE FROM job_run_items WHERE run_id IN (SELECT id FROM job_runs WHERE ended < ?1)", before)
-        .execute(&mut *tx)
-        .await?;
-    let gone = sqlx::query!("DELETE FROM job_runs WHERE ended < ?1", before).execute(&mut *tx).await?.rows_affected();
+    sqlx::query!(
+        "DELETE FROM job_run_items WHERE run_id IN (SELECT id FROM job_runs WHERE ended < ?1)
+             AND run_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        before,
+        keep
+    )
+    .execute(&mut *tx)
+    .await?;
+    let gone = sqlx::query!(
+        "DELETE FROM job_runs WHERE ended < ?1 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        before,
+        keep
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     sqlx::query!("DELETE FROM job_kind_checks WHERE last_checked < ?1", before).execute(&mut *tx).await?;
     // A day's checks go with the day's runs: by its start, a day before.
     sqlx::query!("DELETE FROM job_kind_check_days WHERE day < ?1 - 86400000", before).execute(&mut *tx).await?;

@@ -1521,7 +1521,7 @@
       return `<li class="tk-row" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}${r.end ? `<span>–${t(r.end)}</span>` : ""}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
-          <span class="tk-out${r.items ? "" : " is-wide"}">${svg(r.failed ? "alert" : "check")}<span>${esc(r.sum)}</span></span>
+          <span class="tk-out${r.items ? "" : " is-wide"}">${svg(r.failed ? "alert" : "check", r.failed ? "tk-caution" : "")}<span>${esc(r.sum)}</span></span>
           ${r.items ? `<span class="tk-act"><button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button></span>` : ""}
           ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${names.map((x) => `<li tabindex="-1">${esc(x)}</li>`).join("")}${left ? `<li class="tk-items-more">And ${num(left)} more</li><li><button type="button" class="btn quiet small tk-items-act" data-tk-named="${r.id}">Show more</button></li>` : ""}</ul>` : ""}
         </li>`;

@@ -57,16 +57,14 @@ pub(crate) fn scanned(job: &JobCx, s: &Scanned) {
 /// How each location stands, by what its scans keep on it, as one that
 /// changed nothing isn't kept as a run: when it was last scanned to the end,
 /// and how many folders in it couldn't be read then. One that's offline is
-/// said as that, once it's been looked at: its earlier failures are over.
-/// None when the locations can't be known now.
+/// said as that, once it's been looked at, and isn't among them. None when the locations can't be known now.
 pub(crate) async fn sources(catalog: &Catalog) -> Option<Sources> {
     let locations = scanned_locations(catalog)
         .await
         .inspect_err(|err| tracing::warn!("which folders couldn't be scanned isn't known: {err}"))
         .ok()?;
-    let state = |l: WatchTarget| {
-        let (read, unread) = if l.reachable { (l.scanned_at, l.unreadable) } else { (l.walked_at, 0) };
-        SourceState { subject: l.location.to_string(), read, unread }
-    };
-    Some(Sources::ByState(locations.into_iter().map(state).collect()))
+    let there = locations.into_iter().filter(|l| l.reachable || l.walked_at.is_none());
+    let state =
+        |l: WatchTarget| SourceState { subject: l.location.to_string(), read: l.scanned_at, unread: l.unreadable };
+    Some(Sources::ByState(there.map(state).collect()))
 }

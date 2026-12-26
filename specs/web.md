@@ -3045,8 +3045,9 @@ confirmed web-client session:
   minutes background work ran, and `playing_minutes`, the minutes
   something played, 30 at most each.
 - `POST /api/v1/live/guides/refresh` refreshes every guide, as each
-  one's Refresh does, and `POST /api/v1/server/backups` adds nothing
-  while a backup asked for is being made: both `202`.
+  one's Refresh does, and reads each lineup that couldn't be read, and
+  `POST /api/v1/server/backups` adds nothing while a backup asked for is
+  being made: both `202`.
 
 ## When things go wrong
 

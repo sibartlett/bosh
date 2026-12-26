@@ -139,6 +139,11 @@ async fn a_folder_that_cant_be_read_is_said_until_it_can_or_is_removed() {
     t.scan(first).await;
     assert_eq!(t.failing().await, [(first, Some(1))]);
 
+    // For as long as that takes, when that time's other runs are gone.
+    t.s.clock.advance(jobs::RUNS_KEPT + Duration::from_secs(1));
+    assert!(t.jobs.prune_runs().await.unwrap() > 0);
+    assert_eq!(t.failing().await, [(first, Some(1))], "still, a month on");
+
     // Read again, though that finds nothing new and isn't kept as a run.
     drop(closed);
     t.scan(first).await;
@@ -174,6 +179,19 @@ async fn a_scan_that_failed_is_said_until_its_folder_is_scanned() {
     assert_eq!(t.failing().await, [(first, None)]);
     std::fs::rename(t.s.media.path().join("Heat (1995)"), t.shows.path().join("Heat (1995)")).unwrap();
     t.scan(first).await;
+    assert_eq!(t.failing().await, []);
+    t.jobs.stop();
+}
+
+#[tokio::test]
+async fn a_folder_whose_connection_isnt_open_is_offline_not_a_failed_scan() {
+    let t = scans().await;
+    t.film(t.s.location, "Heat (1995)");
+    t.scan(t.s.location).await;
+    t.s.connections.close_all().await;
+    t.scan(t.s.location).await;
+    let runs = t.jobs.runs(&jobs::RunFilter::default(), 1).await.unwrap();
+    assert!(runs[0].outcome.is_failure(), "{runs:?}");
     assert_eq!(t.failing().await, []);
     t.jobs.stop();
 }

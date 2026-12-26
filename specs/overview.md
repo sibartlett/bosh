@@ -685,7 +685,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   does it, unless that kind is running. Back up now while a backup asked
   for is being made adds nothing.
 - **Kept 30 days**, removed by History's daily prune
-  ([ops.md](ops.md#history-and-the-dashboards-numbers)).
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)); the one that says
+  a source couldn't be read, for as long as it can't.
 
 ### Clients
 

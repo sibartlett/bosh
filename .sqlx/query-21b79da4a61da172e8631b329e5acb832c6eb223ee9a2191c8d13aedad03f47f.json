@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM job_run_items WHERE run_id IN (SELECT id FROM job_runs WHERE ended < ?1)\n             AND run_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "21b79da4a61da172e8631b329e5acb832c6eb223ee9a2191c8d13aedad03f47f"
+}
