@@ -2207,7 +2207,7 @@ version 1.
     highlighted. Four groups: couldn't get, on the way, ready to watch
     and **Following**, a request for a whole show or its coming
     episodes, which stays until the show has ended and all of it has been
-    here 30 days; it shows its state as the others do
+    here, or failed, for 30 days; it shows its state as the others do
     (Requested, "As each one airs", or "Waiting for a copy" while the
     whole show, or a season asked for besides its coming episodes, has
     something out that isn't here, On its way for an episode). A

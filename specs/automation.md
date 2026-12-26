@@ -266,7 +266,7 @@ approval (decided by the owner, #642 and its follow-up):
   ([accounts.md](accounts.md#limits)). An administrator's main profile
   always may.
 - **Failed** wants stay until removed or requested again, and at most 30
-  days ([Limits](#limits); a whole show's request keeps them while it
+  days ([Limits](#limits); a running show's request keeps them while it
   stays, [As built](#as-built-requests)). Requesting a failed want again, by anyone
   who may, sends it to Radarr or Sonarr again as the same want.
 - **Discover** was part of this build (built in RQ6) and was replaced
@@ -350,25 +350,28 @@ What building phase 7's requests settled, beyond the above:
   other by TheTVDB's, before the catalog merges them) count as each
   other's: removing one spares what the other asks for.
 - **Kept**: a failed want stays while its request does, so it isn't
-  asked for again unbidden. A movie's or some seasons' request is
-  removed 30 days after the last of its wants is done, if one failed, and
-  undone there as if its profile removed it; a whole show's, or its coming episodes', stays for
-  what's to come, with its failed wants. Some seasons' request keeps its
-  met wants while it stays, so it reads the same. With every want met it
-  goes, as a movie's does, 30 days after the last of them and after it was
-  made. The request for a whole show, or its coming episodes, does the same
-  once the show has ended (or was canceled) and there's nothing more it
-  wants: until then it's ready, not waiting for each one to air. One that
-  arrived and was deleted isn't wanted again, as in a season's. What
-  arrived for it, and was forgotten while the show was running, counts
-  again. An episode still to come, one without a date included, keeps it
-  waiting, and one that failed keeps it as it is. If the show goes on
-  before the request goes, it's followed as any running show's; after, it
-  can be asked for again. Nothing is undone in Sonarr, so it may still get
-  new seasons by itself. None of this sends a notification. A request
-  that goes with its profile or library (an account deleted takes its
-  profiles) takes its wants that no one else asked for, and is undone in
-  Radarr or Sonarr as removing it would be, by the same rules: a title it
+  asked for again unbidden.
+  - A movie's or some seasons' request goes 30 days after the last of its
+    wants is done, and after it was made. If one failed, it's also undone
+    in Radarr or Sonarr as if its profile removed it, or later if the
+    service is down then.
+  - The request for a whole show, or its coming episodes, stays for what's
+    to come. Once the show has ended (or was canceled) and there's nothing
+    more it wants, it goes the same way. An episode still to come, one
+    without a date included, keeps it waiting. If the show goes on before
+    the request goes, it's followed as any running show's; after, it can
+    be asked for again. With nothing failed, nothing is undone in Sonarr,
+    so it may still get new seasons by itself.
+  - Some seasons' request, and an ended show's, keeps its met wants while
+    it stays, so it reads the same: ready, not waiting for each one to air.
+    A running show's lets go of them after 30 days, and has them again once
+    the show ends.
+  - An episode that arrived and was deleted isn't wanted again, though its
+    want was let go.
+  - None of this sends a notification.
+- **Gone with its profile or library**: a request that goes with one
+  (an account deleted takes its profiles) takes its wants that no one else
+  asked for, and is undone in Radarr or Sonarr as removing it would be, by the same rules: a title it
   added with no file yet is taken out, and only what no other request
   asks for is unmonitored, never what was monitored before any request.
   That happens at its connection's next read, which the deletion
@@ -421,7 +424,8 @@ What building phase 7's requests settled, beyond the above:
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is
-  `removed`, and the others who asked of the want as it is now.
+  `removed`, and the others who asked of the want as it is now. One that
+  goes by itself tells its profile once, by its title.
 - **At scale**: the requests list is paged and reads its works in one
   query. Each read fetches the service's whole title list in one call
   (cheaper than one call per title for the thousands a library holds),

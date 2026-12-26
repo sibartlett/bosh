@@ -279,6 +279,7 @@ pub(crate) async fn arrives(setup: &Setup, work: Uuid, day: i64) {
 /// `work`'s file is deleted.
 pub(crate) async fn leaves(setup: &Setup, work: Uuid) {
     sql(setup, "DELETE FROM copies WHERE work_id = ?1", &[work]).await;
+    sql(setup, "DELETE FROM files WHERE id NOT IN (SELECT file_id FROM copy_parts)", &[]).await;
     sql(setup, "DELETE FROM library_works WHERE work_id = ?1", &[work]).await;
 }
 
