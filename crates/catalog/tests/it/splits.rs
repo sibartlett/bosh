@@ -662,9 +662,10 @@ async fn a_new_episode_in_no_folder_joins_the_show_of_its_title_in_any_case() {
     assert_ne!(f.above(other).await.0, andor);
 }
 
-/// Nor does either join the title of the same name in another library.
+/// Nor does either join the title of the same name in another library, by its
+/// name alone: ids and the same contents join titles in any.
 #[tokio::test]
-async fn a_new_film_or_episode_never_joins_a_title_in_another_library() {
+async fn a_name_alone_never_joins_a_title_in_another_library() {
     let f = fixture().await;
     f.sql(
         "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
