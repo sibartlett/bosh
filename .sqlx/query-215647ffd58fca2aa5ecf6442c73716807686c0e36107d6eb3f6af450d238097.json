@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH several AS MATERIALIZED (\n                 -- Each once, though it's asked for twice: its copies are counted.\n                 SELECT DISTINCT w.id FROM json_each(?1) x CROSS JOIN works w ON w.id = unhex(x.value)\n                 WHERE w.kind = 'episode'\n                   AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id\n                               AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))),\n               per_copy AS MATERIALIZED (\n                 -- As a work's availability is worked out (scanned.rs).\n                 SELECT c.work_id,\n                        CASE WHEN c.origin = 'scanned' AND COUNT(*) > 1\n                                  AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0\n                             ELSE MIN(f.missing_since IS NULL AND l.reachable = 1) END AS ok\n                 FROM several s CROSS JOIN visible_copies c ON c.work_id = s.id JOIN copy_parts p ON p.copy_id = c.id\n                 JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                 WHERE (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id\n    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))\n      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n                 GROUP BY c.id, l.library_id)\n               SELECT s.id AS \"work!: Uuid\", COUNT(p.work_id) AS \"copies!: i64\", IFNULL(SUM(p.ok), 0) AS \"reachable!: i64\"\n               FROM several s LEFT JOIN per_copy p ON p.work_id = s.id GROUP BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "215647ffd58fca2aa5ecf6442c73716807686c0e36107d6eb3f6af450d238097"
+}

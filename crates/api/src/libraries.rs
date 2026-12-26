@@ -1291,8 +1291,8 @@ pub(crate) struct WorkInfo {
     kind: String,
     title: String,
     year: Option<i64>,
-    /// How many copies it has in the libraries the profile sees; for a
-    /// show, how many of its episodes have one.
+    /// How many of its copies the profile sees; for a show, how many of
+    /// its episodes have one.
     copies: i64,
     /// A show's seasons, specials aside.
     #[serde(skip_serializing_if = "Option::is_none")]

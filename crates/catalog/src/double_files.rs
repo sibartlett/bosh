@@ -261,6 +261,58 @@ impl Catalog {
         Ok(with)
     }
 
+    /// The copies `access` gets of each of `works` that's an episode in a
+    /// file with others, and how many of them play now: those in its
+    /// libraries whose file its rules allow whole ([`crate::FILE_SQL`]).
+    /// Others' are as `library_works` counts them, as are all of them for
+    /// access without rules, for which this has none.
+    pub(crate) async fn copies_seen(
+        &self,
+        access: &Access,
+        works: &[Uuid],
+    ) -> Result<HashMap<Uuid, (i64, i64)>, CatalogError> {
+        let Some(rules) = access.rules_json().filter(|_| !works.is_empty()) else { return Ok(HashMap::new()) };
+        let (works, libraries, rules) = (crate::ids_json(works), access.libraries_json(), Some(rules));
+        Ok(sqlx::query!(
+            r#"WITH several AS MATERIALIZED (
+                 -- Each once, though it's asked for twice: its copies are counted.
+                 SELECT DISTINCT w.id FROM json_each(?1) x CROSS JOIN works w ON w.id = unhex(x.value)
+                 WHERE w.kind = 'episode'
+                   AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                               AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))),
+               per_copy AS MATERIALIZED (
+                 -- As a work's availability is worked out (scanned.rs).
+                 SELECT c.work_id,
+                        CASE WHEN c.origin = 'scanned' AND COUNT(*) > 1
+                                  AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
+                             ELSE MIN(f.missing_since IS NULL AND l.reachable = 1) END AS ok
+                 FROM several s CROSS JOIN visible_copies c ON c.work_id = s.id JOIN copy_parts p ON p.copy_id = c.id
+                 JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                 WHERE (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                 GROUP BY c.id, l.library_id)
+               SELECT s.id AS "work!: Uuid", COUNT(p.work_id) AS "copies!: i64", IFNULL(SUM(p.ok), 0) AS "reachable!: i64"
+               FROM several s LEFT JOIN per_copy p ON p.work_id = s.id GROUP BY s.id"#,
+            works,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| (r.work, (r.copies, r.reachable)))
+        .collect())
+    }
+
     /// The other works in `copy`'s file ([`in_file_of`]).
     pub async fn in_file_of(&self, copy: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         Ok(in_file_of(self.db.read(), copy).await?)

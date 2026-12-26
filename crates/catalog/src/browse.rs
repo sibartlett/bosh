@@ -368,7 +368,7 @@ impl Catalog {
     }
 
     /// Each of `works` that's there and that `access` sees, with its
-    /// copies in the libraries it sees and how many of them play now.
+    /// copies that it gets and how many of them play now.
     pub async fn work_summaries(
         &self,
         access: &Access,
@@ -433,6 +433,11 @@ impl Catalog {
         })
         .collect();
         self.shows_as_seen(access, found.values_mut()).await?;
+        for (episode, (copies, reachable)) in self.copies_seen(access, works).await? {
+            if let Some(work) = found.get_mut(&episode) {
+                (work.copies, work.reachable) = (copies, reachable);
+            }
+        }
         Ok(found)
     }
 

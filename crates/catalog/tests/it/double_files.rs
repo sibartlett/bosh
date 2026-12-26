@@ -546,6 +546,37 @@ async fn a_show_arrives_with_the_episodes_a_profile_sees() {
     assert_eq!(arrived(&all).await, [Some(304), Some(305)]);
 }
 
+/// An episode has the copies in the files the profile sees, and those of
+/// them that play: with a file hidden, its own alone.
+#[tokio::test]
+async fn an_episodes_copies_are_those_a_profile_gets() {
+    let f = fixture(APART).await;
+    let [rule, _] = hide(&f, FIRST).await;
+    let counted = async |access: &Access, work: Uuid| {
+        // Asked for twice, as two stories naming it are.
+        let summary = f.catalog.work_summaries(access, &[work, work]).await.unwrap().remove(&work);
+        let (_, season) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+        let listed = season.iter().find(|e| e.id == work).map(|e| (e.copies, e.reachable));
+        assert_eq!(summary.map(|w| (w.copies, w.reachable)), listed, "in a list, and on its season's page");
+        listed
+    };
+    let all = Access::everything();
+    let limited = under(&all, &rule);
+    assert_eq!(counted(&all, SECOND).await, Some((2, 2)));
+    assert_eq!(counted(&limited, SECOND).await, Some((1, 1)));
+    assert_eq!(counted(&limited, THIRD).await, Some((2, 2)));
+    assert_eq!(counted(&limited, FIRST).await, None);
+    let apart = under(&Access::new(Some(vec![APART]), Vec::new()), &rule);
+    assert_eq!(counted(&apart, SECOND).await, Some((1, 1)));
+    // Limits that hide neither episode change nothing.
+    let allowing = Rule { hidden: vec!["Sad".into()], ..Rule::default() };
+    assert_eq!(counted(&under(&all, &allowing), SECOND).await, Some((2, 2)));
+    // Its own folder away, it doesn't play, though the hidden file does.
+    f.catalog.set_reachable(APART, false).await.unwrap();
+    assert_eq!(counted(&all, SECOND).await, Some((2, 1)));
+    assert_eq!(counted(&limited, SECOND).await, Some((1, 0)));
+}
+
 /// The counts, kept or worked out, are of the episodes in the files seen.
 #[tokio::test]
 async fn watch_counts_leave_out_a_file_hidden_with_one_of_its_episodes() {

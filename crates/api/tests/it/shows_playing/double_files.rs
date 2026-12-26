@@ -499,6 +499,7 @@ async fn an_episode_of_a_hidden_file_shows_by_a_file_of_its_own() {
     let season1 = s.get("kid", &format!("/api/v1/shows/{}/seasons/1", s.show)).await;
     let first = &season1["episodes"][0];
     assert_eq!((&first["id"], first.get("also")), (&json!(e2), None), "{season1}");
+    assert_eq!(first["copies"], 1, "as its own page has: {season1}");
     assert!(!season1.to_string().contains(&e1.to_string()), "{season1}");
     let found = s.get("kid", "/api/v1/search?q=biscuits").await;
     assert_eq!(ids(&found["titles"]), [e2]);

@@ -2010,7 +2010,9 @@ since a number knows to read it again.
 - Artists, albums and tracks are exempt from age limits.
 - What a person sees of a work's copies, availability and counts is of
   the libraries they see: "available" means a copy in one of them plays
-  now, and the available filter and the counts agree with it. A work's
+  now, and the available filter and the counts agree with it. An
+  episode's count of copies leaves out a [file with others](#copies)
+  hidden from the profile. A work's
   page, playback and the Jellyfin-compatible API offer only those copies;
   a copy elsewhere answers as one that isn't there.
 - People are seen through their works: a person in no work a profile
