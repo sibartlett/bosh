@@ -1158,7 +1158,6 @@
     },
     "notChecked": "Not checked yet.",
     "lastPassed": "Last passed {{when}}.",
-    "lastPassedInDoubt": "Last passed {{when}}, but that phone may have been at home.",
     "lastChecked": "Last checked {{when}}.",
     "lastCheckedPhone": "Last checked {{when}}, from a phone on mobile data.",
     "checked": "Checked {{when}}.",

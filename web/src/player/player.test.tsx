@@ -21,6 +21,7 @@ import {
   textTracks,
   type Handler,
   type Route,
+  noFacts,
 } from "../testing";
 import { declarations } from "../sourceChecks";
 import { STOPPED_EVENT } from "../shell/events";
@@ -134,13 +135,14 @@ const heat = {
       dynamic_range: "sdr",
       audio: 1,
       audio_tracks: [
-        { id: 1, codec: "ac3", language: "eng", channels: 6, default: true },
-        { id: 2, codec: "aac", language: "eng", title: "Commentary", channels: 2, default: false },
+        { id: 1, codec: "ac3", language: "eng", channels: 6, default: true, label_marks: [] },
+        { id: 2, codec: "aac", language: "eng", title: "Commentary", channels: 2, default: false, label_marks: [] },
       ],
       subtitle_tracks: [],
       subtitles: null,
     },
   ],
+  ...noFacts,
 };
 
 /** A signed-in owner's server with `routes`. */
@@ -774,7 +776,7 @@ async function ladder(
   const copy = {
     ...heat.copies[0],
     video_codec: "hevc",
-    audio_tracks: [{ id: 1, codec: source, language: "eng", channels: 6, default: true }],
+    audio_tracks: [{ id: 1, codec: source, language: "eng", channels: 6, default: true, label_marks: [] }],
   };
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, copies: [copy] } }),

@@ -20,6 +20,7 @@ import {
   twoTabs,
   type FakeSocket,
   type Route,
+  noFacts,
 } from "../testing";
 import { closePlayer, forgetSession } from "./store";
 import { noteListening, streaming, video } from "./testing";
@@ -48,7 +49,7 @@ vi.mock("hls.js", () => ({
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
 
-const track = { codec: "aac", channels: 2, default: false };
+const track = { codec: "aac", channels: 2, default: false, label_marks: [] };
 const film = {
   id: "w1",
   kind: "movie",
@@ -78,6 +79,7 @@ const film = {
       subtitles: null,
     },
   ],
+  ...noFacts,
 };
 const decision = {
   session: "s1",

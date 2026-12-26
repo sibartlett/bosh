@@ -17,6 +17,7 @@ import {
   type Route,
   noConnection,
   UNREACHABLE,
+  noFacts,
 } from "../testing";
 import { PHONE } from "../ui";
 import {
@@ -1253,7 +1254,15 @@ test("a work's page adds it to a playlist from More, and lists the collections i
   signedIn({
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+      body: {
+        ...card("w1", "Tenet"),
+        genres: [],
+        library: movies,
+        credits: [],
+        ...noFacts,
+        copies: [],
+        rating: null,
+      },
     }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [lateNight] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1", "p2"] } }),
@@ -1721,7 +1730,14 @@ function playsHere(): Record<string, Handler> {
   return {
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), library: movies, genres: [], credits: [], copies: [] },
+      body: {
+        ...card("w1", "Tenet"),
+        library: movies,
+        genres: [],
+        credits: [],
+        ...noFacts,
+        copies: [],
+      },
     }),
     "POST /api/v1/play": () => ({ status: 200, body: decision }),
     "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue }),
@@ -1804,7 +1820,15 @@ test("a tick in the collection picker gives way to the server's answer", async (
   signedIn({
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+      body: {
+        ...card("w1", "Tenet"),
+        genres: [],
+        library: movies,
+        credits: [],
+        ...noFacts,
+        copies: [],
+        rating: null,
+      },
     }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: held }),
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, others] } }),
@@ -1835,7 +1859,15 @@ test("a tick whose answer can't be read afterwards stays, until one can be", asy
   signedIn({
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+      body: {
+        ...card("w1", "Tenet"),
+        genres: [],
+        library: movies,
+        credits: [],
+        ...noFacts,
+        copies: [],
+        rating: null,
+      },
     }),
     "GET /api/v1/works/w1/collections": () =>
       reads ? { status: 200, body: held } : { status: 503, body: { code: "busy", message: "Try again." } },
@@ -1873,7 +1905,15 @@ test("unticking a playlist in the picker finds the title's entry on any page", a
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+      body: {
+        ...card("w1", "Tenet"),
+        genres: [],
+        library: movies,
+        credits: [],
+        ...noFacts,
+        copies: [],
+        rating: null,
+      },
     }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
@@ -2133,7 +2173,15 @@ test("a playlist unticked as another tab switches profile, its entry found but n
   signedIn({
     "GET /api/v1/works/w1": () => ({
       status: 200,
-      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+      body: {
+        ...card("w1", "Tenet"),
+        genres: [],
+        library: movies,
+        credits: [],
+        ...noFacts,
+        copies: [],
+        rating: null,
+      },
     }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1"] } }),

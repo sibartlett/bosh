@@ -228,8 +228,7 @@ function Loaded({ work }: { work: WorkDetail }) {
       </ActionRow>
     </>
   );
-  // A page kept from an older server has no summary.
-  const sound = work.formats ? pictureAndSound(work.formats) : null;
+  const sound = pictureAndSound(work.formats);
   return (
     <article className="title">
       <WorkHero

@@ -18,7 +18,7 @@ import {
 } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
-import { limitsServer, ratings } from "./testing";
+import { limitsServer, meaning, ratings } from "./testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await Promise.all([pages.settings(), pages.account()]);
@@ -82,7 +82,7 @@ function signedIn(routes: Record<string, Handler>, who: unknown = owner, librari
 /** A country whose youngest rating isn't for all ages. */
 const portugal = {
   country: "PT",
-  ratings: [3, 4, 6, 12, 14, 16, 18].map((age) => ({ rating: `M/${age}`, age })),
+  ratings: [3, 4, 6, 12, 14, 16, 18].map((age) => ({ rating: `M/${age}`, age, meaning: meaning(age) })),
 };
 
 const puts = (sent: { route: string; body: unknown }[], id = KIDS) =>
@@ -129,16 +129,16 @@ test("an age limit comes down to an age, however it's set", () => {
   const au = {
     country: "AU",
     ratings: [
-      { rating: "M", age: 15 },
-      { rating: "MA15+", age: 15 },
+      { rating: "M", age: 15, meaning: meaning(15) },
+      { rating: "MA15+", age: 15, meaning: meaning(15) },
     ],
   };
   expect(ratingWithin(au, 16)).toBe("MA15+");
   const gb = {
     country: "GB",
     ratings: [
-      { rating: "18", age: 18 },
-      { rating: "R18", age: 18 },
+      { rating: "18", age: 18, meaning: meaning(18) },
+      { rating: "R18", age: 18, meaning: meaning(18) },
     ],
   };
   expect(ratingWithin(gb, 20)).toBe("18");
@@ -164,7 +164,7 @@ function changing(systems: RatingSystem[], start: { country: string; rating: str
 test("another country's ratings never loosen a limit, and going back gives the rating that was there (#491)", () => {
   // Two names for an age, as the server's table has them, and the one country whose youngest isn't for all ages.
   const [u, pg, twelveA, ...older] = ratings.items[0]!.ratings;
-  const gb = { country: "GB", ratings: [u!, pg!, twelveA!, { rating: "12", age: 12 }, ...older] };
+  const gb = { country: "GB", ratings: [u!, pg!, twelveA!, { rating: "12", age: 12, meaning: meaning(12) }, ...older] };
   const systems = [gb, ratings.items[1]!, portugal];
   const ageIn = (r: { country: string; rating: string }) => ratingAge(systems, r.country, r.rating);
   for (const from of systems)
@@ -637,19 +637,7 @@ test("each library says how many works it has, as its kind counts them (#220)", 
 
 test("a rating's choices say what each means, and a new one starts in the server's country (#222, #200)", async () => {
   const server = limitsServer(KIDS);
-  const meant = {
-    items: ratings.items.map((system) => ({
-      ...system,
-      ratings: system.ratings.map((r) => ({
-        ...r,
-        meaning: r.age === 0 ? "Suitable for all" : `Suitable for ${r.age} and over`,
-      })),
-    })),
-  };
-  const sent = signedIn(
-    { ...server.routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) },
-    { ...owner, server: { country: "GB" } },
-  );
+  const sent = signedIn(server.routes, { ...owner, server: { country: "GB" } });
   start(kidsPage);
   const how = await screen.findByRole("group", { name: "Set it by" });
   await userEvent.click(within(how).getByLabelText("A rating"));
@@ -673,8 +661,6 @@ test("without the server's country, a rating starts in the browser's", async () 
   start(kidsPage);
   await userEvent.click(within(await screen.findByRole("group", { name: "Set it by" })).getByLabelText("A rating"));
   await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "PG" }));
-  // No meaning given: the age it's for.
-  expect(within(screen.getByLabelText("Up to")).getAllByRole("option")[0]?.textContent).toBe("G: all ages");
 });
 
 test("a library's count follows its works as they change", async () => {

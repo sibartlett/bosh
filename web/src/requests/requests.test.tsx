@@ -14,6 +14,7 @@ import {
   start,
   UNREACHABLE,
   type Route,
+  noFacts,
 } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 import type { Me } from "../api";
@@ -54,6 +55,7 @@ const heat = {
   in_my_list: false,
   listable: true,
   rating: null,
+  ...noFacts,
 };
 
 const options = {

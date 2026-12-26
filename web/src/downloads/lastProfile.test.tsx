@@ -126,7 +126,7 @@ test("opened offline after a switch, it's for the profile switched to, though it
 });
 
 test("the profile already in use, chosen at Who's watching?, is noted", async () => {
-  noteLastHere({ account: "a", profile: "kid", owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: "kid", owner: null });
   server({ who: me });
   start("/profiles");
   await userEvent.click(await screen.findByRole("button", { name: /^Sam/ }));
@@ -155,7 +155,7 @@ test("a page yet to hear of another tab's switch doesn't note its own profile ag
   await inUse(me);
   await settled(client);
   // The other tab's.
-  noteLastHere({ account: "a", profile: "kid", owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: "kid", owner: null });
   act(() => at.navigate("/profiles"));
   await screen.findByRole("heading", { name: t("profiles:who.title") });
   act(() => at.navigate("/"));
@@ -170,10 +170,10 @@ test("signing in with no one chosen yet keeps the account's last, and is no one'
   start("/sign-in");
   await signIn();
   await choosing();
-  expect(lastHere()).toMatchObject({ account: "a", profile: null, signedIn: true });
+  expect(lastHere()).toMatchObject({ account: "a", profile: null });
   expect(await openedOffline()).toBe("nothing");
   cleanup();
-  noteLastHere({ account: "a", profile: "kid", owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: "kid", owner: null });
   session.who = null;
   server(session);
   start("/sign-in");
@@ -234,7 +234,7 @@ test("offline, the page says nothing of other profiles' downloads, and Remove al
     keptDownload({ id: "d2", work: "w2", title: "Ronin", bytes: GB, chunkBytes: GB }),
     keptDownload({ id: "k1", profile: "kid", work: "w3", title: "Up", bytes: 15 * GB, chunkBytes: 15 * GB }),
   );
-  noteLastHere({ account: "a", profile: "p", owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: "p", owner: null });
   expect(await openedOffline()).toBe("Heat");
   const bar = await screen.findByRole("img", { name: /free$/, hidden: true });
   expect(bar.getAttribute("aria-label")).toBe("3.0\u00a0GB used by your downloads, 40.0\u00a0GB free");
@@ -286,7 +286,7 @@ async function lost(answers: Record<string, Handler> = {}) {
 
 test("a tab yet to hear of a switch in another goes offline as the profile switched to", async () => {
   // The other tab's.
-  noteLastHere({ account: "a", profile: "kid", owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: "kid", owner: null });
   seeHere([keptDownload()]);
   let answers = false;
   const client = await lost({
@@ -335,7 +335,7 @@ test("a profile in use here is noted again after another tab signed out and in, 
   const { client } = start("/");
   await inUse(me);
   // The other tab's.
-  noteLastHere({ account: "a", profile: null, owner: null, signedIn: true });
+  noteLastHere({ account: "a", profile: null, owner: null });
   await act(() => client.invalidateQueries({ queryKey: ["me"] }));
   expect(lastHere()?.profile).toBe("p");
 });

@@ -3,7 +3,7 @@
 // another screen. A scan's end alone asks for none of them.
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { events, me, serve, settled, start, type Handler } from "../testing";
+import { events, me, serve, settled, start, type Handler, noFacts } from "../testing";
 import { forgetShellShown } from "./Shell";
 
 afterEach(() => {
@@ -30,7 +30,14 @@ const film = (id: string, title: string) => ({
 const heat = film("w1", "Heat");
 const tenet = film("w2", "Tenet");
 /** Ronin's own page, which lists related titles. */
-const ronin = { ...film("w3", "Ronin"), genres: [], library: movies, credits: [], copies: [] };
+const ronin = {
+  ...film("w3", "Ronin"),
+  genres: [],
+  library: movies,
+  credits: [],
+  ...noFacts,
+  copies: [],
+};
 
 type Lists = [path: string, routes: (left: (typeof heat)[]) => Record<string, unknown>];
 

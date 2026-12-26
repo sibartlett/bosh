@@ -260,6 +260,6 @@ it("an episode finished here, and not told yet, begins, and counts as watched wh
   expect(beginsInTurn({ finished: false, told: { watched: true, begins: true } }, kept, 300_000)).toBe(false);
 });
 
-it("kept before Bosh said whether it was watched, a download goes on from its place", () => {
+it("with nothing said of whether it was watched, a download goes on from its place", () => {
   expect(beginsInTurn({ finished: true }, episode(1, 2, { resumeMs: 200_000 }))).toBe(false);
 });

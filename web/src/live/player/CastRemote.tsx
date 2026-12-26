@@ -231,8 +231,7 @@ export default function CastRemote(props: {
   };
 
   /** The devices the channel moves here from, until it plays here: it may play on at each. */
-  // A page kept from an older version has one device there, not a list.
-  const leaving = useRef([props.opened?.moveFrom ?? []].flat().filter((from) => from !== on));
+  const leaving = useRef((props.opened?.moveFrom ?? []).filter((from) => from !== on));
   /**
    * Whether the server lists `device` as playing something else than a
    * channel of this profile's (`ours`), which Stop leaves alone. One may be

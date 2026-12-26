@@ -286,8 +286,7 @@ function Loaded({
       </ActionRow>
     </>
   );
-  // A page kept from an older server has no summary.
-  const sound = show.formats ? pictureAndSound(show.formats) : null;
+  const sound = pictureAndSound(show.formats);
   const status = show.status && ["continuing", "ended", "canceled"].includes(show.status) ? show.status : null;
   return (
     <article className="title show-page">

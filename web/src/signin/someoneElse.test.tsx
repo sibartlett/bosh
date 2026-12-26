@@ -40,7 +40,7 @@ beforeEach(() => {
     keptDownload({ id: "coming", account: "jos", profile: "jo", work: "w2", state: "collecting", have: 0 }),
   );
   storePlayed(played);
-  noteLastHere({ account: "jos", profile: "jo", owner: null, signedIn: true });
+  noteLastHere({ account: "jos", profile: "jo", owner: null });
   localStorage.setItem("bosh.downloads.push", "on");
 });
 
@@ -154,13 +154,6 @@ test("an answer that was on its way since before someone else signed in in anoth
   await screen.findByRole("button", { name: "User menu for Jo" });
   expect(answers).toEqual([]);
   expect(josLeft()).toEqual(everything);
-});
-
-test("an older build's note of who collected here says nothing of notifications", async () => {
-  noteLastHere({ account: "jos", profile: "jo", owner: null });
-  server(me);
-  await byPassword();
-  await waitFor(() => expect(josLeft()).toEqual({ ...nothing, push: "on" }));
 });
 
 test("until the server says again who's signed in the downloads stay, unseen; then they go", async () => {

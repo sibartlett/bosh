@@ -29,7 +29,7 @@ import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
 import { beginsInTurn, finishedAt, sameRun, type Told, type Turn } from "./inTurn";
 import type { NextPlay } from "./playHere";
-import { alsoKept, keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
+import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
 
 const NO_MARKERS = { chapters: [], intros: [], credits: [], credits_ms: null, preview: null };
@@ -403,7 +403,7 @@ export function OfflinePlayer(props: {
 
   const episode =
     kept?.show && kept.show.season != null && kept.show.number != null
-      ? `${kept.show.title} · ${episodeCode(kept.show.season, kept.show.number, alsoKept(kept.show))}`
+      ? `${kept.show.title} · ${episodeCode(kept.show.season, kept.show.number, kept.show.also_numbers)}`
       : null;
   // The window's title, over Downloads', once it's found: what plays, as the heading has it.
   usePageTitle([episode, kept?.title], !!kept);

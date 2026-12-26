@@ -27,12 +27,6 @@ export function useSignOut() {
       client.clear();
       forgetScreens();
       dropLook();
-      // When the browser was last used, as older versions kept it here: the server keeps it now.
-      try {
-        localStorage.removeItem("bosh.used");
-      } catch {
-        // Storage that can't be reached has nothing to clear.
-      }
       const there = (answer as { sign_out_at?: string } | undefined)?.sign_out_at;
       if (there && /^https?:\/\//i.test(there)) browser.go(there);
       else void navigate("/sign-in", { replace: true });

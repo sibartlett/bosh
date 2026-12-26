@@ -6,7 +6,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { at, me, playsStreams, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
+import { at, me, playsStreams, remoteSockets, serve, start, type FakeSocket, type Route, noFacts } from "../testing";
 import { held } from "../forms/testing";
 import { closeLive, closePlayer, forgetSession } from "./store";
 
@@ -52,11 +52,12 @@ const film = (id: string, title: string) => ({
       height: 1080,
       dynamic_range: "sdr",
       audio: 1,
-      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true }],
+      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true, label_marks: [] }],
       subtitle_tracks: [],
       subtitles: null,
     },
   ],
+  ...noFacts,
 });
 const decision = {
   session: "s1",

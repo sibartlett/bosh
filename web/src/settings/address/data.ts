@@ -44,8 +44,7 @@ export const guideUrl = (anchor: string) => `https://bosh.media/docs/${anchor}`;
 export type Standing = "passed" | "pending" | "failed";
 
 /** Whether a result says only that Bosh can't tell where the phone was: neither passed nor failed. */
-export const cantTell = (check: AwayCheck) =>
-  check.in_doubt || check.outcome === "untrusted_proxy" || check.outcome === "proxy_silent";
+export const cantTell = (check: AwayCheck) => check.outcome === "untrusted_proxy" || check.outcome === "proxy_silent";
 
 /** The check open whose code shows: not one whose phone came through a proxy that hid it, which its result says. */
 export const showing = (view: AddressView) => (view.open?.phase === "through_proxy" ? null : (view.open ?? null));
@@ -53,7 +52,7 @@ export const showing = (view: AddressView) => (view.open?.phase === "through_pro
 /** The proxy the check from away asks about: none over a pass that stands, or a failure and its fixes. */
 export function awayAsks(view: AddressView): SuggestedProxy | null {
   if (!playsAway(view.way) || showing(view)) return null;
-  const open = !view.away || view.away.in_doubt || view.away.outcome === "untrusted_proxy";
+  const open = !view.away || view.away.outcome === "untrusted_proxy";
   return (open && view.untrusted) || null;
 }
 
@@ -68,7 +67,7 @@ export function homeStanding(view: AddressView): Standing {
   const outcome = view.home?.outcome;
   if (!outcome) return "pending";
   // Devices at home that came the long way this week fail it, though this browser came directly.
-  if (view.home?.long_way?.length) return "failed";
+  if (view.home?.long_way.length) return "failed";
   if (outcome === "proxy_silent") return "pending";
   return outcome === "passed" || outcome === "tailscale" ? "passed" : "failed";
 }

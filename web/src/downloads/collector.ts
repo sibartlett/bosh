@@ -615,7 +615,6 @@ const noteHere = (me: Me, profile: string | null) =>
     account: me.account.id,
     profile,
     owner: me.server?.owner ?? null,
-    signedIn: true,
   });
 
 /**
@@ -660,7 +659,7 @@ async function forgetAll(kept: Kept[]) {
 /** Whether another account than `me`'s was the last signed in here, and hasn't signed out. */
 export function anothersHere(me: Me): boolean {
   const last = usesServerTransport() ? lastHere() : null;
-  return !!last?.signedIn && last.account !== me.account.id;
+  return !!last && last.account !== me.account.id;
 }
 
 /**
@@ -684,7 +683,7 @@ export function signedInHere(me: Me): void {
   // page may have it in use already, another tab having signed out and in again since.
   const inUse = noted === takingUp() && profileTakenUp() === me.profile.id ? me.profile.id : null;
   const profile = (last?.account === account ? last.profile : null) ?? inUse;
-  if (last?.account !== account || !last.signedIn || last.profile !== profile) noteHere(me, profile);
+  if (last?.account !== account || last.profile !== profile) noteHere(me, profile);
   showNoOthers(me.profile.id);
   if (globalThis.isSecureContext && aloneHere !== account) void removeOthers(account);
 }

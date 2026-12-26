@@ -21,6 +21,7 @@ import {
   start,
   type Route,
   UNREACHABLE,
+  noFacts,
 } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -57,6 +58,7 @@ const detail = (id: string, title: string, extra: Record<string, unknown> = {}) 
   genres: [],
   library: movies,
   credits: [],
+  ...noFacts,
   copies: [],
   rating: null,
   ...extra,

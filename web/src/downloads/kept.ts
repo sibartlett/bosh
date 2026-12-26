@@ -67,15 +67,13 @@ export interface Kept {
   audio: string | null;
   /** The work's title; an episode's own. Empty for one collected from another profile's session, which isn't told it: filled in at its own profile's next check-in. */
   title: string;
-  /** An episode's show, season and number, and the numbers of the others in its row, for two in one file: read them with `alsoKept`. */
+  /** An episode's show, season and number, and the numbers of the others in its row, for two in one file. */
   show: {
     id: string;
     title: string;
     season: number | null;
     number: number | null;
     also_numbers?: number[];
-    /** In one kept before `also_numbers` was: the last of them. */
-    last_number?: number | null;
   } | null;
   durationMs: number | null;
   /** Where the profile had got to, in ms. */
@@ -88,14 +86,6 @@ export interface Kept {
   art: boolean;
   /** For an episode, whether its show's poster is kept. */
   showArt: boolean;
-}
-
-/** The numbers of the others in a kept episode's row. */
-export function alsoKept(show: NonNullable<Kept["show"]>): number[] {
-  const { number, last_number: last, also_numbers: also } = show;
-  if (also) return also;
-  if (number == null || last == null) return [];
-  return Array.from({ length: Math.max(0, last - number) }, (_, n) => number + n + 1);
 }
 
 /** What was played offline, to send once Bosh answers (`POST /devices/{id}/played`). */

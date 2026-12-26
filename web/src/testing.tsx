@@ -20,6 +20,9 @@ export type Handler = (body: unknown, url: URL) => Answer;
 /** A route's answer: at once, or once a promise settles (a slow server). */
 export type Route = Handler | ((body: unknown, url: URL) => Promise<Answer>);
 
+/** What a title's details always say, saying nothing: its studios, its countries, and what its copies hold. */
+export const noFacts = { studios: [], countries: [], formats: { pictures: [], audio: [], audio_description: false } };
+
 /** A server answering `routes` ("METHOD /path", or "METHOD /path/*" for any id last), and what it was sent. */
 export function serve(routes: Record<string, Route>) {
   const sent: { route: string; body: unknown; headers: Headers; url: URL }[] = [];

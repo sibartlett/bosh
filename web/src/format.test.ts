@@ -21,7 +21,7 @@ test("a size is rounded before its unit and decimals are chosen", () => {
 });
 
 test("an audio track says the marks the server names, in its order", () => {
-  const track = { id: 1, language: "en", channels: 6 };
+  const track = { id: 1, language: "en", channels: 6, label_marks: [] };
   expect(audioLabel(track)).toBe("English 5.1");
   expect(audioLabel({ ...track, label_marks: ["audio_description"] })).toBe("English 5.1 · Audio description");
   // The server names no mark its title already says.

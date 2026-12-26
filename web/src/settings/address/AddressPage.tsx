@@ -722,9 +722,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
     </>
   );
   const lastPassed = report && (report.outcome === "passed" || report.outcome === "slow") && (
-    <p className="text-sm text-muted">
-      {t(report.in_doubt ? "address.lastPassedInDoubt" : "address.lastPassed", { when: at(report.at) })}
-    </p>
+    <p className="text-sm text-muted">{t("address.lastPassed", { when: at(report.at) })}</p>
   );
   return (
     <Section id={heading} title={t("address.away.title")} badge={badge} focus={focus}>
@@ -744,28 +742,25 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
           />
         </>
       ) : asks ? (
-        <>
-          {lastPassed}
-          <Hidden
-            proxy={asks}
-            tried={report?.outcome === "untrusted_proxy" ? report.at : undefined}
-            mayTrust={!!proxies.data?.changes}
-            busy={checkingPhone}
-            onCheck={checkPhone}
-          >
-            {proxies.data ? (
-              <TrustNotice
-                proxy={asks}
-                proxies={proxies.data}
-                why={t("address.away.proxyWhy")}
-                busy={trust.isPending}
-                onTrust={() => trust.mutate(asks.address)}
-              />
-            ) : (
-              proxies.error != null && <Problem error={asError(proxies.error)} retry={() => void proxies.refetch()} />
-            )}
-          </Hidden>
-        </>
+        <Hidden
+          proxy={asks}
+          tried={report?.outcome === "untrusted_proxy" ? report.at : undefined}
+          mayTrust={!!proxies.data?.changes}
+          busy={checkingPhone}
+          onCheck={checkPhone}
+        >
+          {proxies.data ? (
+            <TrustNotice
+              proxy={asks}
+              proxies={proxies.data}
+              why={t("address.away.proxyWhy")}
+              busy={trust.isPending}
+              onTrust={() => trust.mutate(asks.address)}
+            />
+          ) : (
+            proxies.error != null && <Problem error={asError(proxies.error)} retry={() => void proxies.refetch()} />
+          )}
+        </Hidden>
       ) : report?.outcome === "proxy_silent" && view.away_proxy ? (
         <Hidden silent proxy={view.away_proxy} tried={report.at} busy={checkingPhone} onCheck={checkPhone}>
           <p className="text-base text-ink-soft">
@@ -776,7 +771,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
         <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
       ) : (
         <>
-          {report?.in_doubt ? lastPassed : <p className="text-base text-ink-soft">{t("address.notChecked")}</p>}
+          <p className="text-base text-ink-soft">{t("address.notChecked")}</p>
           <div>
             <Button kind="primary" busy={checkingPhone && t("address.away.starting")} onClick={checkPhone}>
               {t("address.away.start")}
@@ -1081,7 +1076,7 @@ function AwayReport(props: {
       steps = [
         {
           state: "warn",
-          title: <T k={`${p}elsewhere`} values={{ name, to: andList(report.leads_to ?? []) }} />,
+          title: <T k={`${p}elsewhere`} values={{ name, to: andList(report.leads_to) }} />,
           detail: <T k={`${p}elsewhereMore`} values={{ home: view.home_address ?? "" }} />,
         },
       ];
@@ -1348,7 +1343,7 @@ function HomeReport(props: {
   const from = report.from ?? "";
   const server = serverAt(view);
   const p = "address.home.step.";
-  const longWay = report.long_way ?? [];
+  const longWay = report.long_way;
   const tailscaleWay = view.way === "tailscale" || view.way === "funnel";
   const devices: Step = longWay.length
     ? {

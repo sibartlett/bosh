@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp, settleSaves } from "../askedAs";
 import { nowWatching } from "../signin/session";
-import { at, DROPPED, kid, LEFT_BEHIND, me, serve, start, twoTabs, type Route } from "../testing";
+import { at, DROPPED, kid, LEFT_BEHIND, me, serve, start, twoTabs, type Route, noFacts } from "../testing";
 import { starShort, starWords } from "./myList";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -37,6 +37,7 @@ const tenet = {
   in_my_list: false,
   listable: true,
   rating: null,
+  ...noFacts,
 };
 
 const card = (id: string, title: string) => ({
