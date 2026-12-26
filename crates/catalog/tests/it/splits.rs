@@ -608,10 +608,14 @@ async fn a_new_episode_joins_the_show_in_its_folder_in_any_case() {
     let mut others = Vec::new();
     for folder in ["The Wire 2", "The Wire!", "The Wire0", "The Wires", "The_Wire", "The%"] {
         let show = add(folder, folder, 1).await;
+        assert!(!others.contains(&show), "{folder}");
         assert_eq!(add(&format!("{folder}, again"), folder, 2).await, show, "{folder}");
         others.push(show);
     }
     let wire = add("The Wire", "The Wire", 1).await;
     assert!(!others.contains(&wire));
     assert_eq!(add("Wire", "THE wire", 2).await, wire);
+    for folder in ["The%ire", "___ Wire"] {
+        assert_ne!(add(folder, folder, 1).await, wire, "{folder}");
+    }
 }

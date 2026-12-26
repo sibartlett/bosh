@@ -35,7 +35,7 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 /// its own for SQLite: nothing else would say why it's slow.
 const _: () = assert!(
     option_env!("LIBSQLITE3_FLAGS").is_some(),
-    "SQLite's flags aren't set: build from the repository, with its .cargo/config.toml"
+    "SQLite's flags aren't set: build from the repository, or set LIBSQLITE3_FLAGS to those in its .cargo/config.toml"
 );
 
 /// How long a write waits for the writer before it fails.
