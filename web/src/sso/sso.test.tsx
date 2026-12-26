@@ -4,7 +4,6 @@
 // confirming for administration through it, and Settings → Users →
 // Sign-in with the provider's own form.
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
-import { onlineManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
@@ -12,7 +11,19 @@ import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
 import { challenge, HERE, heldWindow } from "../passkeys/testing";
 import { describedAs, focused, goElsewhere, heard, held, press, wrongPassword } from "../forms/testing";
-import { at, DROPPED, nextFrame, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
+import {
+  at,
+  DROPPED,
+  nextFrame,
+  noConnection,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  UNREACHABLE,
+  type Handler,
+  type Route,
+} from "../testing";
 import { browser, forgetArrival } from "./data";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -1366,27 +1377,17 @@ test("leaving while it checks stops it, and Settings is read again", async () =>
   expect(screen.queryByText(/^Saved/)).toBeNull();
 });
 
-test("left while it waits for the network, it isn't sent, and moves nobody once it's back", async () => {
+test("with no connection it says so at once, and isn't sent once it's back", async () => {
   const sent = settings(provider(), { [PUT]: () => ({ status: 200, body: provider({ name: "Authentik at home" }) }) });
-  const others = globalThis.fetch;
-  // As the browser: a request stopped before it's sent isn't.
-  vi.stubGlobal("fetch", (request: Request) =>
-    request.signal.aborted ? Promise.reject(request.signal.reason as Error) : others(request),
-  );
   const { client } = start("/settings/users/sign-in/provider");
-  await userEvent.type(await screen.findByLabelText("Provider's name"), " at home");
-  try {
-    act(() => onlineManager.setOnline(false));
-    await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
-    await screen.findByRole("button", { name: "Checking…" });
-    act(() => at.navigate("/settings/users"));
-  } finally {
-    act(() => onlineManager.setOnline(true));
-  }
-  await screen.findByRole("heading", { level: 1, name: "Users" });
-  await settled(client);
+  const name = await screen.findByLabelText<HTMLInputElement>("Provider's name");
+  await userEvent.type(name, " at home");
+  const { back } = noConnection(client);
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  expect(await within(name.form!).findByText(UNREACHABLE)).toBeTruthy();
+  await back();
+  expect(name.value).toBe("Authentik at home");
   expect(sentTo(sent, PUT)).toHaveLength(0);
-  expect(at.current).toBe("/settings/users");
 });
 
 test("saved all the same after leaving, it moves nobody, and Settings shows what was saved", async () => {

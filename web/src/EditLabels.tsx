@@ -58,8 +58,8 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
       inTurn([
         async () => {
           const [now, known] = await Promise.all([
-            client.fetchQuery({ ...workQuery(work.id), staleTime: 0 }),
-            client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] })),
+            workQuery(work.id).queryFn(),
+            available.data ?? labelsQuery.queryFn().catch(() => ({ items: [] as string[] })),
           ]);
           // A label typed before the server's list came takes its spelling there too.
           return asked(now.labels ?? []).map((label) =>

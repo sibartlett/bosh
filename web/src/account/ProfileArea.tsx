@@ -409,6 +409,8 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   const say = useSay();
   const libraries = useQuery(librariesQuery);
   const [saved, setSaved] = useState(false);
+  /** The list as the server last had it, for a change that isn't saved. */
+  const had = useRef<unknown>(undefined);
   const save = useMutation({
     scope: { id: `profile-libraries-${profile.id}` },
     mutationKey: ["profile-libraries", profile.id],
@@ -423,11 +425,18 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       setSaved(false);
       // An answer to an earlier ask mustn't put the old order back over this one.
       await client.cancelQueries({ queryKey: librariesQuery.queryKey });
+      // With one still on its way, what's shown isn't saved yet.
+      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1)
+        had.current = client.getQueryData(librariesQuery.queryKey);
       client.setQueryData(librariesQuery.queryKey, { items });
     },
-    // A change that failed: the order as the server has it, whatever else was queued.
-    onError: () => void client.invalidateQueries({ queryKey: librariesQuery.queryKey }),
-    onSuccess: (_answer, { said }) => {
+    // Put back, then read again: the order as the server has it, whatever else was queued.
+    onError: () => {
+      client.setQueryData(librariesQuery.queryKey, had.current);
+      void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+    },
+    onSuccess: (_answer, { items, said }) => {
+      had.current = { items };
       setSaved(true);
       say(said);
     },

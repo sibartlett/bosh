@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, call, Failure } from "../api";
+import { api, call, Failure, wasUnsent } from "../api";
 import { size } from "../format";
 import {
   codeOf,
@@ -54,7 +54,7 @@ export function RestoreAtStart() {
     onError: (error) => {
       const status = error instanceof Failure ? error.status : 0;
       // No answer: it may be restoring all the same, so it's waited for.
-      if (status === 0) {
+      if (status === 0 && !wasUnsent(error)) {
         noteRestored(uploaded!.backup.made);
         return;
       }

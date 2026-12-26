@@ -2,7 +2,7 @@
 // (specs/accounts.md#passkeys; DESIGN.md#signing-in-safely).
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { api, call, Failure } from "../api";
+import { api, call, Failure, wasUnsent } from "../api";
 import { SWITCHED } from "../askedAs";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -116,9 +116,10 @@ export function useUnanswered() {
 }
 
 /**
- * Whether the server answered that a passkey sent to be added wasn't, so
- * the browser may forget it. Not one whose answer was lost, or came once
- * the page had another profile: it may have been.
+ * Whether a passkey asked to be added wasn't, as the server answered or as
+ * it was never sent, so the browser may forget it. Not one whose answer
+ * was lost, or came once the page had another profile: it may have been.
  */
 export const turnedDown = (error: unknown) =>
-  error instanceof Failure && error.status >= 400 && error.status < 500 && error.code !== SWITCHED;
+  wasUnsent(error) ||
+  (error instanceof Failure && error.status >= 400 && error.status < 500 && error.code !== SWITCHED);

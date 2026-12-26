@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import { at, DROPPED, me, noConnection, serve, settled, start, twoTabs, UNREACHABLE, type Route } from "../testing";
 import { aboutSpan, comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
@@ -2481,4 +2481,69 @@ test("Try them again, stopped partway by another tab's switch of profile, says t
   await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: try the failures again" }));
   expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done).toEqual([]);
+});
+
+test("Past runs: a run whose job is gone as it's tried again says so in its row, though Try again goes", async () => {
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  const failedRun = run("playback.probe", { id: "r", job: "j1", outcome: "failed", error: "It broke." });
+  let gone = false;
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [failedRun] } }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: { ...queue, retrying: gone ? [] : [waiting], retrying_total: gone ? 0 : 1 },
+    }),
+    "POST /api/v1/jobs/j1/run-now": () => {
+      gone = true;
+      return { status: 404, body: { code: "not_found", message: "That job is over." } };
+    },
+  });
+  const { client } = start("/activity/tasks");
+  const again = await screen.findByRole("button", { name: "Try again: Reading files" });
+  const row = within(again.closest("li")!);
+  await userEvent.click(again);
+  await row.findByText("That job is over.");
+  await act(() => client.invalidateQueries({ queryKey: ["activity"] }));
+  await waitFor(() => expect(row.queryByRole("button", { name: "Try again: Reading files" })).toBeNull());
+  expect(row.getByText("That job is over.")).toBeTruthy();
+});
+
+test("Past runs: with no connection, Try again on a run says so in its row, and isn't sent later", async () => {
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  const failedRun = run("playback.probe", { id: "r", job: "j1", outcome: "failed", error: "It broke." });
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [failedRun] } }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: { ...queue, retrying: gone ? [] : [waiting], retrying_total: gone ? 0 : 1 },
+    }),
+  });
+  const { client } = start("/activity/tasks");
+  const again = await screen.findByRole("button", { name: "Try again: Reading files" });
+  const row = within(again.closest("li")!);
+  const { back } = noConnection(client);
+  await userEvent.click(again);
+  expect(await row.findByText(UNREACHABLE)).toBeTruthy();
+  expect(row.getByRole("button", { name: "Try again: Reading files" })).toBeTruthy();
+  await back();
+  expect(sent.some((s) => s.route.startsWith("POST"))).toBe(false);
+  // Run in its turn meanwhile, the row no longer says so.
+  gone = true;
+  await act(() => client.invalidateQueries({ queryKey: ["activity"] }));
+  await waitFor(() => expect(row.queryByText(UNREACHABLE)).toBeNull());
 });

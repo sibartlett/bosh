@@ -1,7 +1,7 @@
 // Who's signed in, and signing in: what sign-in, setup and the pages
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, call, Failure, mayBeDone, type Me } from "../api";
+import { api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
 import {
   goingHere,
   goneHere,
@@ -111,14 +111,12 @@ export function leaveSignIn(answer: Promise<unknown>) {
 
 /**
  * Sends a form's fields; once signed in, keeps who it is, then `done`,
- * which may take a while (it's still signing in until it's done). Offline
- * it fails at once, never held to be sent later. One left before waits its
- * turn out first (`leaveSignIn`).
+ * which may take a while (it's still signing in until it's done). One left
+ * before waits its turn out first (`leaveSignIn`).
  */
 export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) => void | Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
-    networkMode: "always",
     mutationFn: async (fields: T) => {
       await leaving;
       return send(fields);
@@ -202,9 +200,17 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       // Another tab switched to someone else as it waited: whoever asked for this one has left the page.
       if (takenUpElsewhere() !== heard && movedOnFrom(by) && movedOnFrom(profile))
         throw new Error(t("server.switched"));
+      const maybe = unanswered;
       unanswered = null;
       goingHere(profile);
-      return switchTo(profile, pin);
+      return switchTo(profile, pin).catch((error: unknown) => {
+        // Never sent, the one before whose answer was lost is still to be known.
+        if (maybe && wasUnsent(error)) {
+          unanswered = maybe;
+          goingHere(maybe);
+        }
+        throw error;
+      });
     },
     onSuccess: ({ me, dropped }, _, round) => {
       usedHere(me.profile.id);
@@ -214,11 +220,11 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       done?.(me);
     },
     onSettled: (_, error, { profile }) => {
-      if (error instanceof Failure && error.status === 0) {
+      if (error instanceof Failure && error.status === 0 && !error.unsent) {
         unanswered = profile;
         // Asked at once, if the server can be: until it's known, nothing's removed on Downloads.
         void askWho(client).catch(() => undefined);
-      } else goneHere(profile);
+      } else if (!unanswered) goneHere(profile);
     },
   });
 }
@@ -266,12 +272,15 @@ async function switchTo(profile: string, pin: string | undefined): Promise<{ me:
       // Whose removals they are, so they're never carried out as another's.
       ...(from && removing ? { headers: { [PROFILE]: from } } : {}),
     });
+    // Whether there was a connection is noted as it's sent.
+    const heard = call(answer);
+    heard.catch(() => undefined);
     // Made, though the page heard of it from another request first.
     const made = await answer.then(
       ({ data }) => data,
       () => undefined,
     );
-    return made ?? call(answer);
+    return made ?? heard;
   };
   try {
     return { me: await ask(some), dropped: false };

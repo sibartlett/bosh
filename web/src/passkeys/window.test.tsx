@@ -21,7 +21,7 @@ import {
 } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { nowWatching } from "../signin/session";
-import { alex, at, nextFrame, settled, start, type Route } from "../testing";
+import { alex, at, nextFrame, noConnection, settled, start, type Route, UNREACHABLE } from "../testing";
 import {
   app,
   both,
@@ -229,7 +229,7 @@ describe("canceled while the browser's window is open", () => {
       await browser.opened();
       await browser.answer();
       const dialog = await screen.findByRole("dialog", { name: "Name your passkey" });
-      return { dialog, sent, forgotten: browser.forgotten };
+      return { dialog, sent, client, forgotten: browser.forgotten };
     }
     const escape = (dialog: HTMLElement) => act(() => void dialog.dispatchEvent(new Event("cancel")));
 
@@ -248,6 +248,17 @@ describe("canceled while the browser's window is open", () => {
       const { dialog, forgotten } = await naming(it);
       await press("Save", dialog);
       await answer(it, refused({ name: "Choose another name." }));
+      expect(forgotten).not.toHaveBeenCalled();
+      escape(dialog);
+      expect(forgotten).toHaveBeenCalledTimes(1);
+    });
+
+    test("never sent, it's forgotten once it's closed", async () => {
+      const { dialog, sent, forgotten, client } = await naming(held());
+      noConnection(client);
+      await press("Save", dialog);
+      expect(await within(dialog).findByText(UNREACHABLE)).toBeTruthy();
+      expect(sentTo(sent, "POST /api/v1/account/passkeys")).toHaveLength(0);
       expect(forgotten).not.toHaveBeenCalled();
       escape(dialog);
       expect(forgotten).toHaveBeenCalledTimes(1);
@@ -527,7 +538,7 @@ describe("sign-in's second step", () => {
     });
     await press("Use your passkey");
     expect(await screen.findByText(/Your passkey couldn't be checked\./)).toBeTruthy();
-    expect(screen.getByText("Can't reach the server. Check that it's running, then try again.")).toBeTruthy();
+    expect(screen.getByText(UNREACHABLE)).toBeTruthy();
   });
 
   test("a code typed stays as a passkey isn't checked, and sending it takes back what was said of the passkey", async () => {

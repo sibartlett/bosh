@@ -1,6 +1,7 @@
 // The server's API, through the client generated from its OpenAPI document
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
+import { onlineManager } from "@tanstack/react-query";
 import createClient from "openapi-fetch";
 import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfFailedAfter, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
@@ -80,14 +81,28 @@ export async function fetchApi(request: Request, byItself = false): Promise<Resp
   return response;
 }
 
+/** Whether the server last answered what was sent as the browser said it was offline. */
+let answeredOffline = false;
+
+/** Whether Bosh can be reached with no network: it's on this computer, by its address or as it has answered so. */
+const needsNoNetwork = () =>
+  answeredOffline || /^(localhost|127(\.\d+){3}|\[::1\])$|\.localhost$/.test(location.hostname);
+
+async function send(request: Request): Promise<Response> {
+  const offline = !onlineManager.isOnline();
+  const response = await globalThis.fetch(request);
+  answeredOffline = offline;
+  return response;
+}
+
 async function fetchAs(request: Request, byItself: boolean): Promise<Response> {
   const profile = nameOn(request);
-  if (!profile) return globalThis.fetch(request);
+  if (!profile) return send(request);
   const asked = !byItself && asksAChange(request);
   if (movedOnFrom(profile)) return dropped(profile, asked);
   const read = request.method === "GET" || request.method === "HEAD";
   for (let sent = 1; ; sent++) {
-    const response = await globalThis.fetch(request).catch((error: unknown) => {
+    const response = await send(request).catch((error: unknown) => {
       if (asked && !request.signal.aborted) noteIfFailedAfter(profile);
       throw error;
     });
@@ -258,6 +273,9 @@ export function workQuery(id: string) {
 
 /** An answer that wasn't a success, or no answer at all (status 0). */
 export class Failure extends Error {
+  /** There was no connection as it was asked, so unlike one whose answer was lost it can't be under way all the same. */
+  unsent = false;
+
   constructor(
     readonly status: number,
     message: string,
@@ -279,7 +297,11 @@ export class Failure extends Error {
 }
 
 /** Whether what failed as `error` may have been done all the same: its answer was lost, or the server broke. */
-export const mayBeDone = (error: unknown) => error instanceof Failure && (error.status === 0 || error.status >= 500);
+export const mayBeDone = (error: unknown) =>
+  error instanceof Failure && ((error.status === 0 && !error.unsent) || error.status >= 500);
+
+/** Whether what failed as `error` was never sent: there was no connection as it was asked. */
+export const wasUnsent = (error: unknown) => error instanceof Failure && error.unsent;
 
 /** No answer from the server. */
 function unreachable(): Failure {
@@ -305,11 +327,16 @@ export function tryAgainIn(seconds: number): string {
  * several requests goes no further.
  */
 export async function call<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  // As it's sent, not as it fails: the connection may have gone in between.
+  const connected = onlineManager.isOnline() || needsNoNetwork();
   let answer;
   try {
     answer = await request;
-  } catch {
-    throw unreachable();
+  } catch (error) {
+    const failure = unreachable();
+    // A proxy's page in its place says it was sent.
+    failure.unsent = !connected && !(error instanceof Failure);
+    throw failure;
   }
   const { data, error, response } = answer;
   const askedBy = askedFor.get(response);

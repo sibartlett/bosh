@@ -4,7 +4,7 @@
 // account goes with them: the cache, the screens kept (screens.ts) and the
 // look; then the sign-in page, or the provider that signed the browser in
 // when the owner chose to sign out there too (its end-session address).
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
 import { leaveHere } from "../downloads/collector";
@@ -18,6 +18,8 @@ export function useSignOut() {
   const navigate = useNavigate();
   return useMutation({
     mutationFn: async () => {
+      // Out of reach, it fails before anything here is undone for it, such as this browser's notifications.
+      if (!onlineManager.isOnline()) await call(api.GET("/api/v1/server"));
       const me = client.getQueryData<Me>(meQuery.queryKey);
       return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
     },

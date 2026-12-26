@@ -349,7 +349,6 @@ function HandOverQuestion({ profile, onClose }: { profile: Profile; onClose: () 
   const [code, setCode] = useState("");
   const codeField = useRef<HTMLInputElement>(null);
   const hand = useMutation({
-    networkMode: "always",
     mutationFn: (passkey: PasskeyAnswer | null) =>
       call(
         api.POST("/api/v1/profiles/{id}/ownership", {

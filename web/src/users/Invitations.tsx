@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
-import { api, call, Failure, type Library, type Me } from "../api";
+import { api, call, Failure, type Library, type Me, wasUnsent } from "../api";
 import type { Account, Role } from "../account/data";
 import { andList, count, date, when } from "../format";
 import { t as tText } from "../i18n";
@@ -859,7 +859,8 @@ function Made({ made, libraries }: { made: MadeInvitation; libraries: Library[] 
       ),
     onSuccess: setDelivery,
     onError: (error) => {
-      if (!canceled(error)) setDelivery("unknown");
+      // Never sent, it's as it was, with Try again.
+      if (!canceled(error) && !wasUnsent(error)) setDelivery("unknown");
     },
     onSettled: () => void client.invalidateQueries({ queryKey: invitationsQuery.queryKey }),
   });
@@ -902,6 +903,7 @@ function Made({ made, libraries }: { made: MadeInvitation; libraries: Library[] 
                 {t("made.retry")}
               </Button>
             )}
+            {retry.error && wasUnsent(retry.error) && <Problem error={retry.error} />}
           </div>
         )}
         <div className="flex flex-col gap-1.5">

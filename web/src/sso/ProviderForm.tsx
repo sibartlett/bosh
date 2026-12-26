@@ -59,8 +59,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
-  // Leaving stops the check on its way, and one still waiting for the network: nothing is saved,
-  // unless the server just had.
+  // Leaving stops the check on its way: nothing is saved, unless the server just had.
   const leaving = useRef<AbortSignal>(undefined);
   useEffect(() => {
     const here = new AbortController();

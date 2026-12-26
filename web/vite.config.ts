@@ -128,6 +128,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Bosh is mostly on another computer: one on this computer answers with no network too (src/api.ts).
+    environmentOptions: { jsdom: { url: "http://bosh.test:3000/" } },
     // How long a test's waits may take (src/testSetup.ts), and the test
     // itself, which may wait several times, above them.
     setupFiles: ["src/testSetup.ts"],

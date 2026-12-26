@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { askEvery } from "../settings/backups";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, start, type Handler } from "../testing";
+import { at, noConnection, serve, start, UNREACHABLE, type Handler } from "../testing";
 import { forgetProgress } from "./progress";
 
 const code = "K7QM-3XRP-9TWD";
@@ -203,4 +203,18 @@ test("a backup copied in by hand waits for its keys: the code and passphrase unl
   await act(() => vi.advanceTimersByTimeAsync(askEvery * 2));
   await waitFor(() => expect(at.current).toBe("/sign-in"));
   expect(await screen.findByText(/restored from its backup of November 24/)).toBeTruthy();
+});
+
+test("with no connection, a restore isn't waited for: the backup is there with why, and nothing's sent later", async () => {
+  const server = newServer(() => ({ status: 200, body: { upload: "u1", backup: { ...facts, keys: false } } }));
+  const { client } = start("/setup/restore");
+  await userEvent.type(await screen.findByLabelText("Setup code"), code);
+  await chooseAndCheck();
+  const restore = await screen.findByRole("button", { name: "Restore Sam's server" });
+  const { back } = noConnection(client);
+  await userEvent.click(restore);
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "Restore this backup?" })).toBeTruthy();
+  await back();
+  expect(server.sent.some((s) => s.route === "POST /api/v1/auth/setup/restore")).toBe(false);
 });

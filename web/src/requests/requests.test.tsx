@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, settled, start, type Route } from "../testing";
+import { at, me, noConnection, serve, settled, start, UNREACHABLE, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 import { goingOfWants, stateWords, whatAsked } from "./data";
 import { missingSeasons } from "./WorkRequest";
@@ -996,4 +996,34 @@ test("a dialog of where requests go keeps its library as a scan adds to it, and 
   expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([
     { connection: "c1", root_folder: "/films" },
   ]);
+});
+
+test("with no connection, Request again and Remove say so under them, and nothing's sent later", async () => {
+  const sent = signedIn({
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("failed")] } }),
+  });
+  const { client } = start("/requests/all");
+  const again = await screen.findByRole("button", { name: "Request Heat again" });
+  const actions = within(again.closest<HTMLElement>(".rq-row-actions")!);
+  const { back } = noConnection(client);
+  await userEvent.click(again);
+  await waitFor(() => expect(actions.getAllByRole("alert").map((a) => a.textContent)).toEqual([UNREACHABLE]));
+  expect(document.activeElement).toBe(again);
+  await userEvent.click(actions.getByRole("button", { name: /^Remove/ }));
+  await waitFor(() => expect(actions.getAllByRole("alert")).toHaveLength(2));
+  await back();
+  expect(sent.filter((s) => /^(POST|DELETE) /.test(s.route))).toEqual([]);
+});
+
+test("with no connection, My List on the page of a title that isn't here says so, and isn't sent later", async () => {
+  const page = { tmdb: 501, kind: "movie", title: "Ronin", year: 1998, my_list: false, cast: [], genres: [] };
+  const sent = signedIn({ "GET /api/v1/not-here/movie/501": () => ({ status: 200, body: page }) });
+  const { client } = start("/not-here/movie/501");
+  const list = await screen.findByRole("button", { name: "My List" });
+  const { back } = noConnection(client);
+  await userEvent.click(list);
+  expect((await within(list.parentElement!).findByRole("alert")).textContent).toBe(UNREACHABLE);
+  expect(list.getAttribute("aria-pressed")).toBe("false");
+  await back();
+  expect(sent.some((s) => s.route.startsWith("PUT"))).toBe(false);
 });

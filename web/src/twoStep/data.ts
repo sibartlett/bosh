@@ -153,10 +153,7 @@ export function aboutProof(error: unknown): boolean {
   return error instanceof Failure && ["wrong_password", "wrong_code", "passkey_refused"].includes(error.code ?? "");
 }
 
-/**
- * The key of what changes two-step sign-in: once sent, the dialog it's in waits for the answer.
- * Offline it fails at once (`networkMode`), never held to be sent later.
- */
+/** The key of what changes two-step sign-in: once sent, the dialog or page it's on waits for the answer. */
 export const CHANGING = ["change two-step"];
 
 /** Too many wrong codes: how long to wait, in seconds, where the server said. */

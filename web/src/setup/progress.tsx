@@ -186,6 +186,8 @@ export function useProgress(): [Progress | null, ChangeProgress] {
   const keep = useMutation({
     mutationKey: progressKey,
     scope: { id: "setup-progress" },
+    // Shown at once and never said to have failed, so with no connection it's kept, and sent once there's one.
+    networkMode: "online",
     retry: (failures: number, error: Error) => failures < 2 && retry(failures, error),
     mutationFn: async ({ kept, changed }: { kept: Progress; changed: LaterStep[] }) => {
       // A failed change travels with the next write, still in this tab's

@@ -31,7 +31,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
+import { api, call, isAdmin, type Me, type WorkDetail, workQuery, type WorkSummary } from "../api";
 import { followedByList, patchWork, refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
@@ -501,10 +501,12 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     try {
       // Whether the show was followed before, which its details say.
       const was = show
-        ? await client.ensureQueryData(workQuery(work.id)).then(
-            (before) => before.following,
-            () => undefined,
-          )
+        ? (
+            client.getQueryData<WorkDetail>(workQuery(work.id).queryKey) ??
+            (await workQuery(work.id)
+              .queryFn()
+              .catch(() => undefined))
+          )?.following
         : undefined;
       const state = await setListed(work.id, !listed);
       patchWork(client, work.id, { in_my_list: state.listed });

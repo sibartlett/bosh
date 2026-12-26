@@ -334,9 +334,12 @@ export function reasonOf(error: unknown): string | undefined {
 export async function callWithReason<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
+  // Now, as it's sent: `call` notes whether there was a connection.
+  const heard = call(request);
+  heard.catch(() => undefined);
   const answer = await request.catch(() => null);
   // No answer: `call` says so in its words.
-  if (answer === null) return call(request);
+  if (answer === null) return heard;
   try {
     return await call(Promise.resolve(answer));
   } catch (error) {
