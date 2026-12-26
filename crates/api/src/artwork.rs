@@ -200,7 +200,7 @@ async fn shared_backdrop(state: &AppState) -> Result<Option<Response>, Box<dyn s
     }
     let mut tries = SIGN_IN_ART_TRIES;
     for library in state.catalog.libraries_seen(&access).await? {
-        let recent = state.catalog.recently_added(&access, library.id, 24).await?;
+        let recent = state.catalog.recently_added(&access, library.id, None, 24).await?;
         let ids: Vec<_> = recent.iter().map(|work| work.id).collect();
         let mut pictures = state.catalog.chosen_pictures(&ids, "backdrop").await?;
         for picture in ids.iter().filter_map(|id| pictures.remove(id)).filter(can_be_small) {

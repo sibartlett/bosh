@@ -32,7 +32,7 @@ const {
   useHere,
 } = await import("./collector");
 const { burnsIn, estimate, forHere, likeMade, seen, sizesFor, sizeWords, spokenAs, suggest } = await import("./data");
-const { locked } = await import("./kept");
+const { alsoKept, locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
 const { lastHere, noteLastHere } = await import("./device");
 const { deviceId } = await import("../profile");
@@ -403,6 +403,32 @@ describe("checking in", () => {
     await vi.waitFor(() => expect(store.played.size).toBe(0));
     stop();
     expect(store.kept.get("d1")).toMatchObject({ resumeMs: null, watched: true });
+  });
+
+  it.each([
+    ["finished, so counted", 55_000, 2_000],
+    ["not finished, so not counted yet", 30_000, 6_000],
+  ])("sends one played again while its play was being sent, that play %s", async (_, positionMs, left) => {
+    store.kept.set("d1", kept({ durationMs: 60_000 }));
+    const play = { profile: "p1", work: "w1", copy: "c1", positionMs, playedMs: 4_000, at: 10 };
+    store.played.set("p1/w1", play);
+    let answer = () => {};
+    const sent: number[] = [];
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["POST /api/v1/devices/" + deviceId() + "/played"]: async (body: unknown) => {
+        sent.push((body as { plays: { played_ms: number }[] }).plays[0]?.played_ms ?? 0);
+        await new Promise<void>((done) => (answer = done));
+        return { status: 204 };
+      },
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent).toEqual([4_000]));
+    // Two seconds more, noted before the server answers.
+    store.played.set("p1/w1", { ...play, playedMs: 6_000, at: 20 });
+    answer();
+    await vi.waitFor(() => expect(store.played.get("p1/w1")?.playedMs).toBe(left));
+    stop();
   });
 
   it("tells the server a removal made offline: canceled, then gone from here", async () => {
@@ -890,5 +916,21 @@ describe("checking in", () => {
     await checkIn();
     stop();
     expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(false);
+  });
+});
+
+describe("a kept episode's row", () => {
+  const show = { id: "s", title: "Severance", season: 1, number: 1 };
+
+  it("has the numbers of the others in its file", () => {
+    expect(alsoKept({ ...show, also_numbers: [3] })).toEqual([3]);
+    expect(alsoKept({ ...show, also_numbers: [], last_number: 3 })).toEqual([]);
+    expect(alsoKept(show)).toEqual([]);
+  });
+
+  it("has them in one kept with only the last of them", () => {
+    expect(alsoKept({ ...show, last_number: 2 })).toEqual([2]);
+    expect(alsoKept({ ...show, last_number: 3 })).toEqual([2, 3]);
+    expect(alsoKept({ ...show, last_number: null })).toEqual([]);
   });
 });

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT b.work_id AS \"with!: Uuid\"\n               FROM visible_copies a JOIN copies b ON b.id <> a.id\n                 AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))\n               WHERE a.work_id = ?1 AND b.work_id <> a.work_id\n                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id\n                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id\n    WHERE (y.id = a.part_of OR y.part_of = IFNULL(a.part_of, a.id))\n      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "with!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3cfea924b7914c5d562e6e5d3a8a96822295bfd16b5d117f4306eda4fe2eab5b"
+}

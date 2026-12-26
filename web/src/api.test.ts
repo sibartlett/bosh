@@ -1,5 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { api, call, Failure } from "./api";
+import { onlineManager } from "@tanstack/react-query";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { api, call, Failure, mayBeDone } from "./api";
 import { reachable } from "./offline/reach";
 import { serve } from "./testing";
 
@@ -42,4 +43,36 @@ it("a sign-in proxy's refusal is passed on: it says nothing of whether Bosh answ
 it("Bosh isn't reached through a proxy that has nowhere to send its address", async () => {
   serve({ "GET /api/v1/server": () => ({ status: 404, ...page }) });
   expect(await reachable()).toBe(false);
+});
+
+it("what's asked with no connection was never sent; asked as the connection goes, it may have been done", async () => {
+  onTestFinished(() => onlineManager.setOnline(true));
+  const lost: (() => void)[] = [];
+  const fetching = () => new Promise((_, fail) => lost.push(() => fail(new TypeError("Failed to fetch"))));
+  vi.stubGlobal("fetch", fetching);
+  const asked = async (connected: { before: boolean; after: boolean }) => {
+    onlineManager.setOnline(connected.before);
+    const answer = call(api.POST("/api/v1/auth/sign-out")).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(lost).toHaveLength(1));
+    onlineManager.setOnline(connected.after);
+    lost.pop()!();
+    return mayBeDone(await answer);
+  };
+  expect(await asked({ before: false, after: true })).toBe(false);
+  expect(await asked({ before: true, after: false })).toBe(true);
+  // One on this computer answers with no network, whatever its address: it may have been done there too.
+  serve({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+  await call(api.GET("/api/v1/server"));
+  vi.stubGlobal("fetch", fetching);
+  expect(await asked({ before: false, after: false })).toBe(true);
+  onlineManager.setOnline(true);
+  serve({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+  await call(api.GET("/api/v1/server"));
+  vi.stubGlobal("fetch", fetching);
+  expect(await asked({ before: false, after: false })).toBe(false);
+  vi.stubGlobal("location", { hostname: "localhost" });
+  expect(await asked({ before: false, after: false })).toBe(true);
+  // Something in front of Bosh answered, so it left.
+  serve({ "POST /api/v1/auth/sign-out": () => ({ status: 502 }) });
+  expect(mayBeDone(await call(api.POST("/api/v1/auth/sign-out")).catch((error: unknown) => error))).toBe(true);
 });

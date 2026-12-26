@@ -521,7 +521,7 @@ async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
         let queued = f.catalog.queue_titles(access, &[HEAT, EPISODE]).await.unwrap();
         let lengths: Vec<_> = queued.iter().map(|t| (t.duration, t.has_copy)).collect();
         assert_eq!(lengths, [(Some(movie * MINUTE), true), (Some(episode * MINUTE), true)]);
-        let listed = f.catalog.episodes(access, EpisodesOf::Show(SHOW), false, None).await.unwrap();
+        let listed = f.catalog.episodes(access, EpisodesOf::Show(SHOW), false, None, None).await.unwrap();
         assert_eq!(listed[0].duration, Some(episode * MINUTE));
         let (_, season) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
         assert_eq!(season[0].duration, Some(episode * MINUTE));
@@ -575,16 +575,17 @@ async fn two_episodes_in_one_file_run_once_and_say_both_numbers() {
     assert_eq!(f.catalog.run_time(&all, None, &[EPISODE, second]).await.unwrap(), Some(55));
     assert_eq!(f.catalog.run_time(&all, None, &[second]).await.unwrap(), Some(55));
 
-    let last = f.catalog.last_numbers(&all, &[EPISODE, second, HEAT]).await.unwrap();
-    assert_eq!(last, [(EPISODE, 2)].into());
-    assert_eq!(f.catalog.last_numbers(&limited(), &[EPISODE]).await.unwrap(), HashMap::new());
+    let also = f.catalog.also_in_row(&all, &[EPISODE, second, HEAT]).await.unwrap();
+    assert_eq!(also.into_iter().map(|(id, also)| (id, also[0].number)).collect::<Vec<_>>(), [(EPISODE, 2)]);
+    assert_eq!(f.catalog.also_in_row(&limited(), &[EPISODE]).await.unwrap(), HashMap::new());
     let named = async |access: &Access| {
-        let queued = f.catalog.queue_titles(access, &[EPISODE]).await.unwrap()[0].last_episode;
-        (queued, f.catalog.episode_places(access, &[EPISODE]).await.unwrap()[&EPISODE].last_number)
+        let queued = f.catalog.queue_titles(access, &[EPISODE]).await.unwrap()[0].also_episodes.clone();
+        let place = f.catalog.episode_places(access, &[EPISODE]).await.unwrap().remove(&EPISODE).unwrap();
+        (queued, place.also.iter().map(|also| also.number).collect::<Vec<_>>())
     };
-    assert_eq!(named(&all).await, (Some(2), Some(2)));
-    assert_eq!(named(&limited()).await, (None, None));
-    assert_eq!(f.catalog.activity_works(&[EPISODE]).await.unwrap()[&EPISODE].last_index, Some(2));
+    assert_eq!(named(&all).await, (vec![2], vec![2]));
+    assert_eq!(named(&limited()).await, (vec![], vec![]));
+    assert_eq!(f.catalog.activity_works(&[EPISODE]).await.unwrap()[&EPISODE].also, [2]);
 
     // In two files as long as each other, both count by the same one.
     f.sql(
@@ -603,7 +604,7 @@ async fn two_episodes_in_one_file_run_once_and_say_both_numbers() {
          VALUES (x'000000000000000000000000000002ff', x'000000000000000000000000000000cb', 'scanned', 1, 1)",
     )
     .await;
-    assert_eq!(f.catalog.last_numbers(&all, &[EPISODE]).await.unwrap(), HashMap::new());
+    assert_eq!(f.catalog.also_in_row(&all, &[EPISODE]).await.unwrap(), HashMap::new());
 }
 
 #[tokio::test]
@@ -680,13 +681,13 @@ async fn a_double_files_first_is_found_and_ranked_by_its_seconds_name() {
     assert_eq!(found(&all, "hello", None).await.len(), 1);
     assert_eq!(found(&all, "hello", Some(SEEN)).await, []);
     assert_eq!(found(&limited(), "hello", None).await, []);
-    // Bosh's own search has each episode by its own names.
+    // Bosh's own search lists the row the second is in too.
     let search = Search::new(f.catalog.clone(), jobs::CpuPool::new(1));
     search.build().await.unwrap();
     let ids = async |access: &Access| -> Vec<Uuid> {
         search.works("hello", PROFILE, access, 10).await.unwrap().into_iter().map(|w| w.id).collect()
     };
-    assert_eq!(ids(&all).await, [second]);
+    assert_eq!(ids(&all).await, [EPISODE]);
     assert_eq!(ids(&limited()).await, NONE);
     // The show's page joins them by a file in a library seen, as its lists do.
     for (access, first) in [(&all, Some(EPISODE)), (&both, Some(EPISODE)), (&limited(), None)] {
@@ -965,7 +966,7 @@ async fn a_requested_title_whose_last_file_goes_has_no_copies() {
                 .await
                 .unwrap();
         assert_eq!(rows, [(SEEN, 0, 0)], "kept for the request alone");
-        let recent = f.catalog.recently_added(&Access::everything(), SEEN, 10).await.unwrap();
+        let recent = f.catalog.recently_added(&Access::everything(), SEEN, None, 10).await.unwrap();
         assert!(recent.iter().all(|w| w.id != work), "{recent:?}");
     }
 }

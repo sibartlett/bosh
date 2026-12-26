@@ -97,8 +97,11 @@ export const endDownload = (d: Pick<Download, "id">) =>
 const isWholeHere = async (d: Pick<Download, "id" | "device">) =>
   forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device";
 
-/** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
-export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<boolean> {
+/**
+ * Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays,
+ * and one gone already is gone. Another profile's (`theirs`) may only be this one's to manage no more: that's thrown.
+ */
+export async function cancelComing(d: Pick<Download, "id" | "device">, theirs = false): Promise<boolean> {
   const cancel = forNow(() =>
     call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })),
   );
@@ -107,16 +110,19 @@ export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<
     () => true,
     (error: unknown) => {
       // A switch of profile refuses with a 409 of its own.
-      if (error instanceof Failure && (error.status === 404 || error.code === "conflict")) return false;
+      if (error instanceof Failure && ((error.status === 404 && !theirs) || error.code === "conflict")) return false;
       throw error;
     },
   );
 }
 
 /** Cancels one title's as `cancelComing` does; "arrived" where it stays as it's on its device. */
-export async function cancelOneComing(d: Pick<Download, "id" | "device">): Promise<boolean | "arrived"> {
+export async function cancelOneComing(
+  d: Pick<Download, "id" | "device">,
+  theirs = false,
+): Promise<boolean | "arrived"> {
   const arrived = forNow(() => hasArrived(d.id));
-  if (await cancelComing(d)) return true;
+  if (await cancelComing(d, theirs)) return true;
   return ((await isWholeHere(d)) || (await arrived())) && "arrived";
 }
 

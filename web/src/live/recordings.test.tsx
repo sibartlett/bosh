@@ -9,7 +9,7 @@ import { pages } from "../ahead";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
 import { broken, held } from "../forms/testing";
-import { at, events, me, serve, start, type Route } from "../testing";
+import { at, events, me, noConnection, serve, start, UNREACHABLE, type Route } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.live();
@@ -1422,4 +1422,21 @@ test("in a conflict, a channel's and a profile's names written right to left kee
   });
   expect(line.textContent).toMatch(new RegExp(` · ${channel_name} · ${profile_name}’s recording$`));
   expect([...line.querySelectorAll("bdi")].map((e) => e.textContent)).toEqual([channel_name, profile_name]);
+});
+
+test("with no connection, Stop recording says so in its question, and isn't sent later", async () => {
+  const now = recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 });
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [now] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => stopped(rule()),
+  });
+  const { client } = start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  const { back } = noConnection(client);
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  expect(await within(ask).findByText(UNREACHABLE)).toBeTruthy();
+  await back();
+  expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
 });

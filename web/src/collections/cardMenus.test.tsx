@@ -3,9 +3,10 @@
 // second level, and the same for collections, box sets and playlists.
 import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chooseTarget } from "../remote/socket";
-import { at, itemNames, me, remoteSockets, serve, start, type Route } from "../testing";
+import { at, itemNames, me, noConnection, remoteSockets, serve, start, type Route, UNREACHABLE } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -542,6 +543,24 @@ test("a card's My List pressed twice while the first is on its way sends one cha
   expect(await within(menu).findByText("Added Tenet to My List.")).toBeTruthy();
   expect(await within(menu).findByRole("button", { name: "In My List" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/my-list")).toHaveLength(1);
+});
+
+test("with no connection, a show's card says it couldn't be added to My List, and isn't sent later", async () => {
+  const sent = signedIn({
+    ...home([card("s1", "Slow Horses", { kind: "show" })]),
+    // Its details aren't in yet as it's pressed.
+    "GET /api/v1/works/s1": () => new Promise<never>(() => {}),
+    "PUT /api/v1/works/s1/my-list": () => ({ status: 200, body: { listed: true, was_listed: false } }),
+  });
+  const { client } = start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Slow Horses/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Slow Horses" });
+  noConnection(client);
+  fireEvent.click(within(menu).getByRole("button", { name: "Add to My List" }));
+  expect(await within(menu).findByText(UNREACHABLE)).toBeTruthy();
+  act(() => onlineManager.setOnline(true));
+  await new Promise((done) => setTimeout(done, 0));
+  expect(sent.filter((s) => s.route.startsWith("PUT"))).toEqual([]);
 });
 
 /** A show whose Play plays `next`, as `GET /shows/{id}` says it. */

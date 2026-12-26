@@ -17,7 +17,7 @@ import { PlaylistRows } from "./collections/Playlists";
 import { CollectionCard } from "./collections/covers";
 import { libraryCollectionsPage, playlistsQuery } from "./collections/data";
 import { BoxSetCard } from "./boxSets/BoxSets";
-import { episodeCode, episodePath } from "./shows/episodes";
+import { episodeCode, episodePath, titlesTogether } from "./shows/episodes";
 import { Portrait } from "./aboutWork";
 import { knownAs } from "./person";
 import { Elsewhere, SearchEverywhereLink, useBeyond, useElsewhereCount } from "./requests/Everywhere";
@@ -273,8 +273,10 @@ export function SearchPage({ me }: { me: Me }) {
           <ul className="episode-hits" role="list">
             {episodes.map((work) => {
               const place = work.show!;
-              const code = place.season != null ? episodeCode(place.season, place.number, place.last_number) : null;
-              const line = code ? t("episode.line", { code, title: work.title }) : work.title;
+              const code = place.season != null ? episodeCode(place.season, place.number, place.also_numbers) : null;
+              // Named as its season's row is, so what was typed is there whichever of two in one file it named.
+              const title = titlesTogether(work.title, work.also_titles);
+              const line = code ? t("episode.line", { code, title }) : title;
               return (
                 <li key={work.id} onClickCapture={() => recent.keep(query)}>
                   <Link

@@ -1,9 +1,10 @@
 {
   "code": {
-    "episode": "S{{season}} E{{number}}",
-    "pair": "S{{season}} E{{number}}–{{last}}",
+    "episode": "S{{season}} {{episodes}}",
+    "number": "E{{number}}",
+    "numbers": "E{{number}}–{{last}}",
     "special": "Special {{number}}",
-    "specialPair": "Specials {{number}}–{{last}}",
+    "severalSpecials": "Specials {{numbers}}",
     "season": "Season {{season}}",
     "specials": "Specials",
     "run": "{{number}}–{{last}}"
@@ -95,6 +96,8 @@
   },
   "row": {
     "twoInOne": "Two episodes, one file",
+    "severalInOne_one": "{{count}} episode, one file",
+    "severalInOne_other": "{{count}} episodes, one file",
     "notInLibrary": "Not in the library",
     "watched": "Watched",
     "play": "Play {{code}}, {{title}}",

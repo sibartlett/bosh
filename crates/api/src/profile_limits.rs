@@ -132,6 +132,18 @@ pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Resul
     }
 }
 
+/// [`seen`], for putting a mark back: a work whose files have gone since is
+/// still the viewer's to undo a mark on, where a library it sees had them
+/// ([`catalog::Catalog::keeps_all`]).
+pub(crate) async fn kept(state: &AppState, viewer: &Viewer, work: Uuid) -> Result<Effective, Box<Response>> {
+    let effective = effective(state, viewer).await?;
+    match state.catalog.keeps_all(&effective.access, &[work]).await {
+        Ok(kept) if kept.contains(&work) => Ok(effective),
+        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(unreadable(err))),
+    }
+}
+
 pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
     internal_error!("limits.unreadable", "limits or the household can't be read: {err}")
 }
@@ -843,9 +855,10 @@ pub(crate) async fn check(
         return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     }
     // The person asking finds only what they may see themselves, and is
-    // told only of the libraries they see.
+    // told only of the libraries they see. Each of a file's episodes is
+    // answered for by itself, as one may have a file of its own too.
     let asker = take!(effective(&state, &viewer).await);
-    let found = match state.search.works(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
+    let found = match state.search.works_apart(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
         Ok(found) => found,
         Err(err) => return unreadable(err),
     };
@@ -873,10 +886,10 @@ pub(crate) async fn check(
     };
     let items = works
         .into_iter()
-        .map(|mut work| {
-            work.libraries.retain(|l| asker.access.sees_library(l.id));
+        .map(|work| {
             let verdict = limits::check(
                 &work,
+                &asker.access,
                 &asking.target.name,
                 &own,
                 ceiling.as_ref().map(|(top, name)| (top, name.as_str())),

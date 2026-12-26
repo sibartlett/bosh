@@ -28,13 +28,13 @@ export function episodeOf(work: WorkInfo): Episode | null {
 
 /** "S5 E4 · Missiles" ("S1 E1–2" for two in one file), or the title alone where the number isn't known. */
 export function episodeLine(work: WorkInfo, show: Episode): string {
-  const code = show.season != null ? episodeCode(show.season, show.number ?? null, show.last_number ?? null) : null;
+  const code = show.season != null ? episodeCode(show.season, show.number, show.also_numbers) : null;
   return code ? `${code} · ${work.title}` : work.title;
 }
 
 /** "Harbor Lights · S1 E3", or the show alone where the season isn't known. */
 export function placeLine(show: Episode): string {
-  const code = show.season != null ? episodeCode(show.season, show.number, show.last_number) : null;
+  const code = show.season != null ? episodeCode(show.season, show.number, show.also_numbers) : null;
   return code ? `${show.show_title} · ${code}` : show.show_title;
 }
 

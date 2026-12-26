@@ -144,10 +144,13 @@ async fn mark(
     };
     let effective = take!(crate::profile_limits::effective(state, &viewer).await);
     let access = &effective.access;
-    match covered(state, access, viewer.profile, show, season).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return ApiError::not_found().into_response(),
+    let covers = match covered(state, access, viewer.profile, show, season).await {
+        Ok(covers) => covers,
         Err(err) => return internal(&err),
+    };
+    // An Undo may be of a show whose files have all gone since.
+    if !covers && request.restore.is_none() {
+        return ApiError::not_found().into_response();
     }
     let marks: Vec<(Uuid, Mark)> = match request.restore.as_deref() {
         None => {
@@ -169,14 +172,32 @@ async fn mark(
             let Some(restores) = from_token(token) else {
                 return undo_unreadable();
             };
-            // Only episodes of the show (and season) it sees.
-            let seen: HashSet<Uuid> = match state.catalog.show_episodes(access, viewer.profile, show).await {
-                Ok(episodes) => {
-                    episodes.into_iter().filter(|e| season.is_none_or(|n| e.season == n)).map(|e| e.id).collect()
-                }
+            // Only episodes of the show (and season) it sees: those here, and
+            // those whose files went less than a day ago.
+            let episodes = async |access: &Access| {
+                let episodes = state.catalog.show_episodes(access, viewer.profile, show).await?;
+                let of_season = episodes.into_iter().filter(|e| season.is_none_or(|n| e.season == n));
+                Ok::<HashSet<Uuid>, catalog::CatalogError>(of_season.map(|e| e.id).collect())
+            };
+            let all = match episodes(&Access::everything()).await {
+                Ok(all) => all,
                 Err(err) => return internal(&err),
             };
-            // One gone, or hidden since, is left out: the rest go back.
+            let named: Vec<Uuid> = restores.iter().map(|(e, _)| *e).filter(|e| all.contains(e)).collect();
+            let mut seen = match state.catalog.keeps_all(access, &named).await {
+                Ok(kept) => kept,
+                Err(err) => return internal(&err),
+            };
+            if covers {
+                match episodes(access).await {
+                    Ok(here) => seen.extend(here),
+                    Err(err) => return internal(&err),
+                }
+            } else if seen.is_empty() {
+                return ApiError::not_found().into_response();
+            }
+            // One gone for good, or hidden since, is left out: the rest go
+            // back.
             restores.into_iter().filter(|(e, _)| seen.contains(e)).collect()
         }
     };
@@ -189,24 +210,23 @@ async fn mark(
     Json(EpisodesMarked { episodes, undo }).into_response()
 }
 
-/// The show, when `access` sees it and has the season asked for: `None` as
-/// if there were none otherwise.
+/// Whether `access` sees the show, and it has the season asked for.
 async fn covered(
     state: &AppState,
     access: &Access,
     profile: Uuid,
     show: Uuid,
     season: Option<i64>,
-) -> Result<Option<Uuid>, catalog::CatalogError> {
+) -> Result<bool, catalog::CatalogError> {
     let seen = state.catalog.work_summaries(access, &[show]).await?.get(&show).is_some_and(|w| w.kind == "show");
     if !seen {
-        return Ok(None);
+        return Ok(false);
     }
     match season {
-        None => Ok(Some(show)),
+        None => Ok(true),
         Some(number) => {
             let seasons = state.catalog.show_seasons(access, profile, show).await?;
-            Ok(seasons.iter().any(|s| s.number == number).then_some(show))
+            Ok(seasons.iter().any(|s| s.number == number))
         }
     }
 }

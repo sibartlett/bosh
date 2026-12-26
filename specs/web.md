@@ -569,9 +569,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   next time Bosh opens on it. Both are the profile's own downloads alone,
   and do nothing while a switch of profile is asked for. × in a title's
   menu leaves one that has just arrived too, and says so in the same words
-  ("… this device." for this one); a season's counts those it canceled, or
-  says "Nothing was still on its way to iPad.", as a title's does where its
-  download failed or was gone instead.
+  ("… this device." for this one), or, where it failed or was gone instead,
+  "Tenet was no longer on its way to iPad."; a season's counts those it
+  canceled, or says "Nothing was still on its way to iPad." × under Coming to this device, on the
+  Downloads page, does as a title's.
 - **An older device of the same name**: a browser whose storage was cleared
   comes back as a new device, leaving its old record. On Other devices, a
   profile that manages the account's is told in the older one's section
@@ -1435,7 +1436,8 @@ What it shows and in what order comes with the work from the server:
   here says how many it lacks. Specials (season 0) are the last tab,
   after the show's seasons. Two episodes in one file with no chapters
   are one row ("1–2"), unless the person also sees a separate file of the
-  second ([catalog.md](catalog.md#copies)). An episode has no page of its own: its title
+  second ([catalog.md](catalog.md#copies)); limits that hide one of the two
+  hide the row ([catalog.md](catalog.md#access)). An episode has no page of its own: its title
   opens its row, with the whole summary (and its file, for
   administrators), and the show's address with the season and the
   episode (`/works/{show}/season-5/episode-4`) opens the page there.
@@ -2537,11 +2539,14 @@ for the answer: the fields are read-only, Enter does nothing, and Cancel,
 Back, Escape, the other ways to answer and any tick are off. That's so at sign-in's
 second step, in each question before a change to an account, and in
 confirming for administration. A dialog whose answer may be recovery
-codes, shown only then, waits for it too.
+codes, shown only then, waits for it too. So does setting two-step sign-in up at
+sign-in: the app instead of a passkey or a passkey instead of the app, Sign out and
+Not now are off while the first code or the passkey is saved. While the
+browser's passkey window is all that's open they still work, and close it.
 
 A server that can't be reached fails these forms, and signing in, at once,
-also while the browser is offline. The password stays to be sent
-again, and nothing is sent later by itself.
+as it does [every change](#when-things-go-wrong). The password stays to be sent
+again.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
@@ -3017,6 +3022,13 @@ confirmed web-client session:
 
 - **The server out of reach**: the server bar retries while the client
   checks the connection. A confirmed outage opens [offline Downloads](#the-installed-app).
+- **A change that can't be sent**: made with no connection, or with the
+  server out of reach, it fails at once. That's said by the control, what was
+  shown ahead of the answer goes back to what's saved, and nothing is sent later by
+  itself. That's the default (`web/src/queries.ts`); one that waits for the
+  network says so there, with why. Only setup's own progress does: it's shown at once,
+  and sent once there's a connection. What [downloads](#offline-downloads) keep to send
+  later isn't one of these.
 - **Errors** show the server's `message`, in the person's language, never
   a raw code; what can be retried has a button.
   For administrators, an error of the server's own (a 5xx) has **See it

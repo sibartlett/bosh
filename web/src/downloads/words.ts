@@ -27,6 +27,8 @@ export interface Words {
   label: string;
   /** Fewer, for a phone, where the words are too many for it. */
   short?: string;
+  /** Fewer, where only the narrowest phones (360px and under) have too little room for the words. */
+  narrow?: string;
   /** How far, where it moves. */
   pct: number | null;
   /** The menu's sentence. */
@@ -112,6 +114,7 @@ export function wordsOf(
         icon: null,
         ring: { pct: s.pct ?? 0, arrow: true },
         label: s.mine ? t("downloads:state.collecting") : t("downloads:state.collectingOn", { device: short }),
+        narrow: t("downloads:state.collectingShort"),
         pct: s.pct,
         line:
           sized === null
@@ -124,6 +127,7 @@ export function wordsOf(
         icon: "room",
         ring: null,
         label: t("downloads:state.room"),
+        narrow: t("downloads:state.roomShort"),
         pct: null,
         line: t("downloads:line.room", {
           needs: size(s.needs ?? sized ?? 0),
@@ -136,6 +140,7 @@ export function wordsOf(
             icon: "downloaded",
             ring: null,
             label: t("downloads:state.here"),
+            narrow: t("downloads:state.hereShort"),
             pct: null,
             line: t("downloads:line.here", { quality: sizeWords(d.size), size: size(s.kept?.bytes ?? sized ?? 0) }),
           }

@@ -5,7 +5,7 @@ import { describedAs, focused, held, locked, ok, press, wrongCode, wrongPassword
 import { limitsServer, ratings } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, stopTv } from "../shell/tv";
-import { at, events, framesAtOnce, serve, settled, start, type Route } from "../testing";
+import { at, events, framesAtOnce, noConnection, serve, settled, start, UNREACHABLE, type Route } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
 import { challenge, HERE, heldWindow } from "../passkeys/testing";
@@ -1609,4 +1609,31 @@ test("another account's limits ask for the password once it has lapsed, and the 
   expect(ages()[2]).toMatchObject({ how: "age" });
   expect(anAge().checked).toBe(true);
   expect(screen.queryByText("Confirm it's you.")).toBeNull();
+});
+
+test("with no connection, an invitation sent again keeps what's known of its email, and Try again", async () => {
+  const sent = signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home", local: "http://bosh.test" } }),
+    "POST /api/v1/invitations": () => ({
+      status: 201,
+      body: {
+        code: "ABCD",
+        path: "/invite/ABCD",
+        invitation: { ...waiting, recipient: "river@example.com", delivery: "failed" },
+      },
+    }),
+  });
+  const { client } = start("/settings/users/invitations/new");
+  await userEvent.type(await screen.findByLabelText("Email address (optional)"), "river@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+  const again = await screen.findByRole("button", { name: "Try again" });
+  const { back } = noConnection(client);
+  await userEvent.click(again);
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.queryByText(/may have accepted the email/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBe(again);
+  await back();
+  expect(sentTo(sent, "POST /api/v1/invitations/i1/retry")).toHaveLength(0);
 });

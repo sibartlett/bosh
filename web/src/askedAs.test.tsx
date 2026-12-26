@@ -23,6 +23,7 @@ import {
   isDropped,
   isDroppedHere,
   isDroppedRead,
+  isSwitching,
   noteDropped,
   onSwitchedElsewhere,
   overtakeSaves,
@@ -40,7 +41,7 @@ import { usePreferences } from "./notices";
 import { askPasskey, canceled, makePasskey } from "./passkeys/webauthn";
 import { useSentTo } from "./player/whose";
 import { usePlaying, useWatching } from "./player/store";
-import { Changes } from "./queries";
+import { Changes, newQueryClient } from "./queries";
 import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
@@ -51,6 +52,7 @@ import {
   kid,
   LEFT_BEHIND,
   me,
+  noConnection,
   remoteSockets,
   serve,
   settled,
@@ -58,6 +60,7 @@ import {
   twoTabs,
   type Handler,
   type Route,
+  UNREACHABLE,
 } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -449,6 +452,17 @@ describe("a switch here", () => {
   const removedWith = (body: unknown) => (body as { removed?: string[] }).removed;
   const canceledWith = (body: unknown) => (body as { canceled?: string[] }).canceled;
 
+  test("pressed with no connection, it was never made, so nothing waits to know", async () => {
+    const { done } = household({ "POST /api/v1/auth/switch": () => ({ status: 200, body: kid }) });
+    takeUp("p");
+    const client = newQueryClient();
+    const here = page(client);
+    noConnection(client);
+    await act(() => expect(here.current.switching.mutateAsync({ profile: "kid" })).rejects.toThrow(UNREACHABLE));
+    expect(isSwitching()).toBe(false);
+    expect(done).toEqual([]);
+  });
+
   test("carries out with it what was removed on Downloads, Undo still offered, as the profile before", async () => {
     let asked: unknown;
     const { session, done } = household({
@@ -603,6 +617,34 @@ describe("a switch here", () => {
     act(() => here.current.gone[1]("d1", true));
     await act(() => here.current.switching.mutateAsync({ profile: "kid" }).catch(() => undefined));
     await act(() => askWho(client));
+    expect(profileTakenUp()).toBe("kid");
+    expect(isDropped()).toBe(false);
+  });
+
+  test("whose answer was lost is still to be known after another that was never sent", async () => {
+    let down = true;
+    const { session } = household({
+      "POST /api/v1/auth/switch": () => {
+        session.who = kid;
+        throw new TypeError("Failed to fetch");
+      },
+      "GET /api/v1/me": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return { status: 200, body: session.who };
+      },
+    });
+    takeUp("p");
+    const client = newQueryClient();
+    const here = page(client);
+    const pressed = () => here.current.switching.mutateAsync({ profile: "kid" }).catch(() => undefined);
+    await act(pressed);
+    const { back } = noConnection(client);
+    await act(pressed);
+    expect(isSwitching()).toBe(true);
+    down = false;
+    await back();
+    await act(() => askWho(client));
+    expect(isSwitching()).toBe(false);
     expect(profileTakenUp()).toBe("kid");
     expect(isDropped()).toBe(false);
   });

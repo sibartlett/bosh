@@ -25,33 +25,69 @@ export function numberFrom(part: string | undefined, prefix: "season" | "episode
   return found ? Number(found[1]) : null;
 }
 
-/** The last episode a row covers: a double episode's second, else none. */
-export function lastOf(episode: EpisodeInfo): number | null {
-  const last = episode.also?.at(-1)?.number;
-  return last != null && last !== episode.number ? last : null;
+/** The numbers of the others in a row: a double episode's second, else none. */
+export function alsoOf(episode: EpisodeInfo): number[] {
+  return (episode.also ?? []).flatMap((e) => e.number ?? []);
 }
+
+/** `numbers` in order, each run of them as its first and last: 1, 2 and 4 as [1, 2] and [4, 4]. */
+function runsOf(numbers: number[]): [number, number][] {
+  const runs: [number, number][] = [];
+  for (const n of [...new Set(numbers)].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run && run[1] === n - 1) run[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs;
+}
+
+/** Numbers as they're listed: "4", "1–2", or "1, 3" where the one between is a row of its own. */
+const listed = (numbers: number[]) =>
+  runsOf(numbers)
+    .map(([number, last]) => (last === number ? String(number) : t("shows:code.run", { number, last })))
+    .join(", ");
 
 /**
  * An episode's code wherever it's written (Play, cards, the player):
- * "S5 E4"; "S1 E1–2" for two in one file; "Special 1", "Specials 1–2".
+ * "S5 E4"; "S1 E1–2" for two in one file, `also` the numbers of the others
+ * in its row, "S1 E1, E3" where they don't follow on; "Special 1",
+ * "Specials 1–2".
  */
-export function episodeCode(season: number, number: number | null | undefined, last?: number | null): string {
+export function episodeCode(
+  season: number,
+  number: number | null | undefined,
+  also?: readonly number[] | null,
+): string {
   if (number == null) return season === SPECIALS ? t("shows:code.specials") : t("shows:code.season", { season });
+  const numbers = [number, ...(also ?? [])];
   if (season === SPECIALS)
-    return last != null ? t("shows:code.specialPair", { number, last }) : t("shows:code.special", { number });
-  return last != null ? t("shows:code.pair", { season, number, last }) : t("shows:code.episode", { season, number });
+    return also?.length
+      ? t("shows:code.severalSpecials", { numbers: listed(numbers) })
+      : t("shows:code.special", { number });
+  const episodes = runsOf(numbers)
+    .map(([number, last]) =>
+      last === number ? t("shows:code.number", { number }) : t("shows:code.numbers", { number, last }),
+    )
+    .join(", ");
+  return t("shows:code.episode", { season, episodes });
 }
 
-/** A row's number: "4", "1–2". */
+/** A row's number: "4", "1–2", "1, 3". */
 export function rowNumber(episode: EpisodeInfo): string {
-  const last = lastOf(episode);
-  if (episode.number == null) return "";
-  return last != null ? t("shows:code.run", { number: episode.number, last }) : String(episode.number);
+  return episode.number == null ? "" : listed([episode.number, ...alsoOf(episode)]);
 }
 
-/** A row's title: the episode's, or both of two in one file joined with a slash. */
+/** A row's title: the episode's, or those in one file joined with a slash. */
 export function rowTitle(episode: EpisodeInfo): string {
-  return [episode.title, ...(episode.also ?? []).map((e) => e.title)].join(" / ");
+  return titlesTogether(
+    episode.title,
+    episode.also?.map((e) => e.title),
+  );
+}
+
+/** Titles in one file, as a row joins them: "Pilot / Second Shift". */
+export function titlesTogether(title: string, also?: string[]): string {
+  return [title, ...(also ?? [])].join(" / ");
 }
 
 /** A season's name: "Season 5", "Specials". */

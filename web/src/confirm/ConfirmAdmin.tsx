@@ -428,7 +428,6 @@ function ThroughProvider({ way, only, waits }: { way: Way; only?: Ref<HTMLButton
   // Back to the page that asked, where the person does it again.
   const { pathname, search } = useLocation();
   const go = useMutation({
-    networkMode: "always",
     mutationFn: () => goThrough(way.provider, only ? "confirm_only" : "confirm", { returnTo: pathname + search }),
   });
   useShownAgain(go.reset);

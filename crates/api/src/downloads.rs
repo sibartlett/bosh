@@ -1364,9 +1364,10 @@ pub(crate) struct OfflineShowView {
     title: String,
     season: Option<i64>,
     number: Option<i64>,
-    /// The last episode its file holds, for two episodes in one file
+    /// The numbers of the others in its row, for two episodes in one file
     /// ("S1 E1–2").
-    last_number: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_numbers: Vec<i64>,
 }
 
 /// What `profile` has seen of each of `works`, by work, but for where each
@@ -1433,7 +1434,7 @@ async fn offline_about(state: &AppState, access: &catalog::Access, works: &[Uuid
                             title: s.show_title.clone(),
                             season: s.season,
                             number: s.number,
-                            last_number: s.last_number,
+                            also_numbers: s.also.iter().map(|also| also.number).collect(),
                         }),
                         duration_ms: durations.get(&work).copied(),
                         picture: picture.map(|p| address(work, p)),

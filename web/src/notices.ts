@@ -64,8 +64,6 @@ export function usePreferences(enabled = true) {
     // One change after another, each made to what the server has now, not to
     // what this page read: another device may have changed the rest since.
     scope: { id: "notice-settings" },
-    // Offline too it fails, and is put back: a change waiting for the network goes with the page.
-    networkMode: "always",
     mutationFn: (edit: (prefs: Preferences) => Preferences) =>
       begunFor(profile ?? null, () =>
         inTurn([

@@ -4,7 +4,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { LOOK_EVERY } from "../shell/liveEntry";
-import { at, DROPPED, me, serve, start, twoTabs, type Handler } from "../testing";
+import {
+  at,
+  DROPPED,
+  me,
+  noConnection,
+  serve,
+  start,
+  twoTabs,
+  UNREACHABLE,
+  type Handler,
+  type Route,
+} from "../testing";
 import { limitsServer } from "../limits/testing";
 import { move, progress, run } from "../movingIn/testing";
 import { everyPage, knownTrouble } from "./data";
@@ -66,7 +77,7 @@ const group = (id: string, name: string, more: Record<string, unknown> = {}) => 
 });
 
 /** Signed in, with Live TV's routes stood in: what's given wins. */
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -1482,4 +1493,103 @@ test("every reason the server gives for a provider's or a guide's trouble has wo
     "unreachable",
   ];
   expect(sent.filter((key) => !knownTrouble(key))).toEqual([]);
+});
+
+test("with no connection, groups hidden one by one or a country at a time are shown again, and aren't sent later", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = [
+    group("g-sport", "Sport", { region: "CA", providers: ["c-globe"], start_here: true }),
+    group("g-news", "News", { region: "CA", providers: ["c-globe"], is_new: true }),
+  ];
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+  });
+  const { client } = start("/settings/live-tv/groups");
+  const rows = await screen.findByRole("list", { name: /^Globe IPTV.s regions$/ });
+  await userEvent.click(within(rows).getByRole("button", { name: /^Canada/ }));
+  const { back } = noConnection(client);
+  const shown = () =>
+    within(rows)
+      .getAllByRole("switch")
+      .map((s) => s.getAttribute("aria-checked"));
+  const kept = () => expect(client.getQueryData(["live", "admin-groups"])).toEqual({ items: groups });
+  await userEvent.click(within(rows).getByRole("switch", { name: "Show Sport" }));
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(shown()).toEqual(["true", "true"]);
+  kept();
+  await userEvent.click(within(rows).getByRole("button", { name: "Hide every group in Canada" }));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(await screen.findAllByText(UNREACHABLE)).toBeTruthy();
+  expect(shown()).toEqual(["true", "true"]);
+  kept();
+  await back();
+  expect(sent.filter((s) => /^(PATCH|POST) .*admin\/groups/.test(s.route))).toEqual([]);
+});
+
+test("a group hidden and shown again at once, with neither saved, is as the server has it, whichever fails first", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", channels: 100, groups: 1 });
+  const groups = [group("g-sport", "Sport", { providers: ["c-globe"] })];
+  let fails: (() => void)[] = [];
+  let read = true;
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    // Read once: nothing the server says after sets it right.
+    "GET /api/v1/live/admin/groups": () =>
+      read ? Promise.resolve({ status: 200, body: { items: groups } }) : new Promise<never>(() => {}),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "PATCH /api/v1/live/admin/groups/g-sport": () =>
+      new Promise<never>((_, refuse) => fails.push(() => refuse(new TypeError("Failed to fetch")))),
+  });
+  const { client } = start("/settings/live-tv/groups");
+  const shown = await screen.findByRole("switch", { name: "Show Sport" });
+  read = false;
+  for (const order of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    fails = [];
+    await userEvent.click(shown);
+    await userEvent.click(shown);
+    await waitFor(() => expect(fails).toHaveLength(2));
+    for (const n of order) await act(async () => fails[n]!());
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(client.getQueryData(["live", "admin-groups"])).toEqual({ items: groups });
+  }
+  expect(shown.getAttribute("aria-checked")).toBe("true");
+});
+
+test("a group hidden, shown and hidden again stays hidden once that's saved, though the first then fails", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", channels: 100, groups: 1 });
+  const saves: { save: () => void; fail: () => void }[] = [];
+  let read = true;
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": async () =>
+      read
+        ? { status: 200, body: { items: [group("g-sport", "Sport", { providers: ["c-globe"] })] } }
+        : new Promise<never>(() => {}),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "PATCH /api/v1/live/admin/groups/g-sport": () =>
+      new Promise((done, refuse) =>
+        saves.push({
+          save: () => done({ status: 200, body: {} }),
+          fail: () => refuse(new TypeError("Failed to fetch")),
+        }),
+      ),
+  });
+  const { client } = start("/settings/live-tv/groups");
+  const shown = await screen.findByRole("switch", { name: "Show Sport" });
+  read = false;
+  for (let press = 1; press <= 3; press++) {
+    await userEvent.click(shown);
+    await waitFor(() => expect(saves).toHaveLength(press));
+  }
+  await act(async () => saves[1]!.save());
+  await act(async () => saves[2]!.save());
+  await waitFor(() => expect(client.isMutating()).toBe(1));
+  await act(async () => saves[0]!.fail());
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(shown.getAttribute("aria-checked")).toBe("false");
 });

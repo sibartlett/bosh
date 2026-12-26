@@ -53,8 +53,8 @@ export function useCollectionManage(props: {
     enabled: props.open || dialog === "delete",
   });
   // Asked as the question opens, each time and never again while it's read,
-  // so it can't show an answer from before; at once without a connection.
-  const uses = useMutation({ mutationFn: () => collectionUses(collection.id), networkMode: "always" });
+  // so it can't show an answer from before.
+  const uses = useMutation({ mutationFn: () => collectionUses(collection.id) });
   const made = collection.made;
   const tool = toolName(collection, t);
   const homeRow = made?.home_row ?? null;

@@ -63,7 +63,6 @@ export function EmailArea({ me }: { me: Me }) {
   const [action, ask] = useState<Edit | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const change = useMutation({
-    networkMode: "always",
     mutationFn: post,
     gcTime: 0,
     onError: (error) => {
@@ -263,7 +262,6 @@ function Confirm({
   const way = oidcWay(ways.data);
   const linked = way && own.data?.links.some((l) => l.provider === way.provider);
   const trip = useMutation({
-    networkMode: "always",
     mutationFn: (id: string) => goThrough(id, "email", { returnTo: home, again: true }),
   });
   const step = usePasskeyStep(me.account.passkeys);
@@ -435,7 +433,6 @@ export function VerifyEmail({ me }: { me: Me }) {
   const query = emailQuery(me);
   const token = hash.slice(1);
   const check = useMutation({
-    networkMode: "always",
     gcTime: 0,
     mutationFn: (confirm: boolean) => call(api.POST("/api/v1/account/email/verify", { body: { token, confirm } })),
     onSuccess: (result, confirm) => {
@@ -452,7 +449,6 @@ export function VerifyEmail({ me }: { me: Me }) {
   const address = check.data?.address;
   const email = useQuery({ ...query, enabled: !!check.data });
   const resend = useMutation({
-    networkMode: "always",
     mutationFn: () => post({ action: "resend" }),
     gcTime: 0,
     onSuccess: (data) => {

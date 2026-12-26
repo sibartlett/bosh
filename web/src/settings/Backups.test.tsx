@@ -5,7 +5,18 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { held } from "../forms/testing";
-import { at, events, me, nextFrame, serve, start, type Handler, type Route } from "../testing";
+import {
+  at,
+  events,
+  me,
+  nextFrame,
+  noConnection,
+  serve,
+  start,
+  UNREACHABLE,
+  type Handler,
+  type Route,
+} from "../testing";
 import { askEvery, longerAfter } from "./backups";
 
 const day = (d: number, h = 3) => new Date(2026, 10, d, h, 0).toISOString();
@@ -670,4 +681,23 @@ test("a restore ready on a server that can't restart itself says to restart it, 
   restoring = "ready";
   stream.send("backups_changed", { restore: "ready", keys: false });
   expect(await screen.findByText(/^Bosh can't restart itself here/)).toBeTruthy();
+});
+
+test("with no connection, a restore isn't followed as under way: its question says why, and nothing's sent later", async () => {
+  const sent = signedIn({
+    "GET /api/v1/server/backups/bosh-2026-11-24-0300.backup/check": () => ({
+      status: 200,
+      body: { ...facts, keys: false },
+    }),
+  });
+  const { client } = start("/settings/backups");
+  const rows = await screen.findAllByRole("button", { name: /^Restore the backup from/ });
+  await userEvent.click(rows[1]!);
+  const replace = await screen.findByRole("button", { name: /^Replace everything with/ });
+  const { back } = noConnection(client);
+  await userEvent.click(replace);
+  const dialog = await screen.findByRole("dialog", { name: /^Restore the backup from November 24/ });
+  expect(await within(dialog).findByText(UNREACHABLE)).toBeTruthy();
+  await back();
+  expect(sent.some((s) => s.route === "POST /api/v1/server/backups/restore")).toBe(false);
 });

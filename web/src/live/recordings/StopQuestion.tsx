@@ -28,7 +28,7 @@ export function StopQuestion(props: {
     // unheard isn't asked about. The server refuses to stop one that ends after that, or that ended where it can't be read.
     mutationFn: () =>
       inTurn([
-        () => client.fetchQuery({ ...scheduleQuery, staleTime: 0 }).catch(() => null),
+        () => scheduleQuery.queryFn().catch(() => null),
         async (read) => {
           if (read && !read.items.some(recordingNow)) return null;
           const known = rules.data?.items.find((r) => r.id === recording.rule);

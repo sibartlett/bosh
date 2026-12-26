@@ -77,7 +77,7 @@ async function inOrder(client: QueryClient, { of, what }: Each): Promise<void> {
 export function useEach(device: string, work: string) {
   const client = useQueryClient();
   const mutationKey = ["season-downloads", device, work];
-  const doing = useMutation({ mutationKey, networkMode: "always", mutationFn: (each: Each) => inOrder(client, each) });
+  const doing = useMutation({ mutationKey, mutationFn: (each: Each) => inOrder(client, each) });
   return {
     each: (of: Download[], what: Each["what"]) => doing.mutateAsync({ of, what }),
     underWay: useIsMutating({ mutationKey }) > 0,

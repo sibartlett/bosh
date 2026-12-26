@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
@@ -44,6 +44,12 @@ type Change = {
   address?: { origin: string; revision?: string | null; confirm: boolean };
 };
 
+/** The services as last read, or read now where one has been changed since. */
+const policiesNow = async (client: QueryClient) => {
+  const known = client.getQueryState<Awaited<ReturnType<typeof policies.queryFn>>>(policies.queryKey);
+  return known?.data && !known.isInvalidated ? known.data : policies.queryFn();
+};
+
 /**
  * Saves who may use a service, and ntfy's address, one change after another;
  * `saved` is called as it's answered.
@@ -57,7 +63,7 @@ function useSavePolicy(setTyped: SetTyped, saved?: () => void) {
         // The save before gave it another revision: read again if it hasn't been.
         async () =>
           address ?? {
-            ...(await client.fetchQuery({ ...policies, staleTime: Infinity })).find((v) => v.service === service),
+            ...(await policiesNow(client)).find((v) => v.service === service),
             confirm: false,
           },
         ({ origin, revision, confirm }) =>

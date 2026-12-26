@@ -90,7 +90,7 @@ async fn a_rewatch_is_taken_off_marked_and_undone_as_any_place_is() {
     s.played(SAM.profile, s1e1, 200_000).await;
     let rewatched = Some((s1e1, false, Some(200_000)));
     assert_eq!(card(&s, "sam").await, rewatched);
-    assert_eq!(s.continuing("sam").await[0]["episode"]["last_number"], 2);
+    assert_eq!(s.continuing("sam").await[0]["episode"]["also_numbers"], serde_json::json!([2]));
 
     let hidden = format!("/api/v1/works/{s1e1}/hidden");
     s.put("sam", &hidden, json!({ "hidden": true })).await;

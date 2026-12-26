@@ -9,7 +9,7 @@ import { forgetCollecting, readHere } from "./downloads/collector";
 import { Downloads } from "./downloads/DownloadsPage";
 import { forgetStored, keptDownload, storeKept } from "./downloads/testing";
 import { entryName, episodeLine, type Entry } from "./queue/data";
-import { episodeCode } from "./shows/episodes";
+import { episodeCode, rowNumber, rowTitle, type EpisodeInfo } from "./shows/episodes";
 import { meQuery } from "./signin/session";
 import { me, serve, start, type Route } from "./testing";
 
@@ -31,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const show = { id: "s", title: "Harbor Lights", season: 1, number: 1, last_number: 2 };
+const show = { id: "s", title: "Harbor Lights", season: 1, number: 1, also_numbers: [2] };
 const pilot = {
   id: "e1",
   kind: "episode",
@@ -55,10 +55,17 @@ const signedIn = (routes: Record<string, Route>) =>
     ...routes,
   });
 
-test("in search's results", async () => {
-  signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [pilot], people: [], box_sets: [] } }) });
-  start("/search?q=pilot");
-  expect((await screen.findByRole("link", { name: /Harbor Lights/ })).textContent).toContain("S1 E1–2 · Pilot");
+test("in search's results, with every title in the file, whichever was typed", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: { titles: [{ ...pilot, also_titles: ["Second Shift"] }], people: [], box_sets: [] },
+    }),
+  });
+  start("/search?q=second");
+  expect((await screen.findByRole("link", { name: /Harbor Lights/ })).textContent).toContain(
+    "S1 E1–2 · Pilot / Second Shift",
+  );
 });
 
 test("in the player's title and the window's", async () => {
@@ -76,11 +83,11 @@ test("in the queue", () => {
     show: "Harbor Lights",
     season: 1,
     episode: 1,
-    last_episode: 2,
+    also_episodes: [2],
   };
   expect(episodeLine(entry)).toBe("S1 E1–2 · Pilot");
   expect(entryName(entry)).toContain("S1 E1–2");
-  expect(episodeLine({ ...entry, last_episode: null })).toBe("S1 E1 · Pilot");
+  expect(episodeLine({ ...entry, also_episodes: undefined })).toBe("S1 E1 · Pilot");
 });
 
 test("in Downloads, kept here", async () => {
@@ -97,7 +104,7 @@ test("in Downloads, kept here", async () => {
     keptDownload({
       work: "e1",
       title: "Pilot",
-      show: { id: "s", title: "Harbor Lights", season: 1, number: 1, last_number: 2 },
+      show: { id: "s", title: "Harbor Lights", season: 1, number: 1, also_numbers: [2] },
     }),
   );
   await readHere(me.profile.id, me.account.id);
@@ -112,6 +119,17 @@ test("in Downloads, kept here", async () => {
 });
 
 test("two specials in one file say both numbers", () => {
-  expect(episodeCode(0, 1, 2)).toBe("Specials 1–2");
+  expect(episodeCode(0, 1, [2])).toBe("Specials 1–2");
   expect(episodeCode(0, 1)).toBe("Special 1");
+});
+
+test("a file's episodes that don't follow on are each named, never the one between", () => {
+  expect(episodeCode(1, 1, [3])).toBe("S1 E1, E3");
+  expect(episodeCode(1, 1, [2, 4])).toBe("S1 E1–2, E4");
+  expect(episodeCode(1, 1, [2, 3])).toBe("S1 E1–3");
+  expect(episodeCode(0, 1, [3])).toBe("Specials 1, 3");
+  const episode = (number: number, title: string) => ({ id: title, number, title }) as EpisodeInfo;
+  const row = { ...episode(1, "Pilot"), also: [episode(3, "Third")] } as EpisodeInfo;
+  expect(rowNumber(row)).toBe("1, 3");
+  expect(rowTitle(row)).toBe("Pilot / Third");
 });

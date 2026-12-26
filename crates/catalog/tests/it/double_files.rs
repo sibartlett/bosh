@@ -4,12 +4,13 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use catalog::{
-    Access, Catalog, EpisodesOf, Mark, NewCollection, PlayedTo, RuleScope, SmartRule, SortKey, WatchStatus,
-    WorksFilter, WorksQuery, WorksSort,
+    Access, AlsoInRow, Catalog, EpisodesOf, Mark, NewCollection, PlayedTo, Rule, RuleScope, Search, ShowEpisode,
+    SmartRule, SortKey, WatchStatus, WorksFilter, WorksQuery, WorksSort,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -100,8 +101,8 @@ async fn fixture(library: Uuid) -> Fixture {
         );
     }
     sql += &format!(
-        "INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'02', {}, 'scanned', 301, 0, {file});
-         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'02', 1, {file});",
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'00000000000000000000000000000002', {}, 'scanned', 301, 0, {file});
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'00000000000000000000000000000002', 1, {file});",
         blob(SECOND),
         file = blob(BOTH_FILE)
     );
@@ -124,12 +125,17 @@ impl Fixture {
     /// The show's episodes as each list has them for `access`: the second in
     /// a row of its own, or its first's.
     async fn lists(&self, access: &Access, apart: bool) {
-        let follows = (!apart).then_some(FIRST);
-        let rows = [(FIRST, None), (SECOND, follows), (THIRD, None)];
+        self.lists_as(access, &[(FIRST, None), (SECOND, (!apart).then_some(FIRST)), (THIRD, None)]).await;
+    }
+
+    /// The show's episodes `access` sees as each list has them: `rows`, each
+    /// with the one whose row it's in where that's another's.
+    async fn lists_as(&self, access: &Access, rows: &[(Uuid, Option<Uuid>)]) {
         let own: Vec<Uuid> = rows.iter().filter(|(_, follows)| follows.is_none()).map(|(id, _)| *id).collect();
         let catalog = &self.catalog;
 
-        let (_, season) = catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+        let season = catalog.season_episodes(access, SHOW, 1).await.unwrap();
+        let season = season.map(|(_, episodes)| episodes).unwrap_or_default();
         assert_eq!(season.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "a season's page");
         let episodes = catalog.show_episodes(access, PROFILE, SHOW).await.unwrap();
         assert_eq!(episodes.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "Next up's");
@@ -138,40 +144,82 @@ impl Fixture {
 
         let libraries: Vec<Uuid> = [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id)).collect();
         let ids = [FIRST, SECOND, THIRD];
+        // By its id, one not seen is as one that isn't there.
+        let seen: HashSet<Uuid> = rows.iter().map(|(id, _)| *id).collect();
+        assert_eq!(catalog.sees_all(access, &ids).await.unwrap(), seen);
+        // Nor one hidden as gone, but that its record is kept for a day.
+        assert!(catalog.keeps_all(access, &ids).await.unwrap().is_superset(&seen));
+        for id in ids {
+            assert_eq!(catalog.sees(access, id).await.unwrap(), seen.contains(&id), "{id}");
+            assert_eq!(catalog.work_to_play(access, id).await.unwrap().is_some(), seen.contains(&id), "{id}");
+        }
         let mut of = vec![EpisodesOf::Show(SHOW), EpisodesOf::Season(SEASON), EpisodesOf::Ids(&ids)];
-        of.extend(libraries.iter().map(|id| EpisodesOf::Library(*id)));
+        // The library that has only some of them has its own list.
+        of.extend(libraries.iter().filter(|id| **id == DOUBLE).map(|id| EpisodesOf::Library(*id)));
         for of in of {
-            let listed = catalog.episodes(access, of, false, None).await.unwrap();
+            let listed = catalog.episodes(access, of, false, None, None).await.unwrap();
             assert_eq!(listed.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), rows, "{of:?}");
         }
-        for libraries in std::iter::once(None).chain(libraries.iter().map(|id| Some(vec![*id]))) {
+        let year = |id: &Uuid| 2001 + i64::try_from(ids.iter().position(|of| of == id).unwrap()).unwrap();
+        for libraries in [None, Some(vec![DOUBLE])].into_iter().filter(|_| access.sees_library(DOUBLE)) {
             let query = WorksQuery { libraries: libraries.clone(), sort: WorksSort::Place, ..WorksQuery::default() };
             assert_eq!(self.listed(access, query).await, own, "in {libraries:?}");
             let kinds = ["episode".to_owned()];
             let years = catalog.query_filters(access, &kinds, libraries.as_deref()).await.unwrap().years;
-            let expected: &[i64] = if apart { &[2001, 2002, 2003] } else { &[2001, 2003] };
-            assert_eq!(years, expected, "the years in {libraries:?}");
+            assert_eq!(years, own.iter().map(year).collect::<Vec<_>>(), "the years in {libraries:?}");
         }
-        // Its first's name has both numbers ("E1–2") where the two are one row.
-        let numbers = (!apart).then_some(2);
-        assert_eq!(
-            catalog.last_numbers(access, &ids).await.unwrap(),
-            numbers.map(|n| (FIRST, n)).into_iter().collect()
-        );
-        assert_eq!(catalog.episode_places(access, &ids).await.unwrap()[&FIRST].last_number, numbers);
-        assert_eq!(catalog.queue_titles(access, &[FIRST]).await.unwrap()[0].last_episode, numbers);
+        // A row's name has the numbers of the rest in it ("E1–2").
+        let mut numbers: HashMap<Uuid, Vec<i64>> = HashMap::new();
+        for (id, follows) in rows {
+            if let Some(first) = follows {
+                numbers.entry(*first).or_default().push(year(id) - 2000);
+            }
+        }
+        let of = |also: &[AlsoInRow]| also.iter().map(|also| also.number).collect::<Vec<_>>();
+        let also = catalog.also_in_row(access, &ids).await.unwrap();
+        assert_eq!(also.iter().map(|(id, also)| (*id, of(also))).collect::<HashMap<_, _>>(), numbers);
+        let places = catalog.episode_places(access, &ids).await.unwrap();
+        for id in &own {
+            let also = numbers.get(id).cloned().unwrap_or_default();
+            assert_eq!(of(&places[id].also), also);
+            assert_eq!(catalog.queue_titles(access, &[*id]).await.unwrap()[0].also_episodes, also);
+        }
 
         let (within, total) = catalog.works_within(access, &[SHOW], &["episode"], true, 0, 10).await.unwrap();
         assert_eq!(within.into_iter().map(|(_, id)| id).collect::<Vec<_>>(), own, "in a list with the show");
         assert_eq!(total, i64::try_from(own.len()).unwrap());
-        let rule = json!({ "version": 1, "kind": "episode", "match": { "all": [] } });
-        let rule = SmartRule::parse(&rule).unwrap();
-        let found = catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
-        assert_eq!(found.items.iter().map(|w| w.id).collect::<Vec<_>>(), own, "a rule's");
-        // A search finds the second itself, or its file by its first.
-        let query = WorksQuery { search: Some("second".into()), sort: WorksSort::Name, ..WorksQuery::default() };
-        let found = self.listed(access, query).await;
-        assert!(found.contains(&SECOND) == apart && found.contains(&FIRST) == access.sees_library(DOUBLE), "{found:?}");
+        for scope in [RuleScope::Everywhere, RuleScope::Library(DOUBLE)] {
+            if !access.sees_library(DOUBLE) && scope != RuleScope::Everywhere {
+                continue;
+            }
+            let rule = json!({ "version": 1, "kind": "episode", "match": { "all": [] } });
+            let rule = SmartRule::parse(&rule).unwrap();
+            let found = catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 10).await.unwrap();
+            assert_eq!(found.items.iter().map(|w| w.id).collect::<Vec<_>>(), own, "a rule's in {scope:?}");
+        }
+        let search = Search::new(catalog.clone(), jobs::CpuPool::new(1));
+        search.build().await.unwrap();
+        // A search finds each on its own by its name, and the row it's in by
+        // the names of the rest of the file; never by one that isn't seen.
+        for (id, name) in [(FIRST, "first"), (SECOND, "second"), (THIRD, "third")] {
+            let row = rows.iter().find(|(of, _)| *of == id);
+            for sort in [WorksSort::Name, WorksSort::Nearest] {
+                let query = WorksQuery { search: Some(name.into()), sort, ..WorksQuery::default() };
+                let found = self.listed(access, query).await;
+                let Some((_, follows)) = row else {
+                    assert_eq!(found, [] as [Uuid; 0], "{name}");
+                    continue;
+                };
+                assert!(found.contains(&follows.unwrap_or(id)), "{name}: {found:?}");
+                assert_eq!(found.contains(&id), follows.is_none(), "{name}: {found:?}");
+            }
+            // The web client's lists the row alone, also through a slip.
+            for query in [name, &name.replace('d', "f").replace("rst", "rts")] {
+                let found = search.works(query, PROFILE, access, 10).await.unwrap();
+                let expected: Vec<Uuid> = row.iter().map(|(_, follows)| follows.unwrap_or(id)).collect();
+                assert_eq!(found.iter().map(|w| w.id).collect::<Vec<_>>(), expected, "{query}");
+            }
+        }
     }
 
     /// What the show's watch state says once its first and third are
@@ -264,6 +312,269 @@ async fn every_list_has_a_double_files_second_by_the_copies_a_profile_sees() {
     let f = fixture(APART).await;
     for (access, apart) in &profiles() {
         f.lists(access, *apart).await;
+    }
+}
+
+/// Every way a profile's limits hide `episode` and not the others.
+async fn hide(f: &Fixture, episode: Uuid) -> [Rule; 2] {
+    let mut tx = f.db.write().await.unwrap();
+    let sql = format!(
+        "INSERT INTO work_tags (work_id, kind, value, position) VALUES ({episode}, 'label', 'Scary', 0);
+         UPDATE works SET min_age = CASE id WHEN {episode} THEN 16 ELSE 8 END;",
+        episode = blob(episode)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    [Rule { hidden: vec!["scary".into()], ..Rule::default() }, Rule { age: Some(12), ..Rule::default() }]
+}
+
+/// `access`'s libraries, with `rule`.
+fn under(access: &Access, rule: &Rule) -> Access {
+    Access::new(access.libraries().map(<[_]>::to_vec), vec![rule.clone()])
+}
+
+/// The file holds the third too, which has no other.
+async fn three_in_one(f: &Fixture) {
+    let mut tx = f.db.write().await.unwrap();
+    let sql = format!(
+        "DELETE FROM copies WHERE work_id = {third};
+         INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'00000000000000000000000000000003', {third}, 'scanned', 301, 0, {file});
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'00000000000000000000000000000003', 1, {file});",
+        third = blob(THIRD),
+        file = blob(BOTH_FILE)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    f.catalog.files_returned(&[BOTH_FILE, THIRD_FILE, Uuid::from_u128(305)]).await.unwrap();
+}
+
+/// A file is hidden with any one of its episodes, the first, the middle or
+/// the last: the others are there only by a file of their own, in every list,
+/// count, search, rule and by their id.
+#[tokio::test]
+async fn a_file_is_hidden_with_any_one_of_its_episodes() {
+    for (three, hidden) in [(false, FIRST), (false, SECOND), (true, FIRST), (true, SECOND), (true, THIRD)] {
+        let f = fixture(APART).await;
+        let rules = hide(&f, hidden).await;
+        if three {
+            three_in_one(&f).await;
+        }
+        for (access, rule) in profiles().iter().flat_map(|(access, _)| rules.iter().map(move |rule| (access, rule))) {
+            // The other library alone has nothing of the third then.
+            if three && !access.sees_library(DOUBLE) {
+                continue;
+            }
+            // The first two have files of their own in the other library,
+            // and the third in both unless it's in the file.
+            let own = |id: &Uuid| if *id == THIRD { !three } else { access.sees_library(APART) };
+            let seen = [FIRST, SECOND, THIRD].into_iter().filter(|id| *id != hidden && own(id));
+            let rows: Vec<_> = seen.map(|id| (id, None)).collect();
+            let access = under(access, rule);
+            f.lists_as(&access, &rows).await;
+            let kept = f.catalog.keeps_all(&access, &[FIRST, SECOND, THIRD]).await.unwrap();
+            assert_eq!(kept, rows.iter().map(|(id, _)| *id).collect());
+        }
+    }
+}
+
+/// Limits that hide none of them change nothing.
+#[tokio::test]
+async fn a_file_whose_episodes_are_all_allowed_is_listed_as_without_limits() {
+    let f = fixture(APART).await;
+    hide(&f, FIRST).await;
+    let allowing = Rule { age: Some(16), hidden: vec!["Sad".into()], ..Rule::default() };
+    for (access, apart) in &profiles() {
+        f.lists(&under(access, &allowing), *apart).await;
+    }
+}
+
+/// A file of its own that has gone doesn't show an episode whose other file
+/// is hidden, and does once it's back.
+#[tokio::test]
+async fn an_episodes_own_file_shows_it_only_while_its_there() {
+    let f = fixture(DOUBLE).await;
+    let [rule, _] = hide(&f, FIRST).await;
+    let access = under(&Access::everything(), &rule);
+    f.lists_as(&access, &[(SECOND, None), (THIRD, None)]).await;
+    f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
+    f.lists_as(&access, &[(THIRD, None)]).await;
+    // For the day its record is kept, what was downloaded from it stays.
+    let kept = f.catalog.keeps_all(&access, &[FIRST, SECOND, THIRD]).await.unwrap();
+    assert_eq!(kept, [SECOND, THIRD].into());
+    let plays = f.catalog.work_to_play_kept(&access, SECOND).await.unwrap().unwrap();
+    assert_eq!(plays.copies.iter().map(|c| c.id).collect::<Vec<_>>(), [SECOND_FILE]);
+    assert!(f.catalog.work_to_play_kept(&access, FIRST).await.unwrap().is_none());
+    f.catalog.files_returned(&[SECOND_FILE]).await.unwrap();
+    f.lists_as(&access, &[(SECOND, None), (THIRD, None)]).await;
+    // It plays by that file alone, and with no other.
+    assert_eq!(f.catalog.played_with_seen(&access, SECOND).await.unwrap(), [] as [Uuid; 0]);
+    let with = f.catalog.always_play_with(&access, &[SECOND, THIRD]).await.unwrap();
+    assert!(with.values().all(Vec::is_empty), "{with:?}");
+    let plays = f.catalog.work_to_play(&access, SECOND).await.unwrap().unwrap();
+    assert_eq!(plays.copies.iter().map(|c| c.id).collect::<Vec<_>>(), [SECOND_FILE]);
+}
+
+/// A library's own row has an episode seen by its file in another, as Home
+/// and the show's page do.
+#[tokio::test]
+async fn a_librarys_row_has_an_episode_seen_by_a_file_in_another() {
+    let f = fixture(APART).await;
+    let [rule, _] = hide(&f, FIRST).await;
+    let access = under(&Access::new(Some(vec![DOUBLE, APART]), Vec::new()), &rule);
+    f.play(SECOND, SECOND_FILE, HOUR / 2).await;
+    for here in [access.clone(), access.narrowed(vec![DOUBLE]), access.narrowed(vec![APART])] {
+        let cards = f.catalog.continue_watching(&here, &access, PROFILE, 10).await.unwrap();
+        assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(SECOND, false)], "{here:?}");
+    }
+}
+
+/// The counts kept for a show go once a file of its own that shows an
+/// episode goes, or comes back, though its library keeps the hidden one.
+#[tokio::test]
+async fn kept_counts_follow_an_episodes_own_file() {
+    let f = fixture(DOUBLE).await;
+    // The file's first is the one with a file of its own.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET location_id = ?1 WHERE id = ?2")
+        .bind(DOUBLE)
+        .bind(FIRST_FILE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.catalog.files_returned(&[FIRST_FILE]).await.unwrap();
+    let [rule, _] = hide(&f, SECOND).await;
+    let access = under(&Access::new(Some(vec![DOUBLE]), Vec::new()), &rule);
+    let counted = async || {
+        f.keep(&access).await;
+        f.catalog.show_watch(&access, PROFILE, &[SHOW]).await.unwrap()[&SHOW].episodes
+    };
+    assert_eq!(counted().await, 2);
+    f.catalog.files_missing(&[FIRST_FILE]).await.unwrap();
+    assert_eq!(counted().await, 1);
+    f.catalog.files_returned(&[FIRST_FILE]).await.unwrap();
+    assert_eq!(counted().await, 2);
+}
+
+/// One of three that has a file of its own leaves the others in one row.
+#[tokio::test]
+async fn a_file_of_three_is_one_row_but_for_those_on_their_own() {
+    let f = fixture(APART).await;
+    three_in_one(&f).await;
+    let double = Access::new(Some(vec![DOUBLE]), Vec::new());
+    f.lists_as(&double, &[(FIRST, None), (SECOND, Some(FIRST)), (THIRD, Some(FIRST))]).await;
+    f.lists_as(&Access::everything(), &[(FIRST, None), (SECOND, None), (THIRD, Some(FIRST))]).await;
+}
+
+/// A row names only those a list puts in it, so one in two double files is
+/// named in one row. One of another season isn't named in its first's, so a
+/// search has it by itself.
+#[tokio::test]
+async fn a_row_names_only_the_episodes_a_list_has_in_it() {
+    let f = fixture(APART).await;
+    three_in_one(&f).await;
+    let all = Access::everything();
+    let mut tx = f.db.write().await.unwrap();
+    // The second's own file holds the third too, and arrived first.
+    let sql = format!(
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'00000000000000000000000000000004', {third}, 'scanned', 300, 0, {file});
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'00000000000000000000000000000004', 1, {file});
+         UPDATE copies SET added = 300 WHERE id = {file};",
+        third = blob(THIRD),
+        file = blob(SECOND_FILE)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    f.lists_as(&all, &[(FIRST, None), (SECOND, None), (THIRD, Some(SECOND))]).await;
+
+    let f = fixture(DOUBLE).await;
+    f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
+    let mut tx = f.db.write().await.unwrap();
+    let next = Uuid::from_u128(202);
+    let sql = format!(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+         VALUES ({next}, 'season', {show}, {show}, 'en', 'Season 2', 'season 2', 2, 'provider', 0);
+         UPDATE works SET parent_id = {next} WHERE id = {second};
+         UPDATE library_works SET parent_id = {next} WHERE work_id = {second};",
+        next = blob(next),
+        show = blob(SHOW),
+        second = blob(SECOND)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(f.catalog.also_in_row(&all, &[FIRST]).await.unwrap(), HashMap::new());
+    let search = Search::new(f.catalog.clone(), jobs::CpuPool::new(1));
+    search.build().await.unwrap();
+    let found = search.works("second", PROFILE, &all, 10).await.unwrap();
+    assert_eq!(found.iter().map(|w| w.id).collect::<Vec<_>>(), [SECOND]);
+}
+
+/// A show came when the newest of its episodes the profile sees did, and
+/// one with none to it hasn't.
+#[tokio::test]
+async fn a_show_arrives_with_the_episodes_a_profile_sees() {
+    let f = fixture(APART).await;
+    let label = async |work: Uuid| {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'label', 'Scary', 0)")
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let limited = Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }]);
+    let arrived = async |access: &Access| {
+        let mut found = Vec::new();
+        for library in [DOUBLE, APART] {
+            found.push(f.catalog.shows_arrived(access, &[SHOW], library).await.unwrap().get(&SHOW).copied());
+        }
+        found
+    };
+    let all = Access::everything();
+    assert_eq!(arrived(&all).await, [Some(304), Some(305)]);
+    assert_eq!(arrived(&limited).await, [Some(304), Some(305)]);
+    label(THIRD).await;
+    assert_eq!(arrived(&limited).await, [Some(301), Some(303)]);
+    let one = Access::new(Some(vec![DOUBLE]), limited.rules().to_vec());
+    assert_eq!(arrived(&one).await, [Some(301), None]);
+    label(SECOND).await;
+    assert_eq!(arrived(&limited).await, [Some(301), Some(302)]);
+    assert_eq!(arrived(&one).await, [None, None], "the first is only in the second's file there");
+    label(FIRST).await;
+    assert_eq!(arrived(&limited).await, [None, None]);
+    assert_eq!(arrived(&all).await, [Some(304), Some(305)]);
+}
+
+/// The counts, kept or worked out, are of the episodes in the files seen.
+#[tokio::test]
+async fn watch_counts_leave_out_a_file_hidden_with_one_of_its_episodes() {
+    let f = fixture(APART).await;
+    let rules = hide(&f, FIRST).await;
+    f.mark(FIRST).await;
+    f.mark(THIRD).await;
+    for (access, rule) in profiles().iter().flat_map(|(access, _)| rules.iter().map(move |rule| (access, rule))) {
+        // The second has a file of its own in the other library.
+        let own = access.sees_library(APART);
+        let access = under(access, rule);
+        let seen = 1 + i64::from(own);
+        for kept in [false, true] {
+            if kept {
+                f.keep(&access).await;
+            }
+            let state = f.catalog.show_watch(&access, PROFILE, &[SHOW]).await.unwrap()[&SHOW];
+            assert_eq!((state.episodes, state.episodes_watched), (seen, 1), "{access:?}");
+            assert_eq!((state.files, state.files_watched), (seen, 1), "{access:?}");
+            let watched = (WorksSort::Watched, false);
+            let keys = f.catalog.sort_keys(&access, PROFILE, &[SHOW, SEASON], watched, None).await.unwrap();
+            assert!(keys.values().all(|place| place.key == SortKey::Int(i64::from(!own))), "{access:?}");
+        }
+        // From its start, the show plays what's seen.
+        let episodes = f.catalog.show_episodes(&access, PROFILE, SHOW).await.unwrap();
+        let from_start: Vec<_> =
+            episodes.into_iter().map(|e| ShowEpisode { watched: false, last_watched: None, ..e }).collect();
+        let plays = catalog::following(&from_start, None).into_iter().map(|at| from_start[at].id).collect::<Vec<_>>();
+        assert_eq!(plays, if own { vec![SECOND, THIRD] } else { vec![THIRD] }, "{access:?}");
     }
 }
 
@@ -435,7 +746,7 @@ async fn a_file_gone_or_back_moves_a_double_files_second() {
 async fn a_double_files_episodes_run_as_long_as_the_copies_a_profile_sees() {
     let f = fixture(APART).await;
     let mut tx = f.db.write().await.unwrap();
-    sqlx::query("UPDATE copies SET duration = CASE WHEN id IN (?1, x'02') THEN 3600000 ELSE 1500000 END")
+    sqlx::query("UPDATE copies SET duration = CASE WHEN id IN (?1, x'00000000000000000000000000000002') THEN 3600000 ELSE 1500000 END")
         .bind(BOTH_FILE)
         .execute(&mut *tx)
         .await

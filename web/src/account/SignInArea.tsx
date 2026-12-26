@@ -159,7 +159,6 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
   const [problem, setProblem] = useState<string | undefined>();
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const set = useMutation({
-    networkMode: "always",
     mutationFn: (password: string) =>
       call(api.POST("/api/v1/account/password", { body: { current: "", new: password, sign_out_elsewhere: false } })),
     onSuccess: () => {
@@ -235,7 +234,6 @@ function PasswordPart({ me }: { me: Me }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
-    networkMode: "always",
     mutationFn: (body: {
       current: string;
       new: string;

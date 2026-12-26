@@ -15,13 +15,13 @@
 //! ([`mod@build`]), their media sources ([`sources`]) and pictures
 //! ([`images`]), and the libraries as views ([`mod@libraries`]).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use catalog::{EpisodesOf, PeopleData, SortKey, WorksSort};
+use catalog::{EpisodesOf, MarkedBy, PeopleData, SortKey, WorksSort};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -47,6 +47,7 @@ pub(crate) use asked::{
     paged, query_only, search_term, start_index, subtitle_languages, wants_media,
 };
 pub(crate) use build::{Fields, Folder, build, folder_data, item_user_data, name_item, person_item, user_data};
+use gather::WALK_AT_MOST;
 pub(crate) use gather::{Listed, Listing, found, named};
 use images::{image, image_at, named_image, named_image_at};
 pub(crate) use images::{picture_kind, tag};
@@ -559,7 +560,9 @@ async fn user_resume(
 /// episodes, grouped by show as Jellyfin groups them (`GroupItems`, on
 /// unless it's `false`): a show with several new episodes is listed once,
 /// as its show, with how many as its `ChildCount`; one with a single new
-/// episode, as that episode. With `IsPlayed`, only those played or not.
+/// episode, as that episode. Asked for `Series` alone, the shows themselves
+/// either way, as they're items to Jellyfin like any other. With `IsPlayed`,
+/// only those played or not, looked for as far back as it takes.
 async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<Vec<Item>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
@@ -571,6 +574,8 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LATEST).min(LATEST_AT_MOST);
     let group = q.flag("GroupItems") != Some(false);
     let played = q.flag("IsPlayed");
+    let marked = played.map(|watched| MarkedBy { profile: caller.token.profile, watched });
+    let shows_alone = kinds.is_some_and(|kinds| wants(Some(kinds), "show") && !wants(Some(kinds), "episode"));
     let mut libraries = libraries(&jellyfin, &caller).await?;
     if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
@@ -584,27 +589,26 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
             if !wants(kinds, "movie") {
                 continue;
             }
-            let movies =
-                catalog.recently_added(access, library.id, u32::try_from(LATEST_AT_MOST).unwrap_or(100)).await?;
-            let ids: Vec<Uuid> = movies.iter().map(|m| m.id).collect();
-            let arrivals = catalog.arrivals(access, &ids, Some(library.id)).await?;
-            let data = catalog.people_data(caller.token.profile, &ids).await?;
-            for movie in movies.into_iter().filter(|m| m.kind == "movie") {
-                if played.is_some_and(|p| data.get(&movie.id).is_some_and(|d| d.watched) != p) {
-                    continue;
-                }
-                found.push((arrivals.get(&movie.id).copied().unwrap_or(0), Listed::of(movie, Some(library.id))));
-            }
+            found.extend(latest_works(&jellyfin, &caller, library.id, "movie", marked).await?);
+            continue;
+        }
+        if shows_alone {
+            found.extend(latest_works(&jellyfin, &caller, library.id, "show", marked).await?);
             continue;
         }
         if !wants(kinds, "episode") && !wants(kinds, "show") {
             continue;
         }
-        let rows = catalog.episodes(access, EpisodesOf::Library(library.id), true, Some(LATEST_EPISODES_READ)).await?;
+        let of = EpisodesOf::Library(library.id);
+        let rows = catalog.episodes(access, of, true, marked, Some(LATEST_EPISODES_READ)).await?;
         let episodes = shows::fold(rows);
         let ids: Vec<Uuid> = episodes.iter().map(|e| e.row.id).collect();
-        let data = catalog.people_data(caller.token.profile, &ids).await?;
+        let data = match played {
+            Some(_) => catalog.people_data(caller.token.profile, &ids).await?,
+            None => HashMap::new(),
+        };
         for episode in episodes {
+            // A double file goes by its first.
             if played.is_some_and(|p| data.get(&episode.row.id).is_some_and(|d| d.watched) != p) {
                 continue;
             }
@@ -658,6 +662,41 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         .take(limit)
         .collect();
     Ok(Json(build(&jellyfin, &caller, page, Fields::of(&q)).await?))
+}
+
+/// The movies or shows (`kind`) of a library for [`latest`], the latest to
+/// arrive first, each with when it did.
+async fn latest_works(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    library: Uuid,
+    kind: &str,
+    marked: Option<MarkedBy>,
+) -> JfResult<Vec<(i64, Listed)>> {
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    // Whether a show is watched is its episodes', which the catalog doesn't
+    // read here, nor, for a profile with limits, which of them came last of
+    // those it sees: every show is looked through.
+    let through = kind == "show" && (marked.is_some() || !access.rules().is_empty());
+    let most = if through { WALK_AT_MOST } else { LATEST_AT_MOST };
+    let works = catalog.recently_added(access, library, marked, u32::try_from(most).unwrap_or(u32::MAX)).await?;
+    let mut works: Vec<Listed> =
+        works.into_iter().filter(|w| w.kind == kind).map(|w| Listed::of(w, Some(library))).collect();
+    if kind == "show" {
+        let played = marked.map(|m| m.watched);
+        Traits { played, ..Traits::default() }.keep(jellyfin, caller, &mut works).await?;
+    }
+    let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+    // A show none of whose episodes here the profile sees isn't new to it.
+    let arrivals = match kind {
+        "show" => catalog.shows_arrived(access, &ids, library).await?,
+        _ => catalog.arrivals(access, &ids, Some(library)).await?,
+    };
+    let mut works: Vec<(i64, Listed)> = works.into_iter().filter_map(|w| Some((*arrivals.get(&w.id)?, w))).collect();
+    works.sort_by_key(|(added, _)| std::cmp::Reverse(*added));
+    works.truncate(LATEST_AT_MOST);
+    Ok(works)
 }
 
 /// A show's new episodes in Latest: when the newest arrived, and in

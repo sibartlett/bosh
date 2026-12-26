@@ -34,11 +34,19 @@ const watch = (changed: () => void) => {
   return () => void watchers.delete(changed);
 };
 
-/** What's said where nothing on its way to `device` was canceled: it had all arrived, failed or gone. */
+/** What's said where nothing of a season's on its way to `device` was canceled: it had all arrived, failed or gone. */
 export const noneComing = (device: string) => t("downloads:said.canceledNone", { device });
 
 /** What's said where one title canceled on its way had arrived. */
 export const alreadyThere = (coming: Coming) => t("downloads:said.alreadyThere", { ...coming });
+
+/** What's said once one title on its way was asked to be canceled, as `cancelOneComing` answers. */
+export const canceledWords = (canceled: boolean | "arrived", coming: Coming) => {
+  if (canceled === "arrived") return alreadyThere(coming);
+  return canceled
+    ? t("downloads:said.canceled", { title: coming.title })
+    : t("downloads:said.notComing", { ...coming });
+};
 
 /** Whether a download is on its device, as the server lists it: one it won't cancel may have failed instead. False where it can't be told. */
 export const hasArrived = (id: string): Promise<boolean> =>
@@ -68,7 +76,7 @@ export function carryOut(leaving: boolean): Promise<unknown> | null {
     // It got there first, or failed, and stays. A switch of profile refuses with a 409 of its own.
     if (comingTo === null || !answer || !(await refusedWith(answer, 409, "conflict")) || movedOnFrom(by)) return;
     const arrived = await begunFor(by, () => hasArrived(id));
-    if (!movedOnFrom(by)) announce(arrived ? alreadyThere(comingTo) : noneComing(comingTo.device));
+    if (!movedOnFrom(by)) announce(canceledWords(arrived && "arrived", comingTo));
   });
   setGoneNow(new Map());
   return Promise.all(told);

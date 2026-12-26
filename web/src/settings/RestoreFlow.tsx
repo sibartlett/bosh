@@ -87,7 +87,7 @@ export function RestoreFlow({
       void readAgain(client, backupsQuery.queryKey);
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and follows what the server says.
-      if (error instanceof Failure && error.status === 0) {
+      if (error instanceof Failure && error.status === 0 && !error.unsent) {
         noteRestored(sent.facts.made);
         setLost(Date.now());
         return;

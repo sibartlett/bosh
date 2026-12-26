@@ -1,0 +1,59 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH several AS MATERIALIZED (\n                 SELECT y.part_of AS id FROM copies y WHERE ?1 IS NULL AND y.part_of IS NOT NULL\n                 UNION\n                 SELECT IFNULL(c.part_of, c.id) FROM json_each(?1) x CROSS JOIN copies c ON c.work_id = unhex(x.value)\n                 WHERE c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)),\n               episodes AS MATERIALIZED (\n                 SELECT c.work_id AS id FROM several s CROSS JOIN copies c ON c.id = s.id\n                 UNION\n                 SELECT c.work_id FROM several s CROSS JOIN copies c ON c.part_of = s.id)\n               SELECT c.work_id AS \"work!: Uuid\", IFNULL(c.part_of, c.id) AS \"file!: Uuid\", m.work_id AS \"first?: Uuid\",\n                      (SELECT MIN(l.library_id) FROM copy_parts p JOIN files f ON f.id = p.file_id\n                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id) AS \"library?: Uuid\",\n                      (SELECT IFNULL(MIN(f.missing_since IS NULL OR f.drive_id IS NOT NULL OR l.holding <> 0), 1)\n                       FROM copy_parts p JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                       WHERE p.copy_id = c.id) AS \"here!: bool\"\n               FROM episodes e CROSS JOIN copies c ON c.work_id = e.id LEFT JOIN copies m ON m.id = c.part_of\n               ORDER BY m.added, m.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "file!: Uuid",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "first?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library?: Uuid",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "here!: bool",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b393a0feded3066e0dfd34386a3f6c261847e3b0fc0c085b40c8c1bb9a13aeec"
+}

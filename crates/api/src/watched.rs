@@ -91,7 +91,10 @@ pub(crate) async fn mark(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "watched.notAMark").into_response();
     };
-    let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
+    let effective = match request.restore {
+        None => take!(crate::profile_limits::seen(&state, &viewer, work).await),
+        Some(_) => take!(crate::profile_limits::kept(&state, &viewer, work).await),
+    };
     let catalog = &state.catalog;
     // An episode sharing a file with another (a double episode) is marked
     // with it: they play as one.

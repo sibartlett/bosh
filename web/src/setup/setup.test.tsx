@@ -4,7 +4,19 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { refused } from "../forms/testing";
-import { alex, at, DROPPED, framesAtOnce, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import {
+  alex,
+  at,
+  DROPPED,
+  framesAtOnce,
+  me,
+  noConnection,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Route,
+} from "../testing";
 import { held, press, type } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
@@ -1561,4 +1573,16 @@ test("choosing to bring Plex over after Libraries was done leaves Libraries skip
   );
   expect(await screen.findByRole("heading", { name: "Your Plex server" })).toBeTruthy();
   expect(at.current).toBe("/setup/plex");
+});
+
+test("with no connection, a step skipped goes on, and is kept on the server once there's one", async () => {
+  const { sent } = midway({ at: "libraries" });
+  const { client } = start("/setup/libraries");
+  const skip = await screen.findByRole("button", { name: "Skip for now" });
+  const { back } = noConnection(client);
+  await userEvent.click(skip);
+  await waitFor(() => expect(at.current).not.toBe("/setup/libraries"));
+  expect(sentTo(sent, "PUT /api/v1/server/setup")).toHaveLength(0);
+  await back();
+  expect(sentTo(sent, "PUT /api/v1/server/setup").at(-1)?.body).toMatchObject({ skipped: ["libraries"] });
 });

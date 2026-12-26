@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH source AS (SELECT id, kind FROM works WHERE id = ?1),\n               listed AS (\n                 SELECT b.work_id AS id, 0 AS list, 0 AS position\n                 FROM work_box_sets a JOIN work_box_sets b ON b.provider = a.provider AND b.value = a.value\n                 WHERE a.work_id = ?1\n                   AND EXISTS (SELECT 1 FROM box_sets s WHERE s.provider = a.provider AND s.provider_id = a.value\n                               AND NOT s.hidden)\n                 UNION ALL\n                 SELECT i.work_id, CASE r.list WHEN 'recommended' THEN 1 ELSE 2 END, r.position\n                 FROM work_related r\n                 JOIN work_ids i ON i.provider = r.provider AND i.kind = (SELECT kind FROM source) AND i.value = r.value\n                 WHERE r.work_id = ?1\n               )\n               SELECT listed.list AS \"list!: i64\", w.id AS \"id!: Uuid\", w.kind AS \"kind!: String\",\n                      w.title AS \"title!: String\", w.sort_title AS \"sort_title!: String\", w.year\n               FROM listed JOIN works w ON w.id = listed.id\n               WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source) AND w.kind IN ('movie', 'show')\n                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                             AND v.library_id IN (SELECT library_id FROM library_works WHERE work_id = ?1)\n                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))\n    AND (w.kind <> 'episode'\n      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id\n                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))\n      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (\n          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id\n    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))\n      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,\n            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (\n                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)\n                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END\n             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id\n             WHERE p.copy_id = c.id) AS here\n          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))\n               ORDER BY listed.list, listed.position,\n                        CASE WHEN w.date IS NOT NULL THEN w.date\n                             WHEN w.year IS NOT NULL THEN printf('%04d-99', w.year) END IS NULL,\n                        CASE WHEN w.date IS NOT NULL THEN w.date\n                             WHEN w.year IS NOT NULL THEN printf('%04d-99', w.year) END,\n                        w.sort_title, w.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "list!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort_title!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "sort_title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "392aaaad6ac071b985c4e31300278aadcfaf9e14b2f8ae2f0df267eead7eb880"
+}

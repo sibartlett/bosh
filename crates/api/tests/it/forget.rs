@@ -201,6 +201,40 @@ impl Server {
         self.catalog.files_missing(&[id]).await.unwrap();
     }
 
+    /// Makes the member's profile, with Alien and Severance labelled Scary.
+    async fn member(&self) {
+        let mut tx = self.db.write().await.unwrap();
+        for (sql, id) in [
+            ("INSERT INTO accounts (id, name, created) VALUES (?1, 'kid', 0)", MEMBER.account),
+            (
+                "INSERT INTO profiles (id, account_id, name, role, main, created)
+                 SELECT ?1, id, 'Kid', 3, 1, 0 FROM accounts WHERE name = 'kid'",
+                MEMBER.profile,
+            ),
+            ("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')", self.alien),
+            ("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')", self.severance),
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    async fn limit(&self, limits: limits::Limits) {
+        self.api.seer().limits().set(MEMBER.profile, limits).await.unwrap();
+    }
+
+    async fn put(&self, uri: &str, body: Value) -> Response {
+        let request = Request::builder().method(Method::PUT).uri(uri).header("x-requested-with", "web");
+        let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
+        self.api.router().oneshot(request).await.unwrap()
+    }
+
+    /// Whether the member has watched Alien or either episode.
+    async fn any_watched(&self) -> bool {
+        let data = self.catalog.people_data(MEMBER.profile, &[self.alien, self.e1, self.e2]).await.unwrap();
+        data.values().any(|d| d.watched)
+    }
+
     async fn unplayable(&self, work: Uuid) -> Value {
         self.get(&format!("/api/v1/works/{work}/unplayable")).await
     }
@@ -522,5 +556,46 @@ async fn hidden_episodes_dont_give_the_show_track_languages_formats_or_durations
             ..Default::default()
         };
         assert_eq!(s.catalog.query_works(&access, &query).await.unwrap().items.is_empty(), hidden);
+    }
+}
+
+/// Undo of a watched mark works for the day a file that has gone is kept,
+/// for a profile that sees some libraries too: of a title, of a season and
+/// of a show. One it doesn't see is refused as before.
+#[tokio::test]
+async fn a_mark_is_undone_after_its_files_have_gone_by_a_profile_that_saw_them() {
+    for at in 0..4 {
+        let s = server(MEMBER).await;
+        s.member().await;
+        let (uri, saw, other) = match at {
+            0 => (format!("works/{}", s.alien), s.movies, s.shows),
+            1 => (format!("works/{}", s.e2), s.shows, s.movies),
+            2 => (format!("shows/{}/seasons/1", s.severance), s.shows, s.movies),
+            _ => (format!("shows/{}", s.severance), s.shows, s.movies),
+        };
+        let uri = format!("/api/v1/{uri}/watched");
+        let sees = |library| limits::Limits { libraries: Some(vec![library]), ..Default::default() };
+        s.limit(sees(saw)).await;
+        let marked = s.put(&uri, json!({ "watched": true })).await;
+        assert_eq!(marked.status(), StatusCode::OK, "{uri}");
+        let undo = json!({ "watched": false, "restore": json(marked).await["undo"] });
+        for path in [
+            "Alien (1990)/Alien (1990).mkv",
+            "Severance/Season 1/Severance S01E01.mkv",
+            "Severance/Season 1/Severance S01E02.mkv",
+        ] {
+            s.gone(path).await;
+        }
+        // One it doesn't see, by its library or its labels.
+        s.limit(sees(other)).await;
+        assert_eq!(s.put(&uri, undo.clone()).await.status(), StatusCode::NOT_FOUND, "{uri}, by its library");
+        s.limit(limits::Limits { hidden: vec!["Scary".into()], ..sees(saw) }).await;
+        assert_eq!(s.put(&uri, undo.clone()).await.status(), StatusCode::NOT_FOUND, "{uri}, by its label");
+        s.limit(sees(saw)).await;
+        // A mark anew needs a title that's here.
+        assert_eq!(s.put(&uri, json!({ "watched": true })).await.status(), StatusCode::NOT_FOUND, "{uri}, anew");
+        assert!(s.any_watched().await, "{uri}: none of those changed it");
+        assert_eq!(s.put(&uri, undo).await.status(), StatusCode::OK, "{uri}, undone");
+        assert!(!s.any_watched().await, "{uri}");
     }
 }

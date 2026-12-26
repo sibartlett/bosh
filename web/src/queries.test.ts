@@ -22,6 +22,40 @@ describe("the query client", () => {
   });
 });
 
+describe("with no connection", () => {
+  /** Whether a change made then was sent at once, or is held. */
+  const pressed = async (options: { networkMode?: "online"; scope?: { id: string } } = {}) => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const client = newQueryClient();
+    onlineManager.setOnline(false);
+    const send = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+    const change = client.getMutationCache().build(client, { ...options, mutationFn: send });
+    const answered = change.execute(undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(send.mock.calls.length || change.state.isPaused).toBeTruthy());
+    return { client, change, send, answered };
+  };
+
+  it.each([{}, { scope: { id: "in-turn" } }])("a change fails at once, and isn't sent later (%o)", async (options) => {
+    const { client, change, send, answered } = await pressed(options);
+    expect(send).toHaveBeenCalledTimes(1);
+    await answered;
+    expect(change.state).toMatchObject({ status: "error", isPaused: false });
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a change that says so waits, and is sent once there's one", async () => {
+    const { client, change, send, answered } = await pressed({ networkMode: "online" });
+    expect(change.state.isPaused).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    await answered;
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("what changes while its read is on its way", () => {
   /** What an answer brings about is done: it's heard from a timer of no length, set once it has come. */
   const heard = async () => {

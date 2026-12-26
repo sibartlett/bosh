@@ -836,7 +836,6 @@ function Fails({
   const { t } = useTranslation("activity");
   const say = useSay();
   const changed = useChanged();
-  const client = useQueryClient();
   const fails = card.fails!;
   // The box becomes the one trying them, See which kept in both: focus goes there from the button, unless it was
   // moved on meanwhile.
@@ -858,7 +857,7 @@ function Fails({
       type Ask = { file: string; ask: () => Promise<NotTriedReason | null> };
       const read = async (): Promise<Ask[]> => {
         if (card.id === "previews") {
-          const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
+          const list = await previewFailuresQuery.queryFn();
           // Those failed, not those being tried or made when tried again.
           const failed = list.items.filter((f) => !f.retry || f.retry.state === "failed");
           return failed.map(({ file }) => ({
@@ -870,7 +869,7 @@ function Fails({
               ),
           }));
         }
-        const jobs = await client.fetchQuery(jobsQuery);
+        const jobs = await jobsQuery.queryFn();
         const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
         return mine.map(({ id }) => ({
           file: id,

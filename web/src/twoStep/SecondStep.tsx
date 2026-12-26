@@ -259,7 +259,7 @@ export function SecondStep(props: {
 }
 
 /** Something else to do, beside what's asked: off while it `waits`. */
-function OtherWay(props: { waits?: boolean; onClick: () => void; children: ReactNode }) {
+export function OtherWay(props: { waits?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <BareButton
       className={cx("min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline", offLook)}
@@ -308,8 +308,12 @@ export function RecoveryUsed(props: { left: number; stopped: boolean; onContinue
   );
 }
 
-/** Going on without doing what's offered. */
-export function NotNow({ onClick }: { onClick: () => void }) {
+/** Going on without doing what's offered: off while it `waits`. */
+export function NotNow({ waits, onClick }: { waits?: boolean; onClick: () => void }) {
   const { t } = useTranslation("signin");
-  return <OtherWay onClick={onClick}>{t("twoStep.notNow")}</OtherWay>;
+  return (
+    <OtherWay waits={waits} onClick={onClick}>
+      {t("twoStep.notNow")}
+    </OtherWay>
+  );
 }

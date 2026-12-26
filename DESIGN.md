@@ -1210,14 +1210,20 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
   is "S1 E1–2" wherever it's written: Play, Continue Watching, the player,
   search, the queue, Downloads, Activity ("Specials 1–2" for specials).
+  Numbers that don't follow on are each named, as in a file of three whose
+  second is a row of its own: the row is "1, 3", its code "S1 E1, E3", its
+  meta line "3 episodes, one file" where there are three in the row.
+  Search names an episode as its row does, with every title ("S1 E1–2 ·
+  Pilot / Second Shift"), so the one typed is there.
   With chapters, they're two rows as usual.
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by
   the show) isn't listed, isn't counted, isn't next up and is skipped by
-  the queue; it's never drawn as missing. Numbers aren't changed, so a
-  gap can show: with "See it as Robin", Ted Lasso's season 2 goes from 7
-  to 9 and says "11 episodes". A season with nothing left is no tab; a
-  show with nothing left isn't there.
+  the queue; it's never drawn as missing. Two episodes in one file are
+  hidden together. Numbers aren't changed, so a gap can show: with "See it
+  as Robin", Ted Lasso's season 2 goes from 7 to 9 and says "11 episodes".
+  A season with nothing left is no tab; a show with nothing left isn't
+  there.
 - **Episode order**, for administrators, in More where the providers give
   more than one: a dialog of the orders as radio rows (Aired order, "As
   it was first shown: 6 seasons, 36 episodes. From TMDB."; DVD order;
@@ -2147,7 +2153,9 @@ request sees its Request.
   Remove only when it's followed, or the profile may not request or its
   limits keep some titles from it. The whole row opens
   the title; on touch screens its buttons are 44px. Remove is immediate,
-  announced, with no confirmation: asking again undoes it. Under 860px
+  announced, with no confirmation: asking again undoes it. Why Request
+  again or Remove didn't go through is said in `danger` under the buttons,
+  as under Request on a title's page. Under 860px
   the row stacks: poster and words, then the state, then the actions.
   Empty: "Nothing requested yet" (Everyone's:
   "Nobody has requested anything") and Go to Requests. Other people's
@@ -2797,9 +2805,9 @@ Downloads**, its states by `?dl=…`).
   | Converting | ring, filling in `primary` | Converting 42% |
   | Waiting for a device | phone | Waiting for iPhone, or for a device |
   | Cleared before it came | clock | Waiting for iPad |
-  | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
-  | Short of room | storage (two drives) | Needs room |
-  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
+  | Downloading (collecting) | ring with the arrow inside | Downloading 35%; on the narrowest phones, Coming |
+  | Short of room | storage (two drives) | Needs room; on the narrowest phones, No room |
+  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's); on the narrowest phones, On device |
   | Failed | warning, `danger` | Download failed; on phones, Failed |
   | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
@@ -2820,7 +2828,12 @@ Downloads**, its states by `?dl=…`).
   others would be, and never runs over My List or Rate. "Removed from
   iPad" is **Removed** there and on any phone, since cut it would hide
   where from, and "Download failed" is **Failed**, since cut it would hide
-  that; the control's name says it whole, and so does its menu.
+  that; the control's name says it whole, and so does its menu. On the
+  narrowest phones (360px and under, or wider with Larger text)
+  "Downloading" and "Downloaded" would both be cut to "Downloa…", and
+  "Needs room" to "Needs ro…", so they're **Coming**, **On device** and
+  **No room** there, at the same text size, and the control's name starts
+  with that word, so it can be asked for by what's read on it.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which
@@ -3106,7 +3119,11 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   put away, it's gone.
 - **Coming to this device**: queued, converting and downloading, each
   with its sentence and, where it moves, a thin bar under it (280px at
-  most); × cancels. Files come one at a time: the one coming in says
+  most); × cancels. One that's here by then stays: its row is under On this
+  device, focus on its trash can where it was on ×, and "Tenet had already
+  reached this device." is announced. A second press of ×, or its key still
+  held, doesn't go on to the trash can, which doesn't ask. Files come one at
+  a time: the one coming in says
   "Downloading · 0.3 GB of 0.9 GB" with its bar, and those ready behind it
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
@@ -4510,7 +4527,10 @@ two-step sign-in** (`#two-step/setup`): "This server requires a second
 step after your password, so set one up to go on.", the QR code and key (Copy, and Open in your authenticator app on a
 touch screen), the first code, Continue, and, where passkeys work, **Use a passkey
 instead** (`#two-step/setup-passkey`: name it, **Add the passkey**). The
-aside is Sign out. Then the recovery codes, whose aside says the
+aside is Sign out. While the first code or the passkey is saved, the
+other way and the aside are off, as in [every form that asks it's
+you](#signing-in-safely): the codes its answer brings are shown only then.
+Then the recovery codes, whose aside says the
 Jellyfin apps were signed out too and to sign them in again with Quick
 Connect.
 

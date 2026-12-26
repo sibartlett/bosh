@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { i18n, setLanguage, shipForTests } from "../i18n";
 import { describedAs, focused, goElsewhere, held, press, refused, type, wrongPassword } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
-import { at, framesAtOnce, lineBefore, serve, settled, start, type Route } from "../testing";
+import { at, framesAtOnce, lineBefore, noConnection, serve, settled, start, UNREACHABLE, type Route } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
 import { emailLanding } from "./emailLink";
@@ -1344,4 +1344,30 @@ test("a verification link opened by another profile isn't inspected, and waits f
   // Where choosing a profile goes on to.
   expect(emailLanding()).toBe("/account/email/verify" + link);
   expect(sent.some((s) => s.route.includes("/account/email"))).toBe(false);
+});
+
+test("with no connection, a library hidden or moved is shown again as it was, says so, and isn't sent later", async () => {
+  const sent = signedIn();
+  const { client } = start("/account/profile");
+  const shows = await screen.findByRole("switch", { name: "Show Shows" });
+  const { back } = noConnection(client);
+  const part = shows.closest("section")!;
+  const order = () =>
+    within(part)
+      .getAllByRole("switch")
+      .map((s) => s.getAttribute("aria-checked"));
+  await userEvent.click(shows);
+  expect(await within(part).findByText(UNREACHABLE)).toBeTruthy();
+  expect(order()).toEqual(["true", "true"]);
+  await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  await waitFor(() =>
+    expect(
+      within(part)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([expect.stringContaining("Movies"), expect.stringContaining("Shows")]),
+  );
+  await back();
+  expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)).toHaveLength(0);
 });
