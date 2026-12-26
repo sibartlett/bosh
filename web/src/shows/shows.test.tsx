@@ -1251,6 +1251,32 @@ test.each([
   expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
 });
 
+test("the hero's Request asks for a season where it's meant to go, not where another went", async () => {
+  // Season 2 went to 4K TV and has gone since; season 1 was never asked for.
+  const gone = [{ season: 2, waiting: false }];
+  const asked = showRequest({ library: "l9", episodes: "seasons", seasons: [2], state: "available", gone });
+  const options = requestOptions(true);
+  const sent = signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [1, 2].map((n) => season(n, { copied: 2, missing: 1 })) },
+    }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { ...options, libraries: [...options.libraries, { library: "l9", name: "4K TV", kind: "shows" }] },
+    }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked] } }),
+    "POST /api/v1/requests": () => ({ status: 201, body: asked }),
+  });
+  start("/works/s1/season-2");
+  await userEvent.click(await screen.findByRole("button", { name: "Request" }));
+  expect(screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual(["season-1", "coming"]);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(screen.getByRole("button", { name: /Request season 2/ }));
+  const body = () => sent.find((s) => s.route === "POST /api/v1/requests")?.body;
+  await waitFor(() => expect(body()).toEqual({ work: "s1", library: "l9", seasons: [2] }));
+});
+
 test("the chosen season's tab comes back into view once the requests' words widen the tabs", async () => {
   // jsdom lays nothing out: a tab is as wide as its words, in a row 100 wide.
   const width = (el: Element) => (el.textContent ?? "").length * 10;

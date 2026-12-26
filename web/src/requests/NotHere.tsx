@@ -74,7 +74,7 @@ export function NotHereCardView({
   const { t } = useTranslation("requests");
   // Request pressed: once it gives way to the request's state, the poster
   // takes the focus it had (or lost while busy), so a remote stays here.
-  const { asked, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
+  const { asked, offered, library, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
   const year = card.year ?? null;
   // Its state is under the card, and a part ("Out 12 March") takes Not here's place.
   const unseen = asked ? stateWords(asked, { admin: false }).short : part != null && !plain && t("notHere");
@@ -96,12 +96,15 @@ export function NotHereCardView({
       {asked ? (
         <RequestLine request={asked} />
       ) : (
-        <RequestButton
-          subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}
-          size="card"
-          show={card.kind === "show" ? { seasons: [] } : undefined}
-          {...ask}
-        />
+        // What a show's request leaves to ask for is by season, on its page.
+        (offered || card.kind === "show") && (
+          <RequestButton
+            subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title, library }}
+            size="card"
+            show={card.kind === "show" ? { seasons: [] } : undefined}
+            {...ask}
+          />
+        )
       )}
     </div>
   );

@@ -54,9 +54,11 @@ impl Catalog {
                    SELECT q.id, w.id, COALESCE(n.season, s."index") AS season,
                           w.date < m.day
                           OR (IFNULL(w.date <= ?3, TRUE)
-                              AND EXISTS (SELECT 1 FROM wants d
+                              AND (EXISTS (SELECT 1 FROM wants d
                                           WHERE d.work_id = w.id AND d.library_id = q.library_id
-                                            AND d.reason = 'request' AND d.state = 'met' AND d.ended >= q.made))
+                                            AND d.reason = 'request' AND d.state = 'met' AND d.ended >= q.made)
+                                  -- With its Radarr or Sonarr gone, it wants nothing by itself.
+                                  OR NOT EXISTS (SELECT 1 FROM connections o WHERE o.id = q.connection_id)))
                    FROM made m CROSS JOIN requests q ON q.id = m.request
                    CROSS JOIN works w ON w.root_id = q.work_id AND w.kind = 'episode'
                    LEFT JOIN episode_numbers n ON n.work_id = w.id AND n."order" = 'aired'

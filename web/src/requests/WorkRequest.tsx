@@ -100,9 +100,13 @@ function whatElseAsked(asked: RequestView): string | null {
 export function ShowRequest({ show }: { show: ShowDetail }) {
   const me = useMe();
   const requests = useRequestsOf(show.id, me);
-  const asking = missingSeasons(show).map((s) => ({ ...s, ...askedFor(requests, s.number, me) }));
-  const missing = asking.filter((s) => s.offered);
-  const library = missing.find((s) => s.library)?.library ?? show.library?.id;
+  const offered = missingSeasons(show).flatMap((s) => {
+    const { offered, library = show.library?.id } = askedFor(requests, s.number, me);
+    return offered ? [{ ...s, library }] : [];
+  });
+  // One choice goes to one library: a season that went to another is asked for in its own box.
+  const library = (offered.find((s) => s.library === show.library?.id) ?? offered[0])?.library;
+  const missing = offered.filter((s) => s.library === library);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library };
   if (missing.length === 0) return null;
   // Its coming episodes are on their way with a request that follows it.

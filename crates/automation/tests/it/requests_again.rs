@@ -326,6 +326,10 @@ async fn an_episode_listed_since_is_left_to_the_request_there_is() {
     for date in [Some(today.as_str()), None] {
         let new = third_season(&setup, date).await;
         assert!(gone(&setup, made, &everything()).await.is_empty(), "wanted within the hour");
+        // With its Sonarr deleted, nothing would.
+        sql(&setup, "UPDATE requests SET connection_id = ?1", &[ALEX]).await;
+        assert_eq!(gone(&setup, made, &everything()).await, [(Some(3), false)]);
+        sql(&setup, "UPDATE requests SET connection_id = ?1", &[setup.connection]).await;
         setup.automation.read(setup.connection, true).await.unwrap();
         let wanted = states(&setup, made).await;
         assert!(wanted.iter().any(|(work, state)| *work == new && state != "met"), "{date:?}: {wanted:?}");

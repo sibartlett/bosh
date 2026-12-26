@@ -240,7 +240,8 @@ test("what's asked for is offered again by what has gone of it", () => {
   // Request again brings what has gone too; another season's failure doesn't stand in its way.
   expect(told([own("failed", { seasons: [2], ...gone(true) })])).toEqual(["r1", false]);
   expect(told([own("failed", { seasons: [1, 2], ...gone(false) })])).toEqual([undefined, true]);
-  // But coming episodes' has only what failed: a season's is offered beside it.
+  // But of the seasons asked for beside it, only what failed: they're offered too.
+  expect(told([own("failed", { episodes: "all", seasons: [2], ...gone(true) })])).toEqual(["r1", true]);
   expect(told([own("failed", { episodes: "coming", seasons: [2], ...gone(true) })])).toEqual(["r1", true]);
   // The whole show's never asked for its specials.
   expect(told([own("available", { episodes: "all" })], 0)).toEqual([undefined, true]);

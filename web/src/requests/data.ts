@@ -236,12 +236,13 @@ export function askedFor(requests: RequestView[], season: number | null, me: Me 
     me,
   );
   const own = covering.filter(isOwn);
+  const beside = (r: RequestView) => r.episodes !== "seasons" && season !== null && r.seasons.includes(season);
   const library = own.find(goneOf)?.library;
-  // Request again brings back what has gone too, but for coming episodes, which has only what failed.
+  // Request again brings back what has gone too, but of the seasons asked for beside the show or its coming episodes.
   if (asked)
     return {
       asked,
-      offered: isOwn(asked) && !!goneOf(asked) && (asked.state !== "failed" || asked.episodes === "coming"),
+      offered: isOwn(asked) && !!goneOf(asked) && (asked.state !== "failed" || beside(asked)),
       library,
     };
   return { asked, offered: own.length === 0 || !!library, library };

@@ -439,7 +439,7 @@ What building phase 7's requests settled, beyond the above:
   - **Only gone for now**: a copy in a folder that can't be reached, or
     whose missing file is still kept on record
     ([scanning.md](scanning.md#finding-changes), a day), isn't asked for
-    again on a request that covers it. The rest of what's asked is then
+    again on a request that covers it. The rest of its season is then
     looked for by number, as a season's search would look for it too.
     A show that has been taken out of Sonarr is added and looked for whole.
   - An episode asked for again is monitored by number, as Sonarr can be set
