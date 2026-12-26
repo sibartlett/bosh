@@ -2824,16 +2824,17 @@ Downloads**, its states by `?dl=…`).
   - **Size**: the ladder's four (1080p, 720p, 540p, 360p; never bigger
     than the copy) as radio rows, each with its size estimated from its
     bitrate and the length, tabular, at the end. The one suggested for
-    this device is chosen, with a `tint` **Suggested** pill; the chosen
-    row is `tint-soft` with a check.
+    the device in **For** is chosen, with a `tint` **Suggested** pill; the
+    chosen row is `tint-soft` with a check.
   - **Original** heads the list where the copy's video can be copied as
     it is and the device chosen in **For** plays it (H.264, or HEVC on a
     device that says it plays it; SDR, one file, and no picture subtitle
     chosen, which would be burned in): "Original · 1080p", the copy's picture in the
     words people use, its size from the copy's own bitrate, often well
     above 1080p's. It's ready in a minute or two, as only the audio is
-    converted. Never suggested, never chosen for the person. Choosing a
-    picture subtitle takes it out of the list, and back once another is
+    converted. It's the one suggested where it's no larger than the size
+    that would be (`?copy=small`; the iPhone's 720p is smaller there).
+    Choosing a picture subtitle takes it out of the list, and back once another is
     chosen (in the mockup, Español is pictures). A film in HEVC
     (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
     iPad: changing For adds or takes it out, a size picked that's gone giving way

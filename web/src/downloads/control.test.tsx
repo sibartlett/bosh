@@ -1010,7 +1010,7 @@ describe("a film's Size list", () => {
     downloads: [{ size: "original", copy: "c1", kbps: 9_692 }, ...tenet.downloads],
   };
 
-  test("offers the original where the copy's video can be copied, sized by its bitrate, never suggested", async () => {
+  test("offers the original where the copy's video can be copied, sized by its bitrate, not suggested where that's larger", async () => {
     const sent = signedIn([download("x1", MAC, "on_device")], {
       "GET /api/v1/works/w1": () => ({ status: 200, body: withOriginal }),
       "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
@@ -1062,6 +1062,50 @@ describe("a film's Size list", () => {
     expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
     await user.selectOptions(within(choose).getByLabelText("Subtitles"), "");
     expect(within(choose).getByRole("radio", { name: /^Original/ })).toBeTruthy();
+  });
+
+  test("suggests the original where it's no larger than the size that would be, for each device", async () => {
+    // Between 1080p's 8,192 and 720p's 4,192.
+    const small = {
+      ...withOriginal,
+      downloads: [{ size: "original", copy: "c1", kbps: 8_192 }, ...tenet.downloads],
+    };
+    const sent = signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: small }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^Original/ });
+    const checked = () => choose.querySelector<HTMLInputElement>("input:checked")!;
+    const suggested = () => within(choose).getByText("Suggested").closest("label")!.textContent;
+    const [to, subtitles] = [within(choose).getByLabelText("For"), within(choose).getByLabelText("Subtitles")];
+    await user.selectOptions(to, IPAD);
+    expect(checked().value).toBe("original");
+    expect(suggested()).toMatch(/^Original/);
+    // An iPhone's is 720p, which is smaller.
+    await user.selectOptions(to, IPHONE);
+    expect(checked().value).toBe("720p");
+    expect(suggested()).toMatch(/^720p/);
+    // French pictures are burned in: no original to suggest, until they're off.
+    await user.selectOptions(to, IPAD);
+    await user.selectOptions(subtitles, "fr");
+    expect(checked().value).toBe("1080p");
+    expect(suggested()).toMatch(/^1080p/);
+    await user.selectOptions(subtitles, "");
+    expect(checked().value).toBe("original");
+    // A size picked stays, whatever's suggested.
+    await user.click(within(choose).getByRole("radio", { name: /^540p/ }));
+    expect(suggested()).toMatch(/^Original/);
+    await user.selectOptions(to, IPHONE);
+    expect(checked().value).toBe("540p");
+    await user.click(within(choose).getByRole("button", { name: "Download" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ size: "540p" }),
+    );
   });
 
   test("says each size, its picture and its tracks of the copy the server takes for it", async () => {
@@ -1842,6 +1886,79 @@ describe("a season's Download menu", () => {
       ),
     );
     expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x1"]);
+  test("this device's × cancels what's still coming, leaving what's kept, and what arrives as it's pressed", async () => {
+    storeKept(keptDownload({ id: "x1", work: "e1" }));
+    let there = [
+      download("x1", deviceId(), "on_device", { work: "e1" }),
+      download("x2", deviceId(), "queued", { work: "e2" }),
+    ];
+    const routes = {
+      ...seasonRoutes,
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x2": () => {
+        there = there.filter((d) => d.id !== "x2");
+        return { status: 204 };
+      },
+    };
+    const sent = signedIn([], routes);
+    await readHere(me.profile.id, me.account.id);
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    const said = () => document.getElementById("announce")!.textContent;
+    const cancel = async () => {
+      await user.click(await screen.findByRole("button", { name: /^1 of 2 downloaded/ }));
+      const row = await screen.findByRole("group", { name: "This device" });
+      expect(within(row).getByRole("button", { name: "Remove season 1 from this device" })).toBeTruthy();
+      await user.click(within(row).getByRole("button", { name: "Cancel the 1 episode coming to this device" }));
+    };
+    // Whole here as it's pressed, the server not told yet: it stays, and the server is asked nothing.
+    storeKept(keptDownload({ id: "x2", work: "e2" }));
+    await cancel();
+    await vi.waitFor(() => expect(said()).toBe("Nothing was still on its way to this device."));
+    expect(ended(sent)).toEqual([]);
+    stored.kept.delete("x2");
+    await cancel();
+    await vi.waitFor(() => expect(said()).toBe("Canceled 1 episode for this device."));
+    expect(sent.filter((r) => r.route.startsWith("DELETE")).map((r) => r.route + r.url.search)).toEqual([
+      "DELETE /api/v1/conversions/x2?coming=true",
+    ]);
+    expect(stored.kept.get("x1")?.state).toBe("on_device");
+    // With none coming, there's nothing to cancel.
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 downloaded/ }));
+    expect(screen.queryByRole("button", { name: /^Cancel the/ })).toBeNull();
+  });
+
+  test("suggests the original for a season where its first episode's is no larger", async () => {
+    const first = {
+      ...tenet,
+      id: "e1",
+      copies: [{ ...tenet.copies[0]!, original_kbps: 3_800 }],
+      downloads: [{ size: "original", copy: "c1", kbps: 3_992 }, ...tenet.downloads],
+    };
+    const sent = signedIn([], {
+      ...seasonRoutes,
+      "GET /api/v1/works/e1": () => ({ status: 200, body: first }),
+      "GET /api/v1/conversions/usual": () => ({ status: 200, body: { subtitles: null } }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    const choose = await screen.findByRole("group", { name: /^Download/ });
+    const original = await within(choose).findByRole<HTMLInputElement>("radio", { name: /^Original/ });
+    // Smaller than 720p's 4,192 too, which an iPhone would have.
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    expect(original.checked).toBe(true);
+    expect(original.closest("label")!.textContent).toContain("Suggested");
+    await user.click(within(choose).getByRole("button", { name: /^Download 2/ }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
+        works: ["e1", "e2"],
+        size: "original",
+      }),
+    );
+  });
+
   });
 
   test("removing from another device, refused, says why in the question", async () => {

@@ -276,7 +276,7 @@ export async function smoothHere(): Promise<Set<Rung>> {
 }
 
 /**
- * The size suggested for a device: the largest offered that fits its
+ * The ladder's size suggested for a device: the largest offered that fits its
  * screen's long side and decodes smoothly, one step smaller where it has
  * room for fewer than five such files. For another device, from what its
  * name says: a phone 720p, else 1080p.

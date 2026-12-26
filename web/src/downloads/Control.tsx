@@ -818,7 +818,13 @@ function Chooser(props: {
     if (keeps && typeof navigator.mediaCapabilities?.decodingInfo === "function") void smoothHere().then(setSmooth);
   }, [keeps]);
   const otherName = props.devices?.find((d) => d.id === device)?.name;
-  const suggestedOf = (from: Sized) =>
+  /** A language as `copy` names it: null where it hasn't it, and for none. */
+  const audioIn = (language: string | null, copy: CopyInfo | null) =>
+    language && spokenAs(language, copy?.audio_tracks ?? []);
+  const subsIn = (language: string | null, copy: CopyInfo | null) =>
+    language && spokenAs(language, copy?.download_subtitles ?? []);
+  /** The ladder's size suggested, of these. */
+  const rungFor = (from: Sized) =>
     suggest({
       offered: rungsOf(from),
       screen: device === me ? screenHere() : null,
@@ -827,21 +833,25 @@ function Chooser(props: {
       durationMs: subject.durationMs,
       name: otherName,
     });
-  const suggested = suggestedOf(sizes);
-  /** A language as `copy` names it: null where it hasn't it, and for none. */
-  const audioIn = (language: string | null, copy: CopyInfo | null) =>
-    language && spokenAs(language, copy?.audio_tracks ?? []);
-  const subsIn = (language: string | null, copy: CopyInfo | null) =>
-    language && spokenAs(language, copy?.download_subtitles ?? []);
-  // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
-  // it would have are pictures in it. A pick the size shown doesn't have counts for nothing.
+  const rung = rungFor(sizes);
   const originalCopy = copyFor("original");
-  const shownCopy = copyFor(sizes.some(({ size }) => size === pickedSize) ? pickedSize! : suggested);
+  const kbpsOf = (size: Size) => sizes.find((x) => x.size === size)?.kbps ?? Infinity;
+  // The original instead, where it can be had with what's picked and is no larger.
+  const likely =
+    originalCopy !== null &&
+    !burnsIn(originalCopy, subsIn(pickedSubs, originalCopy), audioIn(pickedAudio, originalCopy)) &&
+    kbpsOf("original") <= kbpsOf(rung)
+      ? "original"
+      : rung;
+  // The copy's own video first, where it can be copied as it is. Not while the subtitles it would
+  // have are pictures in it. A pick the size shown doesn't have counts for nothing.
+  const shownCopy = copyFor(sizes.some(({ size }) => size === pickedSize) ? pickedSize! : likely);
   const onOriginal = (pick: string | null, lookup: typeof subsIn) =>
     lookup(pick, shownCopy) === null ? null : lookup(pick, originalCopy);
   const original =
     originalCopy !== null && !burnsIn(originalCopy, onOriginal(pickedSubs, subsIn), onOriginal(pickedAudio, audioIn));
   const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
+  const suggested = original ? likely : rung;
   const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
   const best = copyFor(chosen);
@@ -939,7 +949,7 @@ function Chooser(props: {
     };
     const rungs = rungsOf(from);
     if (rungs.every(shows)) pick({ ...picked, size: null });
-    else if (subject.works.length > 1) pick({ ...picked, size: [suggestedOf(from), ...rungs].find(shows) ?? null });
+    else if (subject.works.length > 1) pick({ ...picked, size: [rungFor(from), ...rungs].find(shows) ?? null });
     else pick({ ...picked, stay: there.id, size: null });
   };
   const [problem, setProblem] = useState<Error | null>(null);

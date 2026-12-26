@@ -602,8 +602,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   [playback.md](playback.md#converted-downloads)): the ladder's (1080p,
   720p, 540p, 360p; never bigger than the copy), each with its size
   estimated from the bitrate the server gives and the length; first,
-  where a copy offers it, the original, "Original · 1080p", never
-  suggested, and gone while the subtitles chosen are pictures in its
+  where a copy offers it, the original, "Original · 1080p", gone while the subtitles chosen are pictures in its
   copy, as the server says. Where a copy is in HEVC, the sizes are those of
   the device chosen (`GET /conversions/sizes`), Original among them only
   where it plays HEVC; the work's own stand in where they can't be had, and
@@ -621,7 +620,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   screen's long side in real pixels and decodes smoothly (the Media
   Capabilities API, `decodingInfo` with type `file`), one step smaller
   where the device has room for fewer than five such files; for another
-  device, 720p for a phone and 1080p otherwise, by its name. Then the
+  device, 720p for a phone and 1080p otherwise, by its name. The original is
+  suggested instead where it's offered for that device and is no larger
+  than that size (decided by the owner, 2026-12-25), a season's by its
+  first episode's sizes, as the rest. A size picked stays ahead of it. Then the
   device, among those the profile may download to: this one, then, where
   it may send, the account's others (no "any device",
   `"any"` gone; one device alone is said, not chosen; with none from

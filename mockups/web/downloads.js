@@ -50,6 +50,8 @@
 //   ?copy=hevc      the film's video is HEVC: Original only for a device
 //                   that says it plays it (not the iPad, in the sample)
 //   ?copy=hdr       its video can't be copied: no Original for any
+//   ?copy=small     its video is smaller than 1080p's: Original suggested,
+//                   but on the iPhone, where 720p is smaller
 //   ?dl=season-failed
 //                   two of Slow Horses season 5 failed on the iPad (the
 //                   iPhone on an iPad), with nothing else of it there
@@ -301,8 +303,8 @@
   // The original: the copy's video as it is, its audio converted, offered
   // where the video can be copied and the device it's for plays it (H.264,
   // or HEVC where the device says so; SDR, one file, no picture subtitle
-  // burned in). Its size from the copy's own bitrate; never suggested.
-  const ORIGINAL = ["Original", 12.4];
+  // burned in). Its size from the copy's own bitrate.
+  const ORIGINAL = ["Original", params.get("copy") === "small" ? 4.1 : 12.4];
   const playsCopy = () => params.get("copy") !== "hdr" && (params.get("copy") !== "hevc" || choice?.device !== "ipad");
   const canOriginal = () => playsCopy() && !["Español", "Unknown"].includes(subsShown());
   // The subtitles a download has with none picked, as the server says: with
@@ -315,7 +317,11 @@
   // The largest that fits the screen and decodes smoothly: 1080p on a
   // computer, one step smaller on a phone with room for fewer than five.
   // For the device it's going to: an iPhone 720p, a computer or iPad 1080p.
-  const suggested = (device = here()) => (device.startsWith("iphone") ? "720p" : "1080p");
+  // The original instead, where it's offered and no larger.
+  const suggested = (device) => {
+    const step = LADDER.find(([q]) => q === (device.startsWith("iphone") ? "720p" : "1080p"));
+    return canOriginal() && ORIGINAL[1] <= step[1] ? ORIGINAL[0] : step[0];
+  };
   // The episodes a season's Download takes: those with a file of their own
   // (not the second half of a two-in-one), aired, in the library.
   const downloadable = (e) => !e[6]?.missing && !e[6]?.withPrev && e[3] <= today;
@@ -2122,6 +2128,7 @@
       link(`?dl=loading#title/${TENET}`, "Film: Download’s menu, before it’s known where it is"),
       link(`?dl=queued${t}`, "Film: queued"),
       link(`?dl=converting${t}`, "Film: converting"),
+      link(`?dl=menu&copy=small#title/${TENET}`, "Film: Download’s menu, its video smaller than 1080p’s"),
       link(`?dl=waiting${t}`, "Film: waiting for iPhone"),
       link(`?dl=collecting${t}`, "Film: downloading"),
       link(`?dl=room${t}`, "Film: needs room"),
