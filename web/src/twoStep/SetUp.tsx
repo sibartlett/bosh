@@ -483,12 +483,15 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
 function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () => void; going: Going }) {
   const { t } = useTranslation("signin");
   const client = useQueryClient();
+  const { main } = props.me.profile;
+  // Whose they are, though another tab signs in as someone else as they're on their way.
+  const [account] = useState(props.me.account.id);
   const [lost, setLost] = useState(false);
   const make = useMutation({
     onMutate: () => props.onStay(true),
     mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
     onError: (error) => {
-      if (mayBeDone(error)) return noteCodesLost(props.me.account.id);
+      if (mayBeDone(error)) return noteCodesLost(account);
       if (notDue(error)) {
         if (codesMayBeLost(props.me)) return setLost(true);
         // Shown meanwhile in another tab, or before they were asked for here: nothing to show, so on in.
@@ -499,11 +502,21 @@ function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () 
       props.onStay(false);
     },
   });
-  const { main } = props.me.profile;
+  const { data, isPending } = make;
+  // Closed or loaded again before they're answered: made, as far as is known. Not said sooner, as another tab would
+  // take the ones about to show here for lost.
+  useEffect(() => {
+    if (!isPending) return;
+    const left = () => noteCodesLost(account);
+    window.addEventListener("pagehide", left);
+    return () => window.removeEventListener("pagehide", left);
+  }, [isPending, account]);
   // Another profile meanwhile, in another tab: it has none to see. Any shown already stay until they're kept.
   useEffect(() => {
-    if (!main && !make.data) props.onStay(false);
-  }, [main, make.data]);
+    if (main || data) return;
+    if (isPending) noteCodesLost(account);
+    props.onStay(false);
+  }, [main, data]);
   const asked = useRef(false);
   const { mutate } = make;
   useEffect(() => {

@@ -1,8 +1,8 @@
 // The recovery codes an account whose passkeys met Require is shown once, at
 // its next sign-in (SetUp.tsx, `DueCodes`), and the answer with them lost.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { focused, held, press } from "../forms/testing";
 import { meWith, sentTo } from "../passkeys/testing";
@@ -238,8 +238,42 @@ test("another tab on a profile that has none to be shown, as they're on their wa
   await it.sent();
   server.session.who = kid;
   await act(() => client.invalidateQueries({ queryKey: ["me"] }));
-  await it.answer({ status: 409, body: { code: "profile_switched", message: "Bosh can't answer that now." } });
   expect(await inside()).toBeTruthy();
+  // Made for the profile that asked, and not shown to this one.
+  server.made();
+  await it.answer({ status: 200, body: { recovery_codes: codes } });
+  await settled(client);
+  expect(screen.queryByText(codes[0]!)).toBeNull();
+  cleanup();
+  server.session.who = null;
+  start("/");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+});
+
+test("the page loaded again as they're on their way: they're said to be lost", async () => {
+  const it = held();
+  const server = dueServer(() => it.route(undefined, new URL("http://x")) as Promise<Answer>);
+  start("/");
+  await it.sent();
+  server.made();
+  fireEvent(window, new Event("pagehide"));
+  cleanup();
+  start("/");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+});
+
+test("their answer lost where nothing can be kept in the browser: Try again says so all the same", async () => {
+  const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  onTestFinished(() => set.mockRestore());
+  dueServer(lost);
+  start("/");
+  await screen.findByText(UNREACHABLE);
+  await press("Try again");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+  await press("Continue");
+  await inside();
 });
 
 test("their answer lost, then new ones made in Account in another tab: none are missing, and it goes in", async () => {

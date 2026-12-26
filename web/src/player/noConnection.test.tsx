@@ -262,7 +262,7 @@ describe("Try again on a title that can't play", () => {
     await settled(client);
     now = { status: 403, body: { code: "forbidden", message: "Not here." } };
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Not here.")).toBeTruthy();
+    await vi.waitFor(() => expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain("Not here."));
     expect(screen.queryByText(STILL)).toBeNull();
     now = { status: 404, body: { code: "not_found", message: "There's nothing here." } };
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));

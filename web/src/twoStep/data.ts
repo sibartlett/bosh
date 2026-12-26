@@ -201,22 +201,25 @@ export function returnPath(to: string | null | undefined): string | null {
   return to;
 }
 
-/** Where this browser keeps whose recovery codes that were due were asked for, and not answered. */
-const CODES_LOST = "bosh-codes-lost";
+/** Where this browser keeps that recovery codes due to `account` were asked for, and not answered. */
+const codesLostKey = (account: string) => `bosh-codes-lost:${account}`;
+/** The accounts it couldn't be kept for: known until the page is loaded again. */
+const codesLostHere = new Set<string>();
 
 /** The recovery codes due to `account` were asked for with no answer: they may be made, and are shown nowhere else. */
 export function noteCodesLost(account: string) {
   try {
-    localStorage.setItem(CODES_LOST, account);
+    localStorage.setItem(codesLostKey(account), "1");
   } catch {
-    // Not kept: loaded again, the page won't say so.
+    codesLostHere.add(account);
   }
 }
 
 /** `account` has been shown recovery codes, or told they were lost. */
-export function forgetCodesLost(account: string | undefined) {
+export function forgetCodesLost(account: string) {
+  codesLostHere.delete(account);
   try {
-    if (localStorage.getItem(CODES_LOST) === account) localStorage.removeItem(CODES_LOST);
+    localStorage.removeItem(codesLostKey(account));
   } catch {
     // None was kept.
   }
@@ -224,8 +227,10 @@ export function forgetCodesLost(account: string | undefined) {
 
 /** Whether recovery codes due to `me` may have been made here and never shown, in any tab, and it hasn't been said. */
 export function codesMayBeLost({ account, profile }: Me): boolean {
+  if (!profile.main || !account.two_step) return false;
+  if (codesLostHere.has(account.id)) return true;
   try {
-    return profile.main && account.two_step && localStorage.getItem(CODES_LOST) === account.id;
+    return localStorage.getItem(codesLostKey(account.id)) !== null;
   } catch {
     return false;
   }

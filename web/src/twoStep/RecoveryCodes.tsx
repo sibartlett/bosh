@@ -18,7 +18,10 @@ export function RecoveryCodes(props: { codes: string[]; done: ReactNode; classNa
   const [said, setSaid] = useState("");
   const client = useQueryClient();
   // Shown some, they need no others for any lost before.
-  useEffect(() => forgetCodesLost(client.getQueryData<Me>(["me"])?.account.id), [client, props.codes]);
+  useEffect(() => {
+    const me = client.getQueryData<Me>(["me"]);
+    if (me) forgetCodesLost(me.account.id);
+  }, [client, props.codes]);
   // The print's own look goes once it's printed (or the page leaves).
   useEffect(() => () => document.body.classList.remove("printing-codes"), []);
   const copy = async () => {

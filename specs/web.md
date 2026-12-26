@@ -2568,8 +2568,9 @@ Recovery codes due to an account whose passkeys met Require
 that answer has them. The page stays once they're asked for, though who's signed in,
 read again, says none are due. With no answer it says so, with Try again. If they were
 made then, it says they couldn't be shown and to make new ones in Account → Sign-in.
-This browser remembers that they may be lost, so the page loaded again says it too,
-until it's read or the account is shown recovery codes in any tab. Made before they
+This browser remembers that they may be lost, as it does when the page is left
+before they're answered, so the page loaded again says it too, until it's read or
+the account is shown recovery codes in any tab. Made before they
 were asked for here, none were lost, so it goes in.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
