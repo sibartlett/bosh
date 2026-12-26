@@ -120,7 +120,8 @@
     "removedFromDevices_other": "Removed from {{count, number}} devices",
     "forDevices_one": "For {{count, number}} device",
     "forDevices_other": "For {{count, number}} devices",
-    "failed": "Download failed"
+    "failed": "Download failed",
+    "failedShort": "Failed"
   },
   "line": {
     "queued": "Queued to be converted on the server.",

@@ -2795,7 +2795,7 @@ Downloads**, its states by `?dl=…`).
   | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
-  | Failed | warning, `danger` | Download failed |
+  | Failed | warning, `danger` | Download failed; on phones, Failed |
   | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
   Never a plain check: that's Watched's. The control's name says it whole
@@ -2814,7 +2814,8 @@ Downloads**, its states by `?dl=…`).
   for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
   others would be, and never runs over My List or Rate. "Removed from
   iPad" is **Removed** there and on any phone, since cut it would hide
-  where from; the control's name says it whole, and so does its menu's row.
+  where from, and "Download failed" is **Failed**, since cut it would hide
+  that; the control's name says it whole, and so does its menu.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which

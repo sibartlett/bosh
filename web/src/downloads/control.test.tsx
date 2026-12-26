@@ -116,7 +116,10 @@ describe("the control's words", () => {
       true,
     );
     expect(controlWords(of, twins, null)?.words.label).toBe("On iPad");
-    expect(controlWords(of.slice(0, 1), twins, null)?.words.label).toBe("Download failed");
+    expect(controlWords(of.slice(0, 1), twins, null)?.words).toMatchObject({
+      label: "Download failed",
+      short: "Failed",
+    });
   });
 });
 
@@ -2017,7 +2020,9 @@ describe("a season's Download menu", () => {
     signedIn([failed("x1", IPAD, "e1"), failed("x2", IPHONE, "e2")], seasonRoutes);
     start("/works/s1/season-1");
     const control = await screen.findByRole("button", { name: "Download failed: season 1" });
-    expect(control.textContent).toBe("Download failed");
+    // On a phone, the short word under its icon.
+    expect(control.querySelector(".dl-full")!.textContent).toBe("Download failed");
+    expect(control.querySelector(".dl-short")!.textContent).toBe("Failed");
     expect(control.className).toContain("is-failed");
     await userEvent.click(control);
     // Its menu lists them, each with the alert icon.

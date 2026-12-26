@@ -615,7 +615,7 @@
       case "removing":
         return { icon: ic("phone"), label: `Removed from ${who}`, short: "Removed", line: elsewhereWords(d) };
       case "failed":
-        return { icon: ic("alert"), label: "Download failed", line: esc(d.reason), failed: true };
+        return { icon: ic("alert"), label: "Download failed", short: "Failed", line: esc(d.reason), failed: true };
     }
     return null;
   }
@@ -722,7 +722,7 @@
     const name = `season ${number}`;
     // All asked for failed: said as a title's is.
     if (!all_.length && every.some((x) => x.failed))
-      return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>Download failed</span></button>`;
+      return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>${labelled("Download failed", "Failed")}</span></button>`;
     if (!all_.length && every.length) {
       const text = `Removed from ${every.length > 1 ? `${every.length} devices` : esc(shortOf(every[0].device))}`;
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic("phone")}<span>${labelled(text, "Removed")}</span></button>`;
