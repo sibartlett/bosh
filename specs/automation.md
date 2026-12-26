@@ -375,7 +375,10 @@ What building phase 7's requests settled, beyond the above:
 - **A work merged** into another takes its requests with it, placed in
   their libraries, those with nothing wanted yet too. A profile's request
   meeting its own of the other work becomes one with it, asking for what
-  either did, with one want for each title or episode:
+  either did, with one want for each title or episode. One that arrived for
+  either counts as here since it first came; if its copy has gone and it's
+  still wanted, only the want counts. Requests merged before this come
+  right as the server starts:
   - Sent through one connection, there's nothing more to do.
   - Sent through two, the one already there stays, and the other is
     undone through its own connection, as a request that went with its

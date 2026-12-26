@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", state FROM wants\n               WHERE work_id = ?1 AND library_id = ?2 AND reason = 'request' AND state NOT IN ('met', 'missed')\n               ORDER BY since LIMIT 1",
+  "query": "SELECT id AS \"id!: Uuid\", state FROM wants\n               WHERE work_id = ?1 AND library_id = ?2 AND reason = 'request' AND state NOT IN ('met', 'missed')\n               ORDER BY EXISTS (SELECT 1 FROM want_requests v WHERE v.want_id = wants.id AND v.request_id = ?3) DESC,\n                        since LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -27,12 +27,12 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       true,
       false
     ]
   },
-  "hash": "fb00f10e0851f157facd2a9434500d045e73967113bcc094a6956d7093762ace"
+  "hash": "e6f182e97ca4ba5640764dd41d4237d88a74fef34579d94f1bf677c987400cb8"
 }

@@ -227,6 +227,69 @@ async fn in_library(
     .unwrap();
 }
 
+pub(crate) async fn sql(setup: &Setup, statement: &'static str, ids: &[Uuid]) {
+    let mut tx = setup.db.write().await.unwrap();
+    let mut query = sqlx::query(statement);
+    for id in ids {
+        query = query.bind(*id);
+    }
+    query.execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// `work`'s file comes to its library `day` days after the start, and meets
+/// its wants there, as a scan does.
+pub(crate) async fn arrives(setup: &Setup, work: Uuid, day: i64) {
+    let at = setup.now + day * DAY;
+    let copy = Uuid::from_u128(work.as_u128() + (1 << 100));
+    let mut tx = setup.db.write().await.unwrap();
+    for query in [
+        sqlx::query(
+            "INSERT OR IGNORE INTO locations (id, library_id, connection_id, root, position)
+             SELECT id, id, id, '/media', 0 FROM libraries",
+        ),
+        sqlx::query(
+            "INSERT INTO files (id, location_id, path, size, change_seq, added)
+             SELECT ?1, id, hex(?1), 1, 0, ?2 FROM locations",
+        )
+        .bind(copy)
+        .bind(at),
+        sqlx::query("INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?2, 'scanned', ?3, 0)")
+            .bind(copy)
+            .bind(work)
+            .bind(at),
+        sqlx::query("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 1, ?1)").bind(copy),
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             SELECT l.id, w.id, w.parent_id, w.root_id, w.kind, 1, 1, ?2 FROM works w, libraries l WHERE w.id = ?1
+             ON CONFLICT DO UPDATE SET copies = 1, reachable = 1, added = ?2",
+        )
+        .bind(work)
+        .bind(at),
+        sqlx::query("UPDATE wants SET state = 'met', note = NULL, ended = ?2 WHERE work_id = ?1 AND state != 'met'")
+            .bind(work)
+            .bind(at),
+    ] {
+        query.execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// `work`'s file is deleted.
+pub(crate) async fn leaves(setup: &Setup, work: Uuid) {
+    sql(setup, "DELETE FROM copies WHERE work_id = ?1", &[work]).await;
+    sql(setup, "DELETE FROM library_works WHERE work_id = ?1", &[work]).await;
+}
+
+/// Each want of `request` that `access` sees, by its work, in order.
+pub(crate) async fn states(setup: &Setup, request: Uuid, access: &Access) -> Vec<(Uuid, String)> {
+    let mut wants = setup.catalog.requests_wants(&[request], access).await.unwrap();
+    let mut states: Vec<_> =
+        wants.remove(&request).unwrap_or_default().into_iter().map(|w| (w.work, w.state)).collect();
+    states.sort();
+    states
+}
+
 /// A second Radarr that knows Heat, opened beside `setup`'s: it and its
 /// connection.
 pub(crate) async fn second_radarr(setup: &Setup) -> (FakeServarr, Uuid) {

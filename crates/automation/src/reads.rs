@@ -141,6 +141,7 @@ impl Automation {
     pub async fn run(self, mut stopping: watch::Receiver<bool>) {
         let timings = self.inner.timings;
         let mut upkept: Option<Duration> = None;
+        let mut counted_once = false;
         // Connections open after this starts, as the server does, and again
         // as they're edited: one is paced from when it opens, so its first
         // read isn't spent before it can be read.
@@ -160,6 +161,13 @@ impl Automation {
             let connections: Vec<Uuid> =
                 connections.into_iter().filter(|c| self.open_fulfiller(*c).is_some()).collect();
             let upkeep = upkept.is_none_or(|u| self.elapsed() >= u + timings.upkeep);
+            // Until it's done once, before a read sends what a request wants.
+            if upkeep && !counted_once {
+                match self.inner.catalog.count_requests_once().await {
+                    Ok(()) => counted_once = true,
+                    Err(err) => tracing::warn!("requests that want a work twice can't be put right: {err}"),
+                }
+            }
             for connection in &connections {
                 // The upkeep reads every connection, due or not.
                 if !upkeep && !self.pacer().due(*connection, self.elapsed(), &timings) {

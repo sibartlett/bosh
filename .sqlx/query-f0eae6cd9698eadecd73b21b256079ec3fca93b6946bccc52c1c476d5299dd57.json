@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM want_requests WHERE (want_id, request_id) IN (\n               SELECT want_id, request_id FROM (\n                   SELECT v.want_id, v.request_id, row_number() OVER (\n                              PARTITION BY v.request_id, w.work_id\n                              ORDER BY CASE WHEN w.state = 'met' AND EXISTS (\n                                                    SELECT 1 FROM library_works l WHERE l.work_id = w.work_id\n                                                      AND l.library_id = w.library_id AND l.copies > 0) THEN 0\n                                            WHEN w.state NOT IN ('met', 'failed') THEN 1\n                                            WHEN w.state = 'failed' THEN 2\n                                            ELSE 3 END,\n                                       w.ended, w.since, w.id) AS nth\n                   FROM want_requests v JOIN wants w ON w.id = v.want_id\n                   WHERE w.work_id IN (SELECT unhex(value) FROM json_each(?1)))\n               WHERE nth > 1)\n           RETURNING want_id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f0eae6cd9698eadecd73b21b256079ec3fca93b6946bccc52c1c476d5299dd57"
+}

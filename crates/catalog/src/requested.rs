@@ -1464,11 +1464,14 @@ async fn want_for(
     let (mut changed, mut displaced) = (Vec::new(), Vec::new());
     for work in works {
         let open = sqlx::query!(
+            // Its own first: two people's requests merged may each have one.
             r#"SELECT id AS "id!: Uuid", state FROM wants
                WHERE work_id = ?1 AND library_id = ?2 AND reason = 'request' AND state NOT IN ('met', 'missed')
-               ORDER BY since LIMIT 1"#,
+               ORDER BY EXISTS (SELECT 1 FROM want_requests v WHERE v.want_id = wants.id AND v.request_id = ?3) DESC,
+                        since LIMIT 1"#,
             work,
-            library
+            library,
+            request
         )
         .fetch_optional(&mut **tx)
         .await?;

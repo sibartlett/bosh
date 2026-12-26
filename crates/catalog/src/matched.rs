@@ -1096,6 +1096,8 @@ pub(crate) async fn merge(
         sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", season, seq).execute(&mut **tx).await?;
     }
     availability(tx, into, now).await?;
+    // Once what's here has met its wants.
+    crate::requests_merged::count_work_once(tx, into).await?;
     let mut earlier = None;
     for row in added {
         let moved = sqlx::query!(
