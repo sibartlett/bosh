@@ -661,3 +661,31 @@ async fn a_new_episode_in_no_folder_joins_the_show_of_its_title_in_any_case() {
     let other = f.add("Andora 1.mkv", loose("Andora", 1)).await;
     assert_ne!(f.above(other).await.0, andor);
 }
+
+/// Nor does either join the title of the same name in another library.
+#[tokio::test]
+async fn a_new_film_or_episode_never_joins_a_title_in_another_library() {
+    let f = fixture().await;
+    f.sql(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (x'00000000000000000000000000000009', 'Other', 'movies', 2, 'en', 'US', 0, 0);
+         INSERT INTO locations (id, library_id, connection_id, root, position)
+         VALUES (x'00000000000000000000000000000009', x'00000000000000000000000000000009',
+                 x'00000000000000000000000000000001', '/other', 1)",
+    )
+    .await;
+    let mut loose = episode("Andor", None, &[1]);
+    loose.episode.as_mut().unwrap().show_folder = String::new();
+    let heat = f.add("Heat.mkv", film("Heat", 1995, None)).await;
+    let andor = f.above(f.add("Andor.mkv", loose.clone()).await).await.0;
+    let group = |path: &str, guess: Guess| Group {
+        parts: vec![GroupPart { file: GroupFile::New(facts(path)), position: 0 }],
+        guess,
+        stack: false,
+        also: Vec::new(),
+    };
+    let others = [group("Other Heat.mkv", film("Heat", 1995, None)), group("Other Andor.mkv", loose)];
+    f.catalog.regroup(Uuid::from_u128(9), &others, &[], &mut Moves::default()).await.unwrap();
+    assert_ne!(f.work("Other Heat.mkv").await, heat);
+    assert_ne!(f.above(f.work("Other Andor.mkv").await).await.0, andor);
+}

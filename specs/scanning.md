@@ -507,7 +507,8 @@ catalog's `shows.rs`):
   without, by its title in its season), so a file renamed or moved keeps
   its episode and so its watch state, unless it moved into another
   show's folder: then it's that show's.
-- Not yet: punctuation folded in a show's name (only case is); splitting
+- Not yet: punctuation folded in a show's name, nor the case of letters
+  outside A to Z; splitting
   a show merged before; walking the whole library when a folder would
   join or leave a show outside what a scan looks at; `season.nfo`;
   extras as works (their files are kept out of the shows, as for movies);
