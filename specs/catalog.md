@@ -390,7 +390,8 @@ an episode the profile may not see (a label on it, its season or its
 show, or on another episode in its file) is left out of all of it: the show's seasons and their counts,
 its episodes, and, for a limited profile, a show's count of episodes
 here and whether one plays, so its card, the available filter and the
-library's counts agree with what it sees.
+library's counts agree with what it sees. A season the profile sees stays
+in the list with zero counts even when all its episodes are hidden.
 
 ### When works go
 
@@ -2033,6 +2034,11 @@ again.
   ([A show's watch state](#a-shows-watch-state)). The benchmark library checks it: with episodes 1–8
   in one library and 5–12 in another, someone who sees both has 12; losing
   either, 8; nothing watched changes.
+- With profile limits, the Available filter and show cards look up a
+  show's episodes by library, show and kind (`library_works_by_root`).
+  The filter can stop at the first episode that plays in any library the
+  profile sees. The show's page checks each episode once for all its
+  [season counts](#availability-and-wants).
 - **Sorting by language**: text sorts by the rules of the language
   shown, never by bytes: accents, each language's order, and pinyin or
   stroke order for Chinese. Each language's collation, from ICU4X
