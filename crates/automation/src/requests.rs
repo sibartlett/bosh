@@ -109,14 +109,14 @@ struct Sending {
     /// Episodes that came for the request and have gone: monitored by
     /// number, as Sonarr can stop monitoring one whose file is deleted.
     again: Vec<(u32, u32)>,
-    /// The only episodes it looks for, where others `parts` has are only
+    /// What it looks for instead of `parts`, where some of those are only
     /// gone for now.
-    only: Option<Vec<(u32, u32)>>,
+    search: Option<Vec<Part>>,
 }
 
 impl From<Vec<Part>> for Sending {
     fn from(parts: Vec<Part>) -> Self {
-        Self { parts, again: Vec::new(), only: None }
+        Self { parts, again: Vec::new(), search: None }
     }
 }
 
@@ -145,7 +145,7 @@ impl Automation {
                     going.insert(want.work);
                 }
             }
-            let gone = self.inner.catalog.requests_gone(&[own.id], &asker.access).await?;
+            let gone = self.inner.catalog.requests_gone(std::slice::from_ref(own), &asker.access).await?;
             gone_seen = gone.into_values().flatten().any(|g| match g.season {
                 Some(season) => u32::try_from(season).is_ok_and(|s| target.asked.asks_season(s)),
                 None => true,
@@ -172,14 +172,13 @@ impl Automation {
                 {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
                 }
-                // Asked for before, and what's only gone for now of that.
-                let before = |e: &EpisodeOf| {
-                    !failed.contains(&e.id) && own.as_ref().is_some_and(|own| own.asked.asks_season(e.season))
+                // What was asked for before and is only gone for now.
+                let held = |e: &EpisodeOf| {
+                    e.held && !failed.contains(&e.id) && own.as_ref().is_some_and(|own| own.asked.asks_season(e.season))
                 };
-                let held = |e: &EpisodeOf| e.held && before(e);
                 let (mut missing, mut again) = (Vec::new(), Vec::new());
                 for e in episodes.iter().filter(|e| !e.here && !held(e)) {
-                    if before(e) && !going.contains(&e.id) && target.asked.asks_season(e.season) {
+                    if own.is_some() && !going.contains(&e.id) && target.asked.asks_season(e.season) {
                         again.push((e.season, e.number));
                     }
                     if target.asked.asks_for(e.season, e.date.as_deref(), &today) {
@@ -194,16 +193,24 @@ impl Automation {
                 if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && target.work.running()) {
                     return Err(RequestError::AlreadyHere);
                 }
-                // A season's search would look for those gone for now too.
-                let only = episodes.iter().any(|e| held(e) && target.asked.asks_season(e.season)).then(|| {
-                    let unsent = episodes.iter().filter(|e| missing.contains(&e.id) && !going.contains(&e.id));
-                    unsent.map(|e| (e.season, e.number)).collect()
+                // A season's search would look for those gone for now too:
+                // the rest of theirs is looked for by number.
+                let by_number: BTreeSet<u32> = episodes.iter().filter(|e| held(e)).map(|e| e.season).collect();
+                let search = by_number.iter().any(|n| target.asked.asks_season(*n)).then(|| {
+                    let (some, whole): (Vec<_>, Vec<_>) = episodes
+                        .iter()
+                        .filter(|e| missing.contains(&e.id) && target.asked.asks_season(e.season))
+                        .partition(|e| by_number.contains(&e.season));
+                    let whole: BTreeSet<u32> = whole.into_iter().map(|e| e.season).collect();
+                    let unsent = some.into_iter().filter(|e| !going.contains(&e.id)).map(|e| (e.season, e.number));
+                    let numbered = unsent.chain(named.iter().copied()).collect();
+                    vec![Part::Seasons(whole.into_iter().collect()), Part::Episodes(numbered)]
                 });
                 let mut parts = parts_of(&target.asked);
                 if !named.is_empty() {
                     parts.push(Part::Episodes(named));
                 }
-                (missing, failed.iter().any(|id| seen.contains(id)), Sending { parts, again, only })
+                (missing, failed.iter().any(|id| seen.contains(id)), Sending { parts, again, search })
             }
         };
         if !failed_seen && !gone_seen && own.as_ref().is_some_and(|own| own.asked.covers(&target.asked)) {
@@ -461,20 +468,19 @@ impl Automation {
         sending: &Sending,
         root_folder: Option<String>,
     ) -> Result<(TitleId, bool), (RequestError, Option<(TitleId, bool)>)> {
-        let Sending { parts, again, only } = sending;
+        let Sending { parts, again, search } = sending;
         let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
         let title = match found {
             Some(title) => title,
             None => {
                 let first = parts.first().cloned().unwrap_or(Part::Whole);
-                let add = Add { ids: ids.clone(), part: first, search: only.is_none(), root_folder };
+                let add = Add { ids: ids.clone(), part: first, search: true, root_folder };
                 match fulfiller.add(&add).await {
                     Ok(added) => {
                         crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default())
                             .await
                             .map_err(|e| (e.into(), Some((added.id, true))))?;
-                        let only = only.clone().map(Part::Episodes);
-                        for part in parts.iter().skip(1).chain(&only) {
+                        for part in parts.iter().skip(1) {
                             // Its episodes aren't listed yet: monitored and
                             // looked for once they are.
                             let asked = match part {
@@ -508,8 +514,7 @@ impl Automation {
             let again = again.iter().filter(|n| listed.iter().any(|e| (e.season, e.number) == **n)).copied().collect();
             self.monitor(connection, fulfiller, title.id, &Part::Episodes(again)).await.map_err(touched)?;
         }
-        let only = only.clone().map(Part::Episodes);
-        let search = only.as_ref().map_or(parts.as_slice(), std::slice::from_ref);
+        let search = search.as_ref().unwrap_or(parts);
         self.monitor_and_search(connection, fulfiller, title.id, parts, search).await.map_err(touched)?;
         Ok((title.id, false))
     }

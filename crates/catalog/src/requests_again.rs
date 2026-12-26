@@ -6,14 +6,14 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError};
+use crate::{Access, Catalog, CatalogError, RequestRow};
 
 /// Something a request asks for that isn't here, and that it has no open
 /// want of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RequestGone {
-    /// The season with such episodes, out by now or undated; `None` for a
-    /// movie.
+    /// The season with such episodes, out by now or without a date; `None`
+    /// for a movie.
     pub season: Option<i64>,
     /// Whether the request still has others of the season to come.
     pub waiting: bool,
@@ -21,30 +21,49 @@ pub struct RequestGone {
 
 impl Catalog {
     /// What of each of `requests` can be asked for again, of what `access`'s
-    /// rules allow, seasons in order. A copy whose file is only missing for
+    /// rules allow, seasons in order: not an episode listed since it was
+    /// made, which it wants by itself within the hour. A copy whose file is only missing for
     /// now counts as here: one its location can't reach or holds, and one
     /// whose record is still kept (scanning.md#finding-changes).
     pub async fn requests_gone(
         &self,
-        requests: &[Uuid],
+        requests: &[RequestRow],
         access: &Access,
     ) -> Result<HashMap<Uuid, Vec<RequestGone>>, CatalogError> {
         let mut out: HashMap<Uuid, Vec<RequestGone>> = HashMap::new();
         if requests.is_empty() {
             return Ok(out);
         }
-        let (ids, rules, today) = (crate::ids_json(requests), access.rules_json(), self.context.today());
+        // Each with the day it was made: episodes from then on are wanted as
+        // they're listed, till they come.
+        let zone = self.context.zone();
+        let asked = requests
+            .iter()
+            .map(|r| serde_json::json!([r.id.simple().to_string(), zone.date_at(r.made).to_string()]))
+            .collect::<serde_json::Value>()
+            .to_string();
+        let (rules, today) = (access.rules_json(), self.context.today());
         let rows = sqlx::query!(
-            r#"WITH asked AS (
+            r#"WITH made AS (SELECT unhex(json_extract(value, '$[0]')) AS request, json_extract(value, '$[1]') AS day
+                             FROM json_each(?1)),
+               asked AS (
                    SELECT q.id AS request, w.id AS work, NULL AS season, TRUE AS due
-                   FROM requests q CROSS JOIN works w ON w.id = q.work_id AND w.kind = 'movie'
-                   WHERE q.id IN (SELECT unhex(value) FROM json_each(?1))
+                   FROM made m CROSS JOIN requests q ON q.id = m.request
+                   CROSS JOIN works w ON w.id = q.work_id AND w.kind = 'movie'
                    UNION ALL
-                   SELECT q.id, w.id, COALESCE(n.season, s."index") AS season, w.date IS NULL OR w.date <= ?3
-                   FROM requests q CROSS JOIN works w ON w.root_id = q.work_id AND w.kind = 'episode'
+                   SELECT q.id, w.id, COALESCE(n.season, s."index") AS season,
+                          w.date < m.day
+                          OR (IFNULL(w.date <= ?3, TRUE)
+                              AND EXISTS (SELECT 1 FROM wants d
+                                          WHERE d.work_id = w.id AND d.library_id = q.library_id
+                                            AND d.reason = 'request' AND d.state = 'met' AND d.ended >= q.made))
+                   FROM made m CROSS JOIN requests q ON q.id = m.request
+                   CROSS JOIN works w ON w.root_id = q.work_id AND w.kind = 'episode'
                    LEFT JOIN episode_numbers n ON n.work_id = w.id AND n."order" = 'aired'
                    LEFT JOIN works s ON s.id = w.parent_id AND s.kind = 'season'
-                   WHERE q.id IN (SELECT unhex(value) FROM json_each(?1))
+                   -- Those that can be asked for, as `episodes_to_request` numbers them.
+                   WHERE COALESCE(n.number, w."index") >= 0
+                     AND COALESCE(n.number, w."index") = CAST(COALESCE(n.number, w."index") AS INTEGER)
                      AND ((q.episodes = 'all' AND COALESCE(n.season, s."index") > 0)
                           OR COALESCE(n.season, s."index") IN (SELECT value FROM json_each(q.seasons)))),
                -- Kept apart, so what has a copy goes before its season is looked up.
@@ -65,7 +84,7 @@ impl Catalog {
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                SELECT request AS "request!: Uuid", season AS "season?: i64", max(open) AS "waiting!: bool"
                FROM absent GROUP BY request, season HAVING max(due AND NOT open) ORDER BY request, season"#,
-            ids,
+            asked,
             rules,
             today
         )
@@ -75,5 +94,18 @@ impl Catalog {
             out.entry(row.request).or_default().push(RequestGone { season: row.season, waiting: row.waiting });
         }
         Ok(out)
+    }
+
+    /// Whether a copy of `work`, a movie or a show, is on record in any
+    /// library: one whose file is missing too.
+    pub async fn on_record(&self, work: Uuid) -> Result<bool, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM works w CROSS JOIN copies c ON c.work_id = w.id
+               WHERE w.root_id = ?1 LIMIT 1"#,
+            work
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .is_some())
     }
 }

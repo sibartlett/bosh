@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT 1 AS \"one!: i64\" FROM works w CROSS JOIN visible_copies c ON c.work_id = w.id\n               WHERE w.id = ?1 OR w.root_id = ?1 LIMIT 1",
+  "query": "SELECT 1 AS \"one!: i64\" FROM visible_copies c WHERE c.work_id = ?1\n               LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "fc937410df173d1778be499c810b41f72a2c75b56885109772f60d89e49f8933"
+  "hash": "06c12acc271706db985d4dd86ed2a8dead14b2cf814d41e68c772d937845f2ec"
 }

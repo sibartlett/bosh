@@ -165,7 +165,7 @@ event with `following` among its fields.
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
-| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode that's out (one without a date isn't) of the `seasons` it names or, for a whole show, of any season but specials: false once only episodes still to air are missing. `gone` lists what can be asked for again, having come and gone: each a `season` (`null` for a movie) and whether others of it are still `waiting` ([Asking again](#as-built-requests)). The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode that's out (one without a date isn't) of the `seasons` it names or, for a whole show, of any season but specials: false once only episodes still to air are missing. `gone` lists what can be asked for again: each a `season` (`null` for a movie) and whether others of it are still `waiting` ([Asking again](#as-built-requests)). The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `GET` | `/api/v1/requests/rows` | [Rows of titles to request](api.md#screens-the-server-composes) |
 | `GET` | `/api/v1/requests/rows/{kind}` | The full list for one row |
@@ -430,14 +430,18 @@ What building phase 7's requests settled, beyond the above:
     anew on the same request, sent as a new ask is, and joins the open want
     of anyone else who asked. Once it has come and gone a second time, it
     waits to be asked for again. Each request lists these in `gone`: the
-    movie, or each season with such episodes out by now that the viewer
-    sees, and whether others of that season are still on their way.
+    movie, or each season with such episodes that the viewer sees, out by
+    now or without a date, and whether others of that season are still on
+    their way. An episode the request will want by itself, listed since it
+    was made and never here for it, isn't among them. The web client asks
+    into the library the request went to.
     Someone else who asked keeps their request as it was.
   - **Only gone for now**: a copy in a folder that can't be reached, or
     whose missing file is still kept on record
     ([scanning.md](scanning.md#finding-changes), a day), isn't asked for
     again on a request that covers it. The rest of what's asked is then
     looked for by number, as a season's search would look for it too.
+    A show that has been taken out of Sonarr is added and looked for whole.
   - An episode asked for again is monitored by number, as Sonarr can be set
     to stop monitoring one whose file is deleted.
 - **Specials** aren't part of a whole show. They can be asked for beside
@@ -521,7 +525,7 @@ whom:
 - **A request** for a title that isn't here (`{ "tmdb", "kind" }`) is
   refused (`forbidden`) to a profile not shown them before anything is
   matched against works; one that's here answers `already_here` with its
-  work, unless none of it has a copy and it's here by its request alone: then
+  work, unless none of it has a copy on record and it's here by its request alone: then
   that work is asked for, as above. A work left in no library and with no
   request counts as absent again, including in search and on the title's page. Asking again uses
   that same work, matched in the language and country of the library it

@@ -105,8 +105,8 @@ pub(crate) struct RequestView {
     /// Whether it still waits for a copy of an episode that's out, of
     /// `seasons` or of the whole show, not only for what's still to air.
     seasons_waiting: bool,
-    /// What it asks for that has gone since it came, or that it never
-    /// wanted: neither here nor on its way for it, so to ask for again.
+    /// What it asks for that isn't here and that it doesn't want any more,
+    /// as it came and has gone: to ask for again.
     gone: Vec<RequestGoneView>,
     /// Whether its profile has watched all it asked for: the film, or
     /// every episode of the seasons asked for. Never for a whole show or
@@ -124,9 +124,9 @@ pub(crate) struct RequestView {
     ready_at: Option<i64>,
 }
 
-/// A film, or a season's episodes out by now, to ask for again: asking for
-/// them wants them anew on the request there is. Not one whose file is only
-/// missing for now.
+/// A film, or a season's episodes that are out or have no date, to ask for
+/// again: asking for them wants them anew on the request there is. Not one
+/// whose file is only missing for now.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RequestGoneView {
     /// `null` for a film.
@@ -401,7 +401,7 @@ async fn request_title(
     if let Some(work) = state.catalog.work_by_tmdb(kind, &title.tmdb).await.map_err(|err| failed(&err))? {
         // A card or a box set can still ask by TMDB's id for a work whose
         // last file has gone.
-        if !state.catalog.has_copy(work).await.map_err(|err| failed(&err))? {
+        if !state.catalog.on_record(work).await.map_err(|err| failed(&err))? {
             let Title { seasons, episodes, library, .. } = title;
             let ask = ::automation::Ask { work, seasons, episodes, library };
             let requested = automation.request(asker, &ask).await;
@@ -787,7 +787,7 @@ async fn views(
         rows.iter().map(|row| (row.id, row.profile)).collect()
     };
     let watched = state.catalog.requests_watched(&asking, access).await.map_err(failed)?;
-    let mut gone = state.catalog.requests_gone(&ids, access).await.map_err(failed)?;
+    let mut gone = state.catalog.requests_gone(&rows, access).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {

@@ -49628,7 +49628,7 @@
       },
       "RequestGoneView": {
         "type": "object",
-        "description": "A film, or a season's episodes out by now, to ask for again: asking for\nthem wants them anew on the request there is. Not one whose file is only\nmissing for now.",
+        "description": "A film, or a season's episodes that are out or have no date, to ask for\nagain: asking for them wants them anew on the request there is. Not one\nwhose file is only missing for now.",
         "required": [
           "waiting"
         ],
@@ -49808,7 +49808,7 @@
             "items": {
               "$ref": "#/components/schemas/RequestGoneView"
             },
-            "description": "What it asks for that has gone since it came, or that it never\nwanted: neither here nor on its way for it, so to ask for again."
+            "description": "What it asks for that isn't here and that it doesn't want any more,\nas it came and has gone: to ask for again."
           },
           "here": {
             "type": "integer",

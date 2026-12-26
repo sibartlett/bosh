@@ -46,10 +46,10 @@ export interface WorkRequestParts {
  * of the wants others made.
  */
 export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkRequestParts {
-  const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: work.library?.id };
   const film = work.kind === "movie";
   const options = useRequestOptions();
-  const { asked: own, offered } = askedFor(useRequestsOf(work.id, me), null, me);
+  const { asked: own, offered, library } = askedFor(useRequestsOf(work.id, me), null, me);
+  const subject: Subject = { work: work.id, kind: "movie", title: work.title, library: library ?? work.library?.id };
   const absent = film && work.copies.length === 0;
   const wants = useQuery({ ...wantedQuery(work.id), enabled: absent && !own && options !== undefined });
   const going = own ? null : goingOfWants(wants.data?.wants ?? []);
@@ -100,8 +100,10 @@ function whatElseAsked(asked: RequestView): string | null {
 export function ShowRequest({ show }: { show: ShowDetail }) {
   const me = useMe();
   const requests = useRequestsOf(show.id, me);
-  const missing = missingSeasons(show).filter((s) => askedFor(requests, s.number, me).offered);
-  const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
+  const asking = missingSeasons(show).map((s) => ({ ...s, ...askedFor(requests, s.number, me) }));
+  const missing = asking.filter((s) => s.offered);
+  const library = missing.find((s) => s.library)?.library ?? show.library?.id;
+  const subject: Subject = { work: show.id, kind: "show", title: show.title, library };
   if (missing.length === 0) return null;
   // Its coming episodes are on their way with a request that follows it.
   const following = requests.some((r) => r.profile === me?.profile.id && follows(r));
@@ -140,11 +142,10 @@ export function useSeasonBox(show: ShowDetail, number: number) {
   const me = useMe();
   const season = show.seasons.find((s) => s.number === number);
   const requests = useRequestsOf(show.id, me);
-  const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
-  const can = useCanRequest(subject);
+  const { asked, offered: again, library = show.library?.id } = askedFor(requests, number, me);
+  const subject: Subject = { work: show.id, kind: "show", title: show.title, library };
   const missing = !!season && season.missing > 0;
-  const { asked, offered: again } = askedFor(requests, number, me);
-  const offered = again && can;
+  const offered = useCanRequest(subject) && again;
   return { number, season, asked, offered, subject, shown: missing && (!!asked || offered) };
 }
 

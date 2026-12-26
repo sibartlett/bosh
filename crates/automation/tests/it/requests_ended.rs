@@ -31,7 +31,7 @@ pub(crate) async fn upkeep_on(setup: &Setup, days: i64) {
 }
 
 /// A third season is listed, with one episode: that one.
-async fn third_season(setup: &Setup, date: Option<&str>) -> Uuid {
+pub(crate) async fn third_season(setup: &Setup, date: Option<&str>) -> Uuid {
     let mut tx = setup.db.write().await.unwrap();
     crate::work(&mut tx, season_of(3), "season", Some(SHOW), SHOW, Some(3), None).await;
     crate::work(&mut tx, episode(3, 1), "episode", Some(season_of(3)), SHOW, Some(1), date).await;

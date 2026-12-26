@@ -33,7 +33,7 @@ import "./requests.css";
 /** What's requested: a work here, or a title that isn't. */
 export type Subject =
   | { work: string; kind: string; title: string; library?: string | null }
-  | { tmdb: string; kind: string; title: string };
+  | { tmdb: string; kind: string; title: string; library?: string };
 
 /** For a show: what the choice offers. */
 export interface ShowChoice {
@@ -45,12 +45,11 @@ export interface ShowChoice {
   seasons?: number[];
 }
 
-/** The libraries a subject can go to: for a show here, those holding it, when any can take it. */
+/** The libraries a subject can go to: for a show here, or a title asked for again, the one it's in, when that can take it. */
 export function usePlaces(subject: Subject): RequestPlace[] {
   const options = useRequestOptions();
   const places = placesFor(options, subject.kind);
-  const library = "work" in subject ? subject.library : null;
-  const holding = places.filter((p) => p.library === library);
+  const holding = places.filter((p) => p.library === subject.library);
   return holding.length > 0 ? holding : places;
 }
 

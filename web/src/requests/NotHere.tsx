@@ -240,13 +240,13 @@ function BackLink() {
 export function MissingFilmRequest({ tmdb, title }: { tmdb: string; title: string }) {
   // Request gives way to the state line, which takes its focus (or the
   // focus lost while it was busy), so it isn't left on the page.
-  const { asked, made, offered, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
+  const { asked, made, offered, library, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
   return (
     <div ref={box} className="contents" onClickCapture={onClickCapture}>
       {asked ? (
         <RequestLine request={asked} focusable={!!made} />
       ) : (
-        offered && <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" {...ask} />
+        offered && <RequestButton subject={{ tmdb, kind: "movie", title, library }} size="card" {...ask} />
       )}
     </div>
   );
@@ -265,7 +265,7 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   const [made, setMade] = useState<RequestView | null>(null);
   const now = useRequestNow(made, me);
   const requests = useShownRequests(me).filter((r) => r.kind === kind && r.tmdb === tmdb);
-  const { asked: before, offered } = askedFor(requests, null, me);
+  const { asked: before, offered, library } = askedFor(requests, null, me);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useLayoutEffect(() => {
@@ -277,6 +277,7 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
     asked: now ?? before ?? null,
     made,
     offered,
+    library,
     box,
     onClickCapture: (e: MouseEvent) => {
       if ((e.target as Element).closest(".rq-control")) pressed.current = true;

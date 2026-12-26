@@ -215,6 +215,8 @@ export interface AskedFor {
   asked: RequestView | undefined;
   /** Whether Request is offered for what of it isn't here, beside `asked` where there's one. */
   offered: boolean;
+  /** The library the profile's request for what has gone went to: Request sends it there again. */
+  library?: string;
 }
 
 /**
@@ -233,10 +235,16 @@ export function askedFor(requests: RequestView[], season: number | null, me: Me 
     covering.filter((r) => goneOf(r)?.waiting !== false),
     me,
   );
-  // One that failed is asked for again whole, with what has gone.
-  if (asked) return { asked, offered: isOwn(asked) && asked.state !== "failed" && !!goneOf(asked) };
   const own = covering.filter(isOwn);
-  return { asked, offered: own.length === 0 || own.some(goneOf) };
+  const library = own.find(goneOf)?.library;
+  // Request again brings back what has gone too, but for coming episodes, which has only what failed.
+  if (asked)
+    return {
+      asked,
+      offered: isOwn(asked) && !!goneOf(asked) && (asked.state !== "failed" || asked.episodes === "coming"),
+      library,
+    };
+  return { asked, offered: own.length === 0 || !!library, library };
 }
 
 /** The open request a work's card shows, if any: a card draws again only when its own changes. */

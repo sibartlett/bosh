@@ -185,6 +185,28 @@ test("a film that has gone since it was ready is requested again, on the request
   expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({ work: "w1", library: "l1" });
 });
 
+test("a film that has gone goes back to the library it was requested for", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: { ...options, libraries: [...options.libraries, { library: "l2", name: "4K Movies", kind: "movies" }] },
+    }),
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [asked("available", { library: "l2", gone: [{ season: null, waiting: false }] })] },
+    }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+    "POST /api/v1/requests": () => ({ status: 201, body: asked("requested", { library: "l2" }) }),
+  });
+  start("/works/w1");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Request" }).getAttribute("aria-haspopup")).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: "Request" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({ work: "w1", library: "l2" }),
+  );
+});
+
 test("a film whose file is only missing for now isn't offered to its asker again", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
@@ -218,6 +240,8 @@ test("what's asked for is offered again by what has gone of it", () => {
   // Request again brings what has gone too; another season's failure doesn't stand in its way.
   expect(told([own("failed", { seasons: [2], ...gone(true) })])).toEqual(["r1", false]);
   expect(told([own("failed", { seasons: [1, 2], ...gone(false) })])).toEqual([undefined, true]);
+  // But coming episodes' has only what failed: a season's is offered beside it.
+  expect(told([own("failed", { episodes: "coming", seasons: [2], ...gone(true) })])).toEqual(["r1", true]);
   // The whole show's never asked for its specials.
   expect(told([own("available", { episodes: "all" })], 0)).toEqual([undefined, true]);
   // Someone else's, for an administrator: its state while it's on its way, and nothing said of theirs.

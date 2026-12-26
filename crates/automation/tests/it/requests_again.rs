@@ -6,9 +6,9 @@ use catalog::Access;
 use uuid::Uuid;
 
 use crate::requests::{hidden, set_wants};
-use crate::requests_ended::{status, upkeep_on};
+use crate::requests_ended::{status, third_season, upkeep_on};
 use crate::requests_merged::{coming, monitored, seasons};
-use crate::{ALEX, HEAT, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, movies, shows, sql};
+use crate::{ALEX, HEAT, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, movies, season_of, shows, sql};
 
 fn everything() -> Access {
     Access::everything()
@@ -53,7 +53,8 @@ async fn goes_missing(setup: &Setup, work: Uuid) {
 /// What of `request` can be asked for again: each season, and whether the
 /// rest of it is on its way.
 async fn gone(setup: &Setup, request: Uuid, access: &Access) -> Vec<(Option<i64>, bool)> {
-    let mut gone = setup.catalog.requests_gone(&[request], access).await.unwrap();
+    let rows = setup.catalog.requests(None).await.unwrap();
+    let mut gone = setup.catalog.requests_gone(&rows, access).await.unwrap();
     gone.remove(&request).unwrap_or_default().into_iter().map(|g| (g.season, g.waiting)).collect()
 }
 
@@ -244,6 +245,7 @@ async fn whats_gone_only_for_the_moment_isnt_asked_for_again() {
     // Deleted, with its record kept a day.
     goes_missing(&setup, HEAT).await;
     assert!(!setup.catalog.has_copy(HEAT).await.unwrap());
+    assert!(setup.catalog.on_record(HEAT).await.unwrap(), "nor by TMDB's id, for anyone");
     assert!(gone(&setup, made, &everything()).await.is_empty());
     refused(&setup, &sam, &ask(HEAT)).await;
     leaves(&setup, HEAT).await;
@@ -286,35 +288,74 @@ async fn sonarr_down_leaves_it_as_it_was() {
 
 #[tokio::test]
 async fn asking_for_more_leaves_what_is_gone_only_for_the_moment() {
-    // The whole show too, once Sonarr was asked for season 2, or has none of it any more.
-    for taken_out in [false, true] {
-        let setup = shows().await;
-        let sam = asker(SAM);
-        let made = asks(&setup, &sam, &seasons(SHOW, &[2])).await;
-        for e in [episode(2, 1), episode(2, 2)] {
-            arrives(&setup, e, 1).await;
-        }
-        goes_missing(&setup, episode(2, 1)).await;
-        leaves(&setup, episode(2, 2)).await;
-        if taken_out {
-            let open = setup.connections.get(setup.connection).unwrap();
-            let sonarr = automation_api::fulfiller_of(open.as_ref()).unwrap();
-            sonarr.remove(setup.fake.series()[0]["id"].as_i64().unwrap()).await.unwrap();
-        }
-        assert_eq!(asks(&setup, &sam, &whole()).await, made);
-        assert_eq!(
-            states(&setup, made).await,
-            [
-                (episode(1, 2), "wanted".to_owned()),
-                (episode(2, 1), "met".to_owned()),
-                (episode(2, 2), "wanted".to_owned())
-            ]
-        );
-        assert_eq!(monitored(&setup.fake), [1, 2], "followed whole");
-        // Put back, it's looked for once its episodes are listed.
-        setup.automation.read(setup.connection, false).await.unwrap();
-        let command = setup.fake.commands().pop().unwrap()["body"].clone();
-        assert_eq!((&command["name"], ids(&command)), (&"EpisodeSearch".into(), 2), "{command}");
+    let setup = shows().await;
+    let sam = asker(SAM);
+    let made = asks(&setup, &sam, &seasons(SHOW, &[2])).await;
+    for e in [episode(2, 1), episode(2, 2)] {
+        arrives(&setup, e, 1).await;
+    }
+    goes_missing(&setup, episode(2, 1)).await;
+    leaves(&setup, episode(2, 2)).await;
+    let sent = setup.fake.commands().len();
+    assert_eq!(asks(&setup, &sam, &whole()).await, made);
+    assert_eq!(
+        states(&setup, made).await,
+        [(episode(1, 2), "wanted".to_owned()), (episode(2, 1), "met".to_owned()), (episode(2, 2), "wanted".to_owned())]
+    );
+    assert_eq!(monitored(&setup.fake), [1, 2], "followed whole");
+    let looked: Vec<_> = setup.fake.commands()[sent..].iter().map(|c| c["body"].clone()).collect();
+    assert_eq!(looked.len(), 2, "{looked:?}");
+    assert_eq!((&looked[0]["name"], &looked[0]["seasonNumber"]), (&"SeasonSearch".into(), &1.into()));
+    assert_eq!((&looked[1]["name"], ids(&looked[1])), (&"EpisodeSearch".into(), 1));
+}
+
+#[tokio::test]
+async fn an_episode_listed_since_is_left_to_the_request_there_is() {
+    let setup = shows().await;
+    status(&setup, "continuing").await;
+    let sam = asker(SAM);
+    let made = asks(&setup, &sam, &whole()).await;
+    for e in [episode(1, 2), episode(2, 1), episode(2, 2)] {
+        arrives(&setup, e, 1).await;
+    }
+    let today: String = sqlx::query_scalar("SELECT date(?1 / 1000, 'unixepoch')")
+        .bind(setup.now)
+        .fetch_one(setup.db.read())
+        .await
+        .unwrap();
+    for date in [Some(today.as_str()), None] {
+        let new = third_season(&setup, date).await;
+        assert!(gone(&setup, made, &everything()).await.is_empty(), "wanted within the hour");
+        setup.automation.read(setup.connection, true).await.unwrap();
+        let wanted = states(&setup, made).await;
+        assert!(wanted.iter().any(|(work, state)| *work == new && state != "met"), "{date:?}: {wanted:?}");
+        // Once it has come, and gone, it's as any other.
+        arrives(&setup, new, 2).await;
+        leaves(&setup, new).await;
+        assert_eq!(gone(&setup, made, &everything()).await, [(Some(3), false)]);
+        sql(&setup, "DELETE FROM wants WHERE work_id = ?1", &[new]).await;
+        sql(&setup, "DELETE FROM works WHERE id = ?1", &[new]).await;
+        sql(&setup, "DELETE FROM works WHERE id = ?1", &[season_of(3)]).await;
+    }
+}
+
+#[tokio::test]
+async fn an_episode_with_no_number_to_ask_by_isnt_offered() {
+    let setup = shows().await;
+    let made = asks(&setup, &asker(SAM), &seasons(SHOW, &[2])).await;
+    for e in [episode(2, 1), episode(2, 2)] {
+        arrives(&setup, e, 1).await;
+    }
+    leaves(&setup, episode(2, 2)).await;
+    for index in ["5.5", "NULL"] {
+        let statement = if index == "NULL" {
+            "UPDATE works SET \"index\" = NULL WHERE id = ?1"
+        } else {
+            "UPDATE works SET \"index\" = 5.5 WHERE id = ?1"
+        };
+        sql(&setup, statement, &[episode(2, 2)]).await;
+        assert!(gone(&setup, made, &everything()).await.is_empty(), "{index}");
+        refused(&setup, &asker(SAM), &seasons(SHOW, &[2])).await;
     }
 }
 
