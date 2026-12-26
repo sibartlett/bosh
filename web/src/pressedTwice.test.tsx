@@ -166,7 +166,7 @@ test("a controller's press, which has no key, is a press as a key's is", () => {
   expect(left()).toEqual(["Alien", "Jaws"]);
 });
 
-test("a second quick click is ignored on what slid under the pointer, not on something else pointed at", () => {
+test("a second quick click is ignored on what slid under the pointer, not on something else pointed at", async () => {
   render(<List />);
   const click = (name: string, clientY: number) =>
     fireEvent.click(screen.getByText(name), { detail: 1, clientX: 5, clientY });
@@ -181,6 +181,12 @@ test("a second quick click is ignored on what slid under the pointer, not on som
   expect(left()).toEqual(["Ronin", "Alien", "Jaws"]);
   click("Alien", 60);
   expect(left()).toEqual(["Ronin", "Jaws"]);
+  // Pressing it gives it focus first, which isn't the page moving on.
+  await Promise.resolve();
+  now += SEEN_MS;
+  screen.getByText("Jaws").focus();
+  click("Jaws", 62);
+  expect(left()).toEqual(["Ronin"]);
 });
 
 test("the page's own click isn't a press, and typing goes on", async () => {

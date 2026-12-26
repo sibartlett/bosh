@@ -15,20 +15,19 @@ import { focusable } from "./ui/focusable";
 export const SEEN_MS = 200;
 
 type Press = {
-  el: Element;
+  /** What was pressed; null once it has gone, so the page it was on can too. */
+  el: Element | null;
   /** Where the pointer pressed; null by a key, a remote or a controller. */
   at: { x: number; y: number } | null;
   page: string;
-  /** When what was pressed went, or focus was last moved on after that. */
-  went: number | null;
+  /** When it went, or focus was last moved on after that. */
+  went: number;
 };
 
 /** The last press, unless someone has moved on themselves since. */
 let last: Press | null = null;
-/** What the key that's down went down on; null once that has gone off or the press was ignored: it presses nothing more. */
-let held: { on: Element | null } | null = null;
-/** An ignored press's key, till it's let go. */
-let ignored: string | null = null;
+/** The key that's down, and what it went down on: null once that has gone off, or for a press ignored, as it presses nothing more. */
+let held: { on: Element | null; ignored?: boolean } | null = null;
 
 const presses = (key: string) => key === "Enter" || key === " ";
 const typedIn = (el: Element) =>
@@ -38,29 +37,37 @@ const typedIn = (el: Element) =>
 const isOff = (el: Element) => el.matches(":disabled, [aria-disabled=true]");
 
 // Watches what holds the button rather than the whole page.
-const changes = () => {
-  if (last && last.went === null && !last.el.isConnected) last.went = performance.now();
+const watch = new MutationObserver(changes);
+function changes() {
   if (held?.on && isOff(held.on)) held.on = null;
-};
-let watch: MutationObserver | undefined;
+  if (!last?.el || last.el.isConnected) return;
+  last.el = null;
+  last.went = performance.now();
+  watch.disconnect();
+}
+
+function forget() {
+  if (last) watch.disconnect();
+  last = null;
+}
 
 function note(el: Element, at: Press["at"]) {
-  const again = last?.el === el && last.went === null;
-  last = { el, at, page: location.pathname, went: null };
-  // Watched already: a key's click follows its going down.
-  if (again) return;
-  watch?.disconnect();
+  const watched = last?.el === el;
+  last = { el, at, page: location.pathname, went: 0 };
+  // A key's click follows its going down.
+  if (watched) return;
+  watch.disconnect();
   for (let part: Element | null = el; part; part = part.parentElement)
-    watch?.observe(part, { childList: true, attributeFilter: ["disabled", "aria-disabled"] });
+    watch.observe(part, { childList: true, attributeFilter: ["disabled", "aria-disabled"] });
 }
 
 /** Whether a press of `el` was for what the last one took away. */
 function forTheLast(el: Element, at: Press["at"]): boolean {
-  if (!last || el === last.el || !at !== !last.at || last.page !== location.pathname) return false;
   // It may have gone this moment, not told of yet.
   changes();
-  if (last.went === null || performance.now() - last.went >= SEEN_MS) return false;
-  if (!last.at) return el === document.activeElement;
+  if (!last || last.el || !at !== !last.at || last.page !== location.pathname) return false;
+  if (performance.now() - last.went >= SEEN_MS) return false;
+  if (!last.at) return true;
   // Pointed at on purpose, unless it's where the last press was.
   const { x, y } = last.at;
   const box = el.getBoundingClientRect();
@@ -77,7 +84,8 @@ function onKeyDown(event: KeyboardEvent) {
   if (!(el instanceof Element) || ["Shift", "Control", "Alt", "Meta"].includes(key)) return;
   if (!presses(key)) {
     // Moved on by choice: Tab, an arrow, Back.
-    last = held = null;
+    held = null;
+    forget();
     return;
   }
   if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
@@ -87,22 +95,20 @@ function onKeyDown(event: KeyboardEvent) {
   }
   const typing = typedIn(el);
   if (!typing && forTheLast(el, null)) {
-    held = { on: null };
-    ignored = key;
+    held = { on: null, ignored: true };
     ignore(event);
     return;
   }
   held = { on: el };
-  if (typing && key === " ") last = null;
+  if (typing && key === " ") forget();
   else note(el, null);
 }
 
 function onKeyUp(event: KeyboardEvent) {
   if (!presses(event.key)) return;
-  held = null;
   // Firefox presses a button as Space is let go, whatever became of its going down.
-  if (ignored === event.key) ignore(event);
-  ignored = null;
+  if (held?.ignored) ignore(event);
+  held = null;
 }
 
 function onClick(event: MouseEvent) {
@@ -115,34 +121,27 @@ function onClick(event: MouseEvent) {
   else note(el, at);
 }
 
-/** A pointer taken up after a key: where it goes is chosen. */
-function onPointerDown() {
-  if (last && !last.at) last = null;
-}
-
-/** Focus moved on by the page, after what was pressed went: that's when it can be seen. */
+/** Focus moved on by the page, after what a key pressed went: that's when it can be seen. A pointer moves focus itself. */
 function onFocus() {
-  if (last && !last.at && !last.el.isConnected) last.went = performance.now();
+  changes();
+  if (last && !last.el && !last.at) last.went = performance.now();
 }
 
 const heard = [
   ["keydown", onKeyDown],
   ["keyup", onKeyUp],
   ["click", onClick],
-  ["pointerdown", onPointerDown],
   ["focusin", onFocus],
 ] as const;
 
 /** Listens for presses, on every page and in every dialog. */
 export function startPresses() {
-  stopPresses();
-  watch = new MutationObserver(changes);
   for (const [type, on] of heard) window.addEventListener(type, on as EventListener, true);
 }
 
 /** Stops listening: for tests. */
 export function stopPresses() {
   for (const [type, on] of heard) window.removeEventListener(type, on as EventListener, true);
-  watch?.disconnect();
-  last = held = ignored = null;
+  forget();
+  held = null;
 }
