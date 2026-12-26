@@ -370,7 +370,8 @@ impl Casting {
         let profile = who.caster.profile;
         // Kept until how it went is, which a press meanwhile would miss.
         let asked = Arc::new(asked);
-        let on = self.channel_on(key, profile).map(|(_, on)| on.id);
+        let playing = self.channel_on(key, profile);
+        let on = playing.as_ref().map(|(_, on)| on.id);
         let Some(mut counts_from) = from.or(on) else {
             // It may be Stop that ended it, and this with it.
             return Err(if asked.given_up.is_cancelled() { CastError::Stopped } else { CastError::NotFound }.into());
@@ -426,15 +427,24 @@ impl Casting {
         );
         let refused = tried.filter(|_| couldnt_play).map(|channel| (forward, channel));
         let mut state = self.state();
-        let playing = on_device(&state, key, profile).map(|(session, _)| session);
-        if let Some(live) = playing.and_then(|session| state.sessions.get_mut(&session))
+        // Kept with what played as it was pressed, or the one it counted from,
+        // which played since: any other that has goes on from itself.
+        let was = playing.map(|(session, _)| session);
+        let now = on_device(&state, key, profile)
+            .filter(|(session, live)| {
+                was == Some(*session) || live.channel.as_ref().is_some_and(|on| on.id == counts_from)
+            })
+            .map(|(session, _)| session);
+        if let Some(live) = now.and_then(|session| state.sessions.get_mut(&session))
             // One asked for before the last that's over, or before the one that
             // plays, says nothing now.
             && live.stepped.asked < asked.id
         {
             if refused.is_some() {
                 live.stepped = Stepped { asked: asked.id, refused };
-            } else if stepped.is_ok() || live.stepped.refused.is_some_and(|(way, _)| way != forward) {
+            } else if stepped.is_ok() {
+                live.stepped = Stepped { asked: asked.id, refused: None };
+            } else if live.stepped.refused.is_some_and(|(way, _)| way != forward) {
                 live.stepped.refused = None;
             }
         }
@@ -478,6 +488,7 @@ impl Casting {
         if cast.replaces.is_none()
             && let Some(session) = self.moved_back(&key, row.id, caster.profile, asked)
         {
+            tokio::spawn(self.take_connections(&key, caster.profile, asked));
             return Ok(ChannelStarted { session, device, channel });
         }
         // What the profile casts on the device now gives way to this: its

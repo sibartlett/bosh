@@ -436,7 +436,8 @@ impl Casting {
 
     /// The channel `channel` that `profile` moves back to the device of
     /// `key`, by the cast `asked`, before it has gone from there: its session.
-    /// It plays on, and what it was moving to is given up in the same look.
+    /// It plays on, and what it was moving to is given up in the same look, as
+    /// is what was asked for here before it.
     /// `None` where it's to be cast again: it stopped, or is about to.
     pub(crate) fn moved_back(&self, key: &str, channel: Uuid, profile: Uuid, asked: &Noted) -> Option<Uuid> {
         let mut state = self.state();
@@ -455,6 +456,7 @@ impl Casting {
         // It's this cast's now.
         live.named = named;
         let session = *session;
+        overtake(&state, key, profile, asked.id);
         moved_away(&state, &moves_from, profile, asked.id);
         Some(session)
     }

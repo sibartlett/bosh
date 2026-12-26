@@ -1221,6 +1221,36 @@ async fn a_channel_moved_back_before_it_has_moved_plays_on_and_the_second_device
 }
 
 #[tokio::test]
+async fn a_channel_moved_back_keeps_its_device_from_one_asked_for_there_before() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (kitchen, _kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d, knobs) = s.device_and_knobs().await;
+    let sam = sam();
+    let plays = s.cast(&sam, &kitchen, seven).await.unwrap().session;
+    s.feeds.held.lock().unwrap().insert("Nine".into());
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (before, moved, back) = tokio::join!(
+        s.cast(&sam, &kitchen, nine),
+        async {
+            s.opens_become("Nine", 1).await;
+            s.casting.cast_channel(sam.clone(), moving(seven, &kitchen, &den)).await
+        },
+        async {
+            next(&mut den_sent, "LOAD").await;
+            let back = s.casting.cast_channel(sam.clone(), moving(seven, &den, &kitchen)).await;
+            s.feeds.held.lock().unwrap().clear();
+            back
+        }
+    );
+    was_overtaken(&before);
+    was_stopped(&moved);
+    assert_eq!(back.unwrap().session, plays);
+    assert_eq!(s.casting.channel_on(&kitchen.key(), SAM.profile).map(|(on, _)| on), Some(plays));
+}
+
+#[tokio::test]
 async fn at_the_streams_limit_another_channel_takes_the_place_of_one_still_starting_on_the_device() {
     let s = setup().await;
     s.provider("Antenna", &["Seven", "Nine"], 2).await;
@@ -1965,6 +1995,38 @@ async fn a_step_over_after_a_later_one_says_nothing_of_where_the_next_goes_on_fr
     );
     presses(&s, &tv, Command::Previous).await.unwrap();
     assert_eq!(on_air(&s, &tv), "Charlie");
+}
+
+#[tokio::test]
+async fn a_step_refused_once_another_channel_plays_says_nothing_of_where_that_one_goes_on_from() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta", "Echo"], 3).await;
+    let (alpha, delta) = (s.channel("Alpha").await, s.channel("Delta").await);
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().extend(["Bravo".into(), "Delta".into()]);
+    let sam = sam();
+    let (chosen, stepped, ()) = tokio::join!(
+        s.cast(&sam, &tv, delta),
+        async {
+            s.opens_become("Delta", 1).await;
+            s.casting.step_channel(sam.clone(), &tv.key(), true, None, None, None).await
+        },
+        async {
+            s.opens_become("Bravo", 1).await;
+            s.feeds.held.lock().unwrap().remove("Delta");
+            while on_air(&s, &tv) != "Delta" {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            knobs.refuse.store(1, Ordering::SeqCst);
+            s.feeds.held.lock().unwrap().clear();
+        }
+    );
+    chosen.unwrap();
+    assert!(matches!(&stepped, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Bravo"), "{stepped:?}");
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(on_air(&s, &tv), "Echo");
 }
 
 #[tokio::test]
