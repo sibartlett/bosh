@@ -38,7 +38,8 @@ pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
 pub use runs::{
-    Again, Bucket, DONE_KEPT, FAILED_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy, counted,
+    Again, Bucket, DONE_KEPT, FAILED_KEPT, Failing, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy,
+    counted,
 };
 use schedule::Plan;
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
@@ -214,13 +215,14 @@ pub trait Handler: Send + Sync + 'static {
         Box::pin(std::future::ready(None))
     }
 
-    /// What this kind reads, each with runs of its own: the subjects of the
-    /// guides, or the lineups, there are now. One that couldn't be read is
+    /// What this kind reads, each with runs of its own: the guides, the
+    /// lineups, or the folders there are now. One that couldn't be read is
     /// said until it's read again or gone, whatever ran after it
     /// ([`KindSummary::failing`]). `None` for a kind that isn't one of
-    /// those, whose last run says how it stands.
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(std::future::ready(None))
+    /// those, whose last run says how it stands; an error when they can't be
+    /// known now.
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 
     /// The job failed for good: record it on its subject (a file with
@@ -263,6 +265,32 @@ pub trait Handler: Send + Sync + 'static {
         let _ = items;
         Box::pin(std::future::ready(Ok(HashSet::new())))
     }
+}
+
+/// What a kind reads, each with runs of its own ([`Handler::sources`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sources {
+    /// Their subjects, for a kind whose every read is kept as a run: each
+    /// one's last run says how it stands.
+    ByLastRun(Vec<String>),
+    /// For a kind whose reads that find nothing new aren't kept: how each
+    /// stands, as the kind itself keeps it.
+    ByState(Vec<SourceState>),
+}
+
+/// How one of [`Sources::ByState`] stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceState {
+    pub subject: String,
+    /// When its last read to have ended well began (milliseconds since
+    /// 1970), if any has: a run that failed before it is over.
+    pub read: Option<i64>,
+    /// How many things in it can't be read now. A run that failed at some
+    /// stands while there are any.
+    pub unread: u64,
+    /// Whether it's away, which is said elsewhere: what in it can't be read
+    /// isn't said until it's back.
+    pub away: bool,
 }
 
 /// What came of asking for an item to be tried again
@@ -813,6 +841,21 @@ impl Jobs {
         store::of_kind(&self.inner.db, kind, class, self.now(), i64::from(limit)).await
     }
 
+    /// The last run of each source of `kind` that couldn't be read, the
+    /// latest first; `None` for a kind that doesn't read
+    /// [sources](Handler::sources), or whose can't be known now.
+    pub async fn unread_sources(&self, kind: &str) -> Result<Option<Vec<Failing>>, DbError> {
+        let Some(handler) = self.inner.handlers.get(kind) else { return Ok(None) };
+        match handler.sources().await {
+            Ok(Some(sources)) => Ok(Some(runs::failing(&self.inner.db, kind, sources).await?)),
+            Ok(None) => Ok(None),
+            Err(err) => {
+                tracing::warn!(kind, "which couldn't be read isn't known: {err}");
+                Ok(None)
+            }
+        }
+    }
+
     /// Keeps a record of a run ([`runs`]). A run that finished having
     /// found nothing to do (it said so, or it's a schedule's check and
     /// said nothing), or that only waited (held, having said nothing), is
@@ -1096,9 +1139,25 @@ impl Jobs {
     }
 
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
-    /// went. History's daily prune does it.
+    /// went. The last to say that something in a [source](Handler::sources)
+    /// can't be read is kept while anything there can't, as a run says so
+    /// only when it's new. None go while that isn't known. History's daily
+    /// prune does it.
     pub async fn prune_runs(&self) -> Result<u64, DbError> {
-        runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT))).await
+        let mut keep = Vec::new();
+        for (kind, handler) in &self.inner.handlers {
+            match handler.sources().await {
+                Ok(Some(Sources::ByState(states))) => {
+                    keep.extend(runs::last_unread(&self.inner.db, kind, states).await?);
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(kind, "old runs are kept, as which couldn't be read isn't known: {err}");
+                    return Ok(0);
+                }
+            }
+        }
+        runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT)), &keep).await
     }
 
     /// What each kind did over the last `days` days (today the last, in
@@ -1176,16 +1235,30 @@ impl Jobs {
 
     /// Tries a run's items that failed again, at once: `item`, or every
     /// one not tried again yet. What came of it, and for how many; `None`
-    /// if there's no such run, or no such failed item in it.
+    /// if there's no such run, or no such failed item in it. A run of a kind
+    /// that reads [sources](Handler::sources) has one thing to try: its
+    /// source, settled once it's been read since, or is gone.
     pub async fn retry_items(
         &self,
         run: Uuid,
         item: Option<Uuid>,
     ) -> Result<Option<BTreeMap<Retried, u64>>, RetryError> {
         let Some((kept, items)) = runs::items(&self.inner.db, run).await? else { return Ok(None) };
-        let Some(handler) = self.inner.handlers.get(kept.kind.as_str()).filter(|h| h.retries_items()) else {
-            return Err(RetryError::Not);
-        };
+        let Some(handler) = self.inner.handlers.get(kept.kind.as_str()) else { return Err(RetryError::Not) };
+        if !handler.retries_items() {
+            let Some(sources) = handler.sources().await.map_err(RetryError::Handler)? else {
+                return Err(RetryError::Not);
+            };
+            let failing = runs::failing(&self.inner.db, &kept.kind, sources).await?;
+            if item.is_some() {
+                return Ok(None);
+            }
+            let stands = failing.iter().any(|f| f.run.subject == kept.subject);
+            if stands {
+                self.queue(&kept.kind, &kept.subject, Class::Waiting, true).await?;
+            }
+            return Ok(Some(BTreeMap::from([(if stands { Retried::Queued } else { Retried::Settled }, 1)])));
+        }
         let failed: Vec<&Item> =
             items.iter().filter(|i| i.error.is_some() && item.map_or(!i.retried, |one| i.id == one)).collect();
         if failed.is_empty() {
@@ -1254,9 +1327,9 @@ impl Jobs {
         kinds.extend(last.keys().filter(|k| !self.inner.handlers.contains_key(k.as_str())).cloned());
         kinds.sort();
         let mut failing = HashMap::new();
-        for (kind, handler) in &self.inner.handlers {
-            if let Some(sources) = handler.sources().await {
-                failing.insert(*kind, runs::failing(db, kind, &sources).await?);
+        for kind in self.inner.handlers.keys() {
+            if let Some(unread) = self.unread_sources(kind).await? {
+                failing.insert(*kind, unread);
             }
         }
         Ok(kinds
@@ -1817,7 +1890,7 @@ pub struct KindSummary {
     pub last_run: Option<Run>,
     /// The last run of each of its sources that couldn't be read, the
     /// latest first ([`Handler::sources`]).
-    pub failing: Option<Vec<Run>>,
+    pub failing: Option<Vec<Failing>>,
     /// Its last check that found nothing to do (milliseconds since 1970).
     pub last_checked: Option<i64>,
     /// When it next does something worth saying: a schedule's run that

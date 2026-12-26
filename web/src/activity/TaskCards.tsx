@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
 import { inTurn } from "../askedAs";
-import { andList, count, percent, when } from "../format";
+import { andList, count, nameList, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
 import type { MoveState } from "../movingIn/data";
 import { stepName } from "../movingIn/words";
@@ -24,7 +24,7 @@ import { usable } from "../navigation/rows";
 import { retryPreviews, useTriedAlone } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
-import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
+import { buttonClass, Button, Icon, NamesIn, Problem, Spinner, type IconName } from "../ui";
 import { focusable } from "../ui/focusable";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
@@ -87,6 +87,8 @@ export interface CardModel {
   state: string;
   /** What the state leaves out, as its tooltip: a scan's folder. */
   title?: string;
+  /** What the state names: a library or a connection. */
+  names?: string[];
   /** Waits for a time: quiet hours, or a failed run's next try. */
   timed?: boolean;
   /** Turned off everywhere. */
@@ -100,7 +102,7 @@ export interface CardModel {
     | { done: number; total: number; unit: "steps"; label: string };
   last?: string;
   /** What failed: items of a run, runs waiting to try again, or the last run itself. */
-  fails?: { of: "items" | "runs" | "run"; count: number; words: string; retry: boolean };
+  fails?: { of: "items" | "runs" | "run"; count: number; words: string; names?: string[]; retry: boolean };
   /** Failures being tried again, in place of the failures' box until they end: how many, and which it's on. */
   trying?: { count: number; on: string; making: boolean; progress: number | null };
   actions: Action[];
@@ -151,6 +153,10 @@ function onWords(subject: Jobs["running"][number]["subject"]): { what: string; t
   return { what: subjectWords(subject) };
 }
 
+/** Of `runs`, the names people gave what they were of, as `NamesIn` sets them apart. */
+const namesOf = (runs: { subject?: Run["subject"] }[]) =>
+  runs.flatMap(({ subject }) => subject?.library ?? subject?.connection ?? []);
+
 /** Where the move from Plex is: its step, "step 5 of 13", and a bar; or what it waits for. */
 function movingState(move: MoveState | undefined): Pick<CardModel, "state" | "progress"> | null {
   if (move?.state === "waiting_for_plex") return { state: tr("tasks.state.movingPlex") };
@@ -182,36 +188,39 @@ function lastRun(summaries: KindSummary[]): Run | null {
 
 /**
  * Of kinds that read each of their sources with runs of its own, the last run of each source that couldn't be read, but
- * for `retrying` jobs' own. A connection with both a guide and a lineup is one source: the later of the two says why.
+ * for `retrying` jobs' own.
  */
-function failingSources(summaries: KindSummary[], retrying: Jobs["retrying"] = []): Run[] {
-  const latest = summaries
-    .flatMap((k) => k.failing ?? [])
-    .filter((r) => !retrying.some((j) => j.id === r.job))
-    // The first of two in the same second stays first, as it's the last run.
-    .sort((a, b) => b.ended.localeCompare(a.ended));
+const unreadRuns = (summaries: KindSummary[], retrying: Jobs["retrying"] = []): Run[] =>
+  summaries.flatMap((k) => k.failing ?? []).filter((r) => !retrying.some((j) => j.id === r.job));
+
+/** The same, a connection with both a guide and a lineup being one source: the later of the two says why. */
+function failingSources(summaries: KindSummary[], retrying?: Jobs["retrying"]): Run[] {
+  // The first of two in the same second stays first, as it's the last run.
+  const latest = unreadRuns(summaries, retrying).sort((a, b) => b.ended.localeCompare(a.ended));
   return latest.filter((r, i) => !r.connection || latest.findIndex((l) => l.connection === r.connection) === i);
 }
 
-/**
- * The runs that failed as a whole and still say how the work stands: each source's that couldn't be read, whatever was
- * read since; else the last run. A kind that reads sources is judged by them alone: its last run may be of one removed.
- */
-function failedRuns(run: Run | null, summaries: KindSummary[]): Run[] {
-  const sources = failingSources(summaries);
-  const readsSources = !!summaries.find((k) => k.kind === run?.kind)?.failing;
-  return run && !readsSources && failedWhole(run) ? [run, ...sources] : sources;
-}
+/** How many `failed` come to: the folders in a source that can't be read now, or the run's one thing. */
+const failedCount = (failed: Run[]) => failed.reduce((n, run) => n + (run.failed_now ?? 1), 0);
 
-/** What the failures' box says of `failed`: why the only one did, or how many. */
+/**
+ * What the failures' box says of `failed`: which one it was of, and why, or how many. More than one of the kinds that do
+ * one thing at a time are named too.
+ */
 function failedWords(id: WorkId, failed: Run[]): string {
-  if (failed.length > 1) return failsWords(id, failed.length);
-  return wholeFailure(failed[0]!) ?? tr("tasks.fails.noReason");
+  const names = failed.map(({ subject }) => onWords(subject).what);
+  const many = failsWords(id, failedCount(failed));
+  if (failed.length > 1) {
+    const named = !counted(id) && names.every(Boolean);
+    return named ? tr("tasks.fails.manyNamed", { many, names: nameList(names) }) : many;
+  }
+  const what = failed[0]!.failed_now ? many : (wholeFailure(failed[0]!) ?? tr("tasks.fails.noReason"));
+  return names[0] ? tr("tasks.fails.named", { name: names[0], what }) : what;
 }
 
 /**
  * What came of the last run, `whySaid` when the failures' box says what failed and why; nothing for a kind that checked
- * and found nothing to do: that isn't "Hasn't run yet". One that read its source says how many `others` failed.
+ * and found nothing to do: that isn't "Hasn't run yet". One that updated a guide says how many `others` failed.
  */
 function lastWords(
   run: Run | null,
@@ -266,32 +275,40 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // A kind the server runs but has nothing to show for: no guide yet, say.
   if (id === "guide" && !run && !next && state("idle") && summaries.every((k) => k.state === "idle")) return null;
   const retrying = data.jobs?.retrying.filter((j) => jobKinds.includes(j.kind)) ?? [];
-  const failed = failedRuns(run, summaries);
-  const others = failed.filter((r) => r.id !== run?.id).length;
+  // A kind that reads sources is judged by them alone: its last run may be of one read since, or removed.
+  const readsSources = summaries.some((k) => k.kind === run?.kind && k.failing);
+  const sources = failingSources(summaries);
+  // What failed as a whole and still says how the work stands: the last run, or each source that couldn't be read.
+  const failed = run && !readsSources && failedWhole(run) ? [run, ...sources] : sources;
+  const others = counted(id) ? 0 : failed.filter((r) => r.id !== run?.id).length;
   // Sources that couldn't be read, and don't wait to try again: the box says them first.
   const unread = failingSources(summaries, retrying);
-  const boxed = retrying.length ? unread : failed;
+  // The last run failed as a whole, and its box says why. One of folders it could read but for some says that itself.
+  const inBox = retrying.length ? unread : failed;
+  const boxed = inBox.some((r) => r.id === run?.id && !r.failed_now);
   const waiting = tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) });
   const fails =
     retrying.length > 0
       ? {
           of: "runs" as const,
-          count: retrying.length,
+          count: retrying.length + unread.length,
           words: unread.length
             ? tr("tasks.did.because", { what: failedWords(id, unread).replace(/\.$/, ""), why: waiting })
             : waiting,
+          names: namesOf(unread),
           retry: true,
         }
       : failed.length > 0
         ? {
-            of: "run" as const,
-            count: failed.length,
+            // Folders of a kind that's otherwise up to date, or the last run itself.
+            of: counted(id) && !boxed ? ("items" as const) : ("run" as const),
+            count: failedCount(failed),
             // The row already says the run failed; the box says why, or how many did.
             words: failedWords(id, failed),
+            names: namesOf(failed),
             retry: false,
           }
-        : // One that failed as a whole here was of a source since removed.
-          run && run.failed > 0 && !failedWhole(run)
+        : run && run.failed > 0 && !readsSources
           ? {
               of: "items" as const,
               count: run.failed,
@@ -299,13 +316,9 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
               retry: false,
             }
           : undefined;
-  const last = lastWords(
-    run,
-    summaries,
-    data,
-    boxed.some((r) => r.id === run?.id),
-    others,
-  );
+  // Several folders are only counted, so the last run says why its own failed.
+  const whySaid = boxed && !(counted(id) && inBox.length > 1);
+  const last = lastWords(run, summaries, data, whySaid, others);
   if (state("paused")) {
     const paused = data.jobs?.waiting.find((k) => jobKinds.includes(k.kind) && k.paused)?.paused;
     return {
@@ -327,6 +340,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       tone: "busy",
       icon: "spinner",
       state: what ? tr("tasks.state.workingOn", { what }) : tr("tasks.state.working"),
+      names: running && namesOf([running]),
       title,
       last,
       fails,
@@ -717,7 +731,7 @@ export function TaskRow(props: {
       </p>
       <div className="wl-now">
         <p className="wl-state" title={card.title}>
-          {card.state}
+          <NamesIn text={card.state} names={card.names ?? []} />
           {card.pct !== undefined && <span className="wl-pct"> · {percent(card.pct)}</span>}
         </p>
         {card.line && <p className="wl-line">{card.line}</p>}
@@ -915,12 +929,27 @@ function Fails({
               ),
           }));
         }
-        const jobs = await jobsQuery.queryFn();
+        const [jobs, kinds] = await Promise.all([jobsQuery.queryFn(), kindsQuery.queryFn()]);
         const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
-        return mine.map(({ id }) => ({
-          file: id,
-          ask: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id } } })).then(() => null),
-        }));
+        // What the box names first: the sources that couldn't be read, and don't wait to try again.
+        const unread = unreadRuns(
+          kinds.items.filter((k) => jobsOf(card.id).includes(k.kind)),
+          mine,
+        );
+        return [
+          ...mine.map(({ id }) => ({
+            file: id,
+            ask: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id } } })).then(() => null),
+          })),
+          ...unread.map(({ id, connection }) => ({
+            // A connection's guide and lineup are one failure in the box, so they're counted as one here.
+            file: connection ?? id,
+            ask: () =>
+              call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id } } })).then(
+                ({ not_tried }) => not_tried[0]?.reason ?? null,
+              ),
+          })),
+        ];
       };
       const asked = async ({ file, ask }: Ask) => {
         const reason = await ask();
@@ -929,11 +958,13 @@ function Fails({
       };
       // No answer: a job that ended, or went, meanwhile.
       const answers = await inTurn([read, (asks) => settle(asks.map(asked))]);
-      const not = answers.flatMap((answer) => {
-        const { file, reason } = answer ?? { file: "", reason: "settled" as const };
-        return reason ? [{ file, reason }] : [];
-      });
-      return { retried: answers.length - not.length, not };
+      const said = answers.map((answer, i) => answer ?? { file: `gone ${i}`, reason: "settled" as const });
+      const tried = new Set(said.filter(({ reason }) => !reason).map(({ file }) => file));
+      // By file: a connection's two are one, tried if either is.
+      const not = new Map(
+        said.flatMap(({ file, reason }) => (reason && !tried.has(file) ? [[file, { file, reason }] as const] : [])),
+      );
+      return { retried: tried.size, not: [...not.values()] };
     },
     onError: () => {
       // Some may have gone through when one didn't: as when all did. With none, the button stays, focus on it.
@@ -951,7 +982,9 @@ function Fails({
   return (
     <div className="wl-fail">
       <Icon name="alert" className="wl-icon" />
-      <p>{fails.words}</p>
+      <p>
+        <NamesIn text={fails.words} names={fails.names ?? []} />
+      </p>
       {fails.retry && (
         <Button
           kind="quiet"
@@ -1055,12 +1088,16 @@ function Actions({
   });
   const guide = useAsked(visit, card.id, "guide", {
     mutationFn: async () => {
+      // The lineups it reads with the guides, as the row had them when it was pressed.
+      const kinds = client.getQueryData<{ items: KindSummary[] }>(kindsQuery.queryKey);
+      const lineups = kinds?.items.find((k) => k.kind === "live.refresh")?.failing?.length ?? 0;
       await call(api.POST("/api/v1/live/guides/refresh"));
       await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
+      return lineups;
     },
     onError: () => changed(),
-    onSuccess: () => {
-      say(t("tasks.guideSaid"));
+    onSuccess: (lineups) => {
+      say(lineups ? t("tasks.guideAndLineupsSaid", { count: lineups, shown: count(lineups) }) : t("tasks.guideSaid"));
       changed();
     },
   });

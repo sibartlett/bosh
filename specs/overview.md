@@ -648,11 +648,14 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   and a download's run that finished without making or reading it keeps why
   as a fixed key (`live.not_found`, `conversion`), never the source's own
   words, which could hold its address or key; the client words it. Runs
-  recorded before that say only what failed. Each guide and each lineup is
-  read by runs of its own, so its kind is summed up with the last run of
-  each that couldn't be read, not its last run alone: one stays until it's
-  read again or removed, whichever others were read since (a canceled run
-  changes nothing). A run of a kind that works through files (seek
+  recorded before that say only what failed. Each guide, each lineup and
+  each library's folder is read by runs of its own, so its kind is summed up
+  with the last run of each that couldn't be read, not its last run alone: one
+  stays until it's read again or removed, whichever others were read since (a
+  canceled run changes nothing). A scan that finds nothing new isn't kept, so
+  a folder is judged by what it keeps of its last scan: when that was, and how
+  many folders in it couldn't be read. One found offline is
+  said as that, though a scan that fails after is still a failure. A run of a kind that works through files (seek
   previews, probing) keeps which it did and which failed, with why (the
   first 10,000 done and 500 failed), and a kind that can try one of them again does so from
   the run, in Waiting; a scan's failures are folders that have just
@@ -683,7 +686,9 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   does it, unless that kind is running. Back up now while a backup asked
   for is being made adds nothing.
 - **Kept 30 days**, removed by History's daily prune
-  ([ops.md](ops.md#history-and-the-dashboards-numbers)).
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)); but the last
+  to say that a folder in a library's location can't be read stays while any
+  there can't.
 
 ### Clients
 

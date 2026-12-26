@@ -213,5 +213,5 @@ export function reasonWords(reasons: string[]): string[] {
 /** What a job is for: its library and folder, as far as they're known. */
 export function subjectWords(subject: Subject | null | undefined): string {
   if (!subject) return "";
-  return [subject.library, subject.path].filter(Boolean).join(", ");
+  return [subject.library, subject.path, subject.connection].filter(Boolean).join(", ");
 }

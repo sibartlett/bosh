@@ -2833,20 +2833,23 @@ as an unknown one does.
     naming what the server counts (videos, folders, files, titles,
     pictures) or, for a backup or a guide, just that it failed, with what
     failed once under the row, its failures with Try them again (seek previews'
-    files, or the jobs waiting to try again) and See which (while seek
+    files, or the jobs waiting to try again with the guides and lineups the
+    box names) and See which (while seek
     previews' failures are tried again, the box says how many, which it's
     on and how far, with See which only, and a polite line says what came
     of them once the last ends), and its
     actions: Make them now and Back to quiet hours for seek previews,
-    Back up now, Update now, Pause or Resume (only while it has work going
+    Back up now, Update now (every guide, and any lineup that couldn't be
+    read), Pause or Resume (only while it has work going
     or waiting; a pause is kept in the database, so it holds across
     restarts), and Past runs (seek previews': See the last 7 nights), which
     filters Past runs to the kind and moves focus there.
   - **Rows are grouped by state**, in order: Working, Needs attention
     (can't run, a failed run, failures to look at or being tried again,
-    or a move from Plex that needs signing in again; a guide or a lineup
-    that couldn't be read until it's read again or removed, though others
-    were read since), Scheduled (waiting
+    or a move from Plex that needs signing in again; a guide, a lineup or
+    a library's folder that couldn't be read until it's read again or
+    removed, though others were read since, said by its connection's or its
+    library's name), Scheduled (waiting
     for quiet hours or a time, a failed run's next try among them), Up to
     date, Paused (and seek previews turned off everywhere); an empty group
     doesn't show. A
@@ -2875,7 +2878,9 @@ as an unknown one does.
     couldn't be made. With none that failed either, it says "None made" and,
     if it gave way, when. Any other run says what it did, "but 2 failed"
     after it if some did, or with none done only what failed ("2 files
-    couldn't be read"). A guide or lineup that couldn't be read says why where its run kept it, in the words the
+    couldn't be read"), and "stopped partway" after that where it stopped
+    before it was through. A guide's or lineup's run names its connection,
+    while there is one. A guide or lineup that couldn't be read says why where its run kept it, in the words the
     guides' page uses where they follow on ("The guide couldn't be read. There's nothing at its address or path."),
     and a download that couldn't be made says why too ("The download couldn't be made. The server couldn't convert
     it."). One that failed or gave up says its error. Show more keeps focus while it reads and
@@ -3014,16 +3019,19 @@ confirmed web-client session:
 - `GET /api/v1/jobs/kinds`: each kind's `state` (`running`, `paused`,
   `retrying`, `waiting` or `idle`), `last_run`, `last_checked`, `next`
   (when it next does something worth saying) and `next_check`; for Live
-  TV's guides and its lineups, `failing` too: the last run of each that
-  couldn't be read, the latest first. Such a run names its `connection`,
-  as one that has both a guide and a lineup is one thing that failed.
+  TV's guides, its lineups and libraries' scans, `failing` too: the last run
+  of each guide, lineup or location that couldn't be read, the latest first.
+  A guide's or a lineup's run has its `connection`, as one that has both is
+  one thing that failed. A location's that could be read but for some folders
+  says how many can't be now (`failed_now`); one found offline isn't
+  there, as Settings → Libraries says that, unless its scan has failed since.
 - `GET /api/v1/jobs/runs?kind=&failures=true&after=&limit=`: the runs
   kept, newest first by when they ended, a listing
   ([api.md](api.md#listings)). `failures=true` leaves out runs whose
   failures a later run of the night all named again, reading on past them
   to fill the page: only after many of them in a row is one short, even
   empty, with a `next`. A run has its `job`, `kind`, `class`,
-  `subject`, `started`, `ended`, `outcome` (`finished`, `stopped`,
+  `subject` (its library and folder, or its connection's name), `started`, `ended`, `outcome` (`finished`, `stopped`,
   `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
   (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
   `failed`, `skipped`), its `summary` and its `error` (why it `failed` or
@@ -3045,7 +3053,8 @@ confirmed web-client session:
   Waiting: `202` with how many (`retried`, which may be none) and, for
   those it couldn't, how many by `reason` (`not_tried`: `no_transcoder`,
   `offline`, `off`, `unread`, `settled`), `404` for a run gone, `409` for a
-  kind that doesn't. One that isn't tried isn't marked `retried`, and its
+  kind that doesn't. For a guide's, a lineup's or a scan's run it reads that
+  one again, or answers `settled` if it's been read since or removed. One that isn't tried isn't marked `retried`, and its
   failure stays as it was.
 - `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
   server's time zone, the runs and failed runs, items done, failed and
@@ -3060,8 +3069,9 @@ confirmed web-client session:
   minutes background work ran, and `playing_minutes`, the minutes
   something played, 30 at most each.
 - `POST /api/v1/live/guides/refresh` refreshes every guide, as each
-  one's Refresh does, and `POST /api/v1/server/backups` adds nothing
-  while a backup asked for is being made: both `202`.
+  one's Refresh does, and reads each lineup that couldn't be read, and
+  `POST /api/v1/server/backups` adds nothing while a backup asked for is
+  being made: both `202`.
 
 ## When things go wrong
 

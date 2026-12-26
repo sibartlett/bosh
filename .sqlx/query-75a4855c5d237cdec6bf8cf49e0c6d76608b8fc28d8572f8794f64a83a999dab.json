@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id AS \"id!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      l.reachable AS \"reachable!: bool\", l.walked_at\n               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE b.kind = ?1",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      l.reachable AS \"reachable!: bool\", l.walked_at, l.scanned_at,\n                      json_array_length(coalesce(l.unreadable, '[]')) AS \"unreadable!: i64\"\n               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE b.kind = ?1",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,23 @@
             "name": "walked_at"
           }
         }
+      },
+      {
+        "name": "scanned_at",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "scanned_at"
+          }
+        }
+      },
+      {
+        "name": "unreadable!: i64",
+        "ordinal": 6,
+        "type_info": "Null",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -67,8 +84,10 @@
       false,
       false,
       false,
-      true
+      true,
+      true,
+      null
     ]
   },
-  "hash": "1b5a4316e823e314c05260e96ce769e0f4000e8b9447319dd6250c91bae5a37d"
+  "hash": "75a4855c5d237cdec6bf8cf49e0c6d76608b8fc28d8572f8794f64a83a999dab"
 }

@@ -1187,6 +1187,7 @@ span.live.is-stale:before {
 .tk-row.is-retrying .num {
   font-variant-numeric: tabular-nums;
 }
+.tk-out .adm-icon.tk-caution,
 .tk-row.is-failed .tk-out .adm-icon {
   color: var(--color-caution);
 }

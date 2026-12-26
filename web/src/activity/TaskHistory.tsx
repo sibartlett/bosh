@@ -15,7 +15,19 @@ import { useRetryPreviews } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { directional } from "../shell/tv";
-import { Button, controlClass, cx, Field, Icon, pagesItems, Problem, Skeleton, Spinner, Segmented } from "../ui";
+import {
+  Button,
+  controlClass,
+  cx,
+  Field,
+  Icon,
+  NamesIn,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Spinner,
+  Segmented,
+} from "../ui";
 import { focusable, inSight } from "../ui/focusable";
 import { jobsQuery, subjectWords } from "./data";
 import { backgroundQuery } from "./background";
@@ -538,6 +550,8 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   const run = row.run;
   const failed = endedFailed(run);
   const subject = subjectWords(run.subject);
+  // Not its folder, which is said whole.
+  const names = [run.subject?.library, run.subject?.connection].filter((name): name is string => !!name);
   // A run whose files failed opens to them, and can try them again.
   const which = !failed && run.failed > 0 && NAMES_ITEMS.has(run.kind);
   const acts = which || (failed && retryable);
@@ -552,11 +566,19 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
         <strong>{runKindName(run.kind)}</strong>
         {failed && run.subject?.path ? (
           <>
-            {run.subject.library && <span>{run.subject.library}</span>}
+            {run.subject.library && (
+              <span>
+                <NamesIn text={run.subject.library} names={names} />
+              </span>
+            )}
             <small className="path">{run.subject.path}</small>
           </>
         ) : (
-          subject && <span>{subject}</span>
+          subject && (
+            <span>
+              <NamesIn text={subject} names={names} />
+            </span>
+          )
         )}
       </span>
       <span className={outClass(acts)}>

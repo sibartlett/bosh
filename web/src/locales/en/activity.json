@@ -323,7 +323,7 @@
       "butFailed_one": "{{what}}, but {{shown}} failed",
       "butFailed_other": "{{what}}, but {{shown}} failed",
       "waiting": "waiting",
-      "andWaiting": "{{did}} · {{waiting}}",
+      "andThen": "{{did}} · {{end}}",
       "waitingFor": {
         "files": "waiting for files to be scanned",
         "plex": "waiting for Plex to answer",
@@ -435,6 +435,8 @@
       "tryingSaid_other": "Trying {{shown}} again. Those that fail the same way stay listed.",
       "which": "See which",
       "whichLabel": "{{kind}}: see which failed",
+      "named": "{{name}}: {{what}}",
+      "manyNamed": "{{many}}: {{names}}",
       "noReason": "It didn't say why.",
       "tryingIt": "Trying it again",
       "tryingSome_one": "Trying {{shown}} video again",
@@ -506,6 +508,8 @@
     "backupSaid": "Backing up now.",
     "updateNow": "Update now",
     "guideSaid": "Updating the guide now.",
+    "guideAndLineupsSaid_one": "Updating the guide now, and the lineup that couldn't be read.",
+    "guideAndLineupsSaid_other": "Updating the guide now, and the {{shown}} lineups that couldn't be read.",
     "transcoderSettings": "Transcoder settings",
     "open": "Open",
     "notTried": {

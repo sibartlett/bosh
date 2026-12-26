@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule, Sources};
 use uuid::Uuid;
 
 use crate::{Live, LiveError};
@@ -183,10 +183,10 @@ fn due_summary(lineups: usize, guides: usize) -> String {
     format!("{} to refresh", due.into_iter().flatten().collect::<Vec<_>>().join(" and "))
 }
 
-/// The subjects of the jobs that read `sources`; none when they can't be
-/// known now.
-fn subjects(sources: Result<Vec<Uuid>, LiveError>) -> Option<Vec<String>> {
-    Some(sources.ok()?.iter().map(Uuid::to_string).collect())
+/// What the jobs that read `sources` read.
+fn sources_of(sources: Result<Vec<Uuid>, LiveError>) -> Result<Option<Sources>, String> {
+    let sources = sources.map_err(|err| err.to_string())?;
+    Ok(Some(Sources::ByLastRun(sources.iter().map(Uuid::to_string).collect())))
 }
 
 struct Refresh(Live);
@@ -196,8 +196,8 @@ impl Handler for Refresh {
         REFRESH
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move { subjects(self.0.all_providers().await) })
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
+        Box::pin(async move { sources_of(self.0.all_providers().await) })
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
@@ -239,8 +239,8 @@ impl Handler for Guide {
         GUIDE
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move { subjects(self.0.all_guides().await) })
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
+        Box::pin(async move { sources_of(self.0.all_guides().await) })
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {

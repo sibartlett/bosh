@@ -1591,11 +1591,11 @@ async fn a_copy_whose_nfo_names_another_movie_leaves_for_it() {
 /// A folder that can't be read until this goes, however the test ends. Unix
 /// only: Windows has no permission bits that stop a folder being read.
 #[cfg(unix)]
-struct Unreadable(std::path::PathBuf);
+pub(crate) struct Unreadable(std::path::PathBuf);
 
 #[cfg(unix)]
 impl Unreadable {
-    fn make(folder: &std::path::Path) -> Self {
+    pub(crate) fn make(folder: &std::path::Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000)).unwrap();
         Self(folder.to_owned())

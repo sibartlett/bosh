@@ -3544,7 +3544,7 @@ and nothing scrolls sideways:
 - **A chip in a rule** (labels, people, genres, collections) keeps to one
   line, then "…".
 - **In a sentence** (the plan of a move from Plex, an invitation's summary,
-  What Kids sees, a rule in words), each name past 40 characters is cut to
+  What Kids sees, a rule in words, what failed in Tasks), each name past 40 characters is cut to
   39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
   for sentences the server words too. A name written right to left is set
   apart, so names beside it keep their order.
@@ -5014,7 +5014,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     videos, scans' folders, reading's files, identifying's titles,
     artwork's pictures), and it sits under Needs attention; then a `caution-soft`
     line under the row, across its last three columns, a
-    `caution` alert and "3 videos couldn't be made", **Try them again**
+    `caution` alert and "3 videos couldn't be made" (a scan's names its
+    library when one location has them: "Movies: 1 folder can't be read"), **Try them again**
     and **See which** (Past runs, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
     badge. Trying again tries all, one at a time, ahead of the backlog;
@@ -5030,14 +5031,18 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     same `caution-soft` line, saying what failed and why, once. A backup or
     a guide is one thing, so one that couldn't be made or read says so here,
     never as a count, a guide with why, in the words Guides uses where they
-    follow on: "The guide couldn't be read. There's nothing at its address or path."
+    follow on, after its connection's name: "Antenna: The guide couldn't be read.
+    There's nothing at its address or path."
     Each guide and each lineup is read by itself, so one that couldn't be stays
     here until it's read again or removed, though others were read since: the
     last run then says "updated the guide, but 1 failed". A connection's guide
     and lineup are one thing, said with the later one's why; several are
-    counted, "2 failed", and See which lists them. While a run of another waits
-    to try again, both are said: "The lineup couldn't be read. 1 run failed and
-    waits to try again."
+    counted and named, "2 failed: Antenna and Cable", and See which lists them. While a run of another waits
+    to try again, both are said: "Antenna: The lineup couldn't be read. 1 run failed and
+    waits to try again.", and Try them again tries both. Update now reads every guide and any lineup
+    that couldn't be read, and says so: "Updating the guide now, and the lineup
+    that couldn't be read." A scan's folder that can't be read stays the same
+    way, whichever were scanned since: "Up to date, but for 1 folder".
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what

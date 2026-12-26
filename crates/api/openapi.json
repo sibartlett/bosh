@@ -10738,7 +10738,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "Tries a run's items that failed again, at once: one, or every one not\nyet tried again. What comes of it shows in the kind's next run. Those\nthat can't be tried now are counted by why, and stay as they were.",
+        "summary": "Tries a run's items that failed again, at once: one, or every one not\nyet tried again. What comes of it shows in the kind's next run. Those\nthat can't be tried now are counted by why, and stay as they were. For a\nrun that read a guide, a lineup or a location, that's what's read again,\nif it still couldn't be: `settled` once it's been read since, or is gone.",
         "operationId": "retry_job_run_items",
         "parameters": [
           {
@@ -15432,7 +15432,7 @@
         "tags": [
           "live"
         ],
-        "summary": "Refreshes every guide now, in the background, as each one's Refresh\ndoes: Activity → Tasks' Update now. One waiting already stays as it\nis; one being refreshed runs once more after, as what it reads may\nhave changed since it began.",
+        "summary": "Refreshes every guide now, in the background, as each one's Refresh\ndoes, and each lineup that couldn't be read: Activity → Tasks' Update\nnow. One waiting already stays as it is; one being refreshed runs once\nmore after, as what it reads may have changed since it began.",
         "operationId": "refresh_live_guides",
         "responses": {
           "202": {
@@ -40657,7 +40657,7 @@
             "items": {
               "$ref": "#/components/schemas/RunView"
             },
-            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, and its lineups): the last run of each source that\ncouldn't be read, the latest first, empty when all could. A source is\nhere until it's read again or removed, whichever others were read\nsince. Left out for every other kind, whose `last_run` says it."
+            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, its lineups, and libraries' locations): the last run of\neach source that couldn't be read, the latest first, empty when all\ncould. A source is here until it's read again or removed, whichever\nothers were read since; one that's found offline isn't, as its\nlibrary says that, unless its scan has failed since. Left out for every other kind, whose `last_run` says it."
           },
           "kind": {
             "type": "string"
@@ -50876,6 +50876,15 @@
             "format": "int64",
             "minimum": 0
           },
+          "failed_now": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In a kind's `failing`, for a location that was scanned but for some\nfolders: how many can't be read now, whichever scan found each. Left\nout for one that couldn't be read at all, and everywhere else.",
+            "minimum": 0
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -53753,6 +53762,13 @@
         "type": "object",
         "description": "What a job is for.",
         "properties": {
+          "connection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the connection whose Live TV guide or lineup it reads,\nfor as long as there is one."
+          },
           "library": {
             "type": [
               "string",

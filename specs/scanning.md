@@ -265,7 +265,8 @@ Each location finds changes by what its backend can do
 - **A folder that can't be read** keeps its files as they were, neither
   gone nor new. The location keeps which folders its last scan couldn't
   read (up to 1,000); one that has just become unreadable is the scan's
-  failure in its run, said once, not at every scan it stays so. A
+  failure in its run, said once, not at every scan it stays so. Tasks says
+  the location has some until a scan can read them all, or it's removed. A
   location's first scan has nothing to compare with, so says none.
 
 ### Scanning what changed
