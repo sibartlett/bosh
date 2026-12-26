@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog::{
-    Access, AlsoInRow, Catalog, EpisodesOf, Mark, NewCollection, PlayedTo, Rule, RuleScope, Search, ShowEpisode,
-    SmartRule, SortKey, WatchStatus, WorksFilter, WorksQuery, WorksSort,
+    Access, AlsoInRow, Catalog, EpisodesOf, LibraryOrder, LibraryPlace, Mark, NewCollection, PlayedTo, Rule, RuleScope,
+    Search, ShowEpisode, SmartRule, SortKey, WatchStatus, WorksFilter, WorksQuery, WorksSort,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -575,6 +575,59 @@ async fn an_episodes_copies_are_those_a_profile_gets() {
     f.catalog.set_reachable(APART, false).await.unwrap();
     assert_eq!(counted(&all, SECOND).await, Some((2, 1)));
     assert_eq!(counted(&limited, SECOND).await, Some((1, 0)));
+}
+
+/// Whether an episode plays goes by the same copies everywhere: in a search,
+/// a library's Available filter, its show's seasons and card, and Home.
+#[tokio::test]
+async fn an_episode_plays_by_the_copies_a_profile_gets() {
+    let f = fixture(APART).await;
+    let cpu = jobs::CpuPool::new(1);
+    let search = Search::new(f.catalog.clone(), cpu.clone());
+    search.build().await.unwrap();
+    // What each says: the search, of the second and the show; the seasons;
+    // the card; whether Available has the show; and the carousel's arrival.
+    let plays = async |access: &Access| {
+        let mut found = Vec::new();
+        for words in ["second", "show"] {
+            let works = search.works(words, PROFILE, access, 10).await.unwrap();
+            found.push(works.iter().any(|w| w.available));
+        }
+        let seasons = f.catalog.show_seasons(access, PROFILE, SHOW).await.unwrap();
+        let card = f.catalog.work_summaries(access, &[SHOW]).await.unwrap().remove(&SHOW).unwrap();
+        let (filter, order) = (
+            WorksFilter { available: true, ..WorksFilter::default() },
+            LibraryOrder::named("title", false, PROFILE).unwrap(),
+        );
+        let page = (LibraryPlace::Start, 10);
+        let window = f.catalog.library_window(&cpu, access, DOUBLE, &filter, order, page).await.unwrap();
+        found.extend([card.reachable > 0, !window.rows.is_empty()]);
+        let arrived = f.catalog.home_arrivals(access, PROFILE, &[DOUBLE], &[], 6).await.unwrap();
+        (found, seasons[0].reachable, arrived.first().map(|a| a.added))
+    };
+    let all = Access::everything();
+    let limited = hide(&f, FIRST).await.map(|rule| under(&all, &rule));
+    for access in &limited {
+        assert_eq!(plays(access).await, (vec![true; 4], 2, Some(304)));
+    }
+    // The second's own folder away, only the third plays for them.
+    f.catalog.set_reachable(APART, false).await.unwrap();
+    assert_eq!(plays(&all).await, (vec![true; 4], 3, Some(304)));
+    for access in &limited {
+        assert_eq!(plays(access).await, (vec![false, true, true, true], 1, Some(304)));
+    }
+    // And with the third's files gone, nothing of the show does.
+    f.catalog.files_missing(&[THIRD_FILE, Uuid::from_u128(305)]).await.unwrap();
+    assert_eq!(plays(&all).await, (vec![true; 4], 2, Some(301)));
+    for access in &limited {
+        assert_eq!(plays(access).await, (vec![false; 4], 0, None));
+    }
+    // With the second's folder back, it plays from there: the show isn't new
+    // in the library whose own copy of it is hidden.
+    f.catalog.set_reachable(APART, true).await.unwrap();
+    for access in &limited {
+        assert_eq!(plays(access).await, (vec![true; 4], 1, None));
+    }
 }
 
 /// The counts, kept or worked out, are of the episodes in the files seen.

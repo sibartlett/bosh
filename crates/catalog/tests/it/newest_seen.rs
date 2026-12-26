@@ -17,7 +17,7 @@ use crate::tmdb_lists::{ALEX, Fixture, LIBRARY as OTHER, OTHER as SHOWS, fixture
 const DAY: i64 = 86_400_000;
 
 impl Fixture {
-    async fn scary(&self, work: Uuid) {
+    pub(crate) async fn scary(&self, work: Uuid) {
         self.exec("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')", &[Id(&work)]).await;
     }
 
@@ -48,7 +48,7 @@ impl Fixture {
     }
 }
 
-fn limited() -> Access {
+pub(crate) fn limited() -> Access {
     Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }])
 }
 

@@ -75,13 +75,13 @@ pub(crate) struct ShowDetail {
     /// administrator may choose among, where there's more than one.
     episode_orders: Vec<String>,
     /// When it first aired, its own date (what Edit details changes) or else
-    /// its first episode's, and its last aired so far, specials aside,
-    /// `YYYY-MM-DD`.
+    /// the first episode's the profile sees, and the last it sees aired so
+    /// far, specials aside, `YYYY-MM-DD`.
     #[serde(skip_serializing_if = "Option::is_none")]
     first_aired: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_aired: Option<String>,
-    /// When its next episode airs, after today.
+    /// When the next episode the profile sees airs, after today.
     #[serde(skip_serializing_if = "Option::is_none")]
     next_aired: Option<String>,
     /// Whether one of its episodes plays now.
@@ -339,7 +339,9 @@ async fn show(
     let Some(work) = catalog.work_summaries(access, &[id]).await?.remove(&id).filter(|w| w.kind == "show") else {
         return Ok(None);
     };
-    let (Some(facts), Some(own)) = (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(id).await?) else {
+    let (Some(facts), Some(own)) =
+        (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(access, id).await?)
+    else {
         return Ok(None);
     };
     let page = catalog.page_facts(id).await?.unwrap_or_default();
@@ -396,7 +398,7 @@ async fn show(
         credits,
         origin: facts.origin,
         folder,
-        status: own.status,
+        status: facts.status,
         episode_order: own.episode_order,
         episode_orders: own.episode_orders,
         first_aired: own.first_aired,

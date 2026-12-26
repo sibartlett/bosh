@@ -313,6 +313,61 @@ impl Catalog {
         .collect())
     }
 
+    /// The episodes, of `shows` or of every show, that play, but by no copy
+    /// `access` gets ([`Self::copies_seen`]): their file with others is
+    /// hidden from it, and theirs elsewhere is away or, with `library`, in
+    /// another than that. What goes by an episode's `library_works.reachable`
+    /// leaves them out: with `library`, what goes by its row for that alone
+    /// (rather than with `access` narrowed to it). None for access without
+    /// rules.
+    pub(crate) async fn silent_episodes(
+        &self,
+        access: &Access,
+        shows: Option<&[Uuid]>,
+        library: Option<Uuid>,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        if access.rules().is_empty() {
+            return Ok(Vec::new());
+        }
+        // Few are in a file with others and have a copy that's away. Of some
+        // shows, from their episodes, any with a copy away (what's asked next
+        // is only of those in a file with others); of all, from the files
+        // with others: each reads far less than the other would.
+        let maybe = match shows {
+            Some(shows) => {
+                let shows = crate::ids_json(shows);
+                sqlx::query_scalar!(
+                    r#"SELECT v.work_id AS "work!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) s
+                       CROSS JOIN libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
+                         ON v.library_id = b.id AND v.root_id = s.id AND v.kind = 'episode'
+                       WHERE (?2 IS NULL OR v.library_id = ?2) GROUP BY v.work_id
+                       HAVING SUM(v.reachable) > 0 AND (?2 IS NOT NULL OR SUM(v.copies) > SUM(v.reachable))"#,
+                    shows,
+                    library
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+            None => {
+                sqlx::query_scalar!(
+                    r#"SELECT f.work_id AS "work!: Uuid" FROM (
+                           SELECT c.work_id FROM copies c WHERE c.part_of IS NOT NULL
+                           UNION SELECT c.work_id FROM copies p CROSS JOIN copies c ON c.id = p.part_of
+                                 WHERE p.part_of IS NOT NULL) f
+                       WHERE (SELECT SUM(v.reachable) > 0 AND (?1 IS NOT NULL OR SUM(v.copies) > SUM(v.reachable))
+                              FROM library_works v
+                              WHERE v.work_id = f.work_id AND (?1 IS NULL OR v.library_id = ?1))"#,
+                    library
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+        };
+        let within = library.map(|library| access.narrowed(vec![library]));
+        let seen = self.copies_seen(within.as_ref().unwrap_or(access), &maybe).await?;
+        Ok(seen.into_iter().filter(|(_, (_, plays))| *plays == 0).map(|(id, _)| id).collect())
+    }
+
     /// The other works in `copy`'s file ([`in_file_of`]).
     pub async fn in_file_of(&self, copy: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         Ok(in_file_of(self.db.read(), copy).await?)

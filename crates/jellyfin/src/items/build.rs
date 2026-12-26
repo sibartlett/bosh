@@ -247,7 +247,7 @@ pub(crate) async fn build(
                 item.is_folder = true;
                 item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
                 item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
-                item.status = match catalog.show_facts(work.id).await?.and_then(|f| f.status).as_deref() {
+                item.status = match facts.and_then(|f| f.status.as_deref()) {
                     Some("continuing") => Some("Continuing"),
                     Some("ended" | "canceled") => Some("Ended"),
                     _ => None,

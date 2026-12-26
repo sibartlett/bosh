@@ -44,10 +44,8 @@ pub struct EpisodeRow {
     pub date: Option<String>,
     /// Milliseconds, from the provider.
     pub runtime: Option<i64>,
-    /// Its copies in the libraries the profile sees, and those that play
-    /// now.
+    /// Its copies in the libraries the profile sees.
     pub copies: i64,
-    pub reachable: i64,
     /// Its newest copy's duration that's known, in milliseconds.
     pub duration: Option<i64>,
     /// When its first copy arrived in a library the profile sees; for
@@ -125,8 +123,6 @@ impl Catalog {
                       w."index" AS "number?: i64", w.title, w.date, w.runtime,
                       IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = w.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "copies!: i64",
-                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = w.id
-                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
                       (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                          AND (?5 IS NULL OR lw.library_id = ?5)
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "added?: i64",
@@ -260,7 +256,6 @@ impl Catalog {
             date: r.date,
             runtime: r.runtime,
             copies: r.copies,
-            reachable: r.reachable,
             duration: r.duration,
             added: r.added,
             to_air: r.to_air,

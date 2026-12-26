@@ -90,6 +90,8 @@ impl Catalog {
         let today = self.context.today();
         let genre = filter.genre.as_deref();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let silent = if filter.available { self.silent_episodes(access, None, None).await? } else { Vec::new() };
+        let silent = crate::ids_json(&silent);
         let mut rows = sqlx::query_as!(WorksAfter,
             r#"WITH watch_shows AS MATERIALIZED (SELECT lw.work_id AS id FROM library_works lw
                                     WHERE lw.library_id = +?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
@@ -256,6 +258,7 @@ watch AS MATERIALIZED (
                       ELSE
                         EXISTS (SELECT 1 FROM library_works v JOIN works w ON w.id = v.work_id
                                 WHERE v.root_id = lw.work_id AND v.kind = 'episode' AND v.reachable > 0
+                                  AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?10))
                                   AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                                   AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -335,7 +338,8 @@ watch AS MATERIALIZED (
             status,
             profile,
             today,
-            sort
+            sort,
+            silent
         )
         .fetch_all(self.db.read()).await?;
         if sort == Some(crate::WorksSort::Added.code()) {

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.work_id AS \"work!: Uuid\" FROM (\n                           SELECT c.work_id FROM copies c WHERE c.part_of IS NOT NULL\n                           UNION SELECT c.work_id FROM copies p CROSS JOIN copies c ON c.id = p.part_of\n                                 WHERE p.part_of IS NOT NULL) f\n                       WHERE (SELECT SUM(v.reachable) > 0 AND (?1 IS NOT NULL OR SUM(v.copies) > SUM(v.reachable))\n                              FROM library_works v\n                              WHERE v.work_id = f.work_id AND (?1 IS NULL OR v.library_id = ?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "11cca0c42add96ad7f7a9fd019e010cb6ce07d56f8a7bb301c000a6e59deebe3"
+}

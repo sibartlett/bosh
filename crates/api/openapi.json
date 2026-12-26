@@ -52542,7 +52542,7 @@
                   "string",
                   "null"
                 ],
-                "description": "When it first aired, its own date (what Edit details changes) or else\nits first episode's, and its last aired so far, specials aside,\n`YYYY-MM-DD`."
+                "description": "When it first aired, its own date (what Edit details changes) or else\nthe first episode's the profile sees, and the last it sees aired so\nfar, specials aside, `YYYY-MM-DD`."
               },
               "folder": {
                 "type": [
@@ -52642,7 +52642,7 @@
                   "string",
                   "null"
                 ],
-                "description": "When its next episode airs, after today."
+                "description": "When the next episode the profile sees airs, after today."
               },
               "origin": {
                 "type": "string",
