@@ -2905,7 +2905,7 @@
         <p class="menu-head">Just this time</p>
         <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind</small></span></a>
         ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`)).join("")}
-        <div class="where-default"><p>Play goes to <strong>${to !== null ? esc(devName(to)) : "This browser"}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play goes">Change</button></div>
+        <div class="where-default"><p>Play goes to <strong>${selectedDevice === null ? "This browser" : esc(devName(selectedDevice))}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play goes">Change</button></div>
       </div>`;
   }
   // The player's cast button: Watch on another device; on the remote, the device it plays on.

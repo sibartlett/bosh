@@ -20,16 +20,12 @@ import {
   type Remote,
   type Target,
 } from "../remote/socket";
-import { lookForDevices, ordered } from "../shell/DeviceMenu";
+import { ordered, useDevicesLookedFor } from "../shell/DeviceMenu";
 import { refreshWatchState } from "../watchState";
 import { MovingCard } from "./cards";
 import { PairingCard } from "./CastPanel";
 import type { Handle } from "./media";
 
-/** How often the server is asked to look for devices while the controls show: it forgets one not seen for 5 minutes. */
-const LOOK_EVERY_MS = 60_000;
-/** When it was last asked, by any title's player. */
-let lookedAt = -LOOK_EVERY_MS;
 /** How long the small player says why a device didn't take it. */
 const SAID_FOR_MS = 10_000;
 /** A cast given up is waited for this long: the server answers it soon after its Stop, once the device let go. */
@@ -163,21 +159,7 @@ export function useMoving(props: {
     if (shownMove) handle?.video.pause();
   }, [shownMove, handle]);
 
-  const { shown } = props;
-  useEffect(() => {
-    if (!shown) return;
-    let again: ReturnType<typeof setTimeout>;
-    const look = () => {
-      const due = lookedAt + LOOK_EVERY_MS - performance.now();
-      if (due <= 0) {
-        lookedAt = performance.now();
-        lookForDevices();
-      }
-      again = setTimeout(look, due <= 0 ? LOOK_EVERY_MS : due);
-    };
-    look();
-    return () => clearTimeout(again);
-  }, [shown]);
+  useDevicesLookedFor(props.shown);
 
   /** Says what went wrong: in the small player, in its line and to a screen reader. */
   const tell = (said: Sentence) => {

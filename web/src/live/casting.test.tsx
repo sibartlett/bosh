@@ -368,13 +368,66 @@ test("Watch while Play goes to one of the account's players plays here and says 
   expect(screen.queryByText(NOT_SENT)).toBeNull();
   expect(spoken()).toBe("");
 
-  // Sent there anew, it does.
+  // Sent there anew, it's said again, at once.
+  await user.click(screen.getByRole("button", { name: /^Leave the player/ }));
   playGoesTo(null);
   playGoesTo(mac);
-  await user.click(screen.getByRole("button", { name: /^Leave the player/ }));
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
   await user.click(await screen.findByRole("link", { name: "Watch 103 Channel 103" }));
   await pictureComes(3);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+});
+
+// Play sent there while a channel plays here: it can't go, so it says so then (#482).
+test.each(["whole", "small"])(
+  "Play sent to one of the account's players while a channel plays here, %s, says why it stays",
+  async (as) => {
+    vi.mocked(playHls).mockClear();
+    const sockets = remoteSockets();
+    const sent = signedIn(watches(101));
+    start("/live");
+    const socket = await connected(sockets, [kitchen, mac]);
+    await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+    await pictureComes(1);
+    if (as === "small") await userEvent.click(screen.getByRole("button", { name: /^Leave the player/ }));
+    expect(screen.queryByText(NOT_SENT)).toBeNull();
+    playGoesTo(mac);
+    const said = as === "small" ? ".p-mini-said" : ".p-notice";
+    expect(await screen.findByText(NOT_SENT, { selector: said })).toBeTruthy();
+    expect(spoken()).toBe(NOT_SENT);
+    // It plays on here, and nothing was sent.
+    expect(socket.sent.some((m) => m.type === "command")).toBe(false);
+    expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/s1")).toBe(false);
+  },
+);
+
+test("Play sent to one of the account's players as a channel starts here is said once there's a picture", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn(watches(101));
+  start("/live");
+  await connected(sockets, [mac]);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  playGoesTo(mac);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+  await pictureComes(1);
   expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
+});
+
+test("the live player has the server look for devices while its controls show, so its cast button comes", async () => {
+  // Long after any player before it asked.
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, "now").mockImplementation(() => now() + 10 * 60_000);
+  const sockets = remoteSockets();
+  const sent = signedIn(watches(101));
+  const looks = () => sent.filter((s) => s.route === "GET /api/v1/cast/devices").length;
+  start("/live/watch/ch101");
+  const socket = await connected(sockets, []);
+  await waitFor(() => expect(looks()).toBe(1));
+  expect(screen.queryByRole("button", { name: "Watch on another device" })).toBeNull();
+  act(() => socket.say({ type: "target", target: kitchen }));
+  expect(await screen.findByRole("button", { name: "Watch on another device" })).toBeTruthy();
 });
 
 test("a channel left before its picture comes says in the small player why it plays here", async () => {
@@ -432,7 +485,7 @@ test("a channel plays here with no word of where Play went before it started, an
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102?here"));
 });
 
-test("Play sent to one of the account's players while a channel plays here is explained by the next channel", async () => {
+test("Play sent to one of the account's players while a channel plays here isn't said again by the next channel", async () => {
   vi.mocked(playHls).mockClear();
   const sockets = remoteSockets();
   signedIn({ ...watches(101), ...watches(102) });
@@ -440,19 +493,21 @@ test("Play sent to one of the account's players while a channel plays here is ex
   await connected(sockets, [kitchen, mac]);
   await pictureComes(1);
   playGoesTo(mac);
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
   await userEvent.keyboard("{PageUp}");
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
   await pictureComes(2);
-  expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
 });
 
 test("Watch here, chosen just this time, says nothing of where Play goes", async () => {
   vi.mocked(playHls).mockClear();
   const sockets = remoteSockets();
   signedIn({ ...watches(101), ...watches(102) });
-  start("/live/watch/ch101?here");
+  start("/live");
   await connected(sockets, [kitchen, mac]);
   playGoesTo(mac);
+  act(() => at.navigate("/live/watch/ch101?here"));
   await pictureComes(1);
   expect(screen.queryByText(NOT_SENT)).toBeNull();
   expect(spoken()).toBe("");
@@ -837,6 +892,26 @@ test("the program dialog's Watch has a ▾ for just this time, and goes where Pl
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?here"));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+});
+
+// Neither takes a channel, so Watch plays here: Play still goes there (#482).
+test.each([
+  ["one of the account's players", [mac], "Office Mac"],
+  ["one that has closed", [], "Office Mac"],
+])("the program dialog's Watch ▾ says where Play goes, sent to %s", async (_, players, name) => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/live");
+  await connected(sockets, [kitchen, ...players]);
+  playGoesTo(mac);
+  const cell = (await screen.findAllByRole("gridcell")).find((c) =>
+    c.getAttribute("aria-label")?.startsWith("Show 101"),
+  )!;
+  await userEvent.click(cell);
+  expect(await screen.findByRole("button", { name: "Watch" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "More ways to watch" }));
+  const where = await screen.findByRole("dialog", { name: "Where to watch" });
+  expect(where.textContent).toContain(`Play goes to ${name}`);
 });
 
 test("TV mode sends Watch to a selected channel-capable device", async () => {

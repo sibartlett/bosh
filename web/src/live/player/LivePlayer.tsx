@@ -16,9 +16,10 @@ import { useFullScreen, useVolume } from "../../player/hooks";
 import type { WatchOpened } from "../../player/store";
 import { whyNoStreams } from "../../profile";
 import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
+import { useDevicesLookedFor } from "../../shell/DeviceMenu";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { castsChannels, channelDevices, takeHandedOver } from "../cast";
-import { takeUnsaid, type NotSent } from "../notSent";
+import { notSentTo, takeUnsaid, type NotSent } from "../notSent";
 import { ChannelLogo } from "../logo";
 import { RegionTag, twinRegion } from "../region";
 import {
@@ -408,12 +409,15 @@ export default function LivePlayer(props: {
   // Why it plays here, not where Play goes: once there's a picture, small or whole.
   const [whyHere, setWhyHere] = useNotice();
   const plays = !!watching && !card && !waiting;
+  // Play sent since to a target that takes no channel: it stays here too.
+  const [sentSince, setSentSince] = useState<NotSent | null>(null);
+  const notSent = sentSince ?? props.notSentTo;
   useEffect(() => {
-    if (!plays || !props.notSentTo || !takeUnsaid(props.notSentTo)) return;
-    const why = t("watch.notSentTo", { name: props.notSentTo.name });
+    if (!plays || !notSent || !takeUnsaid(notSent)) return;
+    const why = t("watch.notSentTo", { name: notSent.name });
     setWhyHere(why);
     say(why);
-  }, [plays]);
+  }, [plays, notSent]);
   // Not once it has stopped: nothing plays here, nor while it's tuned again.
   useEffect(() => {
     if (!carded || !whyHere) return;
@@ -554,13 +558,16 @@ export default function LivePlayer(props: {
     wasChosen.current = chosen;
     if (chosen === was || !chosen) return;
     const target = playsOn(remote);
-    // Only a device that takes a channel, while it plays here (a card has nothing to move).
-    if (!target || !castsChannels(target) || card) return;
-    castTo(target);
+    // One that takes no channel leaves it here, and says so.
+    if (target && !castsChannels(target)) return setSentSince(notSentTo());
+    // It moves while it plays here (a card has nothing to move).
+    if (target && !card) castTo(target);
   }, [chosen]);
 
   // ---- The controls hide while it plays ----
   const [idle, setIdle] = useState(false);
+  // While its cast button shows: not over a card.
+  useDevicesLookedFor(!mini && !idle && (!card || card.kind === "starting"));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const canHide = !mini && !paused && !panel && !help && !blocked && !recording && !asking;
   const poke = () => {
