@@ -141,6 +141,8 @@ export function Dialog(props: {
     was.current = saving;
     if (refused && stayed()) toError();
   }, [saving, props.open]);
+  /** What had focus in it last: shown again, it has it again. */
+  const lastFocus = useRef<HTMLElement | null>(null);
   const backOut = editing ? out.backOut : () => !props.held && props.onClose();
   return (
     <dialog
@@ -161,9 +163,15 @@ export function Dialog(props: {
           out.backOut();
           return;
         }
-        if (props.held) return showModal(event.currentTarget);
+        if (props.held) {
+          const had = lastFocus.current;
+          showModal(event.currentTarget);
+          had?.focus();
+          return;
+        }
         props.onClose();
       }}
+      onFocus={(event) => (lastFocus.current = event.target)}
       onCancel={(event) => {
         if (!isOwn(event)) return;
         // Escape: the page decides, by `open`.

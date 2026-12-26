@@ -20,6 +20,7 @@ import {
   lockedWords,
   ownTwoStepQuery,
   sendable,
+  useCodeNowNeeded,
   useLockedFor,
   wrongPassword,
   type TwoStep,
@@ -42,7 +43,7 @@ import {
   useErrorFocus,
   useSent,
 } from "../ui";
-import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
+import { ownPasskeysQuery, PASSKEYS_AT_MOST, turnedDown, usePasskeysWhere, working, type Passkey } from "./data";
 import { forgetPasskey, makePasskey } from "./webauthn";
 import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
@@ -288,6 +289,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
 function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown) => void }) {
   const { t } = useTranslation(["account", "signin"]);
   const second = props.me.account.two_step;
+  const codeField = useRef<HTMLInputElement>(null);
   const appWorks = props.info.app_added != null && !props.info.stopped;
   const step = usePasskeyStep(props.me.account.passkeys);
   const [password, setPassword] = useState("");
@@ -298,6 +300,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       call(api.POST("/api/v1/account/passkeys/options", { body })),
     onSuccess: props.onProved,
     onError: (error) => {
+      codeNowNeeded(error);
       if (wrongPassword(error)) setProblems({ password: (error as Failure).message });
       else {
         const wrong = codeProblem(error, !appWorks) ?? passkeyProblem(error);
@@ -308,6 +311,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
     },
   });
   const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy, reset: ask.reset });
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, ask.isPending || step.busy);
   const wait = useLockedFor(ask.error, ask.reset, () => setCode(""));
   const other =
     ask.error &&
@@ -362,6 +366,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       />
       {second && (
         <SecondStepPart
+          fieldRef={codeField}
           appWorks={appWorks}
           passkey={{ ...step, onUse: usePasskey }}
           value={code}
@@ -406,6 +411,10 @@ function NameForm(props: {
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
+  const readAgain = () => {
+    for (const { queryKey } of [ownPasskeysQuery, ownTwoStepQuery, meQuery])
+      void client.invalidateQueries({ queryKey });
+  };
   const add = useMutation({
     mutationKey: ADDING,
     networkMode: "always",
@@ -417,15 +426,12 @@ function NameForm(props: {
           api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } }),
         );
       } catch (error) {
-        // Turned down, it wasn't kept; without an answer, or with the server failing, it may have been.
-        if (error instanceof Failure && error.status >= 400 && error.status < 500) props.unkept.current = forget;
+        if (turnedDown(error)) props.unkept.current = forget;
         throw error;
       }
     },
     onSuccess: (answer) => {
-      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
-      void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
-      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      readAgain();
       const on = props.twoStepOn || !!answer.recovery_codes;
       props.onAdded(
         `${t("passkeys.addedNow", { name: answer.passkey.name })} ${on ? t("passkeys.addedOn") : t("passkeys.addedOff")}`,
@@ -433,10 +439,10 @@ function NameForm(props: {
       );
     },
     onError: (error) => {
-      if (!(error instanceof Failure) || error.code !== "passkey_refused" || error.reason !== "gone") return;
-      // Saved by a try whose answer was lost, it's in the list.
-      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
-      props.onGone();
+      const gone = error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone";
+      // Its answer lost, or that of the try before, it may be in the list all the same.
+      if (gone || !turnedDown(error)) readAgain();
+      if (gone) props.onGone();
     },
   });
   // Made in the browser, the server still to be told of it.

@@ -75,6 +75,8 @@ export function SecondStepPart(props: {
   );
   const field = (
     <CodeField
+      // The same field, with its focus, once whether the app works is known.
+      key="code"
       ref={props.fieldRef}
       label={props.appWorks ? t("twoStep.appLabel") : t("twoStep.recoveryLabel")}
       hint={props.appWorks ? t("confirm:recoveryWorks") : undefined}

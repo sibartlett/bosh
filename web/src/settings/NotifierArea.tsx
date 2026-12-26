@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
@@ -87,7 +87,11 @@ export function NotifierArea() {
   const { t } = useTranslation("settings");
   const query = useQuery(policies);
   const { service } = useParams();
-  const { state } = useLocation();
+  const { state, hash } = useLocation();
+  // Opened at one service, who may use it has focus.
+  useArrived(!!query.data?.some((v) => hash === "#" + v.service), () =>
+    document.getElementById(hash.slice(1))?.closest("section")?.querySelector("select")?.focus(),
+  );
   const existing = query.data?.filter((v) => v.configured).map((v) => v.service) ?? [];
   const back = state?.back === hub ? hub : "/settings/connections";
   // An address still being typed: above the form, which starts over once a service added is listed.
@@ -136,9 +140,6 @@ function Policy(props: {
   const { service, configured, revision } = view;
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
-  const { hash } = useLocation();
-  const who = useRef<HTMLSelectElement>(null);
-  useArrived(hash === "#" + service, () => who.current?.focus());
   // Who may use the one being added.
   const [chosen, setChosen] = useState(view.audience ?? "off");
   const origin = typed ?? view.origin ?? "";
@@ -171,7 +172,6 @@ function Policy(props: {
         {(control) => (
           <select
             {...control}
-            ref={who}
             disabled={adding && save.isPending}
             value={audience}
             onChange={(e) => (adding ? setChosen(e.target.value) : change({ audience: e.target.value }))}

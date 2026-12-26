@@ -8,6 +8,7 @@ import { pages } from "../ahead";
 import { forgetTakenUp, noteDropped } from "../askedAs";
 import { focused, held, ok, signedIn } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
+import { policies } from "./NotifierArea";
 import { isRestoring } from "../shell/scrollPlace";
 import { backgroundQuery } from "../activity/background";
 import { nowWatching } from "../signin/session";
@@ -117,4 +118,30 @@ test("Back to Server opened at #quiet-hours stays where they left it, though the
   await nextFrame();
   await nextFrame();
   expect(shown).not.toHaveBeenCalled();
+});
+
+test("Back to Notifications opened at #email stays where they left it, though it's read late", async () => {
+  const it = held();
+  const read = routes["GET /api/v1/server/notifications"];
+  let late = false;
+  signedIn({
+    ...routes,
+    "GET /api/v1/server/notifications": async (body, url) => (late ? it.route(body, url) : read(body, url)),
+  });
+  const { client } = start("/settings/notifications#email");
+  const who = await screen.findByRole("combobox");
+  await waitFor(() => expect(focused()).toBe(who));
+  await userEvent.click(document.querySelector("a[href='/settings/users']")!);
+  await waitFor(() => expect(at.current).toBe("/settings/users"));
+  await settled(client);
+  client.removeQueries({ queryKey: policies.queryKey });
+  late = true;
+  act(() => at.go(-1));
+  await it.sent();
+  await waitFor(() => expect(isRestoring()).toBe(false));
+  await it.answer(read(undefined, undefined as never) as never);
+  const again = await screen.findByRole("combobox");
+  await nextFrame();
+  await nextFrame();
+  expect(focused()).not.toBe(again);
 });

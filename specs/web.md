@@ -2475,9 +2475,11 @@ meanwhile, and what it came to is said beside the wait. While the
 browser's passkey window is open, Cancel, Back and Escape close it. A
 passkey used or made after that isn't sent, and the browser is told to
 forget one it had already made (`web/src/passkeys/window.ts`), as it is
-when the passkey isn't named and saved. Once a change to two-step
-sign-in, or a passkey's name, is sent, the dialog waits for the answer,
-since recovery codes may be shown only then.
+when the passkey isn't named and saved. It isn't told to where the
+server may have it: the answer to saving it was lost, or the server
+failed. Once a change to two-step sign-in, or a passkey's name, is sent,
+the dialog waits for the answer, since recovery codes may be shown only
+then.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while

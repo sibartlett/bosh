@@ -9,7 +9,8 @@ import { api, call } from "../api";
 import { fieldError } from "../settings/common";
 import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { guessName } from "./AccountSection";
-import { canceled, makePasskey } from "./webauthn";
+import { turnedDown } from "./data";
+import { canceled, forgetPasskey, makePasskey } from "./webauthn";
 import { usePasskeyWindow } from "./window";
 
 /**
@@ -29,7 +30,13 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       const signal = browser.open();
       const options = await call(api.POST("/api/v1/account/passkeys/options", { body: {} }));
       const credential = await makePasskey(options, signal);
-      return call(api.POST("/api/v1/account/passkeys", { body: { credential, name: named } }));
+      try {
+        return await call(api.POST("/api/v1/account/passkeys", { body: { credential, name: named } }));
+      } catch (error) {
+        // Another try makes another.
+        if (turnedDown(error)) forgetPasskey(options, credential);
+        throw error;
+      }
     },
     onSuccess: (answer) => props.onSet(answer.recovery_codes ?? []),
   });

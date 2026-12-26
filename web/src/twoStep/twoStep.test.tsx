@@ -637,15 +637,24 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const password = within(dialog).getByLabelText<HTMLInputElement>("Your password");
     await paste(password, "a long password");
     await paste(within(dialog).getByLabelText("Code from your app"), "111111");
+    const send = within(dialog).getByRole("button", { name: "Make new codes" });
     await press("Make new codes", dialog);
     await it.sent();
+    expect(focused()).toBe(send);
+    // As a browser does: shown again, its first control has focus.
+    (dialog as HTMLDialogElement).showModal = () => {
+      dialog.setAttribute("open", "");
+      password.focus();
+    };
     act(() => {
       dialog.removeAttribute("open");
+      send.blur();
       dialog.dispatchEvent(new Event("close"));
     });
     await nextFrame();
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(password.value).toBe("a long password");
+    expect(focused()).toBe(send);
     await it.answer(wrongPassword);
     await settled(client);
     expect(within(dialog).getByText("That isn't your password.")).toBeTruthy();

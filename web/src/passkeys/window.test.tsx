@@ -20,7 +20,8 @@ import {
   wrongPassword,
 } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, nextFrame, settled, start, type Route } from "../testing";
+import { nowWatching } from "../signin/session";
+import { alex, at, nextFrame, settled, start, type Route } from "../testing";
 import { accountServer, challenge, heldWindow, macBook, makingOptions, meWith, sentTo, signInServer } from "./testing";
 
 beforeEach(() => forgetDoorShown());
@@ -252,7 +253,9 @@ describe("canceled while the browser's window is open", () => {
       // Its answer may be recovery codes, shown only then.
       escape(dialog);
       expect(screen.getByRole("dialog")).toBe(dialog);
+      const before = sentTo(sent, "GET /api/v1/account/passkeys").length;
       await answer(it, broken);
+      await waitFor(() => expect(sentTo(sent, "GET /api/v1/account/passkeys").length).toBeGreaterThan(before));
       await press("Save", dialog);
       const read = sentTo(sent, "GET /api/v1/account/passkeys").length;
       await answer(it, {
@@ -264,6 +267,42 @@ describe("canceled while the browser's window is open", () => {
       await press("Close", screen.getByRole("dialog"));
       expect(forgotten).not.toHaveBeenCalled();
     });
+
+    test("saved as the page takes up another profile, it isn't forgotten", async () => {
+      const it = held();
+      const { dialog, forgotten } = await naming(it);
+      await press("Save", dialog);
+      await it.sent();
+      await act(async () => {
+        // Answered before the page is drawn again as theirs.
+        nowWatching(client, alex as never);
+        await it.answer({ status: 200, body: { passkey: macBook } });
+      });
+      await settled(client);
+      expect(dialog.isConnected).toBe(false);
+      expect(forgotten).not.toHaveBeenCalled();
+    });
+  });
+
+  test.each([
+    ["turned down, the browser is told to forget it", refused({ name: "Choose another name." }), 1],
+    ["its answer lost, the browser isn't told to forget it", broken, 0],
+  ])("a passkey made as two-step is set up on the way in: %s", async (_, given, times) => {
+    const browser = heldWindow();
+    const it = held();
+    accountServer(
+      {},
+      [],
+      { "POST /api/v1/account/passkeys/options": makingOptions, "POST /api/v1/account/passkeys": it.route },
+      meWith({ two_step_setup_needed: true }),
+    );
+    open("/");
+    await press("Use a passkey instead");
+    await press("Add the passkey");
+    await browser.opened();
+    await browser.answer();
+    await answer(it, given);
+    expect(browser.forgotten).toHaveBeenCalledTimes(times);
   });
 
   test("back at sign-in from its second step, they aren't signed in", async () => {
@@ -686,6 +725,36 @@ describe("forms that ask for a code", () => {
     await answer(it, wrongCode);
     expect(screen.queryByText(NONE_USED_HERE)).toBeNull();
   });
+});
+
+test("two-step turned on elsewhere as a passkey's added: its field shows, and has focus", async () => {
+  heldWindow();
+  let on = false;
+  accountServer({}, [], {
+    "GET /api/v1/me": () => ({ status: 200, body: on ? both : meWith() }),
+    "GET /api/v1/account/two-step": () => ({
+      status: 200,
+      body: {
+        on: false,
+        required: false,
+        stopped: false,
+        recovery_codes_left: 0,
+        recovery_codes_due: false,
+        ...(on && app),
+      },
+    }),
+    "POST /api/v1/account/passkeys/options": () => {
+      on = true;
+      return { status: 422, body: { code: "wrong_code", message: "Enter a code.", details: { reason: "needed" } } };
+    },
+  });
+  open("/account/sign-in");
+  await press("Add a passkey…");
+  const dialog = await screen.findByRole("dialog");
+  await type("Your password", "a long password");
+  await press("Continue", dialog);
+  await waitFor(() => expect(document.querySelector("dialog input:not([type=password])")).toBeTruthy());
+  await waitFor(() => expect(focused()).toBe(document.querySelector("dialog input:not([type=password])")));
 });
 
 describe("Account → Email's question", () => {
