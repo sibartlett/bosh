@@ -186,7 +186,7 @@ async fn measure() {
         "keep" => keep(&db, titles).await,
         step @ ("restricted" | "unrestricted") => {
             let samples = browse(&db, titles, step == "restricted", 6).await;
-            println!("samples={}", json!(samples));
+            println!("samples={}", Value::Array(samples));
         }
         _ => panic!("unknown benchmark step"),
     }

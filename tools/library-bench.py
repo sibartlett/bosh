@@ -55,10 +55,8 @@ def run():
     cases = {}
     for titles in (1000, 10000, 50000):
         with tempfile.TemporaryDirectory() as folder:
-            step(binary, folder, titles, "seed")
-            for states in ("missing", "populated"):
-                if states == "populated":
-                    step(binary, folder, titles, "keep")
+            for states, setup in (("missing", "seed"), ("populated", "keep")):
+                step(binary, folder, titles, setup)
                 for profile in ("unrestricted", "restricted"):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
