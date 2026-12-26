@@ -1,4 +1,4 @@
-//! The two catalog reads behind a grid and its jump bar, then paging by
+//! The catalog read behind a grid and its jump bar, then paging by
 //! title. Run with tools/library-bench.py so only the reader's peak counts.
 
 #![allow(clippy::unwrap_used)]
@@ -138,14 +138,14 @@ async fn browse(db: &db::Db, titles: u32, restricted: bool, runs: usize) -> Vec<
     let mut samples = Vec::new();
     for _ in 0..runs {
         let mut sample = json!({});
-        let grid = time(&mut sample, "grid", window(&started, LibraryPlace::Start)).await.unwrap();
-        let letters = catalog.library_letters(&cpu, &access, TV, &started, order);
-        let stops = time(&mut sample, "counts", letters).await.unwrap();
+        let pair = catalog.library_window(&cpu, &access, TV, &started, order.with_stops(), (LibraryPlace::Start, PAGE));
+        let grid = time(&mut sample, "pair", pair).await.unwrap();
         check(&grid, &begun, 0);
-        assert_eq!(stops, counts);
+        assert_eq!(grid.stops.as_ref(), Some(&counts));
 
         let first = time(&mut sample, "first", window(&all, LibraryPlace::Start)).await.unwrap();
         check(&first, &visible, 0);
+        assert!(first.stops.is_none());
         let after = LibraryPlace::After(first.rows.last().unwrap().clone());
         let next = time(&mut sample, "next", window(&all, after)).await.unwrap();
         check(&next, &visible, PAGE as usize);

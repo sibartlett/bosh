@@ -720,7 +720,8 @@ export function catalog(
   // that page and the titles a viewer can scroll back to.
   function libraryPage(items: Schema["WorkInfo"][], params: URLSearchParams, letters: boolean) {
     const sort = params.get("sort") ?? "title";
-    if (letters && !["title", "year", "released", "latest_episode", "added", "last_watched"].includes(sort)) return [];
+    const hasStops = ["title", "year", "released", "latest_episode", "added", "last_watched"].includes(sort);
+    if (letters && !hasStops) return [];
     const direction = params.get("descending") === "true" ? -1 : 1;
     const rows = items.map((work, index) => {
       const title = sortTitle(work.title);
@@ -763,7 +764,8 @@ export function catalog(
       }
       return { work, title, stop, key: key() };
     });
-    if (letters) {
+    function counts() {
+      if (!hasStops) return [];
       const stops =
         sort === "title"
           ? [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
@@ -771,6 +773,7 @@ export function catalog(
       if (direction < 0) stops.reverse();
       return stops.map((value) => ({ value, count: rows.filter((row) => row.stop === value).length }));
     }
+    if (letters) return counts();
     rows.sort((a, b) => direction * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.title.localeCompare(b.title));
     const from = params.get("from");
     const before = params.get("before");
@@ -786,6 +789,7 @@ export function catalog(
     const end = before ? rows.findIndex((row) => row.work.id === before) : rows.length;
     return {
       items: rows.slice(start, end).map((row) => row.work),
+      stops: params.get("include_stops") === "true" ? counts() : undefined,
       start,
       total: rows.length,
       previous: start ? rows[start]?.work.id : undefined,

@@ -17,6 +17,7 @@ pub struct LibraryOrder {
     sort: WorksSort,
     descending: bool,
     profile: Uuid,
+    include_stops: bool,
 }
 
 pub enum LibraryPlace {
@@ -30,11 +31,22 @@ pub struct LibraryWindow {
     pub rows: Vec<WorksAfter>,
     pub start: usize,
     pub total: usize,
+    pub stops: Option<Vec<(String, usize)>>,
 }
 
 impl LibraryOrder {
     pub fn named(name: &str, descending: bool, profile: Uuid) -> Option<Self> {
-        rules::RULE_SORTS.contains(&name).then(|| Self { sort: rules::works_sort_named(name), descending, profile })
+        rules::RULE_SORTS.contains(&name).then(|| Self {
+            sort: rules::works_sort_named(name),
+            descending,
+            profile,
+            include_stops: false,
+        })
+    }
+
+    /// Count the whole filtered set while making the page for a jump bar.
+    pub fn with_stops(self) -> Self {
+        Self { include_stops: true, ..self }
     }
 
     pub fn from(self, value: &str) -> Option<LibraryPlace> {
@@ -77,6 +89,41 @@ impl LibraryOrder {
         if full_date { Some(date) } else { date.get(..4).map(str::to_owned) }
     }
 
+    fn has_stops(self) -> bool {
+        matches!(
+            self.sort,
+            WorksSort::Name
+                | WorksSort::Year
+                | WorksSort::Released
+                | WorksSort::LatestEpisode
+                | WorksSort::Added
+                | WorksSort::LastPlayed
+        )
+    }
+
+    // In title order, callers have already folded the sort titles.
+    fn stops(self, rows: &[WorksAfter], zone: &Zone) -> Vec<(String, usize)> {
+        if !self.has_stops() {
+            return Vec::new();
+        }
+        let mut counts = BTreeMap::new();
+        if self.sort == WorksSort::Name {
+            for c in "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
+                counts.insert(c.to_string(), 0);
+            }
+        }
+        for row in rows {
+            if let Some(stop) = self.stop(row, zone, false) {
+                *counts.entry(stop).or_default() += 1;
+            }
+        }
+        let mut stops: Vec<_> = counts.into_iter().collect();
+        if self.descending {
+            stops.reverse();
+        }
+        stops
+    }
+
     fn window(
         self,
         mut rows: Vec<WorksAfter>,
@@ -106,7 +153,8 @@ impl LibraryOrder {
                 self.direction(stop.as_ref().cmp(&Some(&from))).is_lt()
             })),
         };
-        LibraryWindow { total, start, rows: rows.drain(start..end).collect() }
+        let stops = self.include_stops.then(|| self.stops(&rows, &zone));
+        LibraryWindow { total, start, stops, rows: rows.drain(start..end).collect() }
     }
 }
 
@@ -147,40 +195,19 @@ impl Catalog {
         filter: &WorksFilter,
         order: LibraryOrder,
     ) -> Result<Vec<(String, usize)>, CatalogError> {
-        if !matches!(
-            order.sort,
-            WorksSort::Name
-                | WorksSort::Year
-                | WorksSort::Released
-                | WorksSort::LatestEpisode
-                | WorksSort::Added
-                | WorksSort::LastPlayed
-        ) {
+        if !order.has_stops() {
             return Ok(Vec::new());
         }
-        let rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
+        let mut rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
         let zone = self.context.zone();
         Ok(cpu
             .run_soon(move || {
-                let mut counts = BTreeMap::new();
                 if order.sort == WorksSort::Name {
-                    for c in "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
-                        counts.insert(c.to_string(), 0);
-                    }
-                }
-                for mut row in rows {
-                    if order.sort == WorksSort::Name {
+                    for row in &mut rows {
                         fold_title(&mut row.sort_title);
                     }
-                    if let Some(stop) = order.stop(&row, &zone, false) {
-                        *counts.entry(stop).or_default() += 1;
-                    }
                 }
-                let mut stops: Vec<_> = counts.into_iter().collect();
-                if order.descending {
-                    stops.reverse();
-                }
-                stops
+                order.stops(&rows, &zone)
             })
             .await?)
     }

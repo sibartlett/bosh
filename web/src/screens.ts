@@ -153,11 +153,16 @@ function signedIn(query: Query | undefined, was: Owner): Owner {
 }
 
 /** An infinite query's first page alone: a library's grid is kept to its top. */
-function firstPage(data: unknown): unknown {
+function firstPage(data: unknown, library: boolean): unknown {
   if (data && typeof data === "object" && "pages" in data && "pageParams" in data) {
     const { pages, pageParams } = data as { pages: unknown[]; pageParams: unknown[] };
-    if (Array.isArray(pages) && Array.isArray(pageParams) && pages.length > 1)
-      return { pages: pages.slice(0, 1), pageParams: pageParams.slice(0, 1) };
+    if (Array.isArray(pages) && Array.isArray(pageParams) && pages.length) {
+      // As when the bar was asked for separately, keep only the grid.
+      const first = pages[0];
+      if (library && first && typeof first === "object" && "stops" in first)
+        return { pages: [{ ...first, stops: undefined }], pageParams: pageParams.slice(0, 1) };
+      if (pages.length > 1) return { pages: pages.slice(0, 1), pageParams: pageParams.slice(0, 1) };
+    }
   }
   return data;
 }
@@ -209,7 +214,7 @@ export function keepScreens(client: QueryClient): () => void {
           queryKey,
           queryHash,
           dehydratedAt: now,
-          state: { ...state, data: firstPage(state.data), fetchStatus: "idle" },
+          state: { ...state, data: firstPage(state.data, queryKey[0] === "works"), fetchStatus: "idle" },
         } satisfies DehydratedState["queries"][number]);
       if (text.length > left) {
         sizes.set(state, text.length);

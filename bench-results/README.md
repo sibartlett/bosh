@@ -69,8 +69,11 @@ The OS file cache can be warm from setup and later calls in that sequence can re
 five sequences use the same process and connections. Compare reports the first sequence and the median of
 the five warm ones separately. Each sequence measures these catalog calls in order.
 
-- `grid` gets the first 60 shows matching Started. `counts` gets every jump count under the same filter.
-  Both call `library_keys`. `pair` sums their times within each sequence to show the repeated cost.
+- `pair` gets the first 60 shows matching Started and every jump count under the same filter.
+  In `library-v2` this is one catalog call. In `library-v1` it was the sum of two timed calls
+  (`grid` and `counts`) within each sequence. Compare those versions with
+  `python3 tools/library-bench.py compare --combined /tmp/before.json /tmp/after.json`. This omits
+  only the two standalone times, which have no separate measurements in v2.
 - With no watch filter, `first` gets 60 shows by title, `next` follows the last key, `back` returns from the
   next page's first key and `jump` goes to M. Equal titles cross page boundaries.
 
@@ -80,7 +83,8 @@ and sorting threads. Wall time includes waiting. Both exclude answer checks. Pea
 the reader process including the test harness and expectations, once per case. The compiler, fixture writer
 and watch upkeep run separately. The timings exclude HTTP, card details and rendering.
 
-See the [first baseline](2026-12-26-library.md) for the timings and raw samples.
+See the [first baseline](2026-12-26-library.md) and [combined read](2026-12-26-library-reuse.md)
+for timings and raw samples.
 
 ### Comparing playback and concurrent work
 

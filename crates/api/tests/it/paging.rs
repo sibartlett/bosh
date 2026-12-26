@@ -1037,16 +1037,26 @@ async fn library_bars_follow_access_filters_and_both_paging_directions() {
             }
         }
     }
+    // Counts cover the same visible set even on a small page, in any order.
+    for sort in catalog::RULE_SORTS {
+        let query = format!("sort={sort}&descending=true");
+        let mut both = get(format!("{works}?{query}&limit=2&include_stops=true")).await;
+        let stops = both.as_object_mut().unwrap().remove("stops").unwrap();
+        assert_eq!(stops, get(format!("{letters}?{query}")).await, "{sort}");
+        assert_eq!(both, get(format!("{works}?{query}&limit=2")).await);
+    }
     let years = get(format!("{letters}?sort=released&descending=true")).await;
     assert_eq!(years[0], json!({"value":"2022","count":1}));
     assert!(years.as_array().unwrap().contains(&json!({"value":"1995","count":3})));
-    let page = get(format!("{works}?sort=released&descending=true&from=1995-06-01&limit=2")).await;
+    let page = get(format!("{works}?sort=released&descending=true&from=1995-06-01&limit=2&include_stops=true")).await;
+    assert_eq!(page["stops"], years);
     assert_eq!(titles(&page), ["Heat", "Ronin"]);
     assert_eq!(page["total"], 14);
     let previous = page["previous"].as_str().unwrap();
     let earlier = get(format!("{works}?sort=released&descending=true&before={previous}&limit=2")).await;
     assert_eq!(titles(&earlier), ["Arrival", "Inception"]);
     assert_eq!(earlier["start"], 2);
+    assert!(earlier.get("stops").is_none());
     let next = earlier["next"].as_str().unwrap();
     assert_eq!(
         titles(&get(format!("{works}?sort=released&descending=true&after={next}&limit=2")).await),
@@ -1056,6 +1066,7 @@ async fn library_bars_follow_access_filters_and_both_paging_directions() {
         s.film((n, title, Some(2024), None, 1), MOVIES).await;
     }
     let bar = get(letters.clone()).await;
+    assert_eq!(get(format!("{works}?include_stops=true&limit=1")).await["stops"], bar);
     assert_eq!(bar[0], json!({"value":"#","count":2}));
     assert_eq!(bar[5], json!({"value":"E","count":1}));
     assert_eq!(bar[6], json!({"value":"F","count":0}));
@@ -1064,11 +1075,14 @@ async fn library_bars_follow_access_filters_and_both_paging_directions() {
     assert_eq!(titles(&get(format!("{works}?from=%23&limit=2")).await), ["9 Lives", "東京"]);
     s.limit_the_kid().await;
     let kid = s.ok("kid", Method::GET, &letters, None).await;
+    assert_eq!(s.ok("kid", Method::GET, &format!("{works}?include_stops=true"), None).await["stops"], kid);
     assert_eq!(kid[1]["count"], 1);
     assert_eq!(kid[10]["count"], 0);
     let filtered = get(format!("{letters}?genre=Absent")).await;
+    assert_eq!(get(format!("{works}?genre=Absent&include_stops=true")).await["stops"], filtered);
     assert!(filtered.as_array().unwrap().iter().all(|s| s["count"] == 0));
     for query in [
+        "include_stops=maybe",
         "sort=unknown",
         "from=AA",
         "sort=duration&from=1995",

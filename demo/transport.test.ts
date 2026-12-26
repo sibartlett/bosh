@@ -1072,9 +1072,11 @@ test("a demo letter jump and its earlier page cover the same filtered library", 
   const stops = await get("letters?genre=Science+Fiction");
   expect(stops).toContainEqual({ value: "E", count: 1 });
   expect(stops).toContainEqual({ value: "A", count: 0 });
-  const page = await get("works?genre=Science+Fiction&from=E");
+  const page = await get("works?genre=Science+Fiction&from=E&include_stops=true");
+  expect(page.stops).toEqual(stops);
   expect(page.items[0].id).toBe("elephants-dream");
   const earlier = await get("works?genre=Science+Fiction&before=" + page.previous);
+  expect(earlier.stops).toBeUndefined();
   expect(earlier.items[0].id).toBe("charge");
   expect(earlier.items.length + page.items.length).toBe(page.total);
 });

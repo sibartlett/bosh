@@ -121,6 +121,8 @@ locations, its settings, and who may see it.
   the profile sees ([Availability](#availability-and-wants)). Added and
   last watched use the server's time zone for jumps. Missing dates have no
   year stop. Random gives each profile a stable order for the day.
+  When a page and its jump counts are requested together, both use the
+  same filtered keys, held only for that request.
 - **Locations**: one or more, each a connection's `Source` and a root in it
   ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
   keeps when its last full walk began apart from when it was last
