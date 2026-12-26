@@ -676,7 +676,8 @@ impl Catalog {
     /// copy here after it (a show or a season: its first episode here) are
     /// added, the rest updated, both by the change counter, so a write
     /// begun before `since` was read but made after is told as it is. A show
-    /// and a season go by the episodes `access` sees.
+    /// and a season go by the episodes `access` sees: those added with the
+    /// first it sees come before the rest.
     /// What left the library isn't kept, so isn't among them; `unlisted`
     /// says whether anything left it, or lost a copy there, or changed there
     /// without `access` seeing it, as what an edited rating or label just hid,
@@ -786,15 +787,16 @@ impl Catalog {
         // By the episodes seen, when some may not be: of the shows and
         // seasons changed, and of those above an episode added, which may be
         // the first of them seen.
-        let (mut above, mut trees) = (HashSet::new(), HashMap::new());
+        let (mut above, mut trees) = (Vec::new(), HashMap::new());
         if rules.is_some() {
             let changed = rows.iter().filter(|row| matches!(row.kind.as_str(), "show" | "season"));
             let mut asked: Vec<Uuid> = changed.map(|row| row.id).collect();
+            let mut named: HashSet<Uuid> = asked.iter().copied().collect();
             for row in rows.iter().filter(|row| row.added && row.kind == "episode") {
-                above.extend(row.parent.into_iter().chain([row.root]));
+                above.extend([Some(row.root), row.parent].into_iter().flatten().filter(|tree| named.insert(*tree)));
             }
-            above.retain(|tree| !asked.contains(tree));
-            above = self.sees_all(access, &above.into_iter().collect::<Vec<_>>()).await?;
+            let seen = self.sees_all(access, &above).await?;
+            above.retain(|tree| seen.contains(tree));
             asked.extend(&above);
             trees = self.trees_changed(access, library, since, &asked).await?;
         }

@@ -731,8 +731,16 @@ impl Catalog {
         if asking.access.rules().is_empty() {
             return self.by_row_as_seen(ranked(names), asking).await;
         }
-        let found = self.by_row_as_seen(ranked(names.clone()), asking).await?;
-        let silent: HashSet<Uuid> = found.iter().filter(|f| !f.available).map(|f| f.id).collect();
+        let first = ranked(names.clone());
+        // Those ranked first, as well as those listed: a double file's
+        // episode is listed as another, which may not be among the names.
+        let mut silent: HashSet<Uuid> = first.iter().take(asking.limit).map(|f| f.id).collect();
+        let front = first.iter().take(asking.limit).map(|f| (f.id, f.kind.as_str()));
+        for playing in self.playing(asking.access, front).await? {
+            silent.remove(&playing);
+        }
+        let found = self.by_row_as_seen(first, asking).await?;
+        silent.extend(found.iter().filter(|f| !f.available).map(|f| f.id));
         if !names.iter().any(|n| n.available && silent.contains(&n.work)) {
             return Ok(found);
         }

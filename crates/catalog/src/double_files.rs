@@ -317,8 +317,9 @@ impl Catalog {
     /// `access` gets ([`Self::copies_seen`]): their file with others is
     /// hidden from it, and theirs elsewhere is away or, with `library`, in
     /// another than that. What goes by an episode's `library_works.reachable`
-    /// leaves them out: with `library`, what goes by its row for that alone.
-    /// None for access without rules.
+    /// leaves them out: with `library`, what goes by its row for that alone
+    /// (rather than with `access` narrowed to it). None for access without
+    /// rules.
     pub(crate) async fn silent_episodes(
         &self,
         access: &Access,

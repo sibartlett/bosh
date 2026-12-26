@@ -2032,8 +2032,9 @@ sees none of those there, it isn't named: the library is read again.
   page, playback and the Jellyfin-compatible API offer only those copies;
   a copy elsewhere answers as one that isn't there.
 - **A show's dates** (first, last and next aired) are of the episodes the
-  profile sees, but for the show's own first date from its provider or an
-  edit, which is the show's for everyone.
+  profile sees, those with no copy in its libraries too, as its seasons
+  list them. The show's own first date, from its provider or an edit, is the
+  show's for everyone.
 - People are seen through their works: a person in no work a profile
   sees has no page or photo for it, and search doesn't find them.
 
