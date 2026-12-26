@@ -41,15 +41,16 @@ pub(super) async fn following(inner: &Inner, app: &AppTarget, command: &Command)
 }
 
 impl AppTarget {
-    /// It was sent a title, and `moving` with it, if it has a queue.
-    pub(super) fn sent(&self, moving: Option<Moving>) {
+    /// It's sent a title, and `moving` with it, if it has a queue.
+    pub(super) fn sending(&self, moving: Option<Moving>) {
         *lock(&self.moving) = moving;
     }
 
     /// It, or its cast receiver, began `work`: the queue it was sent with
-    /// that isn't the other player's any more. With something else, it stays.
+    /// that isn't the other player's any more. Another start leaves it: one
+    /// under way as it was sent may be said after.
     pub(super) fn began(&self, playback: &Playback, work: Uuid) {
-        if let Some(moving) = lock(&self.moving).take().filter(|moving| moving.with == work) {
+        if let Some(moving) = lock(&self.moving).take_if(|moving| moving.with == work) {
             playback.queue_moved(&moving);
         }
     }

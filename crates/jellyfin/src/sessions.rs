@@ -774,11 +774,11 @@ impl targets::Target for AppTarget {
             let play = matches!(command, Command::Play { .. });
             let (then, moving) = following(&inner, self, &command).await;
             let messages = command_messages(&Jellyfin { inner }, self, command, then, from).await?;
-            self.pass(messages)?;
+            // Noted first: it may start at once.
             if play {
-                self.sent(moving);
+                self.sending(moving);
             }
-            Ok(())
+            self.pass(messages).inspect_err(|_| self.sending(None))
         })
     }
 }

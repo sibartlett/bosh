@@ -1147,6 +1147,25 @@ async fn a_browser_picks_up_no_empty_queue_over_its_own() {
     assert_eq!(next(&s.queue(again["session"].as_str().unwrap()).await), [brazil]);
 }
 
+/// An app is sent a hundred titles at most: what's after them isn't lost.
+#[tokio::test]
+async fn what_an_app_wasnt_sent_of_a_long_queue_stays() {
+    let s = server().await;
+    let [alien, _, fargo, heat, _] = s.films[..] else { unreachable!() };
+    for (last, left) in [(None, vec![]), (Some(fargo), vec![fargo])] {
+        let here = s.play(heat, json!({})).await["session"].as_str().unwrap().to_owned();
+        s.add(&here, &[alien; 100], "last").await;
+        s.add(&here, last.as_slice(), "last").await;
+        s.report(&here, 1_000, json!({ "state": "stopped" })).await;
+        let moving = s.playback.queue_moving(here.parse().unwrap(), SAM.profile, heat).await.unwrap().unwrap();
+        assert_eq!(moving.works, [alien; 100]);
+        s.playback.queue_moved(&moving);
+        let after = s.play(heat, json!({})).await["session"].as_str().unwrap().to_owned();
+        assert_eq!(next(&s.queue(&after).await), left);
+        s.report(&after, 1_000, json!({ "state": "stopped" })).await;
+    }
+}
+
 /// A browser that shuffles a list sends what follows with `then`: the title
 /// playing, first in the new order too, leaves its old list, and one that
 /// can't be queued (gone, or still to air) is left out alone.

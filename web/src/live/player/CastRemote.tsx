@@ -417,6 +417,8 @@ export default function CastRemote(props: {
     setPhase({ kind: "starting", name: to ? channelLabel(to) : null });
     // Pressed on a card, which had the focus and has gone.
     const onCard = !!from && !taking.playing;
+    /** It, tried again from a card. */
+    const again: Step = { direction, from, to };
     if (onCard)
       say(
         to ? t("cast.said.starting", { name: channelLabel(to), device }) : t("cast.said.startingUnnamed", { device }),
@@ -445,13 +447,13 @@ export default function CastRemote(props: {
             });
           return;
         case "busy":
-          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: taking });
+          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: again });
           return;
         case "offline":
           setPhase({ kind: "offline", channel: answer.channel, stopped: answer.stopped });
           return;
         case "pairing":
-          askPin(answer.device, taking);
+          askPin(answer.device, again);
           return;
         case "stopped":
           latest.current.onClose();
@@ -463,7 +465,7 @@ export default function CastRemote(props: {
           const other = tried && dropped.current?.changed_to && dropped.current.changed_to !== tried.name;
           if (dropped.current && !other) setPhase({ kind: "stopped", stopped: dropped.current });
           // Pressed on a card, a card says how it went, to go on from.
-          else if (onCard) setPhase({ kind: "failed", message: why, step: { ...taking, to: tried } });
+          else if (onCard) setPhase({ kind: "failed", message: why, step: { ...again, to: tried } });
           else {
             setPhase({ kind: "playing" });
             if (answer.channel) steps.refused(direction, answer.channel);

@@ -1319,6 +1319,25 @@ test("a TV that wants a PIN has its card though the devices were never listed, b
   }
 });
 
+test("a change of channel that failed once its PIN was typed, the TV's own channel gone, says so on a card", async () => {
+  const sockets = remoteSockets();
+  const answers = [wantsItsPin, refusedOf(nine)];
+  signedIn({
+    ...wantsPin(),
+    "POST /api/v1/cast/channel/step": () => answers.shift()!,
+    "POST /api/v1/cast/devices/t-kitchen/pin": () => ({ status: 204 }),
+    "POST /api/v1/cast/devices/t-kitchen/pairing": () => ({ status: 204 }),
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  act(() => socket.say({ type: "target", target: kitchen }));
+  await userEvent.click(await screen.findByRole("button", { name: "Show a PIN on the TV" }));
+  await userEvent.type(await screen.findByRole("textbox", { name: "PIN" }), "1234");
+  await userEvent.click(screen.getByRole("button", { name: "Pair and play" }));
+  expect(await screen.findByRole("heading", { name: "Kitchen TV couldn't play Nine" })).toBeTruthy();
+});
+
 test("a TV opened for just this time that wants a PIN has its card by the name the server gives it", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

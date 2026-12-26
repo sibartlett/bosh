@@ -16,6 +16,8 @@ pub struct Moving {
     pub works: Vec<Uuid>,
     /// The title playing.
     pub with: Uuid,
+    /// Up next has more than the app is sent.
+    more: bool,
     /// The queue's key, and its version as this was read.
     key: u64,
     version: u64,
@@ -81,7 +83,13 @@ impl Playback {
                 return Ok(None);
             };
             let works: Vec<Uuid> = queue.visible(&queue.next).map(|e| e.work).collect();
-            let moving = Moving { works: Vec::new(), with: work, key: queue.key, version: queue.version };
+            let moving = Moving {
+                works: Vec::new(),
+                with: work,
+                more: works.len() > ADD_AT_MOST,
+                key: queue.key,
+                version: queue.version,
+            };
             let source = queue.source.clone().filter(|source| source.kind.is_list());
             (queue.access.clone(), source, works, queue.passed_over(), moving)
         };
@@ -95,10 +103,16 @@ impl Playback {
         Ok(Some(Moving { works, ..moving }))
     }
 
-    /// The app plays the title `moving` went with: the device it came from doesn't
-    /// carry it on, unless its queue changed or something took it meanwhile.
+    /// The app plays the title `moving` went with: the device it came from
+    /// doesn't carry on what the app has, unless its queue changed or
+    /// something took it meanwhile.
     pub fn queue_moved(&self, moving: &Moving) {
-        let mut state = self.queues();
-        state.queues.all.retain(|q| q.key != moving.key || q.version != moving.version || q.session.is_some());
+        self.queues().queues.all.retain_mut(|q| {
+            let moved = q.key == moving.key && q.version == moving.version && q.session.is_none();
+            if moved && moving.more {
+                q.next.retain(|e| !moving.works.contains(&e.work));
+            }
+            !moved || moving.more
+        });
     }
 }
