@@ -343,6 +343,10 @@ impl Downloads {
                     if status.unread {
                         return Err(self.unread(file, message).await);
                     }
+                    // Nor has it failed for no one.
+                    if self.let_go_unneeded(file).await? {
+                        return Ok(Some(Done::Finished));
+                    }
                     return self.cannot_make(job, file, why::CONVERSION, Some(&message)).await.map(Some);
                 }
             }

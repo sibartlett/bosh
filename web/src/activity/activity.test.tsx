@@ -190,10 +190,10 @@ test("a low disk's row says only what happens there, or what to do", async () =>
   await waitFor(() => expect(within(free).getAllByRole("listitem")).toHaveLength(3));
   const low = "Space is low. What counts as low is set in Settings → Playback.";
   expect([...free.querySelectorAll(".m-warn")].map((line) => line.textContent)).toEqual([
-    `${low} Downloads already collected are cleared from the server first, then new ones wait until there's room. Conversions may not fit.`,
+    `${low} New downloads wait until there's room. Conversions may not fit.`,
     `${low} Backups may not fit: make room, or keep them on a bigger disk.`,
     // One disk with everything asks once.
-    `${low} Downloads already collected are cleared from the server first, then new ones wait until there's room. Conversions may not fit. Backups and new files may not fit: make room, or keep them on a bigger disk.`,
+    `${low} New downloads wait until there's room. Conversions may not fit. Backups and new files may not fit: make room, or keep them on a bigger disk.`,
   ]);
 });
 

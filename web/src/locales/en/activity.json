@@ -109,7 +109,7 @@
       "backups": "backups",
       "none": "Bosh couldn't read its disks.",
       "low": "Space is low. What counts as low is set in Settings → Playback.",
-      "lowData": "Downloads already collected are cleared from the server first, then new ones wait until there's room.",
+      "lowData": "New downloads wait until there's room.",
       "lowTranscoding": "Conversions may not fit.",
       "lowBackups": "Backups may not fit: make room, or keep them on a bigger disk.",
       "lowBackupsLibrary": "Backups and new files may not fit: make room, or keep them on a bigger disk.",

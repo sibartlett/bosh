@@ -2843,8 +2843,9 @@ as an unknown one does.
     if it gave way, when. Any other run says what it did, "but 2 failed"
     after it if some did, or with none done only what failed ("2 files
     couldn't be read"). A guide or lineup that couldn't be read says why where its run kept it, in the words the
-    guides' page uses ("The guide couldn't be read. There's nothing at its address or path."), and a download that
-    couldn't be made says why too ("The download couldn't be made. The server couldn't convert it."). One that failed or gave up says its error. Show more keeps focus while it reads and
+    guides' page uses where they follow on ("The guide couldn't be read. There's nothing at its address or path."),
+    and a download that couldn't be made says why too ("The download couldn't be made. The server couldn't convert
+    it."). One that failed or gave up says its error. Show more keeps focus while it reads and
     when it can't, then gives it to the first video it brought; one that
     two pages name shows once. Failed
     leaves out a run whose failures a later run of the night all named
@@ -2988,7 +2989,9 @@ confirmed web-client session:
   `subject`, `started`, `ended`, `outcome` (`finished`, `stopped`,
   `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
   (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
-  `failed`, `skipped`), its `summary` and its `error`; and, where a later
+  `failed`, `skipped`), its `summary` and its `error` (why it `failed` or
+  `gave_up`; for one `finished`, a fixed key for why its one thing couldn't
+  be done, to be put in words, where kept); and, where a later
   run of its job named some of them again the same night (noon to noon),
   how many (`done_again`, `failed_again`).
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its

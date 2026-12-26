@@ -5005,8 +5005,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   - *Its last run failed*: a `danger` alert before the kind's name, and the
     same `caution-soft` line, saying what failed and why, once. A backup or
     a guide is one thing, so one that couldn't be made or read says so here,
-    never as a count, a guide with why in the words Guides uses for it:
-    "The guide couldn't be read. There's nothing at its address or path."
+    never as a count, a guide with why, in the words Guides uses where they
+    follow on: "The guide couldn't be read. There's nothing at its address or path."
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
