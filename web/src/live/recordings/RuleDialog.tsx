@@ -24,6 +24,7 @@ import {
   Spinner,
   Unseen,
   useBackOut,
+  useErrorFocus,
   useModal,
 } from "../../ui";
 import { ChannelLogo } from "../logo";
@@ -96,17 +97,25 @@ export function RuleDialog(props: {
   const [keep, setKeep] = useState<Keep>(rule?.keep ?? "all");
   const [latest, setLatest] = useState(rule?.keep_latest ?? 5);
   const [priority, setPriority] = useState<Priority>(rule?.priority ?? "normal");
-  const [library, setLibrary] = useState<string>(rule?.library ?? "");
+  // A rule whose library was removed has none, till another is chosen.
+  const removed = rule?.reason === "library_gone";
+  const [library, setLibrary] = useState<string>(removed ? "" : (rule?.library ?? ""));
   // Chosen by hand, rather than the first that fits.
   const [libraryPicked, setLibraryPicked] = useState(false);
+  // Asked to save without the library it needs.
+  const [askedWithout, setAskedWithout] = useState(false);
   const [stopping, setStopping] = useState(false);
   const series = kind === "series" || kind === "new";
   // The libraries it can go into: a movies library for a movie, a shows library for anything else.
   const choices = (libraries.data?.items ?? []).filter((l) =>
     movie === undefined ? l.kind === "movies" || l.kind === "shows" : movie ? l.kind === "movies" : l.kind === "shows",
   );
+  const offers = (id: string) => choices.some((l) => l.id === id);
+  // A library this profile doesn't see is shown as none chosen, not as the first, and stays unless another is.
+  const noneChosen = removed || (!isNew && !offers(rule!.library));
+  const missingLibrary = askedWithout && !library;
   useEffect(() => {
-    if (!library && choices[0]) setLibrary(choices[0].id);
+    if (isNew && !library && choices[0]) setLibrary(choices[0].id);
   }, [choices[0]?.id]);
 
   // What it opened with, to tell a change (DESIGN.md#saving-in-a-dialog).
@@ -117,7 +126,7 @@ export function RuleDialog(props: {
   // Only what was changed here, which is all a rule being edited is sent: the rest stays as someone else may
   // have saved it since.
   const changes = {
-    ...(libraryPicked && library !== (o.library ?? choices[0]?.id) ? { library } : {}),
+    ...(libraryPicked && library && library !== (o.library ?? choices[0]?.id) ? { library } : {}),
     ...(onlyHere !== o.onlyHere ? { only_this_channel: onlyHere } : {}),
     ...(before !== o.before ? { padding_before: before * 60 } : {}),
     ...(after !== o.after ? { padding_after: after * 60 } : {}),
@@ -175,13 +184,21 @@ export function RuleDialog(props: {
     },
   });
   const busy = save.isPending || stop.isPending;
+  const [form, toError] = useErrorFocus(save);
   // Backing out with changes asks first; while it saves, it can't be closed.
   const out = useBackOut(dialog, true, { dirty, saving: busy, onClose: props.onClose });
+  // Without the library it needs it says so, where there's one to choose.
+  const savable = !busy && (!!library || (removed && choices.length > 0));
   // A new one can be recorded as it opens; one being edited is saved once it's changed.
   const unchanged = !isNew && !dirty;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!library || busy || unchanged) return;
+    if (!savable || unchanged) return;
+    if (!library) {
+      setAskedWithout(true);
+      toError();
+      return;
+    }
     save.mutate();
   };
 
@@ -271,7 +288,7 @@ export function RuleDialog(props: {
       onPointerDown={out.handlers.onPointerDown}
       onClick={out.handlers.onClick}
     >
-      <form className="lv-rule" onSubmit={submit} noValidate>
+      <form ref={form} className="lv-rule" onSubmit={submit} noValidate>
         <DialogHead className="lv-rule-head">
           <h2 id={`${id}-title`}>{isNew ? t("rule.titleNew") : t("rule.title")}</h2>
           <BareButton
@@ -413,6 +430,12 @@ export function RuleDialog(props: {
           (v) => setPriority(v as Priority),
           t("rule.priorityHint"),
         )}
+        {removed && (
+          <p id={`${id}-library-gone`} className="lv-notice trouble">
+            <Icon name="alert" className="lv-icon" />
+            <span>{t("rule.libraryGone")}</span>
+          </p>
+        )}
         <label className="lv-field">
           <span>{t("rule.library")}</span>
           {libraries.isPending ? (
@@ -421,12 +444,18 @@ export function RuleDialog(props: {
             <small className="lv-rule-none">{movie ? t("rule.noMovies") : t("rule.noShows")}</small>
           ) : (
             <select
-              value={library}
+              value={offers(library) ? library : ""}
+              aria-invalid={missingLibrary || undefined}
+              aria-describedby={
+                [removed && `${id}-library-gone`, missingLibrary && `${id}-library-error`].filter(Boolean).join(" ") ||
+                undefined
+              }
               onChange={(event) => {
-                setLibrary(event.target.value);
+                setLibrary(event.target.value || (removed ? "" : rule!.library));
                 setLibraryPicked(true);
               }}
             >
+              {noneChosen && <option value="">{t("rule.libraryChoose")}</option>}
               {choices.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -436,6 +465,12 @@ export function RuleDialog(props: {
           )}
           <small className="lv-hint">{t("rule.libraryHint")}</small>
         </label>
+        {missingLibrary && (
+          <p id={`${id}-library-error`} className="lv-rule-error flex items-start gap-1.5 text-sm text-danger">
+            <Icon name="alert" className="mt-px size-4" />
+            {t("rule.libraryNeeded")}
+          </p>
+        )}
         {save.error != null && <Problem error={asError(save.error)} />}
         {stop.error != null && <Problem error={asError(stop.error)} />}
         {/* Its last row for a remote, wherever the choices have scrolled (navigation/rows.ts). */}
@@ -445,7 +480,7 @@ export function RuleDialog(props: {
           <BareButton className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
           </BareButton>
-          <BareButton type="submit" className="lv-btn primary" disabled={!library || busy} aria-disabled={unchanged}>
+          <BareButton type="submit" className="lv-btn primary" disabled={!savable} aria-disabled={unchanged}>
             {save.isPending ? <Spinner /> : null}
             {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
           </BareButton>

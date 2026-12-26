@@ -602,6 +602,69 @@ test("saving a rule sends each choice changed, and how many the latest are with 
   );
 });
 
+/** The rule dialog of a series whose library isn't among those the page has. */
+async function openOffList(more: Record<string, unknown> = {}, items: unknown[] = libraries) {
+  const series = rule({ kind: "series", channel: null, library: "lib-old", ...more });
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items } }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [series] } }),
+    "PATCH /api/v1/live/rules/r1": () => ({ status: 200, body: series }),
+  });
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo.*Every episode · Any channel/ }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  return { editor, saved: () => sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body) };
+}
+
+test("a rule whose library was removed shows none chosen, says so, and asks for one before it's saved", async () => {
+  // One left that fits, which isn't the rule's.
+  const { editor, saved } = await openOffList({ reason: "library_gone" });
+  const select = await within(editor).findByLabelText<HTMLSelectElement>(/^Goes into/);
+  const save = within(editor).getByRole("button", { name: "Save" });
+  const gone = within(editor).getByText(/^The library this rule used was removed/);
+  expect(select.selectedOptions[0]!.text).toBe("Choose a library");
+  expect(select.getAttribute("aria-describedby")).toBe(gone.parentElement!.id);
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+
+  // Another change alone doesn't move it to the one left.
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  // Once the error is drawn, so there's room for it clear of the foot.
+  const drawn = vi.fn(() => within(editor).queryByText("Choose a library.") !== null);
+  select.addEventListener("focus", drawn);
+  await userEvent.click(save);
+  const error = within(editor).getByText("Choose a library.");
+  expect(drawn).toHaveReturnedWith(true);
+  expect(select.getAttribute("aria-describedby")).toContain(error.id);
+  expect(select.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(select);
+  expect(saved()).toEqual([]);
+
+  await userEvent.selectOptions(select, "lib-tv");
+  expect(within(editor).queryByText("Choose a library.")).toBeNull();
+  await userEvent.click(save);
+  await waitFor(() => expect(saved()).toEqual([{ library: "lib-tv", priority: "high" }]));
+});
+
+test("a rule whose library was removed, with none left that fits, can't be saved", async () => {
+  const { editor } = await openOffList({ reason: "library_gone" }, []);
+  expect(await within(editor).findByText(/^There’s no shows library to record into/)).toBeTruthy();
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  expect(within(editor).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+});
+
+test("a rule into a library its person doesn't see shows none chosen, and keeps it as something else is saved", async () => {
+  const { editor, saved } = await openOffList();
+  const select = await within(editor).findByLabelText<HTMLSelectElement>(/^Goes into/);
+  expect(select.selectedOptions[0]!.text).toBe("Choose a library");
+  expect(within(editor).queryByText(/was removed/)).toBeNull();
+  // Chosen, and put back as it was.
+  await userEvent.selectOptions(select, "lib-tv");
+  await userEvent.selectOptions(select, "Choose a library");
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  await userEvent.click(within(editor).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(saved()).toEqual([{ priority: "high" }]));
+});
+
 test("a rule being stopped can't be saved, nor one being saved stopped", async () => {
   const save = held();
   const stop = held();

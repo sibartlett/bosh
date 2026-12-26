@@ -1056,7 +1056,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   `keep_latest`: two people changing different things both keep theirs, and
   of two changing the same thing the later one stays.
   A rule whose library was removed stays, records nothing, and says why
-  with `reason: library_gone` until it's given another library.
+  with `reason: library_gone` until it's given another library. The client
+  shows none chosen, and asks for one before it saves any other change.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
   each scheduled recording wants its work, with the rule as its reason. A
   copy arriving meets every want of the work (from a recording or a scan);
