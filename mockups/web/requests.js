@@ -21,7 +21,9 @@
 //   ?rq=failing   Radarr answers, but it's having trouble.
 //   ?rq=empty     Nobody has requested anything yet.
 //   ?rq=gone      Silo's season 2 was requested: one of its episodes came and
-//                 was deleted since, and the other is on its way.
+//                 was deleted since, and the other is on its way. On Requests,
+//                 Contact came and was deleted, Ted Lasso's seasons lost one,
+//                 and a film's folder can't be reached for now.
 //   ?rq=done      Nothing in progress: Simon's requests are watched or followed.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
 //   ?lists=thin   Only one of Requests' rows has a line's worth.
@@ -407,7 +409,8 @@
 
   /* ---------- Requests, and the wants they made ---------- */
 
-  // state: requested · searching · downloading · importing · available · failed
+  // state: requested · searching · downloading · importing · available · gone · failed
+  // gone: some of it came and was deleted since. away: its files can't be reached for now.
   const R = {
     list:
       rqMode === "empty" || rqMode === "off"
@@ -586,23 +589,40 @@
             },
           ],
   };
-  if (rqMode === "gone")
-    R.list.unshift({
-      id: "r21",
-      ref: "show-silo",
-      what: "Season 2",
-      library: "shows",
-      by: ["simon"],
-      state: "downloading",
-      pct: 60,
-      left: "about 10 min",
-      when: "yesterday",
-      gone: true,
-    });
+  if (rqMode === "gone") {
+    R.list.unshift(
+      {
+        id: "r21",
+        ref: "show-silo",
+        what: "Season 2",
+        library: "shows",
+        by: ["simon"],
+        state: "downloading",
+        pct: 60,
+        left: "about 10 min",
+        when: "yesterday",
+        gone: true,
+      },
+      {
+        id: "r22",
+        ref: "show-ted-lasso",
+        what: "Seasons 1 and 2",
+        library: "shows",
+        by: ["simon"],
+        state: "available",
+        when: "5 days ago",
+        done: "4 days ago",
+        gone: true,
+      },
+      { id: "r23", ref: "tm-contact", library: "library", by: ["simon"], state: "gone", when: "2 weeks ago" },
+    );
+    R.list.find((r) => r.id === "r9").away = true;
+  }
   // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
   if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8"].includes(r.id));
   // A request for a title only one of the household asked for.
-  const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
+  const hasCome = (r) => r.state === "available" || r.state === "gone";
+  const wantOf = (ref) => R.list.find((r) => r.ref === ref && !hasCome(r));
   const mine = (r) => r.by.includes(me());
   // Watched: the profile has watched all it asked for (the film, every episode
   // of the seasons). The request stays as it was; it only leaves Yours.
@@ -667,7 +687,11 @@
       case "importing":
         return { head: `Adding to ${libName(r.library)}`, sub: "Almost ready", tone: "go", icon: "arrive" };
       case "available":
+        if (r.away) return { head: "Can’t play right now", sub: "", tone: "wait", icon: "alert" };
+        if (r.gone) return { head: "Partly here", sub: r.done ? `Since ${r.done}` : "", tone: "wait", icon: "request" };
         return { head: "Ready to watch", sub: r.done ? `Since ${r.done}` : "", tone: "done", icon: "check" };
+      case "gone":
+        return { head: "Not here", sub: "", tone: "wait", icon: "request" };
       case "failed":
         // Radarr's or Sonarr's own words are for administrators; others get what it means.
         return { head: "Couldn’t get it", sub: (mock.admin ? r.why : r.plain) || "", tone: "bad", icon: "alert" };
@@ -699,11 +723,16 @@
     const same = R.list.find(
       (r) => r.ref === ref && r.library === lib && (r.what || "") === (what || "") && r.state !== "available",
     );
+    // From its card or row: what of it has gone.
+    const lost = !what && R.list.find((r) => r.ref === ref && r.state === "available" && r.gone && mine(r));
     if (same) {
-      if (same.state === "failed") return again(same.id);
+      if (same.state === "failed" || same.state === "gone") return again(same.id);
       // What had gone is wanted anew, on the same request.
       delete same.gone;
       if (!same.by.includes(me())) same.by.push(me());
+    } else if (lost) {
+      delete lost.gone;
+      Object.assign(lost, { state: "requested", when: "just now" });
     } else
       R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
     say(`Requested ${titleOf(ref).title}${libs.length > 1 ? ` for ${libName(lib)}` : ""}.`);
@@ -1180,8 +1209,9 @@
     const own = R.list.filter((r) => onYours(r) && (r.state === "failed" || !follows(r)));
     const yours = [
       ...own.filter((r) => r.state === "failed"),
-      ...own.filter((r) => r.state !== "failed" && r.state !== "available"),
+      ...own.filter((r) => r.state !== "failed" && !hasCome(r)),
       ...own.filter((r) => r.state === "available"),
+      ...own.filter((r) => r.state === "gone"),
     ];
     const allLink = `<a class="btn secondary small rq-all-link" href="#requests/all">${ic("requests")}All requests</a>`;
     // With no card to head, the link to All requests sits at the top while there are any.
@@ -1233,7 +1263,8 @@
     view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
   }
   // A request as a card on Your requests: its state on the card, a bar while
-  // it's on its way, Play once ready, and a warning that leads to its line.
+  // it's on its way, Play once ready, Request once it's gone, and a warning
+  // that leads to its line.
   function requestCard(r) {
     const t = titleOf(r.ref);
     const s = stateText(r);
@@ -1247,13 +1278,18 @@
       : standIn(r.ref, "", bar);
     const what = t.kind === "show" && r.what ? r.what : "";
     const head = r.state === "importing" ? s.short : s.head;
+    const plays = r.state === "available" && !r.away;
+    const request = r.state === "gone" ? cardControl(r.ref) : "";
+    // Play or Request at its foot: its caption says that some or all of it isn't here.
+    const said = request || (plays && r.gone) ? s.head : "";
     const control =
-      r.state === "available"
+      request ||
+      (plays
         ? `<a class="rq-small" href="${href}" aria-label="Play ${esc(t.title)}">${ic("play")}Play</a>`
         : r.state === "failed"
           ? `<a class="rq-line is-bad rq-why" href="#requests/all/${r.id}" aria-label="${esc(t.title)}: couldn’t get it. See why">${ic(s.icon)}<span>${esc(head)}</span></a>`
-          : `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
-    return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}">${pic}<strong>${esc(t.title)}</strong> <small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}</small>${unseen(esc(s.head))}</a>${control}</div>`;
+          : `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`);
+    return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}">${pic}<strong>${esc(t.title)}</strong> <small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}${said ? ` · ${said}` : ""}</small>${said ? "" : unseen(esc(s.head))}</a>${control}</div>`;
   }
   // All requests: every one, grouped, Yours and, for administrators, Everyone's.
   function allRequestsPage(whose, openRow) {
@@ -1263,8 +1299,9 @@
     const shown = R.list.filter((r) => reqView === "everyone" || onYours(r));
     const groups = [
       ["failed", "Couldn’t get", shown.filter((r) => r.state === "failed")],
-      ["way", "On the way", shown.filter((r) => r.state !== "failed" && r.state !== "available" && !follows(r))],
+      ["way", "On the way", shown.filter((r) => r.state !== "failed" && !hasCome(r) && !follows(r))],
       ["ready", "Ready to watch", shown.filter((r) => r.state === "available" && !follows(r))],
+      ["gone", "Not here", shown.filter((r) => r.state === "gone" && !follows(r))],
       ["following", "Following", shown.filter((r) => r.state !== "failed" && follows(r))],
     ].filter(([, , rows]) => rows.length);
     const seg = mock.admin
@@ -1312,8 +1349,10 @@
         .filter(Boolean)
         .join(" · ");
     // Under Ready to watch, "Ready to watch" on every row would repeat the heading: its line says since when.
-    const line = r.state === "available" && !follows(r) && s.sub ? s.sub : s.head;
-    const sub = line === s.sub ? "" : s.sub;
+    // After any of it that isn't here.
+    const line =
+      r.state === "available" && !follows(r) && s.sub ? [r.gone && s.head, s.sub].filter(Boolean).join(" · ") : s.head;
+    const sub = line.endsWith(s.sub) ? "" : s.sub;
     const href = t.here || `#tmdb/${r.ref}`;
     const pic = t.poster
       ? `<span class="cover rq-thumb"><img src="${t.poster}" alt="" loading="lazy"></span>`
@@ -1330,7 +1369,10 @@
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(t.title)}: on its way"></progress>`
         : "";
     const actions = [
-      r.state === "available" ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
+      r.state === "available" && !r.away ? `<a class="btn secondary small" href="${href}">${ic("play")}Play</a>` : "",
+      hasCome(r) && (r.gone || r.state === "gone") && mayRequest()
+        ? `<button type="button" class="btn secondary small" data-rq-ask="${r.ref}" aria-label="Request ${esc(t.title)}">${ic("request")}Request</button>`
+        : "",
       r.state === "failed" && canAgain(r)
         ? `<button type="button" class="btn secondary small" data-rq-again="${r.id}">${ic("again")}Request again</button>`
         : "",
@@ -2064,6 +2106,8 @@
     `
     <a href="${go("", "#requests")}">Requests: your requests as a row, then titles to request</a>
     <a href="${go("rq=done", "#requests")}">Requests: nothing in progress, All requests at the top</a>
+    <a href="${go("rq=gone", "#requests")}">Requests: a film deleted since it came, a show with a season deleted, and one that can’t play</a>
+    <a href="${go("rq=gone", "#requests/all")}">All requests: the same, with Not here</a>
     <a href="${go("", "#requests/all")}">All requests: yours (Following, a watched one gone)</a>
     <a href="${go("rq=empty", "#requests")}">Requests: none yet, only the rows</a>
     <a href="${go("lists=thin", "#requests")}">Requests: one row long enough</a>

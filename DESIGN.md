@@ -2021,7 +2021,10 @@ request sees its Request.
   copy"), Looking
   for a copy (`search`), On its way · 42% (an arrow into a frame; "About
   25 min left"), Adding to Movies ("Almost ready"), Ready to watch
-  (`check`), Couldn't get it (`alert`, `danger`, with why: administrators
+  (`check`), Not here (`request`; it came, and was deleted since), Partly
+  here (`request`; some of it was), Can't play right now (`alert`; its
+  files can't be reached for now, as its page says), Couldn't get it
+  (`alert`, `danger`, with why: administrators
   get Radarr's or Sonarr's words, "Radarr found no copy that fits its
   HD-1080p profile.", everyone else what they mean, "No copy turned up in
   the quality this server takes."). "On its way", not
@@ -2116,11 +2119,15 @@ request sees its Request.
   title, then (RQ9) **Your requests**, the profile's own as one row of
   cards in the shape of the rows to request under it, its heading's
   **All requests** link as Home's "All of My List". Couldn't get first,
-  then on the way, then ready and not yet watched; Following and watched
+  then on the way, then ready and not yet watched, then what has been
+  deleted since it came; Following and watched
   requests stay off it, though a Following one that couldn't be got is on it. Each card's state sits at its foot: a 4px bar
   in `spring` along the poster's foot and "On its way · 42%" while it
   comes, "Requested" or "Looking for a copy" (`clock`, `search`), a
-  small outlined **Play** once ready, and "Couldn't get it" in `danger`
+  small outlined **Play** once ready, a small **Request**, as on the rows
+  below, once it has been deleted (its caption adds "Not here", or "Partly
+  here" beside Play with only some of it gone: `?rq=gone`), "Can't play
+  right now" with neither, and "Couldn't get it" in `danger`
   with `alert`, underlined, which opens All requests at its line
   (`#requests/all/<id>`): the line in view, focused, tinted `well` for a
   moment (held still under reduced motion). The state line is as tall as
@@ -2144,7 +2151,8 @@ request sees its Request.
   icon: it's a page under Requests, which stays highlighted in the
   navigation), then, for administrators, a segmented **Yours ·
   Everyone's** with counts. Groups, each a `subheading` with its count:
-  Couldn't get, On the way, Ready to watch and Following, a whole show
+  Couldn't get, On the way, Ready to watch, Not here (it came, and was
+  deleted since) and Following, a whole show
   or its coming episodes; each newest first, every request shown. A
   request the profile has watched leaves Yours (in the mockup, Project
   Hail Mary); on Everyone's it stays, its line ending "· Watched"
@@ -2152,8 +2160,9 @@ request sees its Request.
   the title and year, what and where ("Season 2 · For TV Shows"), who and
   when ("Requested by Simon and you, 2 hours ago"), the state with its
   bar (under Ready to watch, only since when, "Since 4 days ago", as the
-  heading says the rest), and the actions (Play once ready, Request again
-  when it failed, Remove), in a column wide enough for Request again and
+  heading says the rest; "Partly here · Since 4 days ago" with some of it
+  gone; "Can't play right now" alone), and the actions (Play once ready,
+  Request for what has gone, Request again when it failed, Remove), in a column wide enough for Request again and
   Remove so the states line up from group to group. One ready to watch has
   Remove only when it's followed, or the profile may not request or its
   limits keep some titles from it. The whole row opens

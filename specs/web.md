@@ -2168,8 +2168,8 @@ version 1.
   limits' Can do tab (the Wanting limit), shown once a library takes
   requests, and What … can do says whether it may.
   The words for a state and its failure come from the server's codes
-  (`download_failed`, `import_blocked`, `ignored`, `removed`, and for
-  administrators `not_found`).
+  (`download_failed`, `import_blocked`, `ignored`, `removed`,
+  `not_searched`, and for administrators `not_found`).
 - **Requests page** (phase 7): the profile's requests and their state
   (requested, searching, downloading, importing, available, failed with
   why), grouped as couldn't get, on the way and ready to watch; for
@@ -2193,12 +2193,14 @@ version 1.
     the profile's own as cards in the shape of the rows below it, each
     with its state on the card: a bar on the poster and "On its way ·
     42%" while it comes, Requested or Looking for a copy, Play once
-    ready, and, when it couldn't be got, "Couldn't get it" with the
+    ready, "Not here" and Request once it has been deleted, "Partly
+    here" beside Play when only some of it has, "Can't play right now"
+    while its files can't be reached, and, when it couldn't be got, "Couldn't get it" with the
     warning mark, which opens All requests at its line (`#requests/all/<id>`; why,
     Request again and Remove are there, in the words the page already uses;
     the title's own page would hold only its state). Couldn't get
-    first, then on the way, then ready and not yet watched, each newest
-    first; Following (unless it couldn't be got) and watched requests stay off it. Its heading's
+    first, then on the way, then ready and not yet watched, then what
+    isn't here any more, each newest first; Following (unless it couldn't be got) and watched requests stay off it. Its heading's
     link, **All requests**, is Home's "All of My List" link. With none
     of these the row is left out and the page opens on the rows to
     request, an **All requests** button (secondary, small) in its head
@@ -2209,10 +2211,11 @@ version 1.
   - **All requests** (`#requests/all`, and Everyone's at
     `#requests/all/everyone` for administrators; `#requests/everyone`
     opens it) is the list the page held: "← Requests", then Yours ·
-    Everyone's, the groups, each request's row, and Play, Request again
-    and Remove. It's under Requests in the navigation, which stays
-    highlighted. Four groups: couldn't get, on the way, ready to watch
-    and **Following**, a request for a whole show or its coming
+    Everyone's, the groups, each request's row, and Play, Request,
+    Request again and Remove. It's under Requests in the navigation, which stays
+    highlighted. Five groups: couldn't get, on the way, ready to watch,
+    **Not here** (all of it came, and has been deleted since) and
+    **Following**, a request for a whole show or its coming
     episodes, which stays until the show has ended and all of it has been
     here, or failed, for 30 days; it shows its state as the others do
     (Requested, "As each one airs", or "Waiting for a copy" while the
@@ -2223,6 +2226,11 @@ version 1.
     missing. Failed, it's in couldn't get with the rest. Every group is
     newest first (ready to watch by when each arrived, the rest by when
     asked, a request asked again counting as new) and shows every request.
+  - **Request** on a request asks for what of it has gone (the film, or
+    the seasons with episodes gone), into the library it went to, for a
+    profile that may request. An administrator's on someone else's
+    makes a request of their own. What's gone only for now
+    ([automation.md](automation.md#as-built-requests)) isn't offered.
   - A **watched** request leaves Yours (the row and All requests): a
     film once the profile it's Yours for has watched it, seasons once
     it has watched every episode it asked for, of those it sees. The
