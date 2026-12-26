@@ -291,10 +291,22 @@ Checked by hand, in two tiers:
     for the SQLite CLI and refreshing saved queries.
   - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
     the site build and guide checks.
-  - Not run by the script: the [navigation tests](../demo/README.md#navigation-regression-tests). Run them
-    when a change touches focus or the keyboard.
+  - Run the browser checks separately. Run the [navigation tests](../demo/README.md#navigation-regression-tests)
+    when a change touches focus or the keyboard, and the startup check below for startup changes.
 - **The Web workflow** runs client checks and tests in one job. Beside it, the build job builds the client and
-  demo, tests the demo and navigation, then builds the site with the demo and checks the guides.
+  demo, tests the demo, startup and navigation, then builds the site with the demo and checks the guides.
+  - In `web/`, `bun run build` prints the [initial JavaScript](web.md#performance) files and fails above
+    the limit in [initial-js.mjs](../web/scripts/initial-js.mjs). As the total falls, lower `ceiling`
+    and its [boundary test](../web/scripts/initial-js.test.mjs) together. Round the largest measured build
+    up to the next 1,000 bytes until the limit reaches 250,000 bytes.
+  - After that build, with the site dependencies installed, run
+    `node site/node_modules/playwright-core/cli.js install chromium` once from the root (add
+    `--with-deps` on Linux if needed), then `node site/capture/startup.mjs`. The
+    [startup check](../site/capture/startup.mjs) opens the built client with a sample profile and
+    taps the user menu when the first movie appears. It fails if Home or the menu never appears.
+    Compare the median and 95th percentile from navigation to each on the same computer and browser
+    version. The timings vary with load, so only the byte budget gates performance in CI.
+    See the [baseline](../bench-results/2026-12-26-web-startup-baseline.md) for the conditions.
 - **Repository rules** run on every pull request, including description and label changes, and check it as
   it is by then. No run cancels another. For `visible`
   pull requests that aren't drafts they require a matching before and after pair on desktop, phone and TV (desktop and

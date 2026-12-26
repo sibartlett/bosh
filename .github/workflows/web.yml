@@ -137,6 +137,8 @@ jobs:
             rm -rf "$kept"
           fi
         working-directory: site
+      - run: node capture/startup.mjs
+        working-directory: site
       - run: node capture/navigation.mjs
         working-directory: site
       # Navigation failing says nothing of the site and its guides.
