@@ -1283,10 +1283,6 @@ none answers `404`, as a work it can't see does
 - **Events**: a box set's change (its name, summary, parts, poster,
   hidden) sends everyone `box_set_changed` with its `box_set`
   ([Events](#events)).
-- **Gone**: the library setting `make_collections_from_tmdb` and its
-  route; a client that still sends it gets `400` naming it. This is a
-  change to `v1` that takes something away: the one release that makes
-  box sets notes it, and the OpenAPI check is told of it.
 
 ## Collections
 
@@ -1346,11 +1342,6 @@ none answers `404`, as a work it can't see does
   (from 0; past the end is last) or `{ "after": "<id>" }` (right after
   that work or entry), one of them. A list shown a page at a time moves by
   `after`, so what isn't loaded stays where it is.
-- **Gone**: collection categories, with their routes
-  (`/libraries/{id}/collection-categories`,
-  `/collection-categories/{id}`), the list's `categories` and a
-  collection's `category`. This is a change to `v1` that takes something
-  away: the release that drops them notes it.
 
 ## Route families
 

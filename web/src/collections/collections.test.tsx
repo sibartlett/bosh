@@ -64,6 +64,16 @@ const card = (id: string, title: string, year = 2020) => ({
   in_my_list: false,
   listable: true,
 });
+/** A film's details, as its own page and More's tools read them. */
+const detail = (id: string, title: string) => ({
+  ...card(id, title),
+  genres: [],
+  library: movies,
+  credits: [],
+  ...noFacts,
+  copies: [],
+  rating: null,
+});
 
 const lateNight = {
   id: "c1",
@@ -1252,18 +1262,7 @@ test("a member can't reach the rows or the collection editor", async () => {
 
 test("a work's page adds it to a playlist from More, and lists the collections it's in", async () => {
   signedIn({
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        genres: [],
-        library: movies,
-        credits: [],
-        ...noFacts,
-        copies: [],
-        rating: null,
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [lateNight] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1", "p2"] } }),
     "GET /api/v1/playlists": () => ({
@@ -1728,17 +1727,7 @@ function playsHere(): Record<string, Handler> {
   };
   const queue = { session: "s1", version: 1, kind: "video", now: null, next: [], held_by: "server", autoplay: true };
   return {
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        library: movies,
-        genres: [],
-        credits: [],
-        ...noFacts,
-        copies: [],
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "POST /api/v1/play": () => ({ status: 200, body: decision }),
     "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue }),
     "POST /api/v1/playback/s1/queue": () => ({ status: 200, body: queue }),
@@ -1818,18 +1807,7 @@ test("a tick in the collection picker gives way to the server's answer", async (
     return { status: 204 };
   };
   signedIn({
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        genres: [],
-        library: movies,
-        credits: [],
-        ...noFacts,
-        copies: [],
-        rating: null,
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: held }),
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, others] } }),
     "POST /api/v1/collections/c1/works": add(lateNight),
@@ -1857,18 +1835,7 @@ test("a tick whose answer can't be read afterwards stays, until one can be", asy
   let held: { id: string; title: string }[] = [];
   let reads = true;
   signedIn({
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        genres: [],
-        library: movies,
-        credits: [],
-        ...noFacts,
-        copies: [],
-        rating: null,
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "GET /api/v1/works/w1/collections": () =>
       reads ? { status: 200, body: held } : { status: 503, body: { code: "busy", message: "Try again." } },
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight] } }),
@@ -1903,18 +1870,7 @@ test("unticking a playlist in the picker finds the title's entry on any page", a
   ];
   const asked: string[] = [];
   const sent = signedIn({
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        genres: [],
-        library: movies,
-        credits: [],
-        ...noFacts,
-        copies: [],
-        rating: null,
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
     "GET /api/v1/playlists": () => ({
@@ -2171,18 +2127,7 @@ test("a refusal to make it a list is said though the choice was changed as it wa
 
 test("a playlist unticked as another tab switches profile, its entry found but not removed yet, says it wasn't", async () => {
   signedIn({
-    "GET /api/v1/works/w1": () => ({
-      status: 200,
-      body: {
-        ...card("w1", "Tenet"),
-        genres: [],
-        library: movies,
-        credits: [],
-        ...noFacts,
-        copies: [],
-        rating: null,
-      },
-    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
     "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1"] } }),
     "GET /api/v1/playlists": () => ({

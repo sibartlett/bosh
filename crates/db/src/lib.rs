@@ -366,14 +366,6 @@ mod tests {
         let db = Db::open_with(&path, 2, v1).await.unwrap();
         assert!(matches!(db.schema().await, Err(DbError::Newer(2))));
         db.close().await;
-
-        // A schema rebased on a later baseline: the database's steps come
-        // before it, and it says so rather than calling them newer.
-        let rebased = [("3_baseline.sql", "CREATE TABLE works (id BLOB PRIMARY KEY, title TEXT);")];
-        let v3 = migrator(&dir.path().join("v3"), &rebased).await;
-        let db = Db::open_with(&path, 2, v3).await.unwrap();
-        assert!(matches!(db.schema().await, Err(DbError::BeforeBaseline(1))));
-        db.close().await;
     }
 
     /// A database from before the baseline, as the builds before the first

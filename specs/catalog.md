@@ -301,10 +301,7 @@ people already use for Plex and Jellyfin:
   spaces and punctuation, so "Director's Cut" and "directors cut" are one
   edition, and with an accent and its letter as one character, so an
   edition a Mac names with "e" and its accent apart is one with the same
-  edition written "é". Keys written before accents were compared so are
-  written again at start: a place made in a copy whose key changed moves
-  with it, and a place whose copy has gone, or a chosen edition, moves
-  when no copy has the old key any more and it became one key alone. A
+  edition written "é". A
   copy a scan finds under another edition (its file renamed from
   Director's Cut to Final Cut) takes the places made in it along.
 - **The same work elsewhere**: files matched to the same external id, in
@@ -646,8 +643,7 @@ the administrator turns it off.
   when it's kept: the average relative luminance of what shows, each
   pixel weighted by its alpha, light from 3:1 contrast against
   `night` (0.134) up, as it sits on `night` in every theme. A provider's
-  is read as it's fetched; the others (beside the files, an owner's,
-  those kept before tones were) by the next artwork run, from their
+  is read as it's fetched; the others (beside the files, an owner's) by the next artwork run, from their
   copies in `blobs/`, never fetched again for it (one whose copy is gone is
   reported missing, and fetched or read again); one at a time, on the
   processor pool pictures are made on. One that can't be read
@@ -667,8 +663,7 @@ the administrator turns it off.
   one fetched for the owner to see isn't chosen for being light. Pages
   showing a work are told when a tone read changes its logo, and when a
   logo that won't come makes way for one already here. The owner's choice and
-  a logo beside the files win whatever their tone. Logos kept before
-  tiers were keep their order until the work's next refresh.
+  a logo beside the files win whatever their tone.
 - **No logo, by choice.** An owner may choose to show no logo (Choose
   artwork's **No logo**): the title shows as text, and no logo is
   fetched, nor chosen by a refresh or local artwork, until the choice
@@ -978,11 +973,10 @@ places, show orders, Next up or Continue Watching is checked against it.
   not yet named, until a tool's token first changes it and takes it over.
 - **Box sets** aren't collections ([Box sets](#box-sets)): no work's
   collections, the Collections tab or a row lists one.
-- **No categories**: a library's collections were once grouped in
-  categories (Highlights and the administrators' own). Now that box sets
-  are their own thing, what's left is what people made, and a shelf per
-  group wasn't worth what it cost; the migration that drops them converts
-  nothing, and a pin to a row is how one is highlighted.
+- **No categories**: a library's collections aren't grouped (Highlights
+  and groups of the administrators' own were tried). With box sets a thing
+  of their own, what's left is what people made, and a shelf per group
+  isn't worth what it costs; a pin to a row is how one is highlighted.
 - Built: the tables (`collections`,
   `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
@@ -1451,24 +1445,6 @@ A box set shows to a profile only through the films it may see
 - Routes ([api.md](api.md#box-sets)): `/api/v1/libraries/{id}/box-sets`,
   `/api/v1/box-sets/{id}`, `/api/v1/works/{id}/box-set`, and `PATCH
   /api/v1/box-sets/{id}` for administrators.
-
-### From collections to box sets
-
-Box sets used to be collections each movie library made, unless its "Make collections from TMDB" was off. The migration
-that makes `box_sets` keeps nothing of them:
-
-- builds the box sets from `work_box_sets`, and fetches their parts and
-  pictures at the next refresh (until then, a box set lists the films the
-  server has);
-- removes each collection the server made for a box set, with its row
-  pins and the poster chosen for it. None becomes
-  an ordinary collection; a row pinned to one goes with it;
-- drops the `collections.tmdb` library setting ("Make collections from
-  TMDB"). Box sets aren't collections now, so a tool's collections of the
-  same films are collections like any other, beside the box set.
-
-The migration runs once, at the first start of the version that has box
-sets, inside the start's other migrations; it's in the release notes.
 
 ## Home and rows
 

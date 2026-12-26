@@ -11,9 +11,9 @@
 2528 crates/playback/src/decide.rs
 2363 crates/playback/src/downloads.rs
 2416 crates/playback/src/queue.rs
-3329 crates/playback/tests/it/play.rs
+3290 crates/playback/tests/it/play.rs
 2013 crates/scan/src/lib.rs
-2521 crates/transcoder-api/src/lib.rs
+2473 crates/transcoder-api/src/lib.rs
 2368 web/src/live/guide/guide.css
 3752 web/src/player/player.test.tsx
 2129 web/src/work.tsx

@@ -93,7 +93,6 @@ const show = {
   ],
   episodes: 3,
   watched_episodes: 1,
-  formats: { pictures: [], audio: [], audio_description: false },
   next: {
     id: "e2",
     season: 1,
@@ -103,8 +102,7 @@ const show = {
     duration_ms: 3_540_000,
     resume: { position_ms: 600_000, duration_ms: 3_540_000 },
   },
-  studios: [],
-  countries: [],
+  ...noFacts,
 };
 
 const episode = (id: string, number: number, title: string, more: Record<string, unknown> = {}) => ({

@@ -736,7 +736,7 @@ anything away:
 ## The API
 
 The web client sends a random UUID in `X-Bosh-Plex-Tab` on these calls.
-The sign-in and plan belong to that administrator and tab. Older clients
+The sign-in and plan belong to that administrator and tab. Calls
 without the header share a plan per administrator. The server keeps up to
 32 plans in memory, dropping those idle for an hour on the next request,
 and past 32, those of tabs that never signed in first.

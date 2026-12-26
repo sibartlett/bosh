@@ -211,8 +211,7 @@ whatever Plex had. So a move from Plex
   TMDB's name, summary and pictures, and the report lists it among those
   that came as box sets. Nothing of the Plex collection comes along: not
   its poster, its title or summary, nor its place on a row (a box set is
-  never a row), as the migration keeps nothing of the old ones
-  ([catalog.md](catalog.md#from-collections-to-box-sets)). A collection
+  never a row). A collection
   the move made before it halted, when the films weren't known as the
   set's yet, goes as the move goes on, unless it was changed here, is on a
   row, or a smart collection or playlist names it.

@@ -991,18 +991,14 @@ impl Automation {
         if released.iter().all(|r| r.waiting) {
             return Ok(());
         }
-        // Several, or one whose title was kept, are found in one list of
-        // what the service has, not one call each; one alone by its ids.
-        let mut listed = None;
-        if released.iter().filter(|r| !r.waiting).count() > 1 {
-            listed = Some(self.listed(connection, fulfiller).await?);
-        }
+        // Found in one list of what the service has, not one call each.
+        let listed = self.listed(connection, fulfiller).await?;
         for n in 0..released.len() {
             if released[n].waiting {
                 continue;
             }
             let id = released[n].id;
-            match self.release_one(connection, fulfiller, &mut listed, &released, n).await {
+            match self.release_one(connection, fulfiller, listed.as_deref(), &released, n).await {
                 Ok(()) => {}
                 // Refused there for good: let go.
                 Err(err @ RequestError::Invalid { .. }) => {
@@ -1042,25 +1038,21 @@ impl Automation {
     }
 
     /// Gives back `gone` of the title it was sent to, if that's still
-    /// there: by that title, kept, in `listed` (read when it's needed), or
-    /// by its work's ids: `released`'s `n`th. Those after it, and those
+    /// there: by that title, kept, in `listed`, or, where that couldn't be
+    /// read, by its work's ids: `released`'s `n`th. Those after it, and those
     /// before it waiting to be tried again, found as the same title still
     /// ask.
     async fn release_one(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
-        listed: &mut Option<Option<Vec<Title>>>,
+        listed: Option<&[Title]>,
         released: &[ReleasedRequest],
         n: usize,
     ) -> Result<(), RequestError> {
         let gone = &released[n];
         let ids = released_ids(gone);
-        if listed.is_none() {
-            *listed = Some(self.listed(connection, fulfiller).await?);
-        }
-        let list = listed.as_ref().and_then(Option::as_ref);
-        let found = match list {
+        let found = match listed {
             Some(list) => list.iter().find(|t| t.id == gone.title).cloned(),
             None if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
             None => match fulfiller.title(&ids).await {

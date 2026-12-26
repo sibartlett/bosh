@@ -444,7 +444,7 @@ Plex and Jellyfin, as Pley's parser does:
   with as many, the one with none elsewhere), so neither a bigger nested
   show nor its strays take a season; and otherwise the show's with the
   most files in the show folder. A show
-  merged before (by an older scanner, or before a folder had its NFO) is
+  merged before (before a folder had its NFO, say) is
   split at the next scan, its episodes' people's data going with their
   files, as when files move. A scan of what changed walks the whole
   library instead (each of its locations; only those read whole count as
@@ -881,10 +881,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
   votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
-  the work was searched for as, to be decided again; one kept before
-  that was, takes it at start: its title and its year each from its
-  NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
-  popularity or order. One that went into a work matched already isn't
+  the work was searched for as, to be decided again if settled by the
+  year, votes, popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
   made for a request), nor then are the work's own: they're left for the
   owner to check. A work is

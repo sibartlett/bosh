@@ -620,10 +620,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
     ...answer(),
   });
   // Whether a phone came through a proxy that hid it: it reached the name, so where that leads isn't in question.
-  const came =
-    view.open?.phase === "through_proxy" ||
-    view.away?.outcome === "untrusted_proxy" ||
-    view.away?.outcome === "proxy_silent";
+  const came = view.open?.phase === "through_proxy" || (!!view.away && cantTell(view.away));
   // The code still open, for the phone that has its page open; else a new one.
   const showAgain = async () => {
     if (view.open) {

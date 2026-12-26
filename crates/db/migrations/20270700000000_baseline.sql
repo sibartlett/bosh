@@ -50,7 +50,7 @@ CREATE TABLE libraries (
     language          TEXT NOT NULL,
     country           TEXT NOT NULL,
     -- Everything else that's only read whole: providers, seek previews and
-    -- markers on or off, `.strm` rules, TMDB collections on or off,
+    -- markers on or off, `.strm` rules,
     -- automation's import target (catalog.md#libraries).
     settings          TEXT NOT NULL DEFAULT '{}',
     -- Where a library with no collections (music, audiobooks) puts its
@@ -726,7 +726,7 @@ CREATE TABLE collections (
     title             TEXT NOT NULL,
     sort_title        TEXT NOT NULL,
     summary           TEXT,
-    -- manual, smart, provider (a TMDB box set), series (a book series)
+    -- manual, smart
     kind              TEXT NOT NULL,
     -- A smart collection's rule, JSON with its version (catalog.md#smart-rules).
     rule              TEXT,
@@ -1004,17 +1004,18 @@ CREATE TABLE profile_libraries (
 --
 -- Words as typed, and characters for names in Chinese and Japanese; the
 -- index of slips is kept in memory, never here. One row per name: a
--- work's titles and aliases, a person's name and characters, a
--- collection's title. The catalog keeps them as names change; the triggers
--- keep the indexes with them, a REPLACE included (the database turns on
--- recursive triggers, so a replaced row's delete trigger fires).
+-- work's titles and aliases, a collection's title, a box set's name
+-- (people are found by `people.folded`). The catalog keeps them as names
+-- change; the triggers keep the indexes with them, a REPLACE included (the
+-- database turns on recursive triggers, so a replaced row's delete trigger
+-- fires).
 --
 -- The trigram index matches three characters or more; a shorter query in
 -- Chinese or Japanese (many names are two characters) scans the names
 -- instead, as there are few enough of them.
 CREATE TABLE search_names (
     rowid             INTEGER PRIMARY KEY,
-    -- work, person, collection
+    -- work, collection, box_set
     kind              TEXT NOT NULL,
     id                BLOB NOT NULL,
     name              TEXT NOT NULL,
@@ -1178,8 +1179,7 @@ CREATE INDEX previews_by_time ON previews (made) WHERE error_code IS NULL;
 
 -- The box set a work is in, as its provider says (TMDB's
 -- `belongs_to_collection`), written with the work's metadata. A movie
--- library's box sets are made from these, unless it has "Make
--- collections from TMDB" off.
+-- library's box sets are made from these.
 CREATE TABLE work_box_sets (
     work_id           BLOB NOT NULL REFERENCES works (id) ON DELETE CASCADE,
     provider          TEXT NOT NULL,
@@ -1680,7 +1680,7 @@ CREATE TABLE invitations (
     recipient TEXT,                        -- the email address it was sent to, if one
     prefill_hash BLOB,                     -- of the key in the email's link, which fills in that address
     delivery TEXT CHECK (delivery IN ('failed','limited','unknown','sent')),
-    number INTEGER                         -- for unlabeled invitations; unlike rowid it survives VACUUM
+    number INTEGER NOT NULL                -- for unlabeled invitations; unlike rowid it survives VACUUM
 );
 
 CREATE INDEX invitations_by_time ON invitations (created DESC);
@@ -2829,8 +2829,9 @@ CREATE INDEX want_requests_by_request ON want_requests (request_id, want_id);
 -- them undoes only that: whether a request added it (taken out once its last
 -- want goes, while it has no file), and what it monitored before any request
 -- (never unmonitored), as JSON: {"monitored": bool, "seasons": [n, ...]}.
--- Episodes Sonarr didn't list yet, to monitor once it does, as JSON
--- [[season, number], ...].
+-- `pending` is what's still to be looked for, as JSON: {"episodes":
+-- [[season, number], ...], "rescan": {...}}, the episodes Sonarr didn't
+-- list yet, to monitor once it does, and the rescan a search waits for.
 CREATE TABLE automation_titles (
     connection_id     BLOB NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
     title_id          INTEGER NOT NULL,
