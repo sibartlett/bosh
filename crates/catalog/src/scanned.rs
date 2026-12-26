@@ -1065,6 +1065,8 @@ impl Catalog {
                 return Ok(work);
             }
         }
+        // A scan asks this of each new film. The index and the order are named
+        // because some statistics have SQLite read the whole library instead.
         let found = sqlx::query_scalar!(
             r#"SELECT w.id AS "w!: Uuid"
                FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id

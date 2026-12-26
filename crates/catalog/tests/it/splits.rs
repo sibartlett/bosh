@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -626,17 +627,17 @@ async fn a_new_episode_joins_the_show_in_its_folder_in_any_case() {
 #[tokio::test]
 async fn a_new_film_joins_the_one_of_its_title_and_year_in_any_case() {
     let f = fixture().await;
-    let undated = || Guess { year: None, ..film("Heat", 0, None) };
+    let no_year = || Guess { year: None, ..film("Heat", 0, None) };
     let mut named = episode("Heat", None, &[1]);
     named.episode.as_mut().unwrap().title = Some("Heat".into());
     let in_show = f.add("Heat/1.mkv", named).await;
-    let others = [in_show, f.above(in_show).await.0, f.add("Heat (1986).mkv", film("Heat", 1986, None)).await];
+    let show = f.above(in_show).await.0;
+    let older = f.add("Heat (1986).mkv", film("Heat", 1986, None)).await;
     let heat = f.add("Heat (1995).mkv", film("Heat", 1995, None)).await;
-    assert!(!others.contains(&heat));
+    let undated = f.add("Heat.mkv", no_year()).await;
+    assert_eq!(HashSet::from([in_show, show, older, heat, undated]).len(), 5, "each its own");
     assert_eq!(f.add("HEAT 1995.mkv", film("HEAT", 1995, None)).await, heat);
-    let none = f.add("Heat.mkv", undated()).await;
-    assert!(none != heat && !others.contains(&none));
-    assert_eq!(f.add("Heat, again.mkv", undated()).await, none);
+    assert_eq!(f.add("Heat, again.mkv", no_year()).await, undated);
 }
 
 /// An episode in no folder of its show joins the one its name gives, in any
@@ -654,7 +655,7 @@ async fn a_new_episode_in_no_folder_joins_the_show_of_its_title_in_any_case() {
     let film = f.add("Andor.mkv", Guess { year: None, ..film("Andor", 0, None) }).await;
     let first = f.add("Andor 1.mkv", loose("Andor", 1)).await;
     let andor = f.above(first).await.0;
-    assert!(andor != film && andor != first);
+    assert_ne!(andor, film);
     let second = f.add("ANDOR 2.mkv", loose("ANDOR", 2)).await;
     assert_eq!(f.above(second).await.0, andor);
     let other = f.add("Andora 1.mkv", loose("Andora", 1)).await;

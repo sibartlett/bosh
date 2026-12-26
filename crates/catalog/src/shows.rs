@@ -177,6 +177,7 @@ pub(crate) async fn find_show(
     }
     if guess.ids.is_empty() {
         let title = show_title(tx, library, guess).await?;
+        // The index and the order are named as in `Catalog::work_for`.
         return Ok(sqlx::query_scalar!(
             r#"SELECT w.id AS "w!: Uuid"
                FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
