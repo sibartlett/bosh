@@ -2184,7 +2184,7 @@
           ? `<strong>Passkeys need Bosh’s address.</strong> <a href="https://${passkeyName}/signin.html">Open this page at <span class="mono">${passkeyName}</span></a>`
           : `Passkeys here belong to <span class="mono">${passkeyName}</span>. Open Bosh there to use them.`;
       const mailedInvite = new URLSearchParams(location.search).get("mail") === "invite";
-      const server = { name: "Simon's server", provider: "Authentik" };
+      const server = { name: "Living room server", provider: "Authentik" };
       const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
       const profiles = [
         { id: "simon", name: "Simon", tone: 1, last: true },
@@ -2366,7 +2366,7 @@
       // Shown on the step after one that was skipped, and when setup resumes.
       function setupNotice(route) {
         if (plexChosen() && route.step === "playback" && !route.extra)
-          return `<div class="notice good" role="status">${icon("check")}<p>Bosh is looking through DS920 meanwhile. You'll choose what comes over at the end of setup.</p></div>`;
+          return `<div class="notice good" role="status">${icon("check")}<p>Bosh is looking through Hall server meanwhile. You'll choose what comes over at the end of setup.</p></div>`;
         if (route.extra === "resumed") {
           const left = setupSteps
             .slice(2)
@@ -2662,7 +2662,7 @@
             return `<div class="panel arrival">
    <img class="arrival-mark" src="brand/icon.svg" width="88" height="88" alt="">
    <h1 tabindex="-1">${name} is ready</h1>
-   <p class="lede">Bosh has finished looking through DS920. Choose what to bring over.</p>
+   <p class="lede">Bosh has finished looking through Hall server. Choose what to bring over.</p>
    <div class="actions"><a class="button" href="index.html?moving=plan#settings/moving-in/plan/libraries">Choose what comes over</a><a class="button ghost" href="index.html?state=empty#home">Go to Home</a></div>
   </div>`;
           return `<div class="panel arrival">
@@ -2720,7 +2720,7 @@
         // Restoring on a new server's first start (ops.md → Restoring): the setup
         // code proves it's the owner, then the file, its passphrase, and the restart.
         restore(route) {
-          const facts = `<dl class="facts-list"><div><dt>Server</dt><dd>Simon's server</dd></div><div><dt>Made</dt><dd>November 24 at 3:00 AM, by Bosh 0.1.0</dd></div><div><dt>Holds</dt><dd>5 accounts, 3 libraries, and the server's keys</dd></div></dl>`;
+          const facts = `<dl class="facts-list"><div><dt>Server</dt><dd>Living room server</dd></div><div><dt>Made</dt><dd>November 24 at 3:00 AM, by Bosh 0.1.0</dd></div><div><dt>Holds</dt><dd>5 accounts, 3 libraries, and the server's keys</dd></div></dl>`;
           if (route.step === "going") {
             const steps = [
               ["Checking the backup", "Opens on this version"],
@@ -2729,13 +2729,13 @@
               ["Starting the restored server", "Usually under a minute"],
             ];
             const at = Number(route.extra || 1);
-            return `<div class="panel wide"><h1 tabindex="-1">Restoring Simon's server</h1><p class="lede">Back to November 24 at 3:00 AM. Pictures and previews are fetched and made again afterward, in the background.</p>
+            return `<div class="panel wide"><h1 tabindex="-1">Restoring Living room server</h1><p class="lede">Back to November 24 at 3:00 AM. Pictures and previews are fetched and made again afterward, in the background.</p>
     <ol class="restore-steps" aria-live="polite">${steps.map(([t, sub], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}">${i < at ? icon("check") : i === at ? spinner : '<span class="dot"></span>'}<span><strong>${t}</strong>${i <= at && sub ? `<small>${sub}</small>` : ""}</span></li>`).join("")}</ol></div>`;
           }
           if (route.step === "keys")
             return `<div class="panel wide">
    <h1 tabindex="-1">Unlock the backup's keys</h1>
-   <p class="lede">Bosh started from a backup copied into place: Simon's server, as it was on November 24 at 3:00 AM. The server's keys are in it, locked with the backup's passphrase. Nothing else happens until they're unlocked, or you go on without them.</p>
+   <p class="lede">Bosh started from a backup copied into place: Living room server, as it was on November 24 at 3:00 AM. The server's keys are in it, locked with the backup's passphrase. Nothing else happens until they're unlocked, or you go on without them.</p>
    <form id="restore-keys-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label><div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace("none", "characters")} aria-describedby="rk-code-hint"></div><p class="hint" id="rk-code-hint">From the server's log, as at first start. It proves you're the one running it.</p></div>
     ${field({ id: "restore-pass", label: "Backup passphrase", type: "password", auto: "off", toggle: true })}
@@ -2754,7 +2754,7 @@
    <form id="restore-form" novalidate>
     ${field({ id: "restore-pass", label: "Backup passphrase", type: "password", auto: "off", toggle: true, hint: "The one in use when the backup was made. It unlocks the server's keys." })}
     <div class="replaces"><strong>Afterward</strong><ul><li>Sign in with an account from the backup, with the password it had then</li><li>If your media is at other paths on this computer, change each library's folders in Settings; nothing is lost while they're offline</li></ul></div>
-    <div class="actions"><button class="button">Restore Simon's server</button><button type="button" class="text-button" data-go="#restore/nokeys">I don't have the passphrase</button></div>
+    <div class="actions"><button class="button">Restore Living room server</button><button type="button" class="text-button" data-go="#restore/nokeys">I don't have the passphrase</button></div>
    </form>
    <a class="back-link" href="#restore">${icon("back")}Choose another file</a></div>`;
           return `<div class="panel wide">
@@ -2860,7 +2860,7 @@
    <p class="lede">Signed in to Plex as simon@plex. Choose the server to bring over: only one this account owns can come.</p>
    <form id="plex-server-form" novalidate>
     <fieldset class="plex-servers"><legend class="sr-only">Plex servers</legend>
-     <label class="plex-server"><input type="radio" name="plex-server" value="ds920" checked><span><strong>DS920</strong><small>192.168.1.20:32400 · 7 libraries</small></span></label>
+     <label class="plex-server"><input type="radio" name="plex-server" value="hall" checked><span><strong>Hall server</strong><small>192.168.1.20:32400 · 7 libraries</small></span></label>
      <div class="plex-server off"><span><strong>Nana's Plex</strong><small>Shared with you by Nana. Only its owner can bring it over.</small></span></div>
     </fieldset>
     <div class="actions"><button class="button">Continue</button></div>
@@ -3445,7 +3445,7 @@
           setup.plex = true;
           if (!setup.done.includes("plex")) setup.done.push("plex");
           saveSetup();
-          setSigning(true, "Looking through DS920…");
+          setSigning(true, "Looking through Hall server…");
           later(() => go("#setup/playback"), 700);
         }
         if (form.id === "playback-form") {

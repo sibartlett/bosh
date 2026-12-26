@@ -130,7 +130,7 @@ export function targetsOf(
 
 /**
  * Why this device isn't among them, in a line; where nowhere is, why not
- * and where it can ("Choose Download on MacBook Pro or iPad instead.").
+ * and where it can ("Choose Download on Study computer or iPad instead.").
  */
 export function whyNotHere(options: {
   why: CantKeep | null;

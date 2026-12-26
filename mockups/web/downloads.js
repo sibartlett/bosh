@@ -168,9 +168,9 @@
       { id: "pixel-a", name: "Android · Chrome", free: 20, seen: "this minute" },
       { id: "pixel-b", name: "Android · Chrome", free: 20, seen: "this minute" },
     );
-  // ?twins=3: a second MacBook of the same name, opened at the same time.
+  // ?twins=3: a second computer of the same name, opened at the same time.
   if (params.get("twins") === "3")
-    accountDevices.push({ id: "mac-2", name: "MacBook Pro · Chrome", free: 30, seen: "today" });
+    accountDevices.push({ id: "mac-2", name: "Study computer · Chrome", free: 30, seen: "today" });
   // By id, kept in step with the account's list as devices go.
   const devices = Object.fromEntries(accountDevices.map((d) => [d.id, d]));
   // Those that keep Bosh's downloads: not Jellyfin apps, which keep their own.
@@ -256,7 +256,7 @@
   const plainOf = (id) => (devices[id] ? shortOf(id) : id);
   const deviceName = (id) => (id === here() ? "this device" : shortName(id));
   // The devices this profile may download to, other than this one, in a
-  // sentence: "iPad or MacBook Pro"; where any device is allowed, the kinds.
+  // sentence: "iPad or Study computer"; where any device is allowed, the kinds.
   const elsewhere = () => {
     if (rights().to === "any") return "your phone, tablet or computer";
     const list = boshIds()
@@ -459,7 +459,7 @@
     add("film-6824669312", "1080p", { state: "on_device" }, { profile: o1 });
     if (dlParam !== "behind") add("film-1880810604", "1080p", { state: "on_device" }, { profile: o1 });
     add("film-6786409023", "720p", { state: "on_device" }, { device: away === "mac" ? "ipad" : "iphone", profile: o1 });
-    // Robin's are on the MacBook and the iPad, where Robin downloads.
+    // Robin's are on the Study computer and the iPad, where Robin downloads.
     const o2here = { device: here() === "iphone" ? "mac" : "here", profile: o2 };
     add("film-1886871755", "720p", { state: "on_device" }, o2here);
     add("film-1817243265", "720p", { state: "ready" }, o2here);

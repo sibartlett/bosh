@@ -440,7 +440,7 @@
   display: contents;
 }
 /* In a wider one they do only where they'd leave the name less room than
-   Download does at the narrowest ("Converting for MacBook Pro"). */
+   Download does at the narrowest ("Converting for Study computer"). */
 @container (width > 760px) {
   .lv-srest {
     grid-column: 3 / -1;

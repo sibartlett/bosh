@@ -81,8 +81,8 @@
   const NAMES = {
     lan: "bosh.example.com",
     proxy: "bosh.example.com",
-    tailscale: "bosh.tail4f2a9.ts.net",
-    funnel: "bosh.tail4f2a9.ts.net",
+    tailscale: "bosh.example.ts.net",
+    funnel: "bosh.example.ts.net",
   };
   const LAN = "http://192.168.1.10:2674"; // the address devices at home use without one
   const HOME_IP = "203.0.113.7"; // the home's public address, as Bosh's iroh endpoint finds it

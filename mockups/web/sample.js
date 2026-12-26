@@ -67,7 +67,7 @@ function setMockState(state) {
 // The server's libraries and their locations, for Settings, setup and the
 // states. Feature scripts may add fields; keep the ones here as they are.
 const serverSample = {
-  name: "Simon's server",
+  name: "Living room server",
   version: "0.1.0",
   libraries: [
     {

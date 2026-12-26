@@ -41,7 +41,7 @@
     tried: false, // a try's answer, shown until Done
     // Tailscale on the server's computer: missing | off | on
     ts: "on",
-    tsAddress: "http://bosh-nas.example.ts.net:2674",
+    tsAddress: "http://bosh.example.ts.net:2674",
     // Who is linked, by account: the provider's name for them, Tailscale's user, whether there's a password.
     links: {
       simon: { sso: "simon", ssoSince: "2026-11-02T20:10", ts: "", password: true },

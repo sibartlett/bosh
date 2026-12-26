@@ -907,7 +907,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Incompatible invitation**: when Bosh cannot read an invitation's limits,
   the page says another version made it and asks for a new invitation.
 - **Sign-in page**: Bosh's logo in the sidebar's place, and a heading
-  naming the server ("Sign in to Simon's server"; just "Sign in" until
+  naming the server ("Sign in to Living room server"; just "Sign in" until
   setup names it), on a card over plain night. Administrators can turn on
   **Show artwork behind sign-in** in Settings → Server. Anyone who opens the
   page can see the backdrop. Bosh picks one from recent titles every profile

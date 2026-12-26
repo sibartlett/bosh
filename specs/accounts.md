@@ -384,7 +384,7 @@ say what each profile may do with them:
   profile's list, or sending turned off, refuses a download asked for it
   after (a menu drawn before says so); downloads already made stay until
   removed.
-- In "What … sees": "Downloads on MacBook Pro, iPad and Swiftfin on iPad
+- In "What … sees": "Downloads on Study computer, iPad and Swiftfin on iPad
   only.", "No
   downloads.".
 
