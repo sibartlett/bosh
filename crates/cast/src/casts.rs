@@ -119,6 +119,9 @@ pub(crate) struct Noted {
     casting: Casting,
     /// Numbered in the order they're asked for.
     pub id: u64,
+    /// A channel's place among the changes on the device
+    /// ([`live::tuning::Watch::asked`]).
+    pub zap: Option<u64>,
     /// Cancelled by its caster's Stop, or as its caster's account goes.
     pub given_up: CancellationToken,
 }
@@ -150,7 +153,9 @@ impl Noted {
         let key = key.to_owned();
         let asked = AskedFor { key, profile, named, channel, moves_from, session: None, given_up: given_up.clone() };
         state.asked_for.insert(id, asked);
-        Self { casting: casting.clone(), id, given_up }
+        // In one look with its number: Live TV has them in the same order.
+        let zap = casting.inner.tuning.get().filter(|_| channel).map(live::tuning::Tuning::asks);
+        Self { casting: casting.clone(), id, zap, given_up }
     }
 
     /// Its channel is tuned, as the live session `session`.
@@ -248,6 +253,18 @@ pub(crate) struct Live {
     pub shown_to: Arc<HashSet<Uuid>>,
     /// A Live TV channel, in place of a work: its session is a live one.
     pub channel: Option<crate::channels::OnChannel>,
+    /// What channel up or down on it last came to, as it played on.
+    pub stepped: Stepped,
+}
+
+/// Where a remote that only sends commands goes on from.
+#[derive(Default)]
+pub(crate) struct Stepped {
+    /// The step's number as it was asked for.
+    pub asked: u64,
+    /// The channel the device refused, and whether it was asked for as
+    /// channel up.
+    pub refused: Option<(bool, Uuid)>,
 }
 
 impl Live {
@@ -400,11 +417,12 @@ impl Casting {
         if moves_from.is_empty() || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
             return None;
         }
-        let (session, live) = state.sessions.iter_mut().find(|(_, live)| {
+        let (session, live) = state.sessions.iter_mut().find(|(session, live)| {
             live.device.key() == key
                 && live.caster.profile == profile
                 && live.channel.as_ref().is_some_and(|c| c.id == channel)
                 && !live.stop.is_cancelled()
+                && !self.viewer_ended(**session)
         })?;
         // It's this cast's now.
         live.named = named;
@@ -432,8 +450,14 @@ impl Casting {
         state.sessions.iter().find_map(|(session, live)| {
             let on = live.channel.as_ref().filter(|on| on.id == channel)?;
             let stays = live.device.key() == key && live.caster.profile == profile && !live.stop.is_cancelled();
-            stays.then(|| (*session, on.clone()))
+            (stays && !self.viewer_ended(*session)).then(|| (*session, on.clone()))
         })
+    }
+
+    /// Whether Live TV has ended the viewer of `session`, which its cast may
+    /// not have heard yet.
+    fn viewer_ended(&self, session: Uuid) -> bool {
+        self.inner.tuning.get().is_some_and(|tuning| tuning.ended_why(session).is_some())
     }
 
     /// The sessions of `profile`'s channels on the devices of `keys`, still
@@ -446,6 +470,13 @@ impl Casting {
     ) -> impl Iterator<Item = (Uuid, String)> + 'a {
         let asked = state.asked_for.iter().filter(move |(id, a)| **id < moved && a.profile == profile);
         asked.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.clone())))
+    }
+
+    /// Whether `profile` asked for another cast on the device after the one
+    /// numbered `asked`, which hasn't played or failed yet: one still tuned
+    /// isn't starting there.
+    pub(crate) fn asked_after(&self, key: &str, profile: Uuid, asked: u64) -> bool {
+        self.state().asked_for.iter().any(|(id, a)| *id > asked && a.profile == profile && a.key == key)
     }
 
     /// Whether a newer cast than `cast_id` is starting on the device, but
@@ -477,8 +508,8 @@ impl Casting {
 
     /// Closes Google's player, however long it takes to open, where the cast
     /// `cast_id`, which ended, left it open on `device`, unless a cast plays
-    /// there: a newer one starting is waited for, which may never reach the
-    /// player. One that was `given_up` closes it though an older cast played
+    /// there: a newer one starting, or still tuned, is waited for, which may
+    /// never reach the player. One that was `given_up` closes it though an older cast played
     /// there, whose place its stream may have taken; one that failed, only if
     /// the device says that one plays no more. One that had only asked for the
     /// player closes it if it opens to stay empty.
@@ -490,8 +521,14 @@ impl Casting {
         let (casting, key, address) = (self.clone(), device.key(), device.address);
         tokio::spawn(async move {
             let mut settle = tokio::time::interval(SETTLE_EVERY);
-            // Also one stopped already: it leaves the player to this.
-            while casting.state().pending.contains_key(&key) {
+            // Also one stopped already: it leaves the player to this. One
+            // tuned still, which this gave way to, may load in the player.
+            let coming = || {
+                let state = casting.state();
+                let mut asked = state.asked_for.values().filter(|a| a.key == key);
+                state.pending.contains_key(&key) || asked.any(|a| !a.given_up.is_cancelled())
+            };
+            while coming() {
                 settle.tick().await;
             }
             // Whether it's this one's to close, and then whether an older cast
@@ -521,17 +558,22 @@ impl Casting {
         title: String,
         shown_to: Arc<HashSet<Uuid>>,
     ) {
-        let now = self.now();
-        state.undone.retain(|_, undone| now.saturating_sub(undone.at) < DROPPED_WITHIN);
-        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: now });
+        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: self.now() });
     }
 
-    /// The cast newer than `cast_id` that has just failed on the device: its
-    /// title, where `profile` may see it.
-    pub(crate) fn undone_since(&self, key: &str, cast_id: u64, profile: Uuid) -> Option<Option<String>> {
-        let (now, state) = (self.now(), self.state());
+    /// The cast newer than `cast_id` that had just failed on the device, or
+    /// has since, as its media ended at `ended_at`: its title, where `profile`
+    /// may see it.
+    pub(crate) fn undone_since(
+        &self,
+        key: &str,
+        cast_id: u64,
+        profile: Uuid,
+        ended_at: Duration,
+    ) -> Option<Option<String>> {
+        let state = self.state();
         let undone =
-            state.undone.get(key).filter(|u| u.cast_id > cast_id && now.saturating_sub(u.at) < DROPPED_WITHIN)?;
+            state.undone.get(key).filter(|u| u.cast_id > cast_id && ended_at.saturating_sub(u.at) < DROPPED_WITHIN)?;
         Some(undone.shown_to.contains(&profile).then(|| undone.title.clone()))
     }
 
@@ -667,6 +709,7 @@ impl Casting {
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
                             channel: None,
+                            stepped: Stepped::default(),
                         },
                     );
                     // Under this lock, as whoever finds it here may move it on

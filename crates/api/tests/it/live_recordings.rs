@@ -75,6 +75,7 @@ struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
     api: Served,
+    recordings: live::recordings::Recordings,
     channel: Uuid,
     shows: Uuid,
 }
@@ -163,7 +164,7 @@ async fn server() -> Server {
     let api = Api::new(context, db.clone(), accounts, catalog, connections.clone(), jobs, Arc::new(As))
         .with_live(live.clone())
         .with_tuning(tuning)
-        .with_recordings(recordings);
+        .with_recordings(recordings.clone());
 
     let m3u = connections.registry().get("m3u").unwrap().clone();
     let settings = json!({ "address": format!("{base}/list.m3u") });
@@ -179,7 +180,7 @@ async fn server() -> Server {
     let seeing = live::Seeing { profile: OWNER.profile, groups: None };
     let page = live.channels_for(&seeing, &live::Filter::default(), None, 10).await.unwrap();
     let channel = page.items.into_iter().find(|c| c.name == "One").unwrap().id;
-    Server { _dir: dir, db, api: api.into(), channel, shows: shows.library.id }
+    Server { _dir: dir, db, api: api.into(), recordings, channel, shows: shows.library.id }
 }
 
 impl Server {
@@ -328,6 +329,25 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
     assert_eq!(s.json("sam", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
     let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
     assert_eq!(schedule["items"], json!([]), "{schedule}");
+}
+
+#[tokio::test]
+async fn a_library_removed_takes_what_was_to_record_into_it_from_the_schedule_at_once() {
+    let s = server().await;
+    let (_, made) = s.json("sam", Method::POST, "/api/v1/live/rules", Some(s.quiz("program"))).await;
+    assert_eq!((made["movie"].as_bool(), made["reason"].as_str()), (Some(false), None), "{made}");
+    tokio::spawn(s.api.send_recording_changes(s.recordings.changes()));
+    let mut sams = s.events("sam").await;
+
+    let uri = format!("/api/v1/libraries/{}", s.shows);
+    assert_eq!(s.json("owner", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(schedule["items"], json!([]), "{schedule}");
+    let (_, rules) = s.json("sam", Method::GET, "/api/v1/live/rules", None).await;
+    assert_eq!(rules["items"][0]["reason"], "library_gone", "{rules}");
+    assert_eq!(rules["items"][0]["movie"], false, "{rules}");
+    // The pages open on them ask again.
+    told_until(&mut sams, "event: schedule_changed\n").await;
 }
 
 #[tokio::test]

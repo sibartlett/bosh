@@ -957,6 +957,9 @@ pub(crate) async fn remove(
         Ok(true) => {
             publish_files_left(&state, &[id], &shown);
             crate::requests::release_soon(&state).await;
+            if let Some(recordings) = state.recordings.get() {
+                recordings.library_removed(id).await;
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => ApiError::not_found().into_response(),

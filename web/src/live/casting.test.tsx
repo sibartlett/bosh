@@ -193,6 +193,26 @@ function playGoesTo(target: unknown) {
   act(() => chooseTarget(target as Target));
 }
 
+/** A rule of a series, to change. */
+const silo = {
+  id: "r1",
+  profile: "p",
+  profile_name: "Sam",
+  library: "lib-tv",
+  movie: false,
+  kind: "series",
+  title: "Silo",
+  channel: null,
+  channel_name: "Seven",
+  padding_before: 0,
+  padding_after: 0,
+  keep: "all",
+  keep_latest: null,
+  priority: "normal",
+  created: 0,
+  next: null,
+};
+
 /** What a cast asked for, without the name a remote's goes by, which is new each time. */
 function asCast(asked: { body?: unknown } | undefined) {
   const { id, ...cast } = asked!.body as { id?: string };
@@ -456,6 +476,23 @@ test("a channel left before its picture comes says in the small player why it pl
   await pictureComes(1);
   expect(await screen.findByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
   expect(spoken()).toBe(NOT_SENT);
+});
+
+test("a channel whose picture comes under an open dialog says there why it plays here", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn({ ...ruleRoutes, ...watches(101) });
+  start("/live");
+  await connected(sockets, [mac]);
+  playGoesTo(mac);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  const editor = await overRule();
+  await pictureComes(1);
+  await waitFor(() => expect(editor.querySelector("#announce")?.textContent).toBe(NOT_SENT));
+  // Once: not from the player behind it too.
+  expect(spoken()).toBe("");
+  expect(screen.getByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
 });
 
 test("a channel that stops in the small player no longer says it plays here", async () => {
@@ -2387,6 +2424,50 @@ test("a step the device refuses, playing its channel on, says why", async () => 
     timeout: 3000,
   });
   expect(screen.getByText("Playing on")).toBeTruthy();
+});
+
+/** What `overRule` asks for: a rule to change, and the libraries it may record into. */
+const ruleRoutes: Record<string, Route> = {
+  "GET /api/v1/libraries": () => ({
+    status: 200,
+    body: { items: [{ id: "lib-tv", name: "TV Shows", kind: "shows", hidden: false }] },
+  }),
+  "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [silo] } }),
+  "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
+  "GET /api/v1/live/recordings": () => ({ status: 200, body: { items: [] } }),
+};
+/** Goes to the rules' page, what plays small over it, and changes one: a dialog with changes not saved. */
+async function overRule() {
+  act(() => at.navigate("/live/recordings/rules"));
+  await userEvent.click(await screen.findByRole("button", { name: /^Silo/ }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  return editor;
+}
+
+test("a change refused over a rule being changed leaves the rule be, and the small remote says why", async () => {
+  const sockets = remoteSockets();
+  const change = starting();
+  signedIn({ ...ruleRoutes, "POST /api/v1/cast/channel/step": change.handler });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  const editor = await overRule();
+  await change.answer(refusedOf(nine));
+  // Heard over the dialog, and to read in the bar for as long as it waits.
+  await waitFor(() => expect(editor.querySelector("#announce")?.textContent).toBe("It didn't play it."), {
+    timeout: DROPPED_WITHIN_MS + 2000,
+  });
+  expect(at.current).toBe("/live/recordings/rules");
+  expect(within(editor).getByRole("radio", { name: "High" })).toHaveProperty("checked", true);
+  expect(screen.getByText("It didn't play it.", { selector: ".p-mini-said" })).toBeTruthy();
+  expect(document.querySelector(".lv-player > [aria-live]")!.textContent).not.toBe("It didn't play it.");
+  // Opened, it's said there.
+  await userEvent.click(within(editor).getByRole("radio", { name: "Normal" }));
+  await userEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Open the remote" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
+  expect(screen.getByText("It didn't play it.", { selector: ".p-notice" })).toBeTruthy();
 });
 
 test("channel up in the remote goes on past a channel the device refused, playing its own on", async () => {

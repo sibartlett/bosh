@@ -55,6 +55,12 @@ pub(crate) fn is_movie(episode_id: Option<&str>, categories: &[String]) -> bool 
         })
 }
 
+/// Whether [`AiringRow::program_key`] made `key` of a movie, as far as it
+/// says: one known by an id that isn't Schedules Direct's doesn't.
+pub(super) fn is_movie_key(key: &str) -> bool {
+    key.starts_with("m:") || key.starts_with("id:MV")
+}
+
 impl AiringRow {
     /// Whether it's a movie: the guide says so in its categories, or by a
     /// Schedules Direct movie's id.

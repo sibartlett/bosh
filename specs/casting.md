@@ -301,11 +301,18 @@ A cast is a playback session like any other
   ([live.md](live.md#group-order)), round at the ends, cast as a
   new channel. The old viewer ends as the new one starts, freeing its
   connection. After a channel the device couldn't play (off air, refused, no
-  connection free) they count from that one, so each press goes one further,
-  past a run of them: from its card in the web client's remote, and for
-  presses the same way in the remote and the cast menu's row, where the old
-  channel plays on. One press tries one channel. Round to the one that plays,
-  it plays on.
+  connection free, one that can't be converted) they count from that one, so
+  each press goes one further, past a run of them: from its card in the web
+  client's remote, and for presses the same way in the remote and the cast
+  menu's row, where the old channel plays on. A remote that only sends commands, such as a Jellyfin
+  app, goes on past them too, as the server remembers the last one refused
+  while the old channel plays on: until another plays, the other way is
+  pressed, the profile no longer sees that channel, or the cast ends. One
+  press tries one channel. Round to the one that plays, it plays on.
+- **One change soon after another** on a device: the later one plays. The
+  earlier one, still starting, gives its connection up to it, as does one
+  given up. Only the same profile's on the same device: a connection
+  someone else watches, or the profile watches elsewhere, is never taken.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one
@@ -339,13 +346,21 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   changes channel. A change that can't start leaves the device on its
   channel, unless that one connection had to be let go for it, or the
   device dropped the channel.
+- A profile's casts on one device are one viewer to Live TV
+  ([live.md](live.md#tuning)), so its changes there follow the rule for
+  changes on any device. What plays there still goes on until the new
+  channel does. An earlier change overtaken so answers `cast_failed`.
 - `POST /cast/channel/step` takes `from`, the channel to count from, in
   place of the one the device plays: the web client sends the one that was
-  off air, whether the device plays another, or nothing. A channel off air
+  off air, whether the device plays another, or nothing. Without it, or where
+  the profile sees that one no longer, a step counts from the one playing;
+  the remembered one is for the menu's Next and Previous commands, which
+  can't say. A channel off air
   answers 503 `unavailable` with `details.reason` `offline`,
   `details.channel`, the channel it tried, and `details.stopped`, whether
   the device's own had to let its connection go for it. One the device
-  doesn't play answers `cast_failed` with its `details.channel`, so the
+  doesn't play answers `cast_failed` with its `details.channel`, and one the
+  transcoder can't make `unavailable` with the same, so the
   next press goes on from it, on that one's card.
 - After a refusal the server asks a Google Cast device what its player
   holds, and closes it when that's nothing, or still loading what was

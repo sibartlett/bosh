@@ -1261,6 +1261,8 @@
     "next": "Next",
     "nextAt": "{{day}}, {{time}}",
     "notInGuide": "Not in the guide yet",
+    "recordsNothing": "Records nothing",
+    "libraryGone": "Library removed",
     "rulesFoot": "To add a rule, open a program in the guide and choose Record or Record series."
   },
   "liveTabs": {

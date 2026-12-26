@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,7 +34,7 @@ use uuid::Uuid;
 use super::cast_device::{Sent, closed, fake_device, left_open, never_closed, next, status};
 use super::{FakeLook, SAM, Seen, cast_device, here};
 use crate::casts::Noted;
-use crate::channels::{ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
+use crate::channels::{Changing, ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
 use crate::devices::Found;
 use crate::{CastError, Caster, Casting, Options};
 
@@ -50,6 +50,8 @@ struct Feeds {
     failing: Mutex<HashMap<String, bool>>,
     /// Feeds whose streams open and send nothing, while they're here.
     held: Mutex<HashSet<String>>,
+    /// Whether the transcoder refuses to make a channel.
+    unmade: AtomicBool,
     open: Mutex<HashMap<String, Arc<AtomicUsize>>>,
 }
 
@@ -76,15 +78,14 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     open.fetch_add(1, Ordering::SeqCst);
     let guard = Open(open);
     let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
-        let failed = feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false);
         let (feeds, key) = (feeds.clone(), key.clone());
         async move {
-            if failed {
-                return None;
-            }
             tokio::time::sleep(Duration::from_millis(20)).await;
             while feeds.held.lock().unwrap().contains(&key) {
                 tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            if feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false) {
+                return None;
             }
             Some((Ok::<_, std::io::Error>(bytes::Bytes::from(fake::gop(n, 3))), (guard, n.wrapping_add(1))))
         }
@@ -96,6 +97,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
 #[derive(Clone, Default)]
 struct LiveTranscoder {
     made: Arc<AtomicUsize>,
+    feeds: Shared,
 }
 
 async fn info() -> Response {
@@ -110,6 +112,9 @@ async fn info() -> Response {
 }
 
 async fn create_live(State(fake): State<LiveTranscoder>) -> Response {
+    if fake.feeds.unmade.load(Ordering::SeqCst) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let n = fake.made.fetch_add(1, Ordering::SeqCst);
     axum::Json(json!({ "id": format!("live-{n}") })).into_response()
 }
@@ -187,7 +192,7 @@ async fn lineup(dir: &std::path::Path, db: &db::Db, context: &Context) -> Lineup
         .route("/v1/live/{id}/input", put(feed_live))
         .route("/v1/live/{id}/{file}", get(live_file))
         .route("/v1/live/{id}", axum::routing::delete(|| async { StatusCode::NO_CONTENT }))
-        .with_state(LiveTranscoder::default());
+        .with_state(LiveTranscoder { feeds: feeds.clone(), ..LiveTranscoder::default() });
     tokio::spawn(async move { axum::serve(transcoder, app).await });
 
     let mut registry = Registry::new();
@@ -311,10 +316,21 @@ impl Setup {
 
     /// `who` watching `channel` in a browser of theirs.
     async fn watch_here(&self, who: &ChannelCaster, channel: Uuid, take_over: Option<Uuid>) -> Result<Uuid, TuneError> {
+        self.watch_as(who, self.casting.inner.context.new_id(), channel, take_over).await
+    }
+
+    /// `who` watching `channel` on `device`.
+    async fn watch_as(
+        &self,
+        who: &ChannelCaster,
+        device: Uuid,
+        channel: Uuid,
+        take_over: Option<Uuid>,
+    ) -> Result<Uuid, TuneError> {
         let watch = Watch {
             viewer: viewer(who),
             channel,
-            device: self.casting.inner.context.new_id(),
+            device,
             client: playback::Client::default(),
             address: None,
             small: false,
@@ -329,6 +345,7 @@ impl Setup {
             replaces: None,
             streams: None,
             uncounted: Vec::new(),
+            asked: None,
         };
         self.tuning.watch(watch).await.map(|w| w.session)
     }
@@ -348,6 +365,18 @@ impl Setup {
             moves_from: Vec::new(),
         };
         self.casting.cast_channel(who.clone(), cast).await
+    }
+
+    /// Saves Sam's account and profile, which a remote's commands read.
+    async fn save_sam(&self) {
+        let mut tx = self.casting.inner.db.write().await.unwrap();
+        for sql in [
+            "INSERT INTO accounts (id, name, created) SELECT ?1, 'Sam', 0 WHERE ?2 = ?2",
+            "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?2, ?1, 'Sam', 1, 1, 0)",
+        ] {
+            sqlx::query(sql).bind(SAM.account).bind(SAM.profile).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
     }
 
     /// The device menu's Stop, from `who`: what a channel's remote sends.
@@ -856,6 +885,11 @@ fn was_stopped(got: &Result<crate::ChannelStarted, ChannelError>) {
     assert!(matches!(got, Err(ChannelError::Cast(CastError::Stopped))), "{got:?}");
 }
 
+/// A cast that a later one on its device took the place of.
+fn was_overtaken(got: &Result<crate::ChannelStarted, ChannelError>) {
+    assert!(matches!(got, Err(ChannelError::Cast(CastError::Superseded))), "{got:?}");
+}
+
 #[tokio::test]
 async fn stop_while_the_device_starts_a_channel_gives_the_cast_up_and_closes_its_player() {
     let s = setup().await;
@@ -890,15 +924,8 @@ async fn a_channel_cast_stops_as_its_casters_account_goes_and_anothers_stays() {
     let seven = s.channel("Seven").await;
     let (theirs, mut sent, _say) = s.device().await;
     let (mine, mut sent_mine, _say_mine) = s.device().await;
-    // Accounts and profiles as saved: Sam's, and none of Alex's.
-    let mut tx = s.casting.inner.db.write().await.unwrap();
-    for sql in [
-        "INSERT INTO accounts (id, name, created) SELECT ?1, 'Sam', 0 WHERE ?2 = ?2",
-        "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?2, ?1, 'Sam', 1, 1, 0)",
-    ] {
-        sqlx::query(sql).bind(SAM.account).bind(SAM.profile).execute(&mut *tx).await.unwrap();
-    }
-    tx.commit().await.unwrap();
+    // Sam's account and profile, and none of Alex's.
+    s.save_sam().await;
     let (home_changed, changes) = tokio::sync::watch::channel(());
     s.casting.follow_home(changes);
     s.cast(&sam(), &mine, seven).await.unwrap();
@@ -1204,7 +1231,7 @@ async fn at_the_streams_limit_another_channel_takes_the_place_of_one_still_start
         knobs.silent.store(false, Ordering::SeqCst);
         s.cast(&alex, &tv, nine).await
     });
-    assert!(matches!(first, Err(ChannelError::Cast(CastError::Superseded))), "{first:?}");
+    was_overtaken(&first);
     assert_eq!(s.tuning.sessions_of(ALEX.profile), [second.unwrap().session]);
 }
 
@@ -1593,4 +1620,378 @@ async fn a_step_from_a_channel_off_air_goes_on_past_it_whatever_the_device_plays
     let delta = s.channel("Delta").await;
     assert!(matches!(step(None).await, Err(ChannelError::Cast(CastError::NotFound))));
     assert_eq!(step(Some(delta)).await.unwrap().channel.id, alpha);
+}
+
+#[tokio::test]
+async fn a_change_of_channel_takes_the_connection_of_one_still_starting_on_the_device() {
+    // The earlier one is still tuned, or the device is loading it.
+    for loading in [false, true] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 1).await;
+        let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+        let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+        let mut told = s.casting.channels_stopped();
+        s.cast(&sam(), &tv, alpha).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        if loading {
+            knobs.silent.store(true, Ordering::SeqCst);
+        } else {
+            s.feeds.held.lock().unwrap().insert("Bravo".into());
+        }
+        let key = tv.key();
+        let (first, second) = tokio::join!(s.casting.step_channel(sam(), &key, true, None, None, None), async {
+            if loading {
+                next(&mut sent, "LOAD").await;
+                knobs.silent.store(false, Ordering::SeqCst);
+            } else {
+                s.opens_become("Bravo", 1).await;
+            }
+            s.cast(&sam(), &tv, charlie).await
+        });
+        assert_eq!(second.unwrap().channel.name, "Charlie");
+        was_overtaken(&first);
+        s.opens_become("Bravo", 0).await;
+        s.casts_become(1).await;
+        assert_eq!(s.casting.channel_on(&key, SAM.profile).map(|(_, c)| c.id), Some(charlie));
+        assert_eq!(s.tuning.tuners(), 1);
+        told_nothing_more(&mut told).await;
+    }
+}
+
+#[tokio::test]
+async fn a_change_given_up_holds_no_connection_against_the_next_on_its_device() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    s.feeds.held.lock().unwrap().insert("Alpha".into());
+    let sam = sam();
+    let (first, second) = tokio::join!(s.cast(&sam, &tv, alpha), async {
+        s.opens_become("Alpha", 1).await;
+        s.stop(&sam, &tv).await.unwrap();
+        // Its feed still sends nothing.
+        s.cast(&sam, &tv, bravo).await
+    });
+    assert_eq!(second.unwrap().channel.name, "Bravo");
+    was_stopped(&first);
+    s.opens_become("Alpha", 0).await;
+}
+
+#[tokio::test]
+async fn a_change_takes_no_connection_of_another_device_or_profile_starting_there() {
+    // Sam's own cast on another device; and Alex's, on the same one.
+    for (who, elsewhere) in [(sam(), true), (alex(), false)] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+        let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+        let (tv, _sent, _say) = s.device().await;
+        let (other, _sent, _say) = s.device().await;
+        s.feeds.held.lock().unwrap().insert("Alpha".into());
+        let on = if elsewhere { &other } else { &tv };
+        let (first, second) = tokio::join!(s.cast(&who, on, alpha), async {
+            s.opens_become("Alpha", 1).await;
+            let got = s.cast(&sam(), &tv, bravo).await;
+            s.feeds.held.lock().unwrap().clear();
+            got
+        });
+        let Err(ChannelError::NoConnectionFree { busy, .. }) = second else { panic!("it's in use: {second:?}") };
+        assert!(busy[0].viewers[0].starting);
+        assert_eq!(first.unwrap().channel.name, "Alpha");
+    }
+}
+
+#[tokio::test]
+async fn a_change_the_device_refuses_after_another_still_starting_leaves_its_channel_playing() {
+    let s = setup().await;
+    // Its channel's connection, and one for the changes.
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 2).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    let plays = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let key = tv.key();
+    let (first, second) = tokio::join!(s.casting.step_channel(sam(), &key, true, None, None, None), async {
+        next(&mut sent, "LOAD").await;
+        knobs.silent.store(false, Ordering::SeqCst);
+        knobs.refuse.store(1, Ordering::SeqCst);
+        s.cast(&sam(), &tv, charlie).await
+    });
+    was_overtaken(&first);
+    assert!(matches!(&second, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Charlie"), "{second:?}");
+    assert_eq!(s.casting.channel_on(&key, SAM.profile).map(|(session, _)| session), Some(plays.session));
+    assert_eq!(s.tuning.sessions_of(SAM.profile), [plays.session]);
+    told_nothing_more(&mut told).await;
+}
+
+#[tokio::test]
+async fn a_channel_that_played_as_a_later_change_was_asked_for_is_stopped_only_if_that_fails() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    let plays = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // Asked for before Alpha played, as far as it knows; its viewer then takes Alpha's connection.
+    let later = Noted::channel(&s.casting, &tv.key(), SAM.profile, None, Vec::new());
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    assert_eq!(s.tuning.ended_why(plays.session), Some(EndReason::Replaced));
+    told_nothing_more(&mut told).await;
+    never_sent(&mut sent, "STOP");
+    // It didn't play.
+    drop(later);
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: None });
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+}
+
+#[tokio::test]
+async fn a_change_that_gave_way_leaves_the_player_open_for_the_later_one_still_tuned() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 1).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // As most do, the device drops Alpha for a stream it's sent.
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.silent.store(true, Ordering::SeqCst);
+    s.feeds.held.lock().unwrap().insert("Charlie".into());
+    let (sam, key) = (sam(), tv.key());
+    let (sent_since, second) = tokio::join!(
+        async {
+            was_overtaken(&s.casting.step_channel(sam.clone(), &key, true, None, None, None).await);
+            // Bravo's stream was sent; Charlie's feed sends nothing yet.
+            let closes = tokio::time::timeout(Duration::from_millis(600), closed(&mut sent)).await;
+            knobs.silent.store(false, Ordering::SeqCst);
+            s.feeds.held.lock().unwrap().clear();
+            assert!(closes.is_err(), "its player was closed");
+            sent
+        },
+        async {
+            s.opens_become("Bravo", 1).await;
+            while !knobs.loading.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            s.cast(&sam, &tv, charlie).await
+        }
+    );
+    assert_eq!(second.unwrap().channel.name, "Charlie");
+    never_closed(&mut { sent_since });
+}
+
+#[tokio::test]
+async fn a_channel_replaced_by_a_change_thats_over_already_is_stopped_and_its_caster_told() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: None });
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+}
+
+#[tokio::test]
+async fn a_channel_dropped_for_a_change_is_told_so_however_long_the_later_one_takes_to_fail() {
+    let s = setup().await;
+    // Its channel's connection, and one for the changes.
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 2).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.silent.store(true, Ordering::SeqCst);
+    s.feeds.held.lock().unwrap().insert("Charlie".into());
+    let (sam, key) = (sam(), tv.key());
+    let (_, second) = tokio::join!(
+        async {
+            was_overtaken(&s.casting.step_channel(sam.clone(), &key, true, None, None, None).await);
+            s.opens_become("Charlie", 1).await;
+            s.clock.advance(Duration::from_secs(15));
+            s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
+            s.feeds.held.lock().unwrap().clear();
+        },
+        async {
+            next(&mut sent, "LOAD").await;
+            s.cast(&sam, &tv, charlie).await
+        }
+    );
+    assert!(matches!(&second, Err(ChannelError::OffAir { .. })), "{second:?}");
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+}
+
+#[tokio::test]
+async fn a_change_marked_after_a_later_one_is_over_is_the_one_named() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    drop(Changing::mark(&s.casting, &tv.key(), SAM.profile, "Charlie", 9));
+    let earlier = Changing::mark(&s.casting, &tv.key(), SAM.profile, "Bravo", 8);
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    drop(earlier);
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+}
+
+#[tokio::test]
+async fn a_step_round_to_a_channel_whose_viewer_has_ended_doesnt_say_it_plays_on() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    let plays = s.cast(&sam(), &tv, alpha).await.unwrap();
+    let step = Noted::channel(&s.casting, &tv.key(), SAM.profile, None, Vec::new());
+    let stays = || s.casting.stays_on(&tv.key(), SAM.profile, alpha, &step).map(|(session, _)| session);
+    assert_eq!(stays(), Some(plays.session));
+    s.watch_as(&sam(), crate::menu::target_id(&tv.key()), bravo, None).await.unwrap();
+    assert_eq!(stays(), None);
+}
+
+/// Channel up or down on `tv`, from a remote that only sends commands. A
+/// second on, as a device takes only so many casts in one.
+async fn presses(s: &Setup, tv: &Found, command: Command) -> Result<(), TargetError> {
+    s.clock.advance(Duration::from_secs(1));
+    super::sends(&s.casting, tv, SAM, command).await
+}
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_goes_on_past_each_channel_the_device_refused() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    let plays = || s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name;
+    // One refused, one off air.
+    knobs.refuse.store(1, Ordering::SeqCst);
+    s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
+    assert!(presses(&s, &tv, Command::Next).await.is_err());
+    assert!(presses(&s, &tv, Command::Next).await.is_err());
+    assert_eq!(plays(), "Alpha");
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(plays(), "Delta");
+    // It plays: down counts from it, off air as Charlie is.
+    assert!(presses(&s, &tv, Command::Previous).await.is_err());
+    presses(&s, &tv, Command::Previous).await.unwrap();
+    assert_eq!(plays(), "Bravo");
+}
+
+#[tokio::test]
+async fn the_other_way_and_a_channel_that_plays_count_from_what_plays_again() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    let refused = async |command| {
+        knobs.refuse.store(1, Ordering::SeqCst);
+        assert!(presses(&s, &tv, command).await.is_err());
+        assert_eq!(knobs.refuse.load(Ordering::SeqCst), 0);
+    };
+    let plays = || s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name;
+
+    // Down after a refused up: from Alpha, round to Delta. Refused too, up is from Alpha again.
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    refused(Command::Next).await;
+    refused(Command::Previous).await;
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(plays(), "Bravo");
+
+    // Cast anew, the same channel counts from itself.
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    refused(Command::Next).await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(plays(), "Bravo");
+
+    // A remote that says where it counts from is heard, and what it had refused is remembered.
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    refused(Command::Next).await;
+    knobs.refuse.store(1, Ordering::SeqCst);
+    let step = async |from| s.casting.step_channel(sam(), &tv.key(), true, from, None, None).await;
+    let got = step(None).await;
+    assert!(matches!(&got, Err(ChannelError::DidntPlay { channel, .. }) if channel.id == bravo), "{got:?}");
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(plays(), "Charlie");
+}
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_comes_round_to_the_channel_playing() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+    s.feeds.failing.lock().unwrap().insert("Bravo".into(), true);
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say) = s.device().await;
+    let plays = s.cast(&sam(), &tv, alpha).await.unwrap();
+    assert!(presses(&s, &tv, Command::Next).await.is_err());
+    // Past the one off air, it's Alpha, which plays on.
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(plays.session));
+    // And then from Alpha: Bravo is tried again.
+    s.feeds.failing.lock().unwrap().clear();
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Bravo");
+}
+
+#[tokio::test]
+async fn a_step_over_after_a_later_one_says_nothing_of_where_the_next_goes_on_from() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().insert("Bravo".into());
+    let ((), ()) = tokio::join!(
+        async { assert!(presses(&s, &tv, Command::Next).await.is_err(), "it gave way to Delta") },
+        async {
+            s.opens_become("Bravo", 1).await;
+            knobs.refuse.store(1, Ordering::SeqCst);
+            assert!(presses(&s, &tv, Command::Previous).await.is_err(), "it's refused");
+        }
+    );
+    presses(&s, &tv, Command::Previous).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
+}
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_counts_from_what_plays_once_the_refused_channel_is_hidden() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let (bravo, charlie) = (s.channel("Bravo").await, s.channel("Charlie").await);
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, bravo).await.unwrap();
+    s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
+    assert!(presses(&s, &tv, Command::Next).await.is_err());
+    s.live.change_channel(charlie, live::ChannelChange { hidden: Some(true), ..Default::default() }).await.unwrap();
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Delta");
+}
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_goes_on_past_a_channel_that_cant_be_converted() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.unmade.store(true, Ordering::SeqCst);
+    let got = s.casting.step_channel(sam(), &tv.key(), true, None, None, None).await;
+    assert!(matches!(&got, Err(ChannelError::NotMade { channel }) if channel.name == "Bravo"), "{got:?}");
+    s.feeds.unmade.store(false, Ordering::SeqCst);
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
 }

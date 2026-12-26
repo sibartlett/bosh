@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT profile_id AS \"p: Uuid\" FROM live_rules WHERE library_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "p: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df8a6b475cb9837145c6f3e8e11ff284d4d3308ccec029cb01683b27d04718e4"
+}

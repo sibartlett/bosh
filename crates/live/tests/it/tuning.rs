@@ -422,6 +422,7 @@ pub(crate) fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
         replaces: None,
         streams: None,
         uncounted: Vec::new(),
+        asked: None,
     }
 }
 
@@ -1301,6 +1302,37 @@ async fn of_two_channel_changes_at_once_on_a_device_the_later_one_asked_stays() 
     assert_eq!(later.channel.name, "Kids");
     assert!(matches!(s.tuning.stream(&earlier.key, None), Err(Gone::Ended(EndReason::Replaced))));
     assert_eq!(s.tuning.sessions_of(sam.profile), vec![later.session]);
+}
+
+#[tokio::test]
+async fn what_a_casts_device_plays_goes_on_as_a_later_change_takes_an_earlier_ones_connection() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Sport", "sport.uk")]).await;
+    s.limit(p, 2, 0).await;
+    let (news, films, sport) = (s.channel("News").await, s.channel("Films").await, s.channel("Sport").await);
+    let sam = viewer(1, false, "Sam");
+    let plays = s.watch(&sam, news, 1).await.unwrap().session;
+    // A change the device is still loading: the caster ends what plays there.
+    let change = |channel, uncounted| Watch { replaces: Some(plays), uncounted, ..watch(&sam, channel, 1) };
+    let earlier = s.tuning.watch(change(films, vec![plays])).await.unwrap().session;
+    assert_eq!(s.tuning.sessions_of(sam.profile).len(), 2);
+    let later = s.tuning.watch(change(sport, vec![plays, earlier])).await.unwrap().session;
+    assert_eq!(s.tuning.ended_why(earlier), Some(EndReason::Replaced));
+    assert_eq!(s.tuning.session_ids(), [plays, later].into());
+}
+
+#[tokio::test]
+async fn a_change_asked_for_before_the_one_that_plays_gives_way_though_it_comes_to_be_tuned_later() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let (first, second) = (s.tuning.asks(), s.tuning.asks());
+    let change = |channel, asked| Watch { asked: Some(asked), ..watch(&sam, channel, 1) };
+    let plays = s.tuning.watch(change(films, second)).await.unwrap().session;
+    let got = s.tuning.watch(change(news, first)).await;
+    assert!(matches!(got, Err(TuneError::Ended(EndReason::Replaced))), "{got:?}");
+    assert_eq!(s.tuning.sessions_of(sam.profile), [plays]);
 }
 
 #[tokio::test]

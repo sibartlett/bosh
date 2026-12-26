@@ -49,6 +49,8 @@ that ends plays one of the program’s short films instead.
 Open **Live TV → Recordings → Recorded** and choose a finished recording.
 You can also find it alongside other copies of the movie or episode in
 your library. To change future recordings, open **Recordings → Rules**.
+A rule marked **Library removed** records nothing until you open it and
+choose another library.
 
 [Explore the demo recordings](/demo/live/recordings). **Recorded** has
 three samples you can play.

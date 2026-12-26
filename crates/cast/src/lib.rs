@@ -436,7 +436,7 @@ impl Casting {
         self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn now(&self) -> Duration {
+    pub(crate) fn now(&self) -> Duration {
         self.inner.context.clock().elapsed()
     }
 

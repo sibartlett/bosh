@@ -298,6 +298,7 @@ impl Server {
             replaces: None,
             streams: None,
             uncounted: Vec::new(),
+            asked: None,
         };
         let Err(live::tuning::TuneError::NoConnectionFree(busy)) = self.tuning.watch(watch(None)).await else {
             panic!("one connection, in use")

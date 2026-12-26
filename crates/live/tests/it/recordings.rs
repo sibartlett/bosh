@@ -1173,6 +1173,29 @@ async fn a_rule_whose_library_went_says_so_until_it_is_given_another() {
 }
 
 #[tokio::test]
+async fn a_one_offs_rule_whose_library_went_still_says_which_kind_it_records_into() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 60, 60, "Doctor Who", EPISODE),
+        P("one.uk", 120, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+    ])
+    .await;
+    let one = s.channel("One").await;
+    for (start, library, movie) in [(60, s.shows, false), (120, s.movies, true)] {
+        let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, start, library)).await.unwrap();
+        assert_eq!(rule.movie, movie);
+    }
+    for library in [s.shows, s.movies] {
+        assert!(s.catalog.remove_library(library, &|_, _| catalog::Named::default()).await.unwrap());
+    }
+    let rules = s.recordings.rules(&sam()).await.unwrap();
+    let said: Vec<_> = rules.iter().map(|r| (r.title.as_str(), r.movie, r.reason)).collect();
+    let gone = Some(RuleReason::LibraryGone);
+    assert_eq!(said, [("Doctor Who", false, gone), ("Film Night", true, gone)]);
+}
+
+#[tokio::test]
 async fn a_profile_has_one_rule_a_program_or_series() {
     let s = setup().await;
     s.provider("a", &[("One", "one.uk"), ("Two", "two.uk")], 2).await;
