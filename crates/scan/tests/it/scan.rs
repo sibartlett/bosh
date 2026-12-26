@@ -2846,3 +2846,101 @@ async fn removing_a_library_releases_its_nfo_fields() {
     assert!(s.catalog.remove_library(library, &scan::names(&s.context)).await.unwrap());
     heat_let_go(&s).await;
 }
+
+/// Times full walks while a reader keeps asking for the first page.
+/// The scan's clock stays fixed so every file has settled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a benchmark with synthetic files, run alone in a release build"]
+async fn browsing_during_scans() {
+    use metadata::{Ask, Blobs, CARD_WIDTHS, Resizer};
+
+    let mut s = setup().await;
+    let real = Context::system();
+    let resizer = Resizer::new(real.clone(), s._dir.path().join("pictures"), jobs::CpuPool::new(2));
+    let blobs = Blobs::new(s._dir.path().join("blobs")).with_resizer(resizer.clone());
+    s.scanner = Scanner::with_follow_ups(
+        s.context.clone(),
+        s.catalog.clone(),
+        s.connections.clone(),
+        Vec::new(),
+        Some(blobs.clone()),
+    );
+    for i in 0..512 {
+        s.file(&format!("Film {i:04} (2001)/Film {i:04} (2001).1080p.mkv"), 4096);
+    }
+    assert_eq!(s.scan().await.added, 512);
+    let access = catalog::Access::everything();
+    let browse = || s.catalog.library_works(&access, s.library, None, 48, false);
+    let expected = browse().await.unwrap();
+    assert_eq!(expected.total, 512);
+    let mut originals = Vec::new();
+    for stage in ["bare", "adding posters", "with posters"] {
+        let adding = stage == "adding posters";
+        if adding {
+            for i in 0..12 {
+                let pixels = image::RgbImage::from_fn(780, 1170, |x, y| image::Rgb([x as u8, y as u8, i * 20]));
+                let mut jpeg = Vec::new();
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90).encode_image(&pixels).unwrap();
+                s.picture(&format!("Film {i:04} (2001)/poster.jpg"), &jpeg);
+                originals.push(jpeg);
+            }
+            println!("Original bytes: {}", originals.iter().map(Vec::len).sum::<usize>());
+        }
+        let scanner = s.scanner.clone();
+        let location = s.location;
+        let clock = real.clone();
+        let catalog = s.catalog.clone();
+        let cache = resizer.clone();
+        let task = tokio::spawn(async move {
+            let mut times = Vec::new();
+            for _ in 0..if adding { 1 } else { 9 } {
+                let start = clock.clock().elapsed();
+                let scanned = scanner.scan(location, || false).await.unwrap();
+                times.push((clock.clock().elapsed() - start).as_micros());
+                assert_eq!(scanned, Scanned { artwork: if adding { 12 } else { 0 }, ..Scanned::default() });
+            }
+            if adding {
+                let files = catalog.location_files(location).await.unwrap();
+                let hashes: Vec<_> = files.iter().flat_map(|f| &f.artwork).filter_map(|a| a.hash.as_deref()).collect();
+                assert_eq!(hashes.len(), 12);
+                // A miss supplies no bytes, so only the background work can make a card.
+                for hash in hashes {
+                    for width in CARD_WIDTHS {
+                        let ask = Ask { max_width: Some(*width), ..Ask::default() };
+                        while cache.made(hash, &ask, async { Ok(None) }).await.unwrap().is_none() {
+                            tokio::time::sleep(Duration::from_millis(2)).await;
+                        }
+                    }
+                }
+            }
+            times
+        });
+        let mut pages = Vec::new();
+        let start = real.clock().elapsed();
+        while !task.is_finished() {
+            assert!(real.clock().elapsed() - start < Duration::from_secs(30));
+            let at = real.clock().elapsed();
+            let page = browse().await.unwrap();
+            pages.push((real.clock().elapsed() - at).as_micros());
+            assert_eq!(page, expected);
+        }
+        let times = task.await.unwrap();
+        let elapsed = real.clock().elapsed() - start;
+        assert!(!pages.is_empty());
+        pages.sort_unstable();
+        println!(
+            "{stage}: walks (us) {times:?}, total {elapsed:?}, {} pages, p95 {} us",
+            pages.len(),
+            pages[(pages.len() * 95).div_ceil(100) - 1]
+        );
+    }
+    for jpeg in originals {
+        let hash = blobs.put(jpeg.clone()).await.unwrap();
+        for width in CARD_WIDTHS {
+            let ask = Ask { max_width: Some(*width), ..Ask::default() };
+            let card = resizer.made(&hash, &ask, async { Ok(None) }).await.unwrap().unwrap();
+            let fresh = Resizer::uncached().bytes(jpeg.clone(), &ask).await.unwrap();
+            assert_eq!(card, fresh);
+        }
+    }
+}
