@@ -343,6 +343,10 @@ impl Playback {
         }
         let duration =
             if several { lengths.iter().copied().sum::<Option<i64>>() } else { lengths[0] }.filter(|d| *d > 0);
+        // The transcoder says where the picture and sound end, which may be
+        // before the file does, and the place asked for past that: from the
+        // start, as past the file's end.
+        let start = if duration.is_some_and(|duration| start >= duration) { 0 } else { start };
         // Where a part starts is known only while every part before it has
         // a length.
         let known = parts::known(lengths.iter().copied()).min(starts.len());

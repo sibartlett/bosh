@@ -257,7 +257,7 @@ a flag:
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
 | `trickplay_runs` | how many seek-preview sets it makes at once |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip); nor for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip); nor for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
 
 ### Media
 
@@ -808,6 +808,53 @@ is known up front and players can seek anywhere.
   streams' own durations (Matroska `DURATION` tags included) or the file size
   over the streams' bitrates, and refuses a file with nothing plausible.
 
+### Where a film ends
+
+A container says how long the longest of its tracks is, subtitles included, and
+a player asks for all of that. But its picture and sound can end before, and
+apart. One rule holds for all of them: **a film ends with the last of its
+picture and sound, and until then every segment holds both.** A player given a
+segment without a track it had before stops there, waits, or asks for it again
+without end.
+
+- **Where they end** is read by the probe from the file's last packets
+  (`MediaStream.ends_ms`), or looked for in the file where a track has none
+  there, for 20 s at most, or 5 s while a playback waits. A track that only
+  pauses for long isn't taken to end there. A job whose `media`
+  wasn't looked at for it (`ends_read`), from a probe before version 3, asks the
+  file's own probe first. It isn't read for addresses
+  ([Remote inputs](#remote-inputs)).
+- **The job is laid out to there**, and `JobCreated.duration_ms` says so: it is
+  how long the film is for its player, for counting it as watched, and for what
+  plays next. Tracks that end within a quarter of a segment of what the file
+  says leave the layout and FFmpeg's commands as they are.
+- **The picture ends first**, by more than 2 s: it stays, as its last frame,
+  while the sound goes on. A segment ends right where the picture does, and
+  processes from there on read the sound alone. A converted picture repeats
+  its last frame (`tpad`), decoded, tone mapped and encoded as those before
+  it. A copied one repeats its last keyframe, which is copied into the job's
+  folder with the job (as a `concat` list, so that it is read as it is shown,
+  and `setts`): once a second, and twice right before each segment's end, as
+  MPEG-TS doesn't say how long a frame is shown. Chrome's own player stops at
+  so few frames in MPEG-TS, so the server asks for fMP4 there wherever the
+  player takes it.
+- **The sound ends first**: silence follows, of the source's rate and channels
+  (`anullsrc`, and `apad` in the segment where it ends). Copied sound can't go
+  on as silence. If it ends more than 10 s before the picture, all of it is
+  converted: the server asks for that, in the codec and channels the device
+  takes. Where its media info doesn't say yet, the job does so by itself, with
+  a warning in `JobCreated.warnings`.
+- **By less than that** (2 s, or 10 s of copied sound), the last segment goes
+  on to the film's end with what there is. So it does where the last keyframe
+  can't be kept: in files other than Matroska, MP4, MOV and MPEG-TS, and one
+  over 8 MiB.
+- **No gap where one process follows another.** Players take a jump of more
+  than two frames for a new start. A process that hands over to one with
+  silence or a picture that stays ends its tracks right where those begin: its
+  picture before the next keyframe (`noise=drop`), its sound where that
+  keyframe comes in the file. FFmpeg's `-t` would miss both by a frame or more.
+- A download that is converted keeps each track as long as it is.
+
 ### Segments on demand
 
 A segment that exists is served from disk or memory. Otherwise:
@@ -906,32 +953,38 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
 - **The init is kept.** The first process's `ftyp` and `moov` (for a Dolby
   Vision remux, with the configuration record the stream has once edited)
   are written to `init.mp4` in the job's folder. Every later process must write the same,
-  byte for byte: players fetched it once and decode every segment with it. A
+  byte for byte but for the bitrates FFmpeg notes down for copied tracks, which
+  it guesses from the packets it has read: players fetched it once and decode
+  every segment with it. A
   process that writes another fails, and `init.mp4` stays as it was; failing
   twice at the same segment returns the error. Processes started anywhere
   with the same encoder and settings write the same init.
-- **Sound that ends before the picture.** FFmpeg writes the `moov` once it
-  has a packet of every track. A process that starts past the end of the
-  sound writes it only at its own end, without the sound's edit list, so it
-  isn't the job's init (with AC-3 or E-AC-3 it writes no usable one). When
-  the sound is converted, another process then makes the segments again with
-  silence of the source's rate and channels (`anullsrc`) in its place, as far
-  as the first one's progress says it had a picture, and later ones there do
-  so at once. Its init is the job's, byte for byte. A process that was
-  already going on when the sound ended makes the segments after it without
-  sound. Copied sound can't be continued: a seek past its end fails.
-- **Past the end of the media.** A container can be longer than its picture,
-  for a subtitle that stays on, say. A process started there has no picture:
-  its init is not compared or kept, and the job knows from then on that the
-  media ends there (unless a later segment is made already). A player that
-  was just given one of the last two segments before the end, and any since,
-  plays on: it gets segments that hold only a `free` box, which AVPlayer,
-  Chrome's own player and hls.js skip, so the film ends where its picture
-  does. (An empty `moof` won't do: AVPlayer stops when it loads one, before
-  the picture's end.) Any other segment asked for there fails at once, since
-  a player that seeks there would wait for a picture without end. An init not
-  made yet is made from the first segment, for a player that then seeks back.
-  Where FFmpeg logged an error, the process counts as failed instead.
+- **An end that wasn't known.** Where a track ends is known before the job is
+  made ([Where a film ends](#where-a-film-ends)), but for addresses and files
+  whose packets say something else. Then a process finds out:
+  - *No sound.* FFmpeg writes the `moov` once it has a packet of every track.
+    A process that starts past the end of the sound writes it only at its own
+    end, without the sound's edit list, so it isn't the job's init (with AC-3
+    or E-AC-3 it writes no usable one). When the sound is converted, another
+    process then makes the segments again with silence in its place, as far as
+    the first one's progress says it had a picture, and later ones there do so
+    at once. Its init is the job's, byte for byte. Copied sound can't be
+    continued: a seek past its end fails.
+  - *No picture.* The process's init is not compared or kept, and the job
+    knows from then on that the media ends there (unless a later segment is
+    made already). A player that was just given one of the last two segments
+    before the end, and any since, plays on: it gets segments that hold only a
+    `free` box, which AVPlayer, Chrome's own player and hls.js skip, so the
+    film ends where its picture does. (An empty `moof` won't do: AVPlayer stops
+    when it loads one, before the picture's end.) Any other segment asked for
+    there fails at once, since a player that seeks there would wait for a
+    picture without end. An init not made yet is made from the first segment,
+    for a player that then seeks back. Where FFmpeg logged an error, the
+    process counts as failed instead.
+  - *In MPEG-TS*, a process past the end writes an empty file. It isn't given
+    out, as a player would ask for it again and again: that segment fails from
+    then on. Where FFmpeg logged an error, it counts as a failure instead, and
+    the segment is tried again.
 - **The encoder is kept.** The init holds the encoder's parameter sets and
   its B-frame delay, which MPEG-TS repeats in every segment. Once a job has
   its init, every process encodes as the one that made it:

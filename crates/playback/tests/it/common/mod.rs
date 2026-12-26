@@ -64,6 +64,12 @@ pub struct Fake {
     pub copies_converted: Arc<Mutex<bool>>,
     /// Jobs are made in another number of segments.
     pub segment_count: Arc<Mutex<u32>>,
+    /// How long jobs say the film is, where its picture and sound end
+    /// before the file says it does.
+    pub film_ends: Arc<Mutex<Option<i64>>>,
+    /// Files, by the end of their path, whose picture and sound end apart:
+    /// when each does.
+    pub ends: Arc<Mutex<Vec<(String, i64, i64)>>>,
     /// It encodes HEVC in hardware, Main 10 too, keeping HDR.
     pub hdr_hardware: bool,
     /// Files, by the end of their path, whose subtitles it can't read now.
@@ -124,6 +130,8 @@ impl Fake {
             audios: Arc::default(),
             copies_converted: Arc::default(),
             segment_count: Arc::new(Mutex::new(600)),
+            film_ends: Arc::default(),
+            ends: Arc::default(),
             unreadable_subtitles: Arc::default(),
             hdr_hardware: false,
             max_jobs: 8,
@@ -298,6 +306,9 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
         ],
         ..MediaInfo::default()
     };
+    if let Some((_, picture, sound)) = fake.ends.lock().unwrap().iter().find(|(end, ..)| request.path.ends_with(end)) {
+        (info.streams[0].ends_ms, info.streams[1].ends_ms) = (Some(*picture), Some(*sound));
+    }
     if audio == "none" {
         info.streams.retain(|s| s.kind != StreamKind::Audio);
     }
@@ -318,7 +329,12 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
     fake.running.lock().unwrap().push(id.clone());
     let created = JobCreated {
         id,
-        duration_ms: request.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(3_600_000),
+        duration_ms: fake
+            .film_ends
+            .lock()
+            .unwrap()
+            .or(request.media.as_ref().and_then(|m| m.duration_ms))
+            .unwrap_or(3_600_000),
         segment_seconds: request.segment_seconds.unwrap_or(4.0),
         segment_count: *fake.segment_count.lock().unwrap(),
         segment_format: request.segment_format,

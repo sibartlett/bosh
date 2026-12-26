@@ -319,6 +319,10 @@ impl Conversions {
         } else {
             media
         };
+        // A file has its tracks as they are, each as long as it is.
+        let mut media = (*media).clone();
+        media.streams.iter_mut().for_each(|s| s.ends_ms = None);
+        let media = Arc::new(media);
         // Made at full speed, from the start.
         req.options.throttle = false;
         req.start_ms = None;

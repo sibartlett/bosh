@@ -342,6 +342,8 @@ The method is the first of these that works:
   codec too (AAC always). FLAC, Opus and ALAC keep their channels when
   copied into fMP4 segments. MPEG-TS needs all three converted, and audio
   alone always uses MPEG-TS because fMP4 segments need video keyframes. A
+  track that ends more than 10 s before the picture is converted too, to go
+  on as silence. A
   lossless track (FLAC, ALAC) is also converted wherever the video is: its
   megabits would take most of a low quality's bitrate.
   Live TV and offline downloads aren't decided this way: a channel's sound is
@@ -349,6 +351,9 @@ The method is the first of these that works:
   ([live.md](live.md#as-built-tuning)), and a converted download's is
   stereo AAC, made for any device
   ([Converted downloads](#converted-downloads)).
+- **Copied H.264** goes into MPEG-TS, but into fMP4, where the device takes
+  it, when its picture ends more than 2 s before its sound: its last picture
+  then stays as a frame a second, which some players stop at in MPEG-TS.
 - **A codec's channels**: a device may decode a codec with fewer
   channels than its others (`audio_decode_channels`: a Roku plays 5.1 AAC
   with no sound, though it decodes 5.1 AC-3). A track of that codec with
@@ -879,6 +884,10 @@ them:
   transcoder makes segments on demand, from where the player is, and
   restarts at a seek; the layout is the
   transcoder's ([TRANSCODER.md](../docs/TRANSCODER.md#how-hls-jobs-work)).
+  A stream ends with the last of its picture and sound, whatever its file
+  says, and is as long as that for its progress too. Where one ends first,
+  its last picture stays, or there is silence
+  ([TRANSCODER.md](../docs/TRANSCODER.md#where-a-film-ends)).
 - **What a stream sends** (the decision's `output`, null played as it
   is): what the transcoder was asked for, as it says it made it (a copy
   it fell back to converting, the size it came to): the video copied, or
@@ -925,6 +934,7 @@ them:
     encoder's of its time), the player plays again (`gone`). Parts
     that would stream unalike (one copied and one converted, MPEG-TS and
     fMP4, or copies of other codecs, profiles, bit depths or ranges) are
+    all copied into fMP4 where that makes them alike, else
     all converted (`several_parts` in the reasons), as a player takes the
     first part's for all; converted still unalike in range (one HDR kept,
     one SDR), every part is made SDR. Parts whose sound would differ

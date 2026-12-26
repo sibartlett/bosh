@@ -335,7 +335,7 @@ async fn probe(State(state): Shared, Json(req): Json<ProbeRequest>) -> ApiResult
     if !req.urgent {
         state.jobs.background.wait_for_starts().await;
     }
-    let probed = state.prober.probe_found(&found, waits).await;
+    let probed = state.prober.probe_to_keep(&found, waits).await;
     let info = probed.map_err(|e| {
         // Only a file ffprobe could not read is a definitive failure; timeouts
         // (sleeping NAS) and start-up problems are worth retrying later. Not
