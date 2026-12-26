@@ -584,6 +584,7 @@
         return {
           icon: ring(d.pct, true),
           label: "Downloading",
+          narrow: "Coming",
           pct: d.pct,
           line: `Downloading · ${gb((sizeOf(d) * d.pct) / 100)} of ${gb(sizeOf(d))}`,
         };
@@ -591,6 +592,7 @@
         return {
           icon: ic("room"),
           label: "Needs room",
+          narrow: "No room",
           line: mine
             ? `Needs ${gb(sizeOf(d))}, and this device has ${gb(freeHere())} free. Remove a download to make room.`
             : `Needs ${gb(sizeOf(d))} of room on ${esc(longName(target(d)))}. It goes on once there’s room there.`,
@@ -613,6 +615,7 @@
           ? {
               icon: ic("kept"),
               label: "Downloaded",
+              narrow: "On device",
               line: `On this device · ${d.quality} · ${gb(sizeOf(d))}`,
               done: true,
             }
@@ -661,16 +664,21 @@
   // The sample's children's profiles have downloads off in their limits.
   const limitsAllow = () => rights().to !== "off";
   const shown = () => !offline && limitsAllow();
-  // A control's words, or on a phone the shorter ones where there are any: its name has them in full.
-  const labelled = (text, short) =>
-    short ? `<span class="dl-full">${text}</span><span class="dl-short">${short}</span>` : text;
+  // A control's words, or on a phone (`short`), or only the narrowest (`narrow`), fewer where there are any: its name
+  // has them in full.
+  const labelled = (text, short, narrow) => {
+    if (short) return `<span class="dl-full">${text}</span><span class="dl-short">${short}</span>`;
+    return narrow ? `<span class="dl-wide">${text}</span><span class="dl-narrow">${narrow}</span>` : text;
+  };
   function control(key, label) {
     if (!shown()) return "";
     const w = summary(entries(key));
     if (!w)
       return `<button type="button" class="sheet-secondary dl-control" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="Download ${esc(label)}">${ic("download")}<span>Download</span></button>`;
     const pct = w.pct != null ? ` <span class="dl-pct">${w.pct}%</span>` : "";
-    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${labelled(esc(w.label), w.short)}${pct}</span></button>`;
+    // As on the narrowest phones, where they're what's read on it (downloads.css).
+    const read = w.narrow && matchMedia("(max-width: 360px)").matches ? `${w.narrow}, ` : "";
+    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${read}${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${labelled(esc(w.label), w.short, w.narrow)}${pct}</span></button>`;
   }
   window.downloadControl = (id, name) => control(id, name);
   // The offline player says the size it was downloaded at.

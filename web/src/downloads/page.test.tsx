@@ -552,7 +552,7 @@ async function canceledArrival() {
   return { client, arrive, said, canceled };
 }
 const ARRIVED = /^Arrival had already reached iPhone/;
-const NONE_COMING = /^Nothing was still on its way to iPhone/;
+const NONE_COMING = /^Arrival was no longer on its way to iPhone/;
 
 test("canceled there but arrived before the page is left, it stays, and that's said", async () => {
   const { arrive, said, canceled } = await canceledArrival();
