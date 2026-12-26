@@ -447,7 +447,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
   so; one canceled that reaches its device first stays there, its row back
-  as it was, and that's said); offline, none of it, as it's the server's. A failed download offers
+  as it was, and that's said); offline, none of it, as it's the server's.
+  A failed download offers
   **Try again** for the current profile when it can still send to that
   device. Wherever it's offered, the server asks for the same again
   (`POST /api/v1/conversions/{id}/again`): the destination, quality,
@@ -562,13 +563,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   one asked for failed, on every device, its control says "Download
   failed", as a title's does (decided in #492). A device's share
   can be ended from it, this one's too: × cancels what's on its way there,
-  leaving any that
-  arrives meanwhile and saying how many it canceled, and the trash can,
-  asked first, removes what's there, from another device the next time Bosh
-  opens on it. × in a title's menu leaves one that has just arrived too, and says
-  nothing was on its way. Both
-  are the profile's own downloads alone, and do nothing while a switch of
-  profile is asked for.
+  leaving any that arrives meanwhile and saying how many it canceled, and
+  the trash can, asked first, removes what's there, from another device the
+  next time Bosh opens on it. Both are the profile's own downloads alone,
+  and do nothing while a switch of profile is asked for. × in a title's
+  menu leaves one that has just arrived too, and says so in the same words.
 - **An older device of the same name**: a browser whose storage was cleared
   comes back as a new device, leaving its old record. On Other devices, a
   profile that manages the account's is told in the older one's section
@@ -606,8 +605,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   [playback.md](playback.md#converted-downloads)): the ladder's (1080p,
   720p, 540p, 360p; never bigger than the copy), each with its size
   estimated from the bitrate the server gives and the length; first,
-  where a copy offers it, the original, "Original · 1080p", gone while the subtitles chosen are pictures in its
-  copy, as the server says. Where a copy is in HEVC, the sizes are those of
+  where a copy offers it, the original, "Original · 1080p", gone while the
+  subtitles chosen are pictures in its copy, as the server says. Where a copy is in HEVC, the sizes are those of
   the device chosen (`GET /conversions/sizes`), Original among them only
   where it plays HEVC; the work's own stand in where they can't be had, and
   Download waits until they're known. Which copy it takes is the server's to say,
