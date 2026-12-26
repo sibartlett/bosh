@@ -352,6 +352,7 @@ function HandOverQuestion({ profile, onClose }: { profile: Profile; onClose: () 
   const [code, setCode] = useState("");
   const codeField = useRef<HTMLInputElement>(null);
   const hand = useMutation({
+    networkMode: "always",
     mutationFn: (passkey: PasskeyAnswer | null) =>
       call(
         api.POST("/api/v1/profiles/{id}/ownership", {
@@ -425,6 +426,7 @@ function HandOverQuestion({ profile, onClose }: { profile: Profile; onClose: () 
           autoComplete="current-password"
           autoFocus
           value={password}
+          readOnly={hand.isPending}
           error={problems.password}
           onChange={(event) => {
             setPassword(event.target.value);

@@ -62,6 +62,7 @@ export function EmailArea({ me }: { me: Me }) {
   const [action, ask] = useState<Edit | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const change = useMutation({
+    networkMode: "always",
     mutationFn: post,
     gcTime: 0,
     onError: (error) => {
@@ -254,11 +255,14 @@ function Confirm({
   const { t } = useTranslation("account");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  /** What's missing, found before it's sent. */
+  const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const own = useQuery({ ...ownSignInQuery, enabled: !provider });
   const ways = useQuery({ ...waysQuery, enabled: !provider });
   const way = oidcWay(ways.data);
   const linked = way && own.data?.links.some((l) => l.provider === way.provider);
   const trip = useMutation({
+    networkMode: "always",
     mutationFn: (id: string) => goThrough(id, "email", { returnTo: home, again: true }),
   });
   const step = usePasskeyStep(me.account.passkeys);
@@ -278,7 +282,7 @@ function Confirm({
   const working = busy || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, needsCode, working);
   const wait = useLockedFor(error, change.reset, () => setCode(""));
-  const [form] = useErrorFocus({ error, isPending: working });
+  const [form, toError] = useErrorFocus({ error, isPending: working, reset: change.reset });
   const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
   // Still being read, the app's, as it most often is.
   const appWorks = two.data ? !!two.data.app_added && !two.data.stopped : !two.isError;
@@ -313,8 +317,26 @@ function Confirm({
       },
     );
   const wrong = withPassword && wrongPassword(error) ? error?.message : undefined;
+  const missing = () => {
+    const now = {
+      password: withPassword && !password ? t("signIn.enterCurrent") : undefined,
+      // Emptied and read-only for the wait, the code isn't what's missing.
+      code:
+        !needsCode || wait !== null || sendable(code)
+          ? undefined
+          : appWorks
+            ? signIn("twoStep.sixDigits")
+            : t("twoStep.enterRecovery"),
+    };
+    setProblems(now);
+    if (!now.password && !now.code) return false;
+    toError();
+    return true;
+  };
   const askKey = () => {
-    if (!working) step.ask(send);
+    if (working) return;
+    setProblems({});
+    step.ask(send);
   };
   return (
     <Dialog
@@ -327,19 +349,20 @@ function Confirm({
     >
       <form
         ref={form}
+        noValidate
         className="flex flex-col gap-4"
         onSubmit={(ev) => {
           ev.preventDefault();
           // The dialog's own check would find what was refused before, still drawn.
           ev.stopPropagation();
-          if (working || wait !== null) return;
+          if (working || missing() || wait !== null) return;
           step.clear();
           send();
         }}
       >
         <p className="[overflow-wrap:anywhere]">{description}</p>
         {!provider && linked && way.here && (
-          <Button kind="secondary" disabled={trip.isPending} onClick={() => trip.mutate(way.provider)}>
+          <Button kind="secondary" disabled={trip.isPending || busy} onClick={() => trip.mutate(way.provider)}>
             {t("email.provider", { provider: way.name })}
           </Button>
         )}
@@ -357,9 +380,11 @@ function Confirm({
             label={t("signIn.current")}
             autoComplete="current-password"
             value={password}
-            error={wrong}
+            readOnly={busy}
+            error={problems.password ?? wrong}
             onChange={(ev) => {
               setPassword(ev.target.value);
+              setProblems((was) => ({ ...was, password: undefined }));
               if (wrong) change.reset();
             }}
           />
@@ -377,8 +402,11 @@ function Confirm({
             fieldRef={codeField}
             appWorks={appWorks}
             value={code}
-            error={codeProblem(error, !appWorks)}
-            onChange={setCode}
+            error={problems.code ?? codeProblem(error, !appWorks)}
+            onChange={(value) => {
+              setCode(value);
+              setProblems((was) => ({ ...was, code: undefined }));
+            }}
             locked={wait !== null}
             busy={busy}
             passkey={{ ...step, onUse: askKey }}
@@ -413,6 +441,7 @@ export function VerifyEmail({ me }: { me: Me }) {
   const query = emailQuery(me);
   const token = hash.slice(1);
   const check = useMutation({
+    networkMode: "always",
     gcTime: 0,
     mutationFn: (confirm: boolean) => call(api.POST("/api/v1/account/email/verify", { body: { token, confirm } })),
     onSuccess: (result, confirm) => {
@@ -429,6 +458,7 @@ export function VerifyEmail({ me }: { me: Me }) {
   const address = check.data?.address;
   const email = useQuery({ ...query, enabled: !!check.data });
   const resend = useMutation({
+    networkMode: "always",
     mutationFn: () => post({ action: "resend" }),
     gcTime: 0,
     onSuccess: (data) => {
