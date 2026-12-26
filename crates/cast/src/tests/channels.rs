@@ -296,8 +296,15 @@ impl Setup {
     async fn device_and_knobs(
         &self,
     ) -> (Found, Sent, super::cast_device::Say, std::sync::Arc<super::cast_device::Knobs>) {
+        self.device_of("Chromecast").await
+    }
+
+    async fn device_of(
+        &self,
+        model: &str,
+    ) -> (Found, Sent, super::cast_device::Say, std::sync::Arc<super::cast_device::Knobs>) {
         let (address, sent, say, knobs) = fake_device().await;
-        let tv = Found { name: "Kitchen TV".into(), ..cast_device(address, "Chromecast") };
+        let tv = Found { name: "Kitchen TV".into(), ..cast_device(address, model) };
         self.seen.devices.lock().unwrap().push(tv.clone());
         (tv, sent, say, knobs)
     }
@@ -1462,6 +1469,27 @@ async fn a_film_the_device_refuses_over_a_channel_closes_its_player_or_leaves_th
         }
         told_nothing_more(&mut told).await;
     }
+}
+
+#[tokio::test]
+async fn a_film_whose_second_stream_never_reached_the_device_is_still_what_the_channel_went_for() {
+    let (film, s) = setup_with_a_film().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    // One sent a stream of its own first, then the basic one.
+    let (tv, mut sent, _say, knobs) = s.device_of("Chromecast Ultra").await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // The film's first stream takes the channel's place and is refused; the
+    // device is lost as it's asked for the player to play the second in.
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.refuse.store(1, Ordering::SeqCst);
+    knobs.hangs_up.store(true, Ordering::SeqCst);
+    assert!(matches!(s.casting.cast(SAM, film.cast(&tv)).await, Err(CastError::Failed(_))));
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Heat".into()) });
+    closed(&mut sent).await;
+    told_nothing_more(&mut told).await;
 }
 
 #[tokio::test]

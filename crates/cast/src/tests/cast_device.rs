@@ -29,6 +29,8 @@ pub struct Knobs {
     /// How many loads it refuses next, as a device does a stream it can't
     /// decode.
     pub refuse: AtomicUsize,
+    /// It hangs up on a launch, once it has refused the loads it was to.
+    pub hangs_up: AtomicBool,
     /// It never answers a load, as a device stuck starting.
     pub silent: AtomicBool,
     /// Whether Google's player runs on it.
@@ -51,6 +53,7 @@ impl Default for Knobs {
     fn default() -> Self {
         Self {
             refuse: AtomicUsize::new(0),
+            hangs_up: AtomicBool::new(false),
             silent: AtomicBool::new(false),
             running: AtomicBool::new(true),
             loaded: AtomicBool::new(false),
@@ -192,6 +195,11 @@ async fn serve(
             let _ = fake.interrupted.send(connection);
         }
         let answer = match payload["type"].as_str() {
+            Some("LAUNCH")
+                if fake.hangs_up.load(Ordering::SeqCst) && fake.refuse.load(Ordering::SeqCst) == 0 =>
+            {
+                return;
+            }
             Some("LAUNCH") if *fake.opening.borrow() => {
                 launch = id;
                 None
