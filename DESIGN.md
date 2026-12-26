@@ -4244,7 +4244,8 @@ page in the order the work is done.
   than the saved one, the provider's section says where to open Bosh to
   link it, in place of the button; confirming does the same.
   Not linked: **Link Authentik…**, which confirms it's them (the
-  password, or the provider again), then goes to the provider; an
+  password, [with the second step](#signing-in-safely) where two-step is
+  on, or the provider again), then goes to the provider; an
   identity linked to someone else comes back as a `problem` notice in the
   section, and the button becomes **Link another Authentik account…**.
   Tailscale's section depends on this browser: on the tailnet,
@@ -4326,7 +4327,10 @@ signs in by itself whether two-step is on or not.
   passkey used (`/pk-cancel`); a passkey the server couldn't check, a
   `problem` notice, "Your passkey couldn't be checked. Try again, or sign
   in another way." over why (`/pk-unchecked`). What was said of a passkey
-  goes once a code is sent. **Back to sign in** under each.
+  goes once a code is sent. **Back to sign in** under each. Once a code or
+  a passkey is sent, everything else on the panel waits for the answer, as
+  in [every form that asks it's you](#signing-in-safely): Back and the
+  other ways are off, and the field is read-only.
 - **After a recovery code** (`#two-step/used`): "Signed in with a
   recovery code", "You have 7 left, and each works once.", Continue.
   After the app stopped (`/used/stopped`), the panel says what that
@@ -4380,7 +4384,13 @@ signs in by itself whether two-step is on or not.
   "Waiting for your browser…" while the browser's own window is up,
   then **Name your passkey** (its field "Name", as when renaming), filled with this browser and system as
   Sessions name it ("Chrome on a Mac"), and Save. Canceled or timed out:
-  "No passkey was made", with Try again. **Removing** asks first ("It
+  "No passkey was made", with Try again. An answer to Save that's lost is
+  looked for in the list: there, the passkey is added as usual; not there,
+  the dialog says "Your browser made the passkey, but Bosh may not have it,
+  so it may not sign you in. Try again.", and once Bosh can't take that one
+  any more, "Your passkey wasn't added", with how to remove it from the
+  device. As two-step is set up at sign-in, one found that way leads to
+  "Your passkey was added" and where to make new recovery codes. **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
   passkey of an account whose only second step is passkeys can't be
   removed: "{name} is your only second step", with what to do first (add
@@ -4392,7 +4402,10 @@ signs in by itself whether two-step is on or not.
   only or the app stopped, **Use a passkey** over a recovery code field.
   Too many wrong codes: the notice says how long to wait and the button
   waits with it, but a passkey still works. Cancel closes the browser's
-  passkey window too, and nothing is changed.
+  passkey window too, and nothing is changed. Once what they gave is sent,
+  the rest of the form waits for the answer: its fields are read-only,
+  Enter does nothing, and Cancel, the other ways to answer and any tick
+  are off.
 - **Confirming for administration** ([Confirming before what can't be
   undone](#confirming-before-what-cant-be-undone)): the code field takes
   the one-time code's shape; an account with passkeys gets **Use a

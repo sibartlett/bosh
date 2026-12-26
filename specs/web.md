@@ -926,7 +926,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     server couldn't check (it failed, or can't be reached) says that and
     why, apart from one that's refused, and the same button tries again. With the app
     stopped after 100 wrong codes in a row, only a recovery code is
-    asked for. Signed in with a recovery code, a screen says how many
+    asked for. Once a code or a passkey is sent, Back waits for the
+    answer; left another way (the browser's Back, a remote's), the page
+    signs that sign-in out again when it's answered. Signed in with a recovery code, a screen says how many
     are left; after the app stopped, that someone may know the password,
     leading to Account → Sign-in. A sign-in left waiting too long goes
     back to the password, saying why. A provider's sign-in goes on where
@@ -2509,9 +2511,21 @@ passkey used or made after that isn't sent, and the browser is told to
 forget one it had already made (`web/src/passkeys/window.ts`), as it is
 when the passkey isn't named and saved. It isn't told to where the
 server may have it: the answer to saving it was lost, or the server
-failed. Once a change to two-step sign-in, or a passkey's name, is sent,
-the dialog waits for the answer, since recovery codes may be shown only
-then.
+failed. The list is read then, and again before each try after: a new
+passkey there with the name sent is the one, and is added as usual, under the name
+typed by then. Not there, the form says the browser may hold one Bosh
+doesn't have.
+
+Once a password, a code or a passkey is sent, the rest of its form waits
+for the answer: the fields are read-only, Enter does nothing, and Cancel,
+Back, Escape, the other ways to answer and any tick are off. That's so at sign-in's
+second step, in each question before a change to an account, and in
+confirming for administration. A dialog whose answer may be recovery
+codes, shown only then, waits for it too.
+
+A server that can't be reached fails these forms, and signing in, at once,
+also while the browser is offline. The password stays to be sent
+again, and nothing is sent later by itself.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
