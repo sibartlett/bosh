@@ -5472,7 +5472,9 @@ Family".
     "Only they, or an administrator, can end it"), **Take over** where the
     rules allow, a line on what taking over does ("Taking over stops
     Alex's picture, and tells them why"), and Choose another channel, Try
-    again.
+    again. Someone whose channel is still starting has no picture yet:
+    "Alex · Kitchen TV, starting the channel", and "Taking over stops
+    Alex's channel, and tells them why".
   - **Taken over**: "Simon took over this connection", what they're
     watching and why it matters ("Northwind IPTV plays only 2 channels at
     once. Channels from your HDHomeRun still play."), with Watch another
