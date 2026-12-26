@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = COALESCE(ended, ?2)\n               WHERE id = ?1 AND state IN ('recording', 'canceled') AND (?3 OR stop > ?2)\n               RETURNING want_id AS \"want: Uuid\", path",
+  "describe": {
+    "columns": [
+      {
+        "name": "want: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "want_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "33e52168865c34a27b4a82321262bc33fe0dd452b28e509ac1fa026ca8a21da9"
+}

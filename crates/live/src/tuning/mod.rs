@@ -193,9 +193,9 @@ struct State {
     asked: HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>,
     /// Recordings holding each tuner (wave 3's hook).
     recordings: HashMap<Uuid, usize>,
-    /// Viewers and recordings joining each tuner, not yet holding it: it
-    /// isn't idle meanwhile.
-    joining: HashMap<Uuid, usize>,
+    /// Viewers and recordings joining a tuner, not yet holding it, each
+    /// under an id of its own: the tuner isn't idle meanwhile.
+    joining: HashMap<Uuid, starting::Joiner>,
     /// The provider a feed that didn't play is being tried again on: its
     /// connection is held meanwhile.
     retrying: Option<Uuid>,
@@ -384,8 +384,6 @@ impl Inner {
     /// No viewer or recording holds the tuner.
     fn unwatched(&self, tuner: &Tuner) -> bool {
         let state = self.state();
-        !state.sessions.values().any(|s| s.tuner.id == tuner.id)
-            && !state.recordings.contains_key(&tuner.id)
-            && !state.joining.contains_key(&tuner.id)
+        !state.records(tuner.id) && state.viewers_on(tuner.id).next().is_none()
     }
 }

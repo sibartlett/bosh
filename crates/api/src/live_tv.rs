@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::connections::why_not_open;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching};
 use crate::{AppState, profile_limits};
@@ -274,7 +273,7 @@ pub(crate) struct TestedProvider {
         (status = 400, description = "The body isn't a test", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
-        (status = 422, description = "It didn't open; `details.reason` says why", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't", body = ApiError),
         (status = 503, description = "The server has no Live TV", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -292,10 +291,7 @@ pub(crate) async fn test_provider(
     }
     match state.connections.test(&request.integration, request.provider, request.settings).await {
         Ok(summary) => Json(TestedProvider { facts: summary.facts }).into_response(),
-        Err(err) => {
-            let reason = why_not_open(&err);
-            ApiError::new(ErrorCode::Invalid, "connections.didntOpen").with_details(reason).into_response()
-        }
+        Err(err) => crate::connections::not_opened(&err),
     }
 }
 

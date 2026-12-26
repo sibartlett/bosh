@@ -181,7 +181,9 @@ interface Undone {
  * How a dropped airing comes back. A one-off's rule went with it, so it's
  * made again (only the profile's own: a rule is made for the profile
  * that makes it). A series' skip or stop is put back, so its rule records
- * it again; a stopped one records the rest. None for one with no rule.
+ * it again; a stopped one records the rest. None for one with no rule, or
+ * whose rule couldn't be read: a one-off's would have gone with it, with
+ * nothing left to put it back.
  */
 function undoOf(
   r: Recording,
@@ -226,7 +228,7 @@ function undoOf(
       },
     };
   }
-  if (!r.rule) return undefined;
+  if (!rule) return undefined;
   return { run: async () => saidOf(await putBack(r)) };
 }
 

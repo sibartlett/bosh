@@ -330,11 +330,7 @@ impl LiveProvider for Provider {
                 return Err(LiveError::NotFound);
             }
             let url = self.account.stream(&feed.0).ok_or(LiveError::NotFound)?;
-            match tune_address(&self.http, Call::get(url), &self.in_use, place).await {
-                // The panel says 404 for a stream it doesn't have.
-                Err(LiveError::Unavailable(why)) if why.ends_with(" 404") => Err(LiveError::NotFound),
-                tuned => tuned,
-            }
+            tune_address(&self.http, Call::get(url), &self.in_use, place).await
         })
     }
 

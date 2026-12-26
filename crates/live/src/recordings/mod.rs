@@ -597,12 +597,22 @@ const ENDED: u8 = 4;
 
 /// What a stop found.
 enum Stopped {
-    /// Canceled; whether its task was there to drop what it wrote.
-    Canceled { by_task: bool },
+    /// Canceled, and what's left to do. `by_task`: its task, which was
+    /// there, drops its file and says so.
+    Canceled { canceled: Canceled, by_task: bool },
     /// Its state is another by now: it's to be read again.
     Changed,
     /// It had ended, and stays.
     Ended,
+}
+
+/// What a cancel leaves to do, told by the write itself, so nothing read
+/// after it can fail.
+struct Canceled {
+    /// Its want, to drop.
+    want: Option<Uuid>,
+    /// The file it wrote, if it had one.
+    path: Option<String>,
 }
 
 /// A one-program or movie rule that goes with its recording's stop.
@@ -712,6 +722,33 @@ impl Recordings {
 
     /// The rules `asker` sees, or only `only` among them.
     async fn rules_of(&self, asker: &Asker, only: Option<Uuid>) -> Result<Vec<Rule>, LiveError> {
+        let mut read = self.0.live.0.db.read().acquire().await?;
+        let mut rules = Self::rules_in(&mut read, asker, only).await?;
+        drop(read);
+        if rules.is_empty() {
+            return Ok(rules);
+        }
+        // A rule whose library went records nothing, and says so: the
+        // libraries read once; where they can't be, none is said gone.
+        match self.0.catalog.libraries().await {
+            Ok(libraries) => {
+                let libraries: std::collections::HashSet<Uuid> = libraries.into_iter().map(|l| l.id).collect();
+                for rule in &mut rules {
+                    rule.reason = (!libraries.contains(&rule.library)).then_some(RuleReason::LibraryGone);
+                }
+            }
+            Err(err) => tracing::warn!("the libraries can't be read for the rules' own: {err}"),
+        }
+        Ok(rules)
+    }
+
+    /// [`Recordings::rules_of`], read through `read`: a library that went
+    /// isn't said.
+    async fn rules_in(
+        read: &mut sqlx::SqliteConnection,
+        asker: &Asker,
+        only: Option<Uuid>,
+    ) -> Result<Vec<Rule>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", p.name AS profile_name,
                       r.library_id AS "library: Uuid", r.kind,
@@ -730,28 +767,12 @@ impl Recordings {
             asker.profile,
             only
         )
-        .fetch_all(self.0.live.0.db.read())
+        .fetch_all(read)
         .await?;
-        // A rule whose library went records nothing, and says so: the
-        // libraries read once; where they can't be, none is said gone.
-        let libraries: Option<std::collections::HashSet<Uuid>> = if rows.is_empty() {
-            None
-        } else {
-            match self.0.catalog.libraries().await {
-                Ok(libraries) => Some(libraries.into_iter().map(|l| l.id).collect()),
-                Err(err) => {
-                    tracing::warn!("the libraries can't be read for the rules' own: {err}");
-                    None
-                }
-            }
-        };
         Ok(rows
             .into_iter()
             .map(|r| Rule {
-                reason: libraries
-                    .as_ref()
-                    .is_some_and(|libraries| !libraries.contains(&r.library))
-                    .then_some(RuleReason::LibraryGone),
+                reason: None,
                 id: r.id,
                 profile: r.profile,
                 profile_name: r.profile_name,
@@ -773,6 +794,22 @@ impl Recordings {
 
     pub async fn rule(&self, asker: &Asker, id: Uuid) -> Result<Rule, LiveError> {
         self.rules_of(asker, Some(id)).await?.into_iter().next().ok_or(LiveError::NotFound("rule"))
+    }
+
+    /// [`Recordings::rule`], read through `read`, as [`Recordings::rules_in`]
+    /// does.
+    async fn rule_in(read: &mut sqlx::SqliteConnection, asker: &Asker, id: Uuid) -> Result<Rule, LiveError> {
+        Self::rules_in(read, asker, Some(id)).await?.pop().ok_or(LiveError::NotFound("rule"))
+    }
+
+    /// The answer to a change that wrote `saved`: the rule as it's read
+    /// now, with what's scheduled next. Its change is saved, so where it
+    /// can't be read it's as it was written, never an error.
+    async fn rule_after(&self, asker: &Asker, saved: Rule) -> Rule {
+        self.rule(asker, saved.id).await.unwrap_or_else(|err| {
+            tracing::warn!("a rule that's saved can't be read again: {err}");
+            saved
+        })
     }
 
     /// Makes a rule from an airing in the guide, for `asker`'s profile,
@@ -799,9 +836,12 @@ impl Recordings {
     /// this airing, a repeat, with the settings asked for, and is the one
     /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
-        let id = self.add(asker, new, replacing, true).await?.commit().await?;
+        let mut unsaved = self.add(asker, new, replacing, true).await?;
+        let id = unsaved.id;
+        let saved = Self::rule_in(&mut unsaved.tx, asker, id).await?;
+        unsaved.commit().await?;
         self.schedule_or_soon("a rule was made").await;
-        self.rule(asker, id).await
+        Ok(self.rule_after(asker, saved).await)
     }
 
     /// Works the schedule out after a change that's saved whether it can be
@@ -1003,29 +1043,32 @@ impl Recordings {
         let inner = &self.0;
         let rule = self.rule(asker, id).await?;
         check_padding(change.padding_before, change.padding_after)?;
-        let keep = change.keep.unwrap_or(rule.keep);
-        let keep_latest = check_keep(keep, change.keep_latest.or(rule.keep_latest))?;
         if let Some(library) = change.library {
             inner.check_library(library, rule.kind == RuleKind::Movie || movie_rule(inner, id).await?).await?;
         }
+        let before = change.padding_before.map(|s| i64::from(s) * 1000);
+        let after = change.padding_after.map(|s| i64::from(s) * 1000);
+        let priority = change.priority.map(Priority::value);
+        let mut tx = inner.live.0.db.write().await?;
+        // What isn't asked for stays as it is now, whoever changed it since
+        // it was shown.
+        let rule = Self::rule_in(&mut tx, asker, id).await?;
+        let keep = change.keep.unwrap_or(rule.keep);
+        let keep_latest = check_keep(keep, change.keep_latest.or(rule.keep_latest))?;
+        let keep_s = keep.as_str();
+        let keep_count = keep_latest.map(i64::from);
         // A series only on the channel it was made from, or on any.
         let only: Option<Option<Uuid>> = match change.only_this_channel {
             Some(true) if rule.kind.is_series() => Some(
                 sqlx::query_scalar!(r#"SELECT channel_id AS "c: Uuid" FROM live_rules WHERE id = ?1"#, id)
-                    .fetch_one(inner.live.0.db.read())
+                    .fetch_one(&mut *tx)
                     .await?,
             ),
             Some(_) => Some(None),
             None => None,
         };
-        let before = change.padding_before.map(|s| i64::from(s) * 1000);
-        let after = change.padding_after.map(|s| i64::from(s) * 1000);
-        let keep_s = keep.as_str();
-        let keep_count = keep_latest.map(i64::from);
-        let priority = change.priority.map(Priority::value);
         let only_set = only.is_some();
         let only_id = only.flatten();
-        let mut tx = inner.live.0.db.write().await?;
         // Not onto another of its profile's rules: a series on any channel
         // and on one are two.
         let changed = sqlx::query!(
@@ -1051,14 +1094,7 @@ impl Recordings {
         .await?
         .rows_affected();
         if changed == 0 {
-            // Removed meanwhile, else onto another of its profile's rules.
-            let kept = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_rules WHERE id = ?1"#, id)
-                .fetch_optional(&mut *tx)
-                .await?;
-            return Err(match kept {
-                Some(_) => invalid("only_this_channel", RULE_EXISTS),
-                None => LiveError::NotFound("rule"),
-            });
+            return Err(invalid("only_this_channel", RULE_EXISTS));
         }
         // What's scheduled goes into the library it now names.
         if let Some(library) = change.library {
@@ -1070,6 +1106,7 @@ impl Recordings {
             .execute(&mut *tx)
             .await?;
         }
+        let saved = Self::rule_in(&mut tx, asker, id).await?;
         tx.commit().await?;
         self.schedule_or_soon("a rule was changed").await;
         if keep != rule.keep || keep_latest != rule.keep_latest {
@@ -1078,7 +1115,7 @@ impl Recordings {
                 tracing::warn!("what a changed rule no longer keeps can't be deleted: {err}");
             }
         }
-        self.rule(asker, id).await
+        Ok(self.rule_after(asker, saved).await)
     }
 
     /// Removes a rule `asker` sees: what it scheduled goes with it; what
@@ -1225,33 +1262,33 @@ impl Recordings {
         }
         match view.state {
             RecordingState::Scheduled | RecordingState::Conflict => {
-                match inner.cancel_waiting(id, ended).await? {
-                    Stopped::Canceled { .. } => {}
+                let want = match inner.cancel_waiting(id, ended).await? {
+                    Stopped::Canceled { canceled, .. } => canceled.want,
                     // It started meanwhile: then it's stopped as one under
                     // way.
                     Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
                     Stopped::Ended => return Err(invalid("id", RECORDING_ENDED)),
-                }
-                if let Some(want) = inner.want_of(id).await? {
+                };
+                if let Some(want) = want {
                     let _ = inner.catalog.drop_want(want).await;
                 }
                 inner.changed(id, view.profile, RecordingState::Canceled);
                 self.schedule_or_soon("a recording was skipped").await;
             }
             RecordingState::Recording => {
-                let by_task = match inner.stop_under_way(id, ended).await? {
-                    Stopped::Canceled { by_task } => by_task,
+                let (canceled, by_task) = match inner.stop_under_way(id, ended).await? {
+                    Stopped::Canceled { canceled, by_task } => (canceled, by_task),
                     // It ended first, or another stopped it.
                     Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
                     Stopped::Ended => return Err(invalid("id", RECORDING_ENDED)),
                 };
                 // Its want goes now: its rule may go before its task stops.
-                if let Some(want) = inner.want_of(id).await? {
+                if let Some(want) = canceled.want {
                     let _ = inner.catalog.drop_want(want).await;
                 }
                 // Paused by a stop, its task gone: what it wrote goes.
                 if !by_task {
-                    if let Some(path) = inner.path_of(id).await? {
+                    if let Some(path) = canceled.path {
                         let _ = tokio::fs::remove_file(path).await;
                     }
                     inner.changed(id, view.profile, RecordingState::Canceled);
@@ -1273,8 +1310,9 @@ impl Recordings {
     /// program hasn't ended, and whose stop has finished (its want dropped).
     /// Answers the recording the schedule has for the program now, if it
     /// put one back (a stopped one records the rest); `None` when it didn't,
-    /// or when the schedule couldn't be worked out now and waits for the
-    /// next tick: the schedule's change event says when it's back.
+    /// when it can't be read again, or when the schedule couldn't be worked
+    /// out now and waits for the next tick: the schedule's change event says
+    /// when it's back.
     pub async fn restore_recording(&self, asker: &Asker, id: Uuid) -> Result<Option<RecordingView>, LiveError> {
         let view = self.recording(asker, id).await?;
         let not_skipped = || invalid("id", "liveTv.invalid.notSkipped");
@@ -1316,19 +1354,23 @@ impl Recordings {
         if !self.schedule_or_soon("a recording was put back").await {
             return Ok(None);
         }
-        let again = sqlx::query_scalar!(
-            r#"SELECT id AS "id: Uuid" FROM live_recordings
+        let again = async {
+            let again = sqlx::query_scalar!(
+                r#"SELECT id AS "id: Uuid" FROM live_recordings
                WHERE rule_id = ?1 AND program_key = ?2 AND state IN ('scheduled', 'conflict', 'recording')
                ORDER BY start LIMIT 1"#,
-            rule,
-            key
-        )
-        .fetch_optional(inner.live.0.db.read())
-        .await?;
-        match again {
-            Some(again) => Ok(inner.views(asker, &[again]).await?.into_iter().next()),
-            None => Ok(None),
-        }
+                rule,
+                key
+            )
+            .fetch_optional(inner.live.0.db.read())
+            .await?;
+            inner.views(asker, again.as_slice()).await
+        };
+        // It's put back, whether or not it can be read again.
+        Ok(again.await.map(|views| views.into_iter().next()).unwrap_or_else(|err| {
+            tracing::warn!("a recording that's put back can't be read again: {err}");
+            None
+        }))
     }
 
     /// Works the schedule out again now, to the end even if what asked
@@ -1552,20 +1594,6 @@ impl Inner {
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
     }
 
-    async fn path_of(&self, id: Uuid) -> Result<Option<String>, LiveError> {
-        Ok(sqlx::query_scalar!("SELECT path FROM live_recordings WHERE id = ?1", id)
-            .fetch_optional(self.live.0.db.read())
-            .await?
-            .flatten())
-    }
-
-    async fn want_of(&self, id: Uuid) -> Result<Option<Uuid>, LiveError> {
-        Ok(sqlx::query_scalar!(r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE id = ?1"#, id)
-            .fetch_optional(self.live.0.db.read())
-            .await?
-            .flatten())
-    }
-
     /// Stops a recording under way, its cancel written and its task told in
     /// one step, so its end comes before both or after. One that has ended,
     /// by the clock or by its task ([`ENDED`]), is left as it is unless
@@ -1573,9 +1601,7 @@ impl Inner {
     async fn stop_under_way(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
         let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
-        if !self.write_cancel(&mut tx, id, ended).await? {
-            return Ok(Stopped::Changed);
-        }
+        let Some(canceled) = self.write_cancel(&mut tx, id, ended).await? else { return Ok(Stopped::Changed) };
         let wants = self.write_one_off_gone(&mut tx, one_off.as_ref(), id).await?;
         // Read while this holds the one writer, so a tick taking it up after
         // a restart is either seen here, or finds it canceled.
@@ -1595,12 +1621,12 @@ impl Inner {
         tx.commit().await?;
         drop(one_off);
         self.rule_gone(wants).await;
-        Ok(Stopped::Canceled { by_task })
+        Ok(Stopped::Canceled { canceled, by_task })
     }
 
-    /// Cancels a recording under way, or one already canceled; whether it
-    /// was.
-    async fn cancel_recording(&self, id: Uuid) -> Result<bool, LiveError> {
+    /// Cancels a recording under way, or one already canceled; `None` when
+    /// it's neither.
+    async fn cancel_recording(&self, id: Uuid) -> Result<Option<Canceled>, LiveError> {
         let mut tx = self.live.0.db.write().await?;
         let canceled = self.write_cancel(&mut tx, id, true).await?;
         tx.commit().await?;
@@ -1608,20 +1634,25 @@ impl Inner {
     }
 
     /// Writes the cancel of a recording under way, or of one already
-    /// canceled, its time not over unless `ended`; whether it was.
-    async fn write_cancel(&self, tx: &mut sqlx::SqliteConnection, id: Uuid, ended: bool) -> Result<bool, LiveError> {
+    /// canceled, its time not over unless `ended`; `None` when it's neither.
+    async fn write_cancel(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        id: Uuid,
+        ended: bool,
+    ) -> Result<Option<Canceled>, LiveError> {
         let now = self.live.now();
-        let done = sqlx::query!(
-            "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = COALESCE(ended, ?2)
-             WHERE id = ?1 AND state IN ('recording', 'canceled') AND (?3 OR stop > ?2)",
+        Ok(sqlx::query_as!(
+            Canceled,
+            r#"UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = COALESCE(ended, ?2)
+               WHERE id = ?1 AND state IN ('recording', 'canceled') AND (?3 OR stop > ?2)
+               RETURNING want_id AS "want: Uuid", path"#,
             id,
             now,
             ended
         )
-        .execute(tx)
-        .await?
-        .rows_affected();
-        Ok(done > 0)
+        .fetch_optional(tx)
+        .await?)
     }
 
     /// Cancels a recording still waiting to start, or sharing another under
@@ -1631,10 +1662,10 @@ impl Inner {
         let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
         let now = self.live.now();
-        let Some(shares) = sqlx::query_scalar!(
+        let Some(canceled) = sqlx::query!(
             r#"UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = ?2
                WHERE id = ?1 AND state IN ('scheduled', 'conflict') AND (?3 OR stop > ?2)
-               RETURNING shares AS "s: Uuid""#,
+               RETURNING shares AS "shares: Uuid", want_id AS "want: Uuid""#,
             id,
             now,
             ended
@@ -1644,7 +1675,7 @@ impl Inner {
         else {
             return Ok(Stopped::Changed);
         };
-        let over = shares.is_some_and(|other| {
+        let over = canceled.shares.is_some_and(|other| {
             let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
             running.get(&other).is_some_and(|stop| stop.load(Ordering::SeqCst) == ENDED)
         });
@@ -1656,7 +1687,7 @@ impl Inner {
         tx.commit().await?;
         drop(one_off);
         self.rule_gone(wants).await;
-        Ok(Stopped::Canceled { by_task: false })
+        Ok(Stopped::Canceled { canceled: Canceled { want: canceled.want, path: None }, by_task: false })
     }
 
     /// The rule that goes with a stop of recording `id`, as it records

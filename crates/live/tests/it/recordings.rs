@@ -29,7 +29,7 @@ use live_api::ts::fake;
 use playback::Client;
 use uuid::Uuid;
 
-use crate::common::{Home, connect, serve, until};
+use crate::common::{Home, connect, serve, until, until_it_writes};
 use crate::tuning::{viewer, watch};
 
 /// The clock's start: 2027-01-15 08:00 UTC.
@@ -1626,6 +1626,108 @@ async fn whats_saved_is_done_though_the_schedule_fails_after_it() {
     // Asked again, it would be deleted for good.
     s.execute("DROP TRIGGER refuse_recording").await;
     assert!(s.recordings.restore_recording(&sam(), skipped).await.unwrap().is_some(), "a skip can be undone");
+}
+
+/// `change`, with nothing that can be read from when it's written on.
+async fn unreadable_once_saved<T>(s: &Setup, change: impl Future<Output = T>) -> T {
+    let held = s.db.write().await.unwrap();
+    let mut change = std::pin::pin!(change);
+    until_it_writes(&s.db, change.as_mut()).await;
+    s.db.read().close().await;
+    drop(held);
+    change.await
+}
+
+/// What's saved is done, though nothing can be read after it either.
+#[tokio::test]
+async fn whats_saved_is_done_though_it_cant_be_read_after() {
+    // Each on a server of its own: once its reads fail, they stay so.
+    let start = async || {
+        let s = setup().await;
+        s.provider("a", &[("News", "news.uk")], 2).await;
+        s.guide(&[P("news.uk", 10, 90, "Big Match", EPISODE), P("news.uk", 200, 30, "Small Match", "")]).await;
+        let news = s.channel("News").await;
+        let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, news, 10, s.shows)).await.unwrap();
+        let airs = s.schedule(&sam()).await[0].id;
+        (s, news, rule.id, airs)
+    };
+    let state = async |s: &Setup, id: Uuid| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query_scalar::<_, String>("SELECT state FROM live_recordings WHERE id = ?1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+
+    // Skipped before it starts.
+    let (s, _, _, airs) = start().await;
+    let mut changes = s.recordings.changes();
+    unreadable_once_saved(&s, s.recordings.stop_recording(&sam(), airs)).await.unwrap();
+    assert_eq!(state(&s, airs).await, "canceled");
+    // The schedule's lists are told.
+    until_told(&mut changes, airs, RecordingState::Canceled).await;
+
+    // Stopped under way, and paused by a server that stopped: its file goes.
+    for paused in [false, true] {
+        let (s, _, _, airs) = start().await;
+        s.at(10).await;
+        s.until_written(airs, 0).await;
+        if paused {
+            s.recordings.pause_all().await;
+        }
+        let mut changes = s.recordings.changes();
+        unreadable_once_saved(&s, s.recordings.stop_recording(&sam(), airs)).await.unwrap();
+        assert_eq!(state(&s, airs).await, "canceled");
+        until("its task has let go", || s.recordings.under_way() == 0).await;
+        assert_eq!(s.written(airs), 0, "what it wrote goes");
+        until_told(&mut changes, airs, RecordingState::Canceled).await;
+    }
+
+    // A rule changed, and one made.
+    let (s, _, rule, _) = start().await;
+    let change = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
+    let changed = unreadable_once_saved(&s, s.recordings.change_rule(&sam(), rule, change)).await.unwrap();
+    assert_eq!((changed.id, changed.priority), (rule, Priority::High));
+    let (s, news, ..) = start().await;
+    let new = Setup::rule(RuleKind::Program, news, 200, s.shows);
+    let made = unreadable_once_saved(&s, s.recordings.add_rule(&sam(), new)).await.unwrap();
+    assert_eq!((made.title.as_str(), made.kind), ("Small Match", RuleKind::Program));
+}
+
+/// A change says only what it changes, and the rest stays as another left it
+/// just before.
+#[tokio::test]
+async fn a_change_to_a_rule_keeps_what_another_changed_meanwhile() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 2).await;
+    s.guide(&[P("news.uk", 100, 30, "Big Match", EPISODE)]).await;
+    let news = s.channel("News").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, news, 100, s.shows)).await.unwrap().id;
+    // `change`, written just after another's `sql` is.
+    let after = async |sql: &'static str, change: RuleChange| {
+        let mut other = s.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *other).await.unwrap();
+        let asker = sam();
+        let mut changing = std::pin::pin!(s.recordings.change_rule(&asker, rule, change));
+        until_it_writes(&s.db, changing.as_mut()).await;
+        other.commit().await.unwrap();
+        changing.await
+    };
+    let high = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
+    let changed = after("UPDATE live_rules SET keep = 'latest', keep_count = 5, padding_after = 60000", high).await;
+    let changed = changed.unwrap();
+    assert_eq!((changed.keep, changed.keep_latest), (Keep::Latest, Some(5)));
+    assert_eq!((changed.priority, changed.padding_after), (Priority::High, 60));
+
+    // Another kept them all since: the latest three is a choice of its own,
+    // made whole or not at all.
+    let whole = RuleChange { keep: Some(Keep::Latest), keep_latest: Some(3), ..RuleChange::default() };
+    let changed = after("UPDATE live_rules SET keep = 'all', keep_count = NULL", whole).await.unwrap();
+    assert_eq!((changed.keep, changed.keep_latest), (Keep::Latest, Some(3)));
+    let half = RuleChange { keep: Some(Keep::Latest), ..RuleChange::default() };
+    let refused = after("UPDATE live_rules SET keep = 'all', keep_count = NULL", half).await;
+    assert!(matches!(refused, Err(live::LiveError::Invalid { field: "keep_latest", .. })), "{refused:?}");
 }
 
 #[tokio::test]

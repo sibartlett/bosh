@@ -99,15 +99,22 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
 /**
  * Don't record one airing. The server drops a one-off's rule with it, all or
  * nothing; a series' rule skips the airing. Answers its rule, as it was,
- * where it has one.
+ * where it has one that could be read.
  */
 export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
   let rule = known;
+  // Why its rule couldn't be read, where it couldn't.
+  let unread: unknown;
   await inTurn([
-    // Its rule, asked for when the rules aren't read yet: Undo makes a one-off's again.
+    // Its rule, asked for when the rules aren't read yet: Undo makes a one-off's again. The stop doesn't need it.
     async () => {
       const id = recording.rule;
-      if (!rule && id) rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+      if (rule || !id) return;
+      try {
+        rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+      } catch (error) {
+        unread = error;
+      }
     },
     async () => {
       const dropRule = forNow((id: string) =>
@@ -120,6 +127,8 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
         // leaves its rule. A one-off's goes too; a series' may have scheduled the airing anew.
         const series = rule && !isOneOff(rule);
         if (!isGone(error) || recording.state === "recording" || series) throw error;
+        // Its rule may still be there to record it: nothing was done, and why isn't that it's gone.
+        if (unread) throw unread;
         if (rule) await unlessGone(dropRule(rule.id));
       }
     },

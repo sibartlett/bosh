@@ -89,7 +89,8 @@ type Failure =
       message?: string;
       details?: {
         connections?: Busy[];
-        channel?: CastChannel;
+        /** By its name alone, or none, where it's the channel this one's connection went to (a 410). */
+        channel?: CastChannel | string | null;
         device?: { name: string };
         reason?: string;
         stopped?: boolean;
@@ -104,17 +105,19 @@ function answered(
 ): Cast {
   if (data) return { kind: "playing", session: data.session, channel: data.channel };
   const failure = error as Failure;
+  const named = failure?.details?.channel;
+  const channel = named && typeof named === "object" ? named : null;
   if (failure?.code === "no_connection_free")
-    return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
+    return { kind: "busy", connections: failure.details?.connections ?? [], channel };
   if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
-  if (response.status === 503 && failure?.details?.reason === "offline" && failure.details.channel)
-    return { kind: "offline", channel: failure.details.channel, stopped: !!failure.details.stopped };
+  if (response.status === 503 && failure?.details?.reason === "offline" && channel)
+    return { kind: "offline", channel, stopped: !!failure.details.stopped };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
   return {
     kind: "failed",
     message: failure?.message ?? response.statusText,
     status: response.status,
-    channel: failure?.details?.channel ?? null,
+    channel,
   };
 }
 

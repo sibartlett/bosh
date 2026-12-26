@@ -215,7 +215,7 @@ test("with no connection free, who holds them is shown, and Take over asks again
                 provider: "Northwind IPTV",
                 channel: { id: "ch9", name: "Sky News", number: "501" },
                 recording: false,
-                viewers: [{ name: "Kim", device: "Living room TV", small: false }],
+                viewers: [{ name: "Kim", device: "Living room TV", small: false, starting: false }],
                 people: 1,
                 yours: false,
                 can_take_over: true,
@@ -263,7 +263,7 @@ test("a connection playing a channel the person can't see is shown without it", 
         provider: "Northwind IPTV",
         channel: null,
         recording: false,
-        viewers: [{ name: null, device: null, small: false }],
+        viewers: [{ name: null, device: null, small: false, starting: false }],
         people: 1,
         yours: false,
         can_take_over: true,
@@ -283,6 +283,62 @@ test("a connection playing a channel the person can't see is shown without it", 
   );
   expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
   expect(taken[1]).toBe("k1");
+});
+
+test("someone whose channel is still starting holds a connection, and taking it over says so", async () => {
+  const starting = (viewers: object[], yours = false) => ({
+    status: 409,
+    body: {
+      code: "no_connection_free",
+      message: "No connection is free.",
+      details: {
+        connections: [
+          {
+            connection: "k1",
+            provider: "Northwind IPTV",
+            channel: { id: "ch9", name: "Sky News", number: "501" },
+            recording: false,
+            viewers,
+            people: viewers.length,
+            yours,
+            can_take_over: true,
+          },
+        ],
+      },
+    },
+  });
+  const kim = { name: "Kim", device: "Living room TV", small: false, starting: true };
+  const answers = [
+    starting([kim]),
+    starting([{ name: null, device: null, small: false, starting: true }]),
+    starting([kim], true),
+  ];
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": () => answers.shift()! });
+  start("/live/watch/ch101");
+  const again = () => userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Kim · Living room TV, starting the channel")).toBeTruthy();
+  expect(screen.getByText("Taking over stops Kim's channel, and tells them why.")).toBeTruthy();
+  await again();
+  expect(await screen.findByText("Someone in your home, starting the channel")).toBeTruthy();
+  expect(screen.getByText("Taking over stops their channel, and tells them why.")).toBeTruthy();
+  await again();
+  expect(await screen.findByText("Taking over stops your channel there.")).toBeTruthy();
+});
+
+test("a channel whose connection is taken over as it starts says who took it", async () => {
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({
+      status: 410,
+      body: {
+        code: "gone",
+        message: "Kim took over this connection to watch Sky News.",
+        details: { reason: "taken_over", by: "Kim", channel: "Sky News" },
+      },
+    }),
+  });
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(screen.getByText("They're watching Sky News, and every connection was in use.")).toBeTruthy();
 });
 
 test("a session the server ends says why", async () => {

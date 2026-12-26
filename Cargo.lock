@@ -3202,6 +3202,7 @@ dependencies = [
  "context",
  "db",
  "futures-util",
+ "i18n",
  "icu_collator",
  "icu_locale_core",
  "image",

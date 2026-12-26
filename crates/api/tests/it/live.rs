@@ -301,17 +301,25 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
 }
 
 #[tokio::test]
-async fn a_providers_test_says_why_it_didnt_open_whether_or_not_it_was_asked() {
+async fn a_providers_test_tells_a_setting_thats_refused_from_one_that_didnt_open() {
     let s = server().await;
-    let test = async |body: Value| {
+    let test = async |settings: Value| {
+        let body = json!({ "integration": "m3u", "settings": settings });
         let (status, refused) = s.json("owner", Method::POST, "/api/v1/live/providers/test", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        refused["details"]["reason"].clone()
+        refused
     };
-    // Settings that can't be used, so nothing was asked.
-    assert_eq!(test(json!({ "integration": "m3u", "settings": { "address": 5 } })).await, "settings_invalid");
-    let elsewhere = format!("{}/none.m3u", s.base);
-    assert_eq!(test(json!({ "integration": "m3u", "settings": { "address": elsewhere } })).await, "live.not_found");
+    // Settings that can't be used, so nothing was asked: which, and why, as adding it says.
+    let settings = json!({ "address": 5 });
+    let refused = test(settings.clone()).await;
+    assert_eq!(refused["message"], "The secret “address” must be text, or null to remove it.");
+    assert_eq!(refused["details"], json!({ "fields": { "settings": refused["message"] } }));
+    let body = json!({ "integration": "m3u", "settings": settings });
+    let (_, added) = s.json("owner", Method::POST, "/api/v1/live/providers", Some(body)).await;
+    assert_eq!((&added["message"], &added["details"]), (&refused["message"], &refused["details"]));
+    // One that was asked, and has nothing there.
+    let refused = test(json!({ "address": format!("{}/none.m3u", s.base) })).await;
+    assert_eq!(refused["details"], json!({ "reason": "live.not_found" }));
 }
 
 #[tokio::test]

@@ -554,11 +554,8 @@ test("a rule is changed from the rules list, and stopped after asking in place",
   await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
   await userEvent.click(within(editor).getByRole("button", { name: "Save" }));
   await waitFor(() =>
+    // Nothing else, which someone else may have changed since.
     expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r1")?.body).toEqual({
-      library: "lib-tv",
-      only_this_channel: false,
-      padding_before: 0,
-      padding_after: 0,
       keep: "watched",
       keep_latest: null,
       priority: "high",
@@ -572,6 +569,37 @@ test("a rule is changed from the rules list, and stopped after asking in place",
   expect(document.activeElement).toBe(yes);
   await userEvent.click(yes);
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+});
+
+test("saving a rule sends each choice changed, and how many the latest are with it", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [...libraries, { ...libraries.find((l) => l.kind === "shows")!, id: "lib-more", name: "More" }] },
+    }),
+    "PATCH /api/v1/live/rules/r1": () => ({ status: 200, body: rule({ kind: "series" }) }),
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: [rule({ kind: "series", channel: null, padding_before: 90, keep: "latest", keep_latest: 5 })] },
+    }),
+  });
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo.*Every episode · Any channel/ }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  await userEvent.click(within(editor).getByRole("radio", { name: "Only the channel it was made from" }));
+  await userEvent.selectOptions(within(editor).getByLabelText("End late"), "10");
+  await userEvent.selectOptions(within(editor).getByLabelText("How many to keep"), "3");
+  await userEvent.selectOptions(within(editor).getByLabelText(/^Goes into/), "lib-more");
+  await userEvent.click(within(editor).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r1")?.body).toEqual({
+      library: "lib-more",
+      only_this_channel: true,
+      padding_after: 600,
+      keep: "latest",
+      keep_latest: 3,
+    }),
+  );
 });
 
 test("a rule being stopped can't be saved, nor one being saved stopped", async () => {
@@ -773,6 +801,46 @@ test("stopping a one-off under way asks first, then sends one request, which its
   await waitFor(() => expect(ask.isConnected).toBe(false));
   const changes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
   expect(changes).toEqual(["DELETE /api/v1/live/recordings/rec1"]);
+});
+
+/** The page's rules, read before the recording's was made, are without it, and it can't be read now. */
+const noRules: Record<string, Route> = {
+  "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+  "GET /api/v1/live/rules/r1": () => broken,
+};
+
+test("a recording is stopped though neither its rule nor the schedule can be read, with no Undo that can't work", async () => {
+  let unread = false;
+  const now = recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 });
+  const sent = signedIn({
+    ...noRules,
+    "GET /api/v1/live/schedule": () => (unread ? broken : { status: 200, body: { items: [now] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  unread = true;
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/live/recordings/rec1",
+  ]);
+  expect(await screen.findByText(/^Stopped recording Silo/, { selector: ".lv-notice span" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("an airing that's gone while its rule can't be read isn't said not to record", async () => {
+  signedIn({
+    ...noRules,
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: /^(Skip this one|Don’t record): Silo/ }));
+  expect((await screen.findAllByText("Something went wrong.")).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/^Won’t record/)).toBeNull();
+  expect(screen.queryByText("Not found.")).toBeNull();
 });
 
 /** Recordings with Silo recording and a film after it, asked whether to stop Silo. */
