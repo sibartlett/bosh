@@ -193,6 +193,7 @@ test.each<[string, Partial<Run>, string]>([
   ["playback.probe", { done: 40, failed: 2 }, "read 40 files, but 2 failed"],
   ["metadata.artwork", { done: 1234, failed: 2 }, "fetched 1,234 pictures, but 2 failed"],
   ["playback.probe", { failed: 2, outcome: "canceled" }, "canceled, but 2 failed"],
+  ["backups.now", { failed: 1, outcome: "canceled" }, "canceled"],
   // The server's line says what failed.
   ["live.guide", { failed: 1, summary: "The guide couldn't be read" }, "The guide couldn't be read"],
   ["scan.location", { done: 1, failed: 1, summary: "Files: 1 added; can't read A" }, "Files: 1 added; can't read A"],
@@ -272,8 +273,11 @@ test("a guide or a backup that failed says what failed once, under its row, with
   }
 });
 
-test("a guide that failed says why itself while another run waits to try again", async () => {
-  const guide = run("live.guide", { failed: 1, summary: "The guide couldn't be read" });
+test.each<[string, Partial<Run>]>([
+  ["couldn't be read", { failed: 1, summary: "The guide couldn't be read" }],
+  ["ended in a failure", { outcome: "failed", error: "The guide couldn't be read" }],
+])("a guide that %s says why itself while a run waits to try again", async (_, how) => {
+  const guide = run("live.guide", how);
   const lineup = { id: "j", kind: "live.refresh", class: "live", subject: null, running: false, attempts: 1 };
   signedIn({
     "GET /api/v1/jobs/kinds": () => ({

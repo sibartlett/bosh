@@ -320,7 +320,10 @@ export function failedWhole(run: Run): boolean {
 /** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
 export function runWords(run: Run): string {
   if (endedFailed(run)) return t("activity:tasks.did.failed");
-  if (run.outcome === "canceled") return butFailed(t("activity:tasks.did.canceled"), run);
+  if (run.outcome === "canceled") {
+    const canceled = t("activity:tasks.did.canceled");
+    return failedWhole(run) ? (run.summary ?? canceled) : butFailed(canceled, run);
+  }
   const did = didWords(run);
   // A run that ended waiting says what for, after what it did.
   if (run.outcome === "waiting") {

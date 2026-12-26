@@ -31,6 +31,7 @@ import { backgroundQuery, hourOf } from "./background";
 import {
   comingTime,
   counted,
+  endedFailed,
   failedWhole,
   failsWords,
   jobsOf,
@@ -189,7 +190,8 @@ function lastWords(
   whySaid = false,
 ): string | undefined {
   if (run) {
-    const what = whySaid ? tr("tasks.did.failed") : runWords(run);
+    const why = endedFailed(run) ? run.error : undefined;
+    const what = whySaid ? tr("tasks.did.failed") : (why ?? runWords(run));
     return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what });
   }
   return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
