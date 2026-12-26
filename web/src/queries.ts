@@ -22,7 +22,7 @@ import {
   type RefetchOptions,
   type RefetchQueryFilters,
 } from "@tanstack/react-query";
-import { retry } from "./api";
+import { Failure, retry } from "./api";
 import { begunFor, movedOnFrom, profileNow, savedBeforeSwitching } from "./askedAs";
 
 /** How long an answer is current. */
@@ -93,7 +93,12 @@ export class Changes extends MutationCache {
 }
 
 /** What was put right in a query while a read of it was on its way, in order, for its answer too ({@link putRight}). */
-const meanwhile = new WeakMap<object, ((data: unknown) => unknown)[]>();
+const meanwhile = new WeakMap<object, Change[]>();
+type Change = (data: unknown) => unknown;
+/** The same, for each press reading it beside the page ({@link readPressed}). */
+const pressed = new WeakMap<object, Set<Change[]>>();
+/** How often a query was said to have changed. */
+const told = new WeakMap<object, number>();
 
 /** What a query is owed, by count: each change of it, and each read of all of it begun, calls for its answer. */
 interface Owed {
@@ -155,6 +160,7 @@ class Reads extends QueryClient {
     return this.getQueryCache()
       .findAll(filters)
       .map((query) => {
+        told.set(query, (told.get(query) ?? 0) + 1);
         const owed = this.#of(query);
         // What's shown stays till it's next shown; a first answer still to come has nothing shown to keep.
         if (filters?.refetchType === "none" && query.state.data !== undefined) owed.marked = true;
@@ -286,8 +292,9 @@ export function putRight(client: QueryClient, queryKey: QueryKey, change: (data:
   }
 }
 
-/** Puts `change` in the answer to a read of `query` on its way, which may be from before it. */
-function putInAnswer(query: Query | Query<unknown, unknown>, change: (data: unknown) => unknown) {
+/** Puts `change` in the answers to reads of `query` on their way, which may be from before it. */
+function putInAnswer(query: Query | Query<unknown, unknown>, change: Change) {
+  pressed.get(query)?.forEach((changes) => changes.push(change));
   if (query.state.fetchStatus !== "idle") meanwhile.set(query, [...(meanwhile.get(query) ?? []), change]);
 }
 
@@ -319,7 +326,7 @@ interface Ahead {
   /** What the server last said it is: as read, with the changes it has made since. */
   said: unknown;
   /** The changes not answered yet, the first pressed first. */
-  waiting: ((was: unknown) => unknown)[];
+  waiting: Change[];
 }
 const ahead = new WeakMap<object, Map<Part<unknown, unknown>, Ahead>>();
 
@@ -357,7 +364,7 @@ function showWaiting(client: QueryClient, query: Query | Query<unknown, unknown>
 export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: Part<D, V>, change: (was: V) => V) {
   const query = client.getQueryCache().find({ queryKey, exact: true });
   if (query?.state.data === undefined) return () => undefined;
-  const mine = change as (was: unknown) => unknown;
+  const mine = change as Change;
   const each = part as Part<unknown, unknown>;
   const parts = ahead.get(query) ?? new Map<Part<unknown, unknown>, Ahead>();
   ahead.set(query, parts);
@@ -372,8 +379,8 @@ export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: P
   return (made: boolean) => {
     held.waiting.splice(held.waiting.indexOf(mine), 1);
     if (!held.waiting.length && parts.get(each) === held) parts.delete(each);
-    // Gone, or forgotten with the profile: there's nothing to put right.
-    if (movedOnFrom(whose) || query.state.data === undefined) return;
+    // Forgotten with the profile, or as they signed out: there's nothing to put right.
+    if (movedOnFrom(whose) || client.getQueryCache().get(query.queryHash) !== query) return;
     if (made) {
       // Shown already.
       held.said = mine(held.said);
@@ -384,31 +391,47 @@ export function showAhead<D, V>(client: QueryClient, queryKey: QueryKey, part: P
 
 /**
  * What `query` reads, for a press that waits for it: as it's kept while
- * that's current, else asked for once. A read a page makes by itself waits
- * for a connection, and is tried again; this one fails at once, as a change
- * does, for the press to say why. Pressed again, it's asked again.
+ * that's current, else asked for. A read a page makes by itself waits for a
+ * connection; this one fails at once with no answer, as a change does, for
+ * the press to say why. Pressed again, it's asked again.
  */
 export async function readPressed<T, K extends QueryKey>(
   client: QueryClient,
   query: { queryKey: K; queryFn: (context: { client: QueryClient }) => Promise<T>; staleTime?: number },
 ): Promise<T> {
-  const { queryKey } = query;
-  const held = () => client.getQueryCache().find<T>({ queryKey, exact: true });
-  const { staleTime } = client.defaultQueryOptions({ ...query, queryFn: undefined });
-  const kept = held();
-  if (kept?.state.data !== undefined && !kept.isStaleByTime(staleTime as number)) return kept.state.data;
-  const before = kept?.state;
-  // Beside the page's own read of it, which may be waiting for a connection. A server on this computer answers with none.
-  const answer = await query.queryFn({ client });
-  const now = held()?.state;
-  // Kept for the page, unless something newer is there; out of date still, where that was said meanwhile.
-  if ((now?.dataUpdateCount ?? 0) === (before?.dataUpdateCount ?? 0)) {
-    const changed = now?.isInvalidated && !before?.isInvalidated;
-    client.setQueryData<unknown>(queryKey, answer, changed ? { updatedAt: 0 } : undefined);
-    const query: Query | undefined = client.getQueryCache().find({ queryKey, exact: true });
-    if (query) showWaiting(client, query);
+  const options = client.defaultQueryOptions({ ...query, queryFn: undefined });
+  const held: Query = client.getQueryCache().build(client, options as object as { queryKey: QueryKey });
+  if (held.state.data !== undefined && !held.isStaleByTime(options.staleTime as number)) return held.state.data as T;
+  const { dataUpdateCount } = held.state;
+  const before = told.get(held);
+  const changes: Change[] = [];
+  const reading = pressed.get(held) ?? new Set();
+  pressed.set(held, reading.add(changes));
+  try {
+    // Beside the page's own read of it, which may be waiting for a connection. A server on this computer answers with none.
+    const read = await orAgain(() => query.queryFn({ client }));
+    const answer = changes.reduce<unknown>((data, change) => change(data), read);
+    // Kept for the page, unless something newer is there: out of date where it was said to have changed meanwhile.
+    if (held.state.dataUpdateCount === dataUpdateCount && client.getQueryCache().get(held.queryHash) === held) {
+      client.setQueryData<unknown>(query.queryKey, answer, told.get(held) === before ? undefined : { updatedAt: 0 });
+      showWaiting(client, held);
+    }
+    return answer as T;
+  } finally {
+    reading.delete(changes);
   }
-  return answer;
+}
+
+/** Asks again, as a page's read does, where the server failed or was busy: not where it gave no answer. */
+async function orAgain<T>(ask: () => Promise<T>): Promise<T> {
+  for (let failures = 0; ; failures++) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof Failure && error.status >= 500 && retry(failures, error))) throw error;
+      await new Promise((done) => setTimeout(done, 1000 * 2 ** failures));
+    }
+  }
 }
 
 /**

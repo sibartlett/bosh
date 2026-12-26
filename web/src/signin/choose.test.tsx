@@ -102,6 +102,46 @@ test("changed as the connection goes, it says so at once, and pressed again goes
   await save();
   expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
+  // Straight there: Home, where they were going, isn't opened on the way.
+  expect(sent.some((s) => s.route === "GET /api/v1/home")).toBe(false);
+});
+
+test("changed, though its answer was lost, pressed again it goes in rather than sending the password given again", async () => {
+  const sent = server(true);
+  const user = userEvent.setup();
+  start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) throw new TypeError("Failed to fetch");
+    return answer;
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByRole("button", { name: /user menu/i })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
+});
+
+test("signed out as it was changed, it goes to sign in", async () => {
+  server(true);
+  const user = userEvent.setup();
+  start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  let ended = false;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (ended && /\/(me|profiles)$/.test(request.url))
+      return Response.json({ code: "unauthorized", message: "Sign in." }, { status: 401 });
+    const answer = await answered(request);
+    if (request.url.endsWith("/account/password")) ended = true;
+    return answer;
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await waitFor(() => expect(at.current).toBe("/sign-in"));
 });
 
 test("a refused field takes focus with its reason, whenever a frame comes", async () => {

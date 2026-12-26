@@ -182,7 +182,12 @@ export async function hasChoice(client: QueryClient): Promise<boolean> {
 export async function goIn(client: QueryClient): Promise<string> {
   // One on its way may be from before what was changed.
   await client.cancelQueries({ queryKey: meQuery.queryKey });
-  const [choose] = await Promise.all([hasChoice(client), readPressed(client, { ...meQuery, staleTime: 0 })]);
+  const me = readPressed(client, { ...meQuery, staleTime: 0 }).catch((error: unknown) => {
+    // Signed out meanwhile: the pages hear of it by their own read.
+    if (signedOut(error)) void client.invalidateQueries({ queryKey: meQuery.queryKey });
+    throw error;
+  });
+  const [choose] = await Promise.all([hasChoice(client), me]);
   return choose ? "/profiles" : landing();
 }
 

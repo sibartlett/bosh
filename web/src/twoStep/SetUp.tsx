@@ -8,7 +8,7 @@
 // it. An account whose passkeys met Require is shown its recovery codes
 // once, at its next sign-in.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
@@ -369,8 +369,8 @@ export function AppForm(props: {
 export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boolean) => void }) {
   // Two-step is on already, with passkeys Require met: only the codes, once.
   // Its codes shown, it stays so until they're in, though `me`, read again, says they're not due.
-  const due = useRef(false);
-  due.current ||= !!me.account.recovery_codes_due && !me.account.two_step_setup_needed;
+  const [codesShown, setCodesShown] = useState(false);
+  const due = codesShown || (me.account.recovery_codes_due && !me.account.two_step_setup_needed);
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -378,8 +378,12 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
   const going = useMutation({
     mutationFn: () => goIn(client),
     onSuccess: (to) => {
-      navigate(to, { replace: true });
-      onCodes(false);
+      // Together, or the page they were going to first shows for a moment.
+      startTransition(() => {
+        void navigate(to, { replace: true });
+        setCodesShown(false);
+        onCodes(false);
+      });
     },
   });
   const onKept = () => !going.isPending && going.mutate();
@@ -389,8 +393,15 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
       <Panel width="wider">
         {/* For password managers: whose code this is. */}
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
-        {due.current ? (
-          <DueCodes onCodes={() => onCodes(true)} onKept={onKept} going={going} />
+        {due ? (
+          <DueCodes
+            onCodes={() => {
+              setCodesShown(true);
+              onCodes(true);
+            }}
+            onKept={onKept}
+            going={going}
+          />
         ) : (
           <SetUpApp
             onCodes={() => onCodes(true)}

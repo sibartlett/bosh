@@ -1,5 +1,6 @@
 import { InfiniteQueryObserver, notifyManager, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { Failure } from "./api";
 import { FRESH_FOR, inOrder, itemsOf, newQueryClient, pagedQuery, putRight, readPressed, showAhead } from "./queries";
 
 describe("the query client", () => {
@@ -96,9 +97,33 @@ describe("a read a press waits for", () => {
 
   it("fails at once with the server out of reach, not tried again", async () => {
     const client = newQueryClient();
-    const queryFn = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
-    await expect(readPressed(client, { queryKey: ["work", "w1"], queryFn })).rejects.toThrow("Failed to fetch");
+    const queryFn = vi.fn(() => Promise.reject(new Failure(0, "Can't reach the server.")));
+    await expect(readPressed(client, { queryKey: ["work", "w1"], queryFn })).rejects.toThrow("Can't reach the server.");
     expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("is tried again where the server is busy, as a page's read is", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const queryFn = vi.fn(() => Promise.resolve("read"));
+    queryFn.mockRejectedValueOnce(new Failure(503, "Busy."));
+    const read = readPressed(newQueryClient(), { queryKey: ["work", "w1"], queryFn });
+    await vi.runAllTimersAsync();
+    await expect(read).resolves.toBe("read");
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("answered, holds what was put right meanwhile, and is out of date where it was said to have changed", async () => {
+    const client = newQueryClient();
+    let answer!: (now: string) => void;
+    const query = { queryKey: ["work", "w1"], queryFn: () => new Promise<string>((done) => (answer = done)) };
+    const read = readPressed(client, query);
+    putRight(client, ["work"], (data) => (typeof data === "string" ? `${data}, listed` : data));
+    await client.invalidateQueries({ queryKey: ["work"] });
+    answer("as it was");
+    await expect(read).resolves.toBe("as it was, listed");
+    expect(client.getQueryData(query.queryKey)).toBe("as it was, listed");
+    expect(client.getQueryCache().find({ queryKey: query.queryKey })!.isStaleByTime(FRESH_FOR)).toBe(true);
   });
 
   it("answered, doesn't take the place of what was read since, and is out of date if that was said meanwhile", async () => {
@@ -145,6 +170,15 @@ describe("a list's order shown ahead of its answer", () => {
     expect(shown(client)).toBe("cbad");
     second(false);
     expect(shown(client)).toBe("acbd");
+  });
+
+  it("refused once they've signed out, puts nothing of theirs back", () => {
+    const client = newQueryClient();
+    client.setQueryData(key, list("a", "b"));
+    const answered = order(client, "b", "a");
+    client.clear();
+    answered(false);
+    expect(client.getQueryData(key)).toBeUndefined();
   });
 
   it("made, stays so as a read from before it is answered", async () => {

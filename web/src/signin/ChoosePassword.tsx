@@ -3,14 +3,15 @@
 // anything else; the server refuses everything else until they do. With
 // the one they were given, through the account's own password change.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { startTransition, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, Failure, tryAgainIn, type Me } from "../api";
+import { answerLost, api, call, Failure, tryAgainIn, type Me } from "../api";
+import { readPressed } from "../queries";
 import { Rules } from "../setup/FirstAccount";
 import { Button, Field, Notice, useErrorFocus, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
-import { goIn } from "./session";
+import { goIn, meQuery } from "./session";
 
 type Problems = { current?: string; new?: string };
 
@@ -26,16 +27,31 @@ export function ChoosePasswordPage(props: { me: Me; changed: boolean; onGoingIn:
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const name = me.account.name;
+  // Sent before, and never answered: whether it was changed is asked first, as the password given may be good no more.
+  const lost = useRef(false);
+  const madeBefore = async () =>
+    lost.current && !(await readPressed(client, { ...meQuery, staleTime: 0 })).account.password_change_needed;
   const change = useMutation({
     mutationFn: async (body: { current: string; new: string }) => {
-      if (!changed) await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } }));
+      if (!changed && !(await madeBefore())) {
+        lost.current = false;
+        await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })).catch(
+          (error: unknown) => {
+            lost.current = answerLost(error);
+            throw error;
+          },
+        );
+      }
       onGoingIn(true);
       return goIn(client);
     },
     // In, as anyone signing in is: "Who's watching?" when there's a choice.
     onSuccess: (to) => {
-      navigate(to, { replace: true });
-      onGoingIn(false);
+      // Together, or the page they were going to first shows for a moment.
+      startTransition(() => {
+        void navigate(to, { replace: true });
+        onGoingIn(false);
+      });
     },
     onError: (error, body) => {
       if (!(error instanceof Failure) || error.status !== 422) return;
