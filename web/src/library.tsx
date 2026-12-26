@@ -201,14 +201,16 @@ function Library({ id, me }: { id: string; me: Me }) {
     queryKey: lettersKey,
     queryFn: () => call(api.GET("/api/v1/libraries/{id}/letters", { params: { path: { id }, query: options } })),
     enabled: separate,
+    // Without a page, the scan's head query below can't refresh the bar.
+    refetchInterval: scanning && plain && !works.data ? fillEvery : false,
   });
   const stops = included ?? letters.data;
   // A jump replaces the starting place for this history entry. Back
   // restores its loaded pages without jumping or stealing focus again.
   const jumping = useRef<string | null>(null);
   function jump(value: string) {
-    // Keep the same bar mounted while the jump loads.
-    client.setQueryData(lettersKey, stops);
+    // Keep the bar mounted without marking its counts fresh if the jump fails.
+    client.setQueryData(lettersKey, stops, { updatedAt: 0 });
     jumping.current = value;
     // Even a jump from deep in the desktop grid starts at its first row.
     if (window.scrollY) window.scrollTo(0, 0);

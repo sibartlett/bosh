@@ -5,6 +5,7 @@ import { held } from "./forms/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "./ahead";
+import { FRESH_FOR } from "./queries";
 import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, settled, start, type Route, noFacts } from "./testing";
 
@@ -2694,14 +2695,37 @@ function jumpPage(url: URL) {
   };
 }
 
-test("the jump bar can load separately if the first grid page fails", async () => {
+test("the jump bar keeps up with a scan if the first grid page fails", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let stops = alphabet;
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 500, body: { code: "internal", message: "The page failed." } }),
-    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: alphabet }),
+    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: stops }),
   });
   start("/libraries/l1");
   await screen.findByText("The page failed.");
   await screen.findByRole("group", { name: "Jump to a title" });
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  await screen.findByText(/Scanning/);
+  stops = [...alphabet, { value: "Z", count: 1 }];
+  await vi.advanceTimersByTimeAsync(fillEvery + 100);
+  await screen.findByRole("button", { name: "Z" });
+});
+
+test("a failed jump asks for fresh counts even when the last page is still fresh", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/works": (_, url) =>
+      url.searchParams.has("from")
+        ? { status: 500, body: { code: "internal", message: "The jump failed." } }
+        : jumpPage(url),
+    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: [...alphabet, { value: "Z", count: 1 }] }),
+  });
+  const { client } = start("/libraries/l1");
+  client.setQueryDefaults(["works"], { staleTime: FRESH_FOR });
+  await userEvent.click(await screen.findByRole("button", { name: "T" }));
+  await screen.findByText("The jump failed.");
+  await screen.findByRole("button", { name: "Z" });
 });
 
 test("the TV remote reaches Sort and the letter bar from Library", async () => {
