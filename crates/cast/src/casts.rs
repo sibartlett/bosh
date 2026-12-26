@@ -413,6 +413,28 @@ impl Casting {
         Some(session)
     }
 
+    /// The channel `channel` of `profile`'s, where the device of `key` plays
+    /// it and goes on to, for the step `asked` that came round to it: its
+    /// session. `None` where the step was given up, the channel stops, or
+    /// something else is about to play there.
+    pub(crate) fn stays_on(
+        &self,
+        key: &str,
+        profile: Uuid,
+        channel: Uuid,
+        asked: &Noted,
+    ) -> Option<(Uuid, crate::channels::OnChannel)> {
+        let state = self.state();
+        if asked.given_up.is_cancelled() || state.pending.contains_key(key) {
+            return None;
+        }
+        state.sessions.iter().find_map(|(session, live)| {
+            let on = live.channel.as_ref().filter(|on| on.id == channel)?;
+            let stays = live.device.key() == key && live.caster.profile == profile && !live.stop.is_cancelled();
+            stays.then(|| (*session, on.clone()))
+        })
+    }
+
     /// The sessions of `profile`'s channels on the devices of `keys`, still
     /// starting there by a cast asked for before the one numbered `moved`.
     pub(crate) fn starting_on<'a>(

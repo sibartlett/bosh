@@ -293,8 +293,9 @@ pub(crate) async fn cast(
 
 /// Gives up the cast of the caller's profile that it named `id`, a title's or
 /// a channel's, and nothing else on the device: stopped if it plays, given up
-/// if it's starting. One not heard of yet never starts, as this may get here
-/// first: it answers `cast_failed`, with `details.reason` `stopped`.
+/// if it's starting (a channel with the profile's it was to replace there).
+/// One not heard of yet never starts, as this may get here first: it answers
+/// `cast_failed`, with `details.reason` `stopped`.
 #[utoipa::path(
     delete,
     path = "/cast/{id}",

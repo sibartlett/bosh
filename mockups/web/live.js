@@ -3366,7 +3366,8 @@
           LP.notSentTo = i;
           drawNotice();
           announce(notSentLine());
-          setTimeout(() => {
+          clearTimeout(LP.notSentFor);
+          LP.notSentFor = setTimeout(() => {
             LP.notSent = false;
             drawNotice();
           }, 8000);

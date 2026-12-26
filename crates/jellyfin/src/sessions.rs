@@ -771,9 +771,14 @@ impl targets::Target for AppTarget {
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
+            let play = matches!(command, Command::Play { .. });
             let (then, moving) = following(&inner, self, &command).await;
             let messages = command_messages(&Jellyfin { inner }, self, command, then, from).await?;
-            self.pass(messages).map(|()| self.sent(moving))
+            self.pass(messages)?;
+            if play {
+                self.sent(moving);
+            }
+            Ok(())
         })
     }
 }
@@ -1126,18 +1131,18 @@ impl Jellyfin {
         order: Option<u64>,
         reported: AppReported,
     ) {
+        let Some(target) = self.apps().target(caller.token.id) else { return };
+        if let AppReported::Started(report) = &reported {
+            target.began(&self.inner.playback, report.work);
+        }
         if caller.receiver {
             // A sign-in's device plays one thing at a time: what the app
             // played there is over, whether or not it says so.
-            if matches!(reported, AppReported::Started(_))
-                && let Some(target) = self.apps().target(caller.token.id)
-                && target.handed_over()
-            {
+            if matches!(reported, AppReported::Started(_)) && target.handed_over() {
                 self.targets().changed(target.id);
             }
             return;
         }
-        let Some(target) = self.apps().target(caller.token.id) else { return };
         // A start is noted though what it plays can't be read: what it
         // replaced is over all the same.
         let in_order = match &reported {
@@ -1150,7 +1155,6 @@ impl Jellyfin {
         if !target.would_take(&reported) {
             return;
         }
-        target.plays_moved(&self.inner.playback, &reported);
         if let AppReported::Started(report) | AppReported::Progress(report) = &reported
             && !target.knows(report.work, copy)
         {

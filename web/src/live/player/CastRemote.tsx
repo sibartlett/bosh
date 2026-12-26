@@ -430,8 +430,9 @@ export default function CastRemote(props: {
       switch (answer.kind) {
         case "playing":
           say(t("cast.said.playing", { name: answer.channel.name, device }));
-          // The only channel it sees: it plays on, the same.
+          // The only channel it sees, or round to it past those refused: it plays on, the same.
           if (answer.channel.id === channel) {
+            steps.refused(direction, null);
             session.current = answer.session;
             setPhase({ kind: "playing" });
           } else

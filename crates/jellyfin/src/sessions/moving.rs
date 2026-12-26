@@ -7,7 +7,7 @@ use playback::{Moving, Playback};
 use targets::Command;
 use uuid::Uuid;
 
-use super::{AppReported, AppTarget, lock};
+use super::{AppTarget, lock};
 use crate::Inner;
 
 /// The titles that follow what `command` plays on `app`, for the app keeps
@@ -41,26 +41,16 @@ pub(super) async fn following(inner: &Inner, app: &AppTarget, command: &Command)
 }
 
 impl AppTarget {
-    /// It was sent a title, and `moving` with it.
+    /// It was sent a title, and `moving` with it, if it has a queue.
     pub(super) fn sent(&self, moving: Option<Moving>) {
-        if moving.is_some() {
-            *lock(&self.moving) = moving;
-        }
+        *lock(&self.moving) = moving;
     }
 
-    /// It plays what `reported` says: the queue that moved with that isn't
-    /// the other player's any more. One it began something else than stays.
-    pub(super) fn plays_moved(&self, playback: &Playback, reported: &AppReported) {
-        let (work, began) = match reported {
-            AppReported::Started(report) => (report.work, true),
-            AppReported::Progress(report) => (report.work, false),
-            AppReported::Stopped(..) => return,
-        };
-        let mut held = lock(&self.moving);
-        match held.take() {
-            Some(moving) if moving.with == work => playback.queue_moved(&moving),
-            other if !began => *held = other,
-            _ => (),
+    /// It, or its cast receiver, began `work`: the queue it was sent with
+    /// that isn't the other player's any more. With something else, it stays.
+    pub(super) fn began(&self, playback: &Playback, work: Uuid) {
+        if let Some(moving) = lock(&self.moving).take().filter(|moving| moving.with == work) {
+            playback.queue_moved(&moving);
         }
     }
 }

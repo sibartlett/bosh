@@ -6395,7 +6395,7 @@
         "tags": [
           "cast"
         ],
-        "summary": "Gives up the cast of the caller's profile that it named `id`, a title's or\na channel's, and nothing else on the device: stopped if it plays, given up\nif it's starting. One not heard of yet never starts, as this may get here\nfirst: it answers `cast_failed`, with `details.reason` `stopped`.",
+        "summary": "Gives up the cast of the caller's profile that it named `id`, a title's or\na channel's, and nothing else on the device: stopped if it plays, given up\nif it's starting (a channel with the profile's it was to replace there).\nOne not heard of yet never starts, as this may get here first: it answers\n`cast_failed`, with `details.reason` `stopped`.",
         "operationId": "give_up_cast",
         "parameters": [
           {

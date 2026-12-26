@@ -2390,6 +2390,19 @@ test("channel up in the remote goes on past a channel the device refused, playin
   expect(screen.queryByRole("heading", { name: /couldn't play/ })).toBeNull();
 });
 
+test("channel up in the remote that came round to its own channel tries the refused one again", async () => {
+  const sockets = remoteSockets();
+  const answers = [refusedOf(nine), started(), refusedOf(nine)];
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => answers.shift()! });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 103 Channel 103" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await waitFor(() => expect(answers).toEqual([]));
+  expect(stepsSent(sent).map((step) => (step as { from?: string }).from)).toEqual([undefined, "ch102", undefined]);
+});
+
 test("a channel chosen over another the device then drops says how its own cast went, not that one's", async () => {
   const sockets = remoteSockets();
   const stream = events();

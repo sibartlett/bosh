@@ -979,16 +979,19 @@ async fn a_title_moved_to_an_app_takes_its_queue() {
     until(&mut web, |m| m["type"] == "error" && m["id"] == 1).await;
     assert_eq!(next_there().await, 2);
 
-    // Sent, it's the browser's until the app plays it.
-    for (n, titles, plays) in [(2, 4, false), (3, 6, true)] {
+    // Sent, it's the browser's until the app plays it, or its cast receiver does. What it played before is no word of that.
+    let receiver = r#"MediaBrowser Client="Chromecast", Device="Living Room TV", DeviceId="cast-1", Version="3.0.0""#;
+    let began = [(2, 4, None), (3, 6, Some((MOONFIN, "/Playing/Progress"))), (4, 8, Some((MOONFIN, "/Playing")))];
+    for (n, titles, began) in began.into_iter().chain([(5, 2, Some((receiver, "/Playing")))]) {
         let session = left().await;
         say(&mut web, play(n, &id, &session)).await;
         let sent = next_of(&mut moonfin, "Play").await;
         assert_eq!(sent["Data"]["ItemIds"], json!(vec![s.id(); 1 + titles]), "{sent}");
         until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
-        if plays {
+        let plays = began.is_some_and(|(_, report)| report == "/Playing");
+        if let Some((by, said)) = began {
             let report = json!({ "ItemId": s.id(), "MediaSourceId": s.id(), "PositionTicks": 0, "IsPaused": false });
-            s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(report)).await;
+            s.app(by, &token, Method::POST, &format!("/Sessions{said}"), Some(report)).await;
         }
         assert_eq!(next_there().await, if plays { 0 } else { titles }, "gone from the browser once the app plays");
     }
