@@ -57,8 +57,9 @@ impl Fixture {
         let id = Uuid::from_u128(70_000 + n);
         let made = i64::try_from(n).unwrap();
         self.exec(
-            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, 1)",
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq,
+                                   title_id)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, 1, 1)",
             &[Id(&id), Id(&ALEX), Id(&SHOW), Id(&library), Text(episodes), Text(seasons), Int(made)],
         )
         .await;
@@ -113,9 +114,9 @@ async fn requests_whose_files_have_gone_are_paged_apart_from_those_ready() {
          SELECT unhex(printf('%032x', 900000 + i)), 'movie', unhex(printf('%032x', 900000 + i)), 'en', 'F', 'F',
                 'provider', 0 FROM n",
         "WITH n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
-         INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
+         INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq, title_id)
          SELECT unhex(printf('%032x', 910000 + i)), (SELECT id FROM profiles),
-                unhex(printf('%032x', 900000 + i)), l.id, l.id, 'all', i, 1
+                unhex(printf('%032x', 900000 + i)), l.id, l.id, 'all', i, 1, i
          FROM n JOIN libraries l ON l.kind = 'movies'",
         "INSERT INTO wants (id, work_id, reason, library_id, state, since, ended, seq)
          SELECT id, work_id, 'request', library_id, 'met', 0, 1, 1 FROM requests WHERE made <= ?1",

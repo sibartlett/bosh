@@ -632,8 +632,8 @@ async fn a_listed_show_that_was_requested_is_told_of_once_when_the_request_is_re
     let show = listed_and_not_here(&s).await;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
-        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq)
-         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1)",
+        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq,title_id)
+         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1,1)",
     )
     .bind(Uuid::from_u128(0x71))
     .bind(OWNER.profile)
@@ -694,8 +694,8 @@ async fn a_request_that_isnt_ready_never_keeps_the_episodes_quiet() {
     let show = listed_and_not_here(&s).await;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
-        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq)
-         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1)",
+        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq,title_id)
+         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1,1)",
     )
     .bind(Uuid::from_u128(0x71))
     .bind(OWNER.profile)

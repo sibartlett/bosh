@@ -43,11 +43,8 @@ const ADMIN: &[&str] = &[
 pub struct Channels {
     pub bosh: bool,
     pub push: bool,
-    #[serde(default)]
     pub email: bool,
-    #[serde(default)]
     pub ntfy: bool,
-    #[serde(default)]
     pub discord: bool,
 }
 

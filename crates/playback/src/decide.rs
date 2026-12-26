@@ -1925,7 +1925,7 @@ mod tests {
             (d.method, stream.segments, stream.audio.unwrap().mode)
         };
         let copied = |segments| (Method::Remux, segments, AudioMode::Copy);
-        // One that says nothing of fMP4 (an older client, a Jellyfin app)
+        // One that says nothing of fMP4 (a Jellyfin app)
         // gets it copied, as one that says it takes it there.
         chrome.hls.as_mut().unwrap().segments = vec![Segments::Ts, Segments::Fmp4];
         chrome.hls.as_mut().unwrap().audio = ["mp3", "opus", "aac"].map(str::to_owned).to_vec();

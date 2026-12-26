@@ -257,7 +257,7 @@ pub(crate) struct BucketView {
     #[serde(skip_serializing_if = "Option::is_none")]
     memory_bosh: Option<i64>,
     /// Bytes Bosh sent its clients in it, at home and away from home; none
-    /// before they were counted.
+    /// without samples.
     #[serde(skip_serializing_if = "Option::is_none")]
     sent_home: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]

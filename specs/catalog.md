@@ -23,9 +23,7 @@ chosen as a work's `local` artwork over providers'. Of
 [people](#people): a movie's cast (at most 50, in order) and crew
 (directors, writers, producers and composers, at most 30) from its
 provider, kept as people unique by their provider's id, replaced on each
-refresh and fetched for works matched before credits were (in the
-language the work's text is in, so one also in a library of another
-language keeps it); each person's
+refresh; each person's
 photo fetched into the blob store as works' pictures are, and their
 biography, dates and birthplace fetched the first time their page is
 opened; their works a profile can see, and people found by name for
@@ -1754,9 +1752,7 @@ query on the indexes credits and genres already have.
 - **TMDB's lists** come with the movie or show, appended to the request
   matching and refreshing make already (a page of 20 each), and are kept
   as TMDB's ids in its order, not as works: a title added to the library
-  later takes its place once it's matched, without asking TMDB again. A
-  work matched before they were kept is asked for them on its own
-  ([scanning.md](scanning.md#providers)).
+  later takes its place once it's matched, without asking TMDB again.
 - **TMDB's ahead of the score**: its recommendations come from what
   people watched, which nothing in the catalog shows. The score fills
   what they leave short (a small library, or a work TMDB knows little
@@ -2087,8 +2083,7 @@ again.
     different cuts;
   - the age a content rating is for, worked out once and inherited by a
     show's episodes, so age limits filter on a number;
-  - when each work's metadata and credits were last fetched, for the
-    refresh schedule;
+  - when each work's metadata was last fetched, for the refresh schedule;
   - pairs the owner keeps apart, so a split survives matching alike;
   - a collection's position as a fraction, so a book sits at 2.5 in its
     series.

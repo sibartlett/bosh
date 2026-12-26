@@ -495,12 +495,8 @@ async fn a_tailscale_name_isnt_looked_up() {
     let (away, _, _dir) = away().await;
     away.set(proxy("bosh.example.ts.net"), OWNER).await.unwrap();
     away.checked(&away.due(false).unwrap(), Lookup::NotFound).await.unwrap();
-    // As an earlier version left it: looked up, and failing.
-    let mut tx = away.0.db.write().await.unwrap();
-    sqlx::query("UPDATE away_address SET way = 'tailscale'").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let away =
-        Away::open(away.0.db.clone(), away.0.context.clone(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    // The same name, as Tailscale's: what was found of it goes.
+    away.set(Address { way: Way::Tailscale, ..proxy("bosh.example.ts.net") }, OWNER).await.unwrap();
     assert!(away.due(true).is_none());
     assert!(away.view().daily.is_none());
     assert_eq!(away.incident(), Some(None));

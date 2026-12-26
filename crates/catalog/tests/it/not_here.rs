@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use catalog::{Catalog, NewTitle, Related, TITLES_KEPT_MS, WithoutRelated};
+use catalog::{Catalog, Metadata, NewTitle, Related, TITLES_KEPT_MS, Written};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -203,8 +203,16 @@ async fn lists_in_another_language_leave_a_reference_as_kept() {
         similar: Vec::new(),
         titles: vec![NewTitle { overview: Some("A hitman.".into()), ..title("movie", "10", "The Samurai", 1967) }],
     };
-    let asked = WithoutRelated { id: heat, kind: "movie".into(), value: "949".into() };
-    f.catalog.write_related_asked("tmdb", &[(asked, english)]).await.unwrap();
+    // As a match writes them, in its library's language.
+    let found = Metadata {
+        ids: vec![("tmdb".into(), "949".into())],
+        title: "Heat".into(),
+        related: Some(english),
+        ..Metadata::default()
+    };
+    let revision = f.catalog.work_revision(heat).await.unwrap().unwrap();
+    let written = f.catalog.write_metadata(heat, revision, "tmdb", &found, false).await.unwrap();
+    assert_eq!(written, Written::Matched);
     let kept = f.catalog.title_not_here("movie", "10").await.unwrap().unwrap();
     assert_eq!((kept.title.as_str(), kept.overview.as_deref()), ("Le Samouraï", Some("A hitman.")));
     assert_eq!(kept.fetched, 1_795_000_000_000, "due in the server's language as it was");
@@ -357,8 +365,7 @@ async fn a_works_recommendations_not_here_follow_its_lists() {
         similar: vec!["12".into()],
         titles: vec![title("movie", "10", "Ronin", 1998), title("movie", "1538", "Collateral", 2004)],
     };
-    let asked = WithoutRelated { id: heat, kind: "movie".into(), value: "949".into() };
-    f.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap();
+    assert!(f.catalog.write_related_again(heat, "949", &related).await.unwrap());
 
     // 11 has no reference: kept, but asked again a day on.
     let found = f.catalog.recommended_not_here(heat).await.unwrap();
@@ -407,13 +414,12 @@ async fn references_no_one_was_shown_go_as_lists_are_kept() {
     f.catalog.keep_titles(&early).await.unwrap();
     f.catalog.keep_title_poster("movie", "11", "https://image.tmdb.org/t/p/w780/11.jpg", "aa").await.unwrap();
     f.later(TITLES_KEPT_MS + 1);
-    let asked = |id, value: &str| WithoutRelated { id, kind: "movie".into(), value: value.into() };
     let lists = Related {
         recommended: vec!["12".into(), "13".into()],
         similar: Vec::new(),
         titles: vec![title("movie", "12", "Up", 2009), title("movie", "13", "Big", 1988)],
     };
-    f.catalog.write_related_asked("tmdb", &[(asked(heat, "949"), lists.clone())]).await.unwrap();
+    assert!(f.catalog.write_related_again(heat, "949", &lists).await.unwrap());
     assert!(f.catalog.title_not_here("movie", "10").await.unwrap().is_none(), "never shown, a week old");
     assert!(
         f.catalog.title_not_here("movie", "11").await.unwrap().is_some(),
@@ -421,7 +427,7 @@ async fn references_no_one_was_shown_go_as_lists_are_kept() {
     );
     assert!(f.catalog.title_not_here("movie", "12").await.unwrap().is_some());
     assert!(f.catalog.title_not_here("movie", "13").await.unwrap().is_some(), "the lists name it");
-    f.catalog.write_related_asked("tmdb", &[(asked(ronin, "8195"), lists)]).await.unwrap();
+    assert!(f.catalog.write_related_again(ronin, "8195", &lists).await.unwrap());
 }
 
 #[tokio::test]

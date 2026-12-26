@@ -660,7 +660,7 @@ impl Automation {
         merged: &RequestParts,
         unsent: &[Unsent],
     ) -> Result<(), RequestError> {
-        if merged.title != Some(title.id) {
+        if merged.title != title.id {
             crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(title)).await?;
             self.inner.catalog.set_requests_title(connection, merged.work, merged.title, title.id).await?;
         }
@@ -1056,17 +1056,16 @@ impl Automation {
     ) -> Result<(), RequestError> {
         let gone = &released[n];
         let ids = released_ids(gone);
-        if gone.title.is_some() && listed.is_none() {
+        if listed.is_none() {
             *listed = Some(self.listed(connection, fulfiller).await?);
         }
         let list = listed.as_ref().and_then(Option::as_ref);
-        let found = match (gone.title, list) {
-            (Some(id), Some(list)) => list.iter().find(|t| t.id == id).cloned(),
-            (None, Some(list)) => list.iter().find(|t| same_title(&ids, &t.ids)).cloned(),
-            (_, None) if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
-            (_, None) => match fulfiller.title(&ids).await {
+        let found = match list {
+            Some(list) => list.iter().find(|t| t.id == gone.title).cloned(),
+            None if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
+            None => match fulfiller.title(&ids).await {
                 // Another title now: not the one it went to.
-                Ok(found) => found.filter(|t| gone.title.is_none_or(|id| id == t.id)),
+                Ok(found) => found.filter(|t| t.id == gone.title),
                 Err(FulfillerError::NotFound) => None,
                 Err(err) => return Err(self.refused(connection, err).await),
             },
@@ -1078,10 +1077,7 @@ impl Automation {
             .enumerate()
             .filter(|&(m, r)| m > n || (m < n && r.waiting))
             .map(|(_, r)| r)
-            .filter(|r| match r.title {
-                Some(id) => id == title.id,
-                None => same_title(&released_ids(r), &title.ids),
-            })
+            .filter(|r| r.title == title.id)
             .map(|r| &r.asked)
             .collect();
         let going = Going { asked: &gone.asked, work: gone.work, leaving: None, pending: &pending };
@@ -1126,13 +1122,6 @@ struct Unsent {
 /// The ids a released request's work had.
 fn released_ids(gone: &ReleasedRequest) -> TitleIds {
     TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() }
-}
-
-/// Whether `ids` (a work's) and `title`'s share one.
-fn same_title(ids: &TitleIds, title: &TitleIds) -> bool {
-    (ids.tmdb.is_some() && title.tmdb == ids.tmdb)
-        || (ids.tvdb.is_some() && title.tvdb == ids.tvdb)
-        || (ids.imdb.is_some() && title.imdb == ids.imdb)
 }
 
 /// A request given back ([`Automation::give_back`]): what it asked, of

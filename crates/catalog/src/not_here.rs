@@ -338,7 +338,7 @@ impl Catalog {
     ) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        if !crate::related::still_asked(&mut tx, work, "tmdb", value, false).await? {
+        if !crate::related::still_asked(&mut tx, work, "tmdb", value).await? {
             return Ok(false);
         }
         crate::related::write(&mut tx, work, "tmdb", related, now, Kept::Replaced).await?;
@@ -353,7 +353,7 @@ impl Catalog {
     pub async fn related_tried(&self, work: Uuid, value: &str) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        if crate::related::still_asked(&mut tx, work, "tmdb", value, false).await? {
+        if crate::related::still_asked(&mut tx, work, "tmdb", value).await? {
             sqlx::query!(
                 "UPDATE works SET related_fetched = ?2 WHERE id = ?1 AND related_fetched IS NOT NULL",
                 work,

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", device_id AS \"device!: Uuid\", copy_id AS \"copy!: Uuid\", size, state,\n                      error, ask_size, ask_copy AS \"ask_copy?: Uuid\", ask_audio, ask_subtitles\n               FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3",
+  "query": "SELECT work_id AS \"work!: Uuid\", device_id AS \"device!: Uuid\", copy_id AS \"copy!: Uuid\", state,\n                      error, ask_size, ask_copy AS \"ask_copy?: Uuid\", ask_audio, ask_subtitles\n               FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3",
   "describe": {
     "columns": [
       {
@@ -37,19 +37,8 @@
         }
       },
       {
-        "name": "size",
-        "ordinal": 3,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "downloads",
-            "name": "size"
-          }
-        }
-      },
-      {
         "name": "state",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "error",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "ask_size",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +71,7 @@
       },
       {
         "name": "ask_copy?: Uuid",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -93,7 +82,7 @@
       },
       {
         "name": "ask_audio",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +93,7 @@
       },
       {
         "name": "ask_subtitles",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -122,13 +111,12 @@
       true,
       false,
       false,
+      true,
       false,
-      true,
-      true,
       true,
       true,
       true
     ]
   },
-  "hash": "60f1ee9483f6133656d4f96beb8d4d78f967f1e27c08ad1673eba75bb1a75c00"
+  "hash": "84317a7963f68f903dcb18b1507e65e63dce3fa0db3520360838f9891c46e8b2"
 }

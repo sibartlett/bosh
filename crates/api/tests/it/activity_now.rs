@@ -620,8 +620,9 @@ async fn a_switch_removes_the_downloads_the_profile_before_removed_and_a_refused
         (6, sams, "on_device"),
     ] {
         sqlx::query(
-            "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked)
-             VALUES (?1, ?2, ?3, ?4, ?4, '720p', 0, 0, ?5, 0)",
+            "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked,
+                                    ask_size)
+             VALUES (?1, ?2, ?3, ?4, ?4, '720p', 0, 0, ?5, 0, '720p')",
         )
         .bind(Uuid::from_u128(id))
         .bind(account)

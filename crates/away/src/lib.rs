@@ -52,8 +52,6 @@ const WRONG_CODES_AT_MOST: u32 = 50;
 const DOWNLOADS_AT_MOST: u32 = 3;
 /// How long a result that only says a proxy hid the phone is kept.
 const HIDDEN_FOR_MS: i64 = 24 * 60 * 60 * 1000;
-/// Proxies remembered as putting an old pass in doubt, at most.
-const DOUBTS_AT_MOST: usize = 8;
 /// How long a device that came the long way is remembered.
 const LONG_WAY_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Devices remembered as coming the long way, at most.
@@ -648,10 +646,8 @@ impl Away {
     /// Drops the results a proxy's trust ends, going by the proxies
     /// `trusted` now: that a phone or this browser came through one Bosh
     /// didn't trust, once it does; that a trusted one hid the phone, once
-    /// it isn't trusted; either of the phone's after a day; and a pass that
-    /// was in doubt for a proxy, once that's trusted. Such a pass is put in
-    /// doubt for the one `noticed`.
-    pub async fn settle(&self, trusted: impl Fn(IpAddr) -> bool, noticed: Option<IpAddr>) -> Result<(), StoreError> {
+    /// it isn't trusted; and either of the phone's after a day.
+    pub async fn settle(&self, trusted: impl Fn(IpAddr) -> bool) -> Result<(), StoreError> {
         let now = self.now();
         let settled = |kept: &mut store::Kept| {
             kept.away.take_if(|away| match away.outcome {
@@ -659,19 +655,6 @@ impl Away {
                     let silent = away.outcome == AwayOutcome::ProxySilent;
                     let stands = away.through().is_some_and(|proxy| trusted(proxy) == silent);
                     !stands || !lately(away.at, now)
-                }
-                _ if away.unplaced_pass() => {
-                    if away.doubts.iter().any(|proxy| proxy.parse().is_ok_and(&trusted)) {
-                        return true;
-                    }
-                    if let Some(noticed) = noticed.map(|ip| ip.to_string())
-                        && !away.doubts.contains(&noticed)
-                    {
-                        away.doubts.push(noticed);
-                        let over = away.doubts.len().saturating_sub(DOUBTS_AT_MOST);
-                        away.doubts.drain(..over);
-                    }
-                    false
                 }
                 _ => false,
             });
@@ -688,36 +671,6 @@ impl Away {
             self.change(settled).await?;
         }
         Ok(())
-    }
-
-    /// A request at Bosh's address came through a trusted proxy that gave
-    /// no address for it: a pass from before Bosh asked where its phone was
-    /// is set aside, until the next check's result.
-    pub async fn doubt_old_pass(&self) -> Result<(), StoreError> {
-        self.change(|kept| {
-            if let Some(away) = kept.away.as_mut().filter(|away| away.unplaced_pass()) {
-                away.doubted = true;
-            }
-        })
-        .await?;
-        Ok(())
-    }
-
-    /// The owner trusted a proxy: a pass from before Bosh asked where its
-    /// phone was may have come through it, noticed or not, so it goes.
-    pub async fn forget_old_pass(&self) -> Result<(), StoreError> {
-        let kept = self.kept();
-        if kept.away.is_some_and(|away| away.unplaced_pass()) {
-            self.change(|kept| drop(kept.away.take_if(|away| away.unplaced_pass()))).await?;
-        }
-        Ok(())
-    }
-
-    /// Whether there's such a pass, not set aside yet: asked of every
-    /// request through a trusted proxy that gives no address.
-    pub fn old_pass_stands(&self) -> bool {
-        let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);
-        kept.away.as_ref().is_some_and(|away| away.unplaced_pass() && !away.doubted)
     }
 
     /// The proxy Bosh doesn't trust that the last phone came through, while

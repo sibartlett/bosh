@@ -66,7 +66,7 @@ pub struct MediaInfo {
     #[serde(default)]
     pub has_cover_art: bool,
     /// Where its tracks end was looked for ([`MediaStream::ends_ms`]),
-    /// found or not: older probes didn't.
+    /// found or not: a probe a playback waits for may not have.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_read: bool,
 }

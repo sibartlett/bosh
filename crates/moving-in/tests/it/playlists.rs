@@ -99,32 +99,6 @@ async fn a_smart_playlist_brought_as_a_list_is_made_smart_unless_changed_here() 
     }
 }
 
-/// One brought before moves kept whether it's as they left it is told by
-/// when it was made and last changed.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_list_an_earlier_version_brought_is_made_smart_unless_changed_here() {
-    for changed in [false, true] {
-        let fake = FakePlex::start().await;
-        let (s, [_, arrival, _, heat]) = four_films(&fake).await;
-        fake.add_playlist(on_plex(Some(UNTRANSLATED), &["101"]));
-        let id = s.films_moved(&fake, false).await.playlist.unwrap();
-        s.execute("UPDATE moving_in_brought SET value = json_remove(value, '$.unedited') WHERE kind = 'playlist'")
-            .await;
-        if changed {
-            s.clock.advance(Duration::from_secs(1));
-            s.catalog.add_to_playlist(&Access::everything(), s.profile, id, &[heat], None).await.unwrap();
-        }
-        fake.change_playlist("602", |p| p.content = Some(TRANSLATED.into()));
-        let again = s.films_moved(&fake, true).await;
-        assert_eq!((again.playlist, again.made_smart), (Some(id), !changed), "{again:?}");
-        let (here, works) = s.playlist(s.profile, "Films").await;
-        assert_eq!(here.smart(), !changed);
-        if changed {
-            assert_eq!(works, [arrival, heat]);
-        }
-    }
-}
-
 /// A title its person adds while Plex is asked about it is kept: it stays a
 /// list.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

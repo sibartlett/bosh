@@ -37,13 +37,11 @@
     ["away-proxy-other", "From away: a proxy to trust, but the phone comes another way and passes"],
     ["away-proxy", "From away: the phone came through a proxy Bosh doesn’t trust"],
     ["away-proxy-trusted", "From away: that proxy trusted, the same code again"],
-    ["away-proxy-old", "From away: an earlier pass that proves nothing"],
     ["away-proxy-another", "From away: one proxy trusted, the phone came through another"],
     ["away-proxy-internet", "From away: the proxy is on the internet"],
     ["away-proxy-docker", "From away: the proxy may be Docker’s gateway"],
     ["away-proxy-admin", "From away: a proxy to trust, for another administrator"],
     ["away-proxy-file", "From away: a proxy to trust, the list set in bosh.toml"],
-    ["away-silent-old", "From away: an earlier pass, set aside for a trusted proxy that says nothing"],
     ["away-proxy-silent", "From away: a trusted proxy didn’t say where the phone is"],
     ["home-running", "From home: checking"],
     ["home-long", "From home: the long way, through the internet"],
@@ -102,13 +100,11 @@
     "away-proxy-other": { seen: "192.168.1.2", direct: true },
     "away-proxy": { seen: "127.0.0.1" },
     "away-proxy-trusted": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]] },
-    "away-proxy-old": { seen: "127.0.0.1" },
     "away-proxy-another": { seen: "172.18.0.5", list: [["127.0.0.1", "just now"]] },
     "away-proxy-internet": { seen: "203.0.113.80" },
     "away-proxy-docker": { seen: "172.18.0.1" },
     "away-proxy-admin": { seen: "127.0.0.1", as: "admin" },
     "away-proxy-file": { seen: "127.0.0.1", as: "file" },
-    "away-silent-old": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
     "away-proxy-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
     "home-proxy": { seen: "127.0.0.1" },
     "home-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
@@ -122,16 +118,14 @@
     name: set ? NAMES[wayOf] : "",
     saved: false,
     // The check from away: none, waiting (the code shown), running, noshow, pass, or fail with a reason.
-    // proxy: the phone came through one Bosh doesn't trust; old: a pass from before Bosh told those apart;
-    // silent: it came through a trusted proxy that didn't say where from.
+    // proxy: the phone came through one Bosh doesn't trust; silent: it came through a trusted proxy that didn't
+    // say where from.
     away: scene.startsWith("away-")
       ? ({
           "away-proxy-first": "none",
           "away-proxy-other": "none",
           "away-proxy-trusted": "waiting",
-          "away-proxy-old": "old",
           "away-proxy-silent": "silent",
-          "away-silent-old": "old",
         }[scene] ?? (scene.startsWith("away-proxy") ? "proxy" : scene.slice(5)))
       : [
             "pass",
@@ -168,8 +162,6 @@
     proxy: scene === "away-proxy-other" ? "" : (PROXY[scene]?.seen ?? ""),
     // The mockup's phone comes another way than the proxy Bosh noticed.
     direct: scene === "away-proxy-other",
-    // A trusted proxy that said nothing was seen, which sets an earlier pass aside for good.
-    doubted: scene === "away-silent-old",
     // The proxy was trusted while the code was open: the phone can check again without scanning.
     again: scene === "away-proxy-trusted",
     // The proxy just trusted from the check, said beside it while its code shows.
@@ -192,8 +184,7 @@
   const untrusted = () => (AD.proxy && !window.boshProxies.listed(AD.proxy) ? AD.proxy : window.boshProxies.noticed());
   // A result that only said to trust a proxy is over for good once it's trusted.
   function awayNow() {
-    if (AD.away === "proxy" ? window.boshProxies.listed(AD.proxy) : AD.away === "old" && !AD.doubted && !untrusted())
-      AD.away = "none";
+    if (AD.away === "proxy" && window.boshProxies.listed(AD.proxy)) AD.away = "none";
     // Off the list, one that sends no forwarded header can't be told from a device, so isn't asked about.
     if (AD.away === "silent" && !window.boshProxies.listed(AD.proxy)) {
       AD.away = "none";
@@ -396,8 +387,7 @@
   }
 
   // The check from away asks about the proxy: before any phone, or once a phone came through it.
-  const asksAway = () => awayApplies() && ["none", "old", "proxy"].includes(awayNow()) && untrusted();
-  const oldPass = `<p class="ad-status">Last passed Dec 12 at 9:14 AM, but that phone may have been at home.</p>`;
+  const asksAway = () => awayApplies() && ["none", "proxy"].includes(awayNow()) && untrusted();
   function proxyBody() {
     const r = awayNow(),
       ip = untrusted(),
@@ -406,8 +396,7 @@
     const found = came
       ? ["warn", "The phone came through a proxy Bosh doesn’t trust", `Through ${at}`]
       : ["warn", "Requests come through a proxy Bosh doesn’t trust", `From ${at}`];
-    const old = r === "old" ? oldPass : "";
-    return `${old}${steps([found], "What Bosh found")}
+    return `${steps([found], "What Bosh found")}
       ${trustNotice(ip, "Until it’s trusted, every phone that comes through it seems to be away, even one at home.", "data-ad-trust-away")}
       <p class="ad-when">${
         came
@@ -433,9 +422,6 @@
       n = mono(AD.name);
     if (asksAway()) return proxyBody();
     if (r === "silent") return silentBody();
-    if (r === "old")
-      return `${oldPass}
-        <div class="row-actions"><button type="button" class="btn primary" data-ad-away>Check from a phone</button></div>`;
     // A Tailscale address is checked from a phone on Tailscale; the others from a phone on mobile data alone.
     const phone =
       AD.way === "tailscale" ? "a phone on mobile data, with Tailscale on" : "a phone on mobile data, with Wi-Fi off";
@@ -487,7 +473,6 @@
       {
         none: asksAway() ? '<span class="pill late">Not checked</span>' : "",
         proxy: '<span class="pill late">Not checked</span>',
-        old: '<span class="pill late">Not checked</span>',
         silent: '<span class="pill late">Not checked</span>',
         waiting: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
@@ -775,7 +760,7 @@
   const awayIs = () =>
     !awayApplies() || ["pass", "slow"].includes(awayNow())
       ? "passed"
-      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere", "proxy", "old", "silent"].includes(awayNow())
+      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere", "proxy", "silent"].includes(awayNow())
         ? "pending"
         : "failed";
   const homeIs = () =>

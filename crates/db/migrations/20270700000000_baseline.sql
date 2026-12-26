@@ -191,10 +191,9 @@ CREATE TABLE works (
     details           TEXT NOT NULL DEFAULT '{}',
     -- When the work first had a copy here.
     added             INTEGER,
-    -- When metadata and credits were last fetched, for the refresh
+    -- When metadata was last fetched, credits with it, for the refresh
     -- schedule that slows with age (catalog.md#refreshing).
     refreshed         INTEGER,
-    credits_refreshed INTEGER,
     -- When its last copy went, for removing it 30 days later unless kept
     -- (catalog.md#when-works-go); NULL while it has copies.
     copies_gone       INTEGER,
@@ -208,7 +207,8 @@ CREATE TABLE works (
     -- still move between episodes as their names say.
     match_by_owner INTEGER NOT NULL DEFAULT 0,
     -- When a work's related lists (work_related) were last asked for; NULL
-    -- until they have been, which matching asks for (scanning.md#providers).
+    -- until they have been. Lists due are asked for again when they're shown
+    -- (catalog.md#more-like-this).
     related_fetched INTEGER
 );
 
@@ -228,16 +228,9 @@ CREATE INDEX works_gone ON works (copies_gone) WHERE copies_gone IS NOT NULL;
 
 CREATE INDEX works_by_seq ON works (seq);
 
--- Works whose credits are yet to be fetched.
-CREATE INDEX works_without_credits ON works (id) WHERE origin = 'provider' AND credits_refreshed IS NULL;
-
 -- A show's episodes by their air dates, for daily shows' files
 -- (scanning.md#names) and for what airs next.
 CREATE INDEX works_by_root_date ON works (root_id, date) WHERE kind = 'episode';
-
--- Movies and shows whose related lists are yet to be fetched.
-CREATE INDEX works_without_related ON works (id)
-WHERE origin = 'provider' AND related_fetched IS NULL AND kind IN ('movie', 'show');
 
 
 -- Text in languages other than the work's own (catalog.md#languages).
@@ -2082,8 +2075,8 @@ CREATE TABLE server_minutes (
     streams INTEGER NOT NULL,              -- sessions through the transcoder, at most
     video INTEGER NOT NULL,                -- of them converting video, at most
     hardware INTEGER NOT NULL,             -- of those, with the hardware, at most
-    sent_home INTEGER,                     -- bytes sent at home and away
-    sent_away INTEGER
+    sent_home INTEGER NOT NULL,            -- bytes sent at home and away
+    sent_away INTEGER NOT NULL
 ) WITHOUT ROWID;
 
 
@@ -2248,7 +2241,7 @@ CREATE TABLE downloads (
     -- (playback.md#converted-downloads). The columns above say what it was
     -- made of, which can be less: the usual tracks, a smaller size, a copy
     -- the server chose.
-    ask_size TEXT,
+    ask_size TEXT NOT NULL,
     ask_copy BLOB,                         -- where one was named; NULL where the server chose
     ask_audio TEXT,                        -- the language; NULL for the profile's usual
     ask_subtitles TEXT                     -- the languages, a JSON array, empty for none; NULL for the usual
@@ -2804,7 +2797,7 @@ CREATE TABLE requests (
     -- The Radarr or Sonarr title it was sent to: requests for two works of
     -- one title (kept apart until the catalog merges them) count as one
     -- another's when either is removed.
-    title_id          INTEGER
+    title_id          INTEGER NOT NULL
 );
 
 CREATE UNIQUE INDEX requests_one ON requests (profile_id, work_id, library_id);
@@ -2813,7 +2806,7 @@ CREATE INDEX requests_by_work ON requests (work_id, library_id);
 
 CREATE INDEX requests_by_library ON requests (library_id);
 
-CREATE INDEX requests_by_title ON requests (connection_id, title_id) WHERE title_id IS NOT NULL;
+CREATE INDEX requests_by_title ON requests (connection_id, title_id);
 
 -- Requests are listed a page at a time, newest first, a profile's or
 -- everyone's.
@@ -2862,7 +2855,7 @@ CREATE TABLE automation_reads (
 CREATE TABLE requests_released (
     id                INTEGER PRIMARY KEY,
     connection_id     BLOB NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
-    title_id          INTEGER,
+    title_id          INTEGER NOT NULL,
     work_id           BLOB NOT NULL,
     episodes          TEXT NOT NULL,
     seasons           TEXT,

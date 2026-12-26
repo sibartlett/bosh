@@ -6,7 +6,7 @@
 //! its own bounds.
 //!
 //! It's read once, when a logo is kept: a provider's as it's fetched, and
-//! the others (beside the files, an owner's, those kept before tones were)
+//! the others (beside the files, an owner's)
 //! by the artwork job from their copies in `blobs/` ([`read_kept`]), never
 //! fetched again for it. Logos are untrusted pictures: one is decoded only
 //! within [`BOUNDS`] (a 2000 by 4000 logo fits, as does a 5000 by 1400 one), [`TONES_AT_ONCE`] at a

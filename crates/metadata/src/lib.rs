@@ -15,8 +15,7 @@
 //! is added or scanned, and when a TMDB connection is added; it finds its
 //! own work in the catalog, so a scan needn't tell it.
 //!
-//! A movie matched takes its credits and age ratings too; a movie matched
-//! before those were fetched is asked for again, once, by the same job.
+//! A movie matched takes its credits and age ratings too.
 //! Each batch of works matched queues [`artwork::FETCH`], which downloads
 //! their chosen pictures and their people's photos into the [`Blobs`]
 //! store. A person's biography and dates are fetched when their page is
@@ -28,8 +27,7 @@
 //!
 //! Box sets' parts and pictures are read as their films are matched and
 //! refreshed ([`box_sets`]). The titles TMDB relates a movie or show to
-//! come with it; those matched before they were kept are asked for by
-//! the same job.
+//! come with it.
 //!
 //! Not yet: book series, other languages, refreshing on a schedule, a
 //! show's other orders (DVD), music and books.
@@ -153,7 +151,7 @@ pub struct Matched {
     /// Works whose candidates tie, left until the probe has read their
     /// files ([`WAIT_FOR_PROBE`]).
     pub held: usize,
-    /// Works matched before that took their credits.
+    /// Matched shows whose new episodes were filled in, with their credits.
     pub credited: usize,
     /// Close calls decided again now their copy's runtime is known: the
     /// same movie confirmed, kept with what was learned of the runtimes
@@ -162,9 +160,6 @@ pub struct Matched {
     pub revisited: usize,
     /// Box sets whose parts, name and pictures were read again.
     pub box_sets: usize,
-    /// Works matched before that took the titles the provider relates
-    /// them to.
-    pub related: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -176,7 +171,7 @@ pub struct Matched {
 impl Matched {
     /// Works it changed, in any way.
     fn changes(&self) -> usize {
-        self.matched + self.merged + self.waiting + self.credited + self.revisited + self.box_sets + self.related
+        self.matched + self.merged + self.waiting + self.credited + self.revisited + self.box_sets
     }
 }
 
@@ -249,11 +244,7 @@ impl Matcher {
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
         let before = matched.changes();
-        let mut result = self.match_in(provider, library, title, stop, matched).await;
-        // Then what's related to those matched before it was kept.
-        if title.is_none() && result.is_ok() && !matched.stopped {
-            result = related::relate_in(&self.catalog, provider, library, stop, matched).await;
-        }
+        let result = self.match_in(provider, library, title, stop, matched).await;
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
         if title.is_none() {
@@ -475,8 +466,7 @@ impl Matcher {
         if title.is_some() {
             return Ok(());
         }
-        self.revisit_in(provider, library, &detail.language, country, stop, matched).await?;
-        self.credit_in(provider, library, stop, matched).await
+        self.revisit_in(provider, library, &detail.language, country, stop, matched).await
     }
 
     /// Decides again the close calls in `library` settled without the
@@ -496,8 +486,6 @@ impl Matcher {
         let own = provider.provider();
         let language = provider_language(library_language, country);
         let (language, catalog) = (language.as_str(), &self.catalog);
-        let mut batches = Batches::default();
-        let read = |after| catalog.close_calls_to_revisit(library, after, BATCH);
         let ask = |call: catalog::Revisit| async move {
             let outcome = match call.chosen.as_deref().filter(|_| call.provider == own) {
                 Some(chosen) => {
@@ -519,7 +507,16 @@ impl Matcher {
             };
             (call, outcome)
         };
-        while let Some(outcomes) = batches.next(stop, matched, read, |call| call.work, ask).await? {
+        let mut after = None;
+        loop {
+            if stop() {
+                matched.stopped = true;
+                return Ok(());
+            }
+            let calls = catalog.close_calls_to_revisit(library, after, BATCH).await?;
+            let Some(last) = calls.last() else { return Ok(()) };
+            after = Some(last.work);
+            let outcomes: Vec<_> = stream::iter(calls).map(ask).buffer_unordered(AT_ONCE).collect().await;
             let mut failed = None;
             for (call, outcome) in outcomes {
                 let chosen = call.chosen.as_deref();
@@ -582,98 +579,6 @@ impl Matcher {
                 return Err(err);
             }
         }
-        Ok(())
-    }
-
-    /// Asks again for the movies in `library` matched before credits and
-    /// age ratings were fetched, and writes what the provider has of them:
-    /// each in the language its text is in already, so a work also in a
-    /// library of another language keeps it, as a refresh leaves it.
-    async fn credit_in(
-        &self,
-        provider: &dyn MetadataProvider,
-        library: Uuid,
-        stop: &impl Fn() -> bool,
-        matched: &mut Matched,
-    ) -> Result<(), MatchError> {
-        let own = provider.provider();
-        let mut batches = Batches::default();
-        let read = |after| self.catalog.works_without_credits(library, after, BATCH);
-        let ask = |work: catalog::WithoutCredits| async move {
-            let answer = match work.ids.iter().find(|(p, _)| p == own) {
-                Some((_, id)) => provider.movie(id, &provider_language(&work.language, &work.country)).await,
-                None => Ok(None),
-            };
-            (work, answer)
-        };
-        while let Some(answers) = batches.next(stop, matched, read, |work| work.id, ask).await? {
-            let mut failed = None;
-            for (work, answer) in answers {
-                // Without the movie, it isn't asked again until it's
-                // refreshed: written with nothing, as fetched.
-                let found = match answer {
-                    Ok(Some(movie)) => {
-                        Metadata { language: Some(work.language.clone()), ..metadata(&movie, &work.country) }
-                    }
-                    Ok(None) | Err(ProviderError::Malformed(_)) => {
-                        self.catalog.credits_not_found(work.id).await?;
-                        continue;
-                    }
-                    Err(err) => {
-                        failed = failed.or(Some(err));
-                        continue;
-                    }
-                };
-                match self.catalog.write_metadata(work.id, work.revision, own, &found, false).await? {
-                    Written::Matched | Written::KeptApart => matched.credited += 1,
-                    Written::Merged { .. } => matched.merged += 1,
-                    Written::Stale => {}
-                }
-            }
-            if let Some(err) = failed {
-                return Err(err.into());
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Where a backfill is in what it goes through, a batch at a time: the
-/// loop [`Matcher::credit_in`], [`Matcher::revisit_in`] and
-/// [`related::relate_in`] share.
-#[derive(Default)]
-pub(crate) struct Batches {
-    /// The last read of the batch before, by its key.
-    after: Option<Uuid>,
-}
-
-impl Batches {
-    /// The next batch of what `read` lists after the last of the one
-    /// before (by `key`), [`BATCH`] at most, each with what `ask` answered
-    /// of it, [`AT_ONCE`] asked at a time, in the order they came; `None`
-    /// once it lists none, or `stop` says so (`matched.stopped`).
-    pub(crate) async fn next<W, A, R, F>(
-        &mut self,
-        stop: &impl Fn() -> bool,
-        matched: &mut Matched,
-        read: impl FnOnce(Option<Uuid>) -> R,
-        key: impl Fn(&W) -> Uuid,
-        ask: impl Fn(W) -> F,
-    ) -> Result<Option<Vec<(W, A)>>, CatalogError>
-    where
-        R: Future<Output = Result<Vec<W>, CatalogError>>,
-        F: Future<Output = (W, A)>,
-    {
-        if stop() {
-            matched.stopped = true;
-            return Ok(None);
-        }
-        let batch = read(self.after).await?;
-        let Some(last) = batch.last() else {
-            return Ok(None);
-        };
-        self.after = Some(key(last));
-        Ok(Some(stream::iter(batch).map(ask).buffer_unordered(AT_ONCE).collect().await))
     }
 }
 
@@ -1031,7 +936,6 @@ fn match_summary(m: &Matched) -> String {
         (m.held, "held for a look"),
         (m.credited, "credited"),
         (m.revisited, "looked at again"),
-        (m.related, "given related titles"),
     ];
     let said: Vec<String> =
         parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| jobs::counted(*n as u64, what, what)).collect();
@@ -1128,8 +1032,8 @@ mod tests {
             "Titles: 1 in Needs a match, 1,234 credited"
         );
         assert_eq!(
-            run(Matched { related: 2, box_sets: 1, ..Matched::default() }),
-            "Titles: 2 given related titles; 1 box set read again"
+            run(Matched { revisited: 2, box_sets: 1, ..Matched::default() }),
+            "Titles: 2 looked at again; 1 box set read again"
         );
         assert_eq!(run(Matched { box_sets: 3, ..Matched::default() }), "3 box sets read again");
     }

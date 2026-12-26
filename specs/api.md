@@ -139,11 +139,11 @@ questions](#open-questions)
 The public `GET /api/v1/server/sign-in-art` returns one small backdrop
 or 204 when disabled (the default) or unavailable. It accepts no choice
 of title. Administrators control `sign_in_art` in `/server/settings`.
-`PUT /api/v1/server/setup` accepts an optional `changed` list of steps.
+`PUT /api/v1/server/setup` names the steps it changes in `changed`.
 Only those steps take their done or skipped state from this write.
 Changing the step excluded by How to start requires changing `start`
-in the same write, so a stale page cannot switch paths.
-Omitting the list replaces all steps. Finished progress stays fixed.
+in the same write, so a stale page cannot switch paths. Finished
+progress stays fixed.
 
 ## Basics
 

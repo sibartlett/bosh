@@ -44,9 +44,6 @@ const BATCH_AT_MOST: usize = 64 * 1024 * 1024;
 const DAYS_AT_MOST: usize = 21;
 /// The most airings a station's day keeps.
 const AIRINGS_A_DAY_AT_MOST: usize = 500;
-/// Marks a folder of kept days whose airings say whether they're live
-/// ([`Guide::folder`]).
-const LIVE_READ: &str = "live-read";
 /// The longest an airing may be: past this, it's misread.
 const AIRING_AT_MOST_SECS: i64 = 7 * 24 * 60 * 60;
 
@@ -86,41 +83,16 @@ pub(crate) struct Guide {
     log: Log,
     /// One fetch at a time: a second waits, then finds the days fetched.
     fetching: tokio::sync::Mutex<()>,
-    /// The kept days' folder looked over for days kept before airings said
-    /// whether they're live: once, before anything reads or writes it.
-    looked_over: tokio::sync::OnceCell<()>,
 }
 
 impl Guide {
     pub(crate) fn new(lineups: Arc<Lineups>, cache: CacheDir, log: Log) -> Self {
-        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()), looked_over: tokio::sync::OnceCell::new() }
+        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()) }
     }
 
-    /// Where stations' days are kept. Days kept before airings kept
-    /// whether they're live lack it: their hashes go, once, so they're
-    /// fetched again, and are read meanwhile as they are.
+    /// Where stations' days are kept.
     async fn folder(&self) -> Result<PathBuf, SdError> {
-        let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations");
-        // Looked over again next time if the mark can't be written.
-        let _ = self
-            .looked_over
-            .get_or_try_init(|| async {
-                let marked = folder.join(LIVE_READ);
-                if tokio::fs::try_exists(&marked).await.unwrap_or(true) {
-                    return Ok(());
-                }
-                if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
-                    while let Ok(Some(entry)) = entries.next_entry().await {
-                        if entry.file_name().to_string_lossy().ends_with(".hashes.json") {
-                            let _ = tokio::fs::remove_file(entry.path()).await;
-                        }
-                    }
-                }
-                tokio::fs::create_dir_all(&folder).await?;
-                tokio::fs::write(&marked, b"").await
-            })
-            .await;
-        Ok(folder)
+        Ok(self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations"))
     }
 
     /// Yesterday, in UTC: the service has nothing older, and what's kept

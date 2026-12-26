@@ -29,7 +29,6 @@ const LOOK_AT_MOST: Duration = Duration::from_secs(10);
 
 /// A title's rescan, and what waits for it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Rescan {
     /// The service's command.
     pub command: CommandId,

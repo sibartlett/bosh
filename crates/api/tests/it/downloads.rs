@@ -2634,8 +2634,8 @@ async fn download_left(s: &Server, n: u8, size: &str, state: &str) -> (Uuid, Uui
     .unwrap();
     sqlx::query(
         "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
-             file_id, state, asked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, -1, ?8, ?9, ?10)",
+             file_id, state, asked, ask_size)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, -1, ?8, ?9, ?10, ?7)",
     )
     .bind(download)
     .bind(SAM.account)

@@ -411,15 +411,7 @@ async fn requests_of_one_title_that_go_together_are_each_taken_back() {
     };
     fulfiller.add(&add).await.unwrap();
     setup.automation.request(&asker(SAM), &ask(season_of(1))).await.unwrap();
-    let alexs = setup.automation.request(&asker(ALEX), &ask(season_of(2))).await.unwrap();
-    // Alex's made before titles were kept: the same title by its ids.
-    let mut tx = setup.db.write().await.unwrap();
-    sqlx::query("UPDATE requests SET title_id = NULL WHERE id = ?1")
-        .bind(alexs.request)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    setup.automation.request(&asker(ALEX), &ask(season_of(2))).await.unwrap();
 
     setup.catalog.remove_library(TV, &|_, _| catalog::Named::default()).await.unwrap();
     setup.automation.read(setup.connection, false).await.unwrap();

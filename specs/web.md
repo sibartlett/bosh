@@ -1043,7 +1043,7 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with **Can't find your folder?** beside the picker in Docker.
    This explains mounts and opens automatically if the top level is empty. More can be added later.
    Here and in Settings, offer only the server's `scan_kinds` when adding a
-   library. For older servers that omit the field, offer Movies and TV shows.
+   library.
    Existing libraries of other kinds stay visible and editable without scan
    controls. On phones, give the name and folder count a row above the controls.
 6. **Playback**: show the limits first. Expand them to change them and

@@ -32619,9 +32619,6 @@
           },
           {
             "type": "object",
-            "required": [
-              "in_doubt"
-            ],
             "properties": {
               "enough_for": {
                 "oneOf": [
@@ -32633,10 +32630,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "in_doubt": {
-                "type": "boolean",
-                "description": "A pass from before Bosh asked where a phone is, while there's a\nproxy it may have come through (`untrusted`), or once a trusted one\ngave no address (`doubted`): it proves nothing."
               }
             }
           }
@@ -32676,7 +32669,8 @@
           "outcome",
           "by",
           "at",
-          "name"
+          "name",
+          "leads_to"
         ],
         "properties": {
           "at": {
@@ -32686,17 +32680,6 @@
           },
           "by": {
             "$ref": "#/components/schemas/FoundBy"
-          },
-          "doubted": {
-            "type": "boolean",
-            "description": "On a pass from before, that a trusted proxy has since been seen at\nBosh's address giving no address for who it passes on: the phone\nmay have come through it."
-          },
-          "doubts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "On a pass from before, the proxies Bosh didn't trust that have put\nit in doubt since: trusting any of them drops it."
           },
           "leads_to": {
             "type": "array",
@@ -32719,10 +32702,6 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/AwayOutcome"
-          },
-          "placed": {
-            "type": "boolean",
-            "description": "Whether Bosh could tell where the phone was: a pass kept from before\nit asked (false) may be of a phone at home, behind a proxy."
           },
           "proxy": {
             "type": [
@@ -34033,7 +34012,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Bytes Bosh sent its clients in it, at home and away from home; none\nbefore they were counted."
+            "description": "Bytes Bosh sent its clients in it, at home and away from home; none\nwithout samples."
           },
           "start": {
             "type": "string",
@@ -34854,7 +34833,10 @@
         "type": "object",
         "required": [
           "bosh",
-          "push"
+          "push",
+          "email",
+          "ntfy",
+          "discord"
         ],
         "properties": {
           "bosh": {
@@ -39705,7 +39687,8 @@
         "required": [
           "outcome",
           "at",
-          "name"
+          "name",
+          "long_way"
         ],
         "properties": {
           "at": {
@@ -48531,7 +48514,8 @@
         "description": "A rating, and the age it's for (0 for all ages).",
         "required": [
           "rating",
-          "age"
+          "age",
+          "meaning"
         ],
         "properties": {
           "age": {
@@ -48541,7 +48525,7 @@
           },
           "meaning": {
             "type": "string",
-            "description": "What it means, in the request's language: \"Suitable for all\",\n\"Suitable for 12 and over\". Always given: optional in the schema\nonly so clients written before it still type-check."
+            "description": "What it means, in the request's language: \"Suitable for all\",\n\"Suitable for 12 and over\"."
           },
           "rating": {
             "type": "string"
@@ -52191,7 +52175,8 @@
           "buffer_minutes",
           "buffer_megabytes",
           "jellyfin_channels",
-          "recordings_folder"
+          "recordings_folder",
+          "recordings_folder_set"
         ],
         "properties": {
           "buffer_megabytes": {
@@ -52294,6 +52279,7 @@
         "type": "object",
         "description": "How far setup's later steps got, as it's kept.",
         "required": [
+          "changed",
           "at",
           "done",
           "skipped",
@@ -52305,14 +52291,11 @@
             "description": "The step last open, where coming back resumes: `server`, `start`,\n`libraries`, `plex` or `playback`."
           },
           "changed": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Only these steps change their done or skipped state. Omit to replace all steps."
+            "description": "Only these steps change their done or skipped state."
           },
           "done": {
             "type": "array",

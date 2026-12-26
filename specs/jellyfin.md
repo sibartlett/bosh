@@ -1408,9 +1408,7 @@ an administrator everyone's.
   and `IsSeries` (a movie is recorded into a movies library, the rest
   into shows, so the library says which), and `IsKids`, `IsNews` and
   `IsSports` by the guide's categories, which each recording keeps from
-  its program (one that ended before they were kept took them from the
-  guide when the server was updated, where the guide still had its
-  program, and otherwise has none). With
+  its program. With
   `IsInProgress` (or `Status=InProgress`), those recording now, as their
   programs. A first page lists them all, to count them; the token's next
   pages page what it listed, building only their own items, for a

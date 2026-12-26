@@ -57,23 +57,13 @@ impl ZoneNotUsed {
 /// Gives `context` the server's time zone as saved (the one set, else the
 /// host's): at start, and for a backup made before the server has (or
 /// without it: `bosh backup`, `bosh restore`), whose rotation keeps the
-/// server's days and weeks. A database whose schema has no zone yet is the
-/// host's. Answers why the zone set isn't used, when it isn't (the host's
-/// is given then), for the caller to say.
+/// server's days and weeks. Answers why the zone set isn't used, when it
+/// isn't (the host's is given then), for the caller to say.
 pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUsed> {
-    let has_zone: Result<bool, sqlx::Error> = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_time_zone')",
-    )
-    .fetch_one(db.read())
-    .await;
-    let saved = match has_zone {
-        Ok(false) => Ok(accounts::SavedZone::Host),
-        Ok(true) => accounts::Accounts::new(context.clone(), db.clone())
-            .saved_time_zone()
-            .await
-            .map_err(|err| ZoneNotUsed::Unreadable(err.to_string())),
-        Err(err) => Err(ZoneNotUsed::Unreadable(err.to_string())),
-    };
+    let saved = accounts::Accounts::new(context.clone(), db.clone())
+        .saved_time_zone()
+        .await
+        .map_err(|err| ZoneNotUsed::Unreadable(err.to_string()));
     context.set_zone(saved.as_ref().map_or_else(|_| context::Zone::host(), accounts::SavedZone::zone));
     match saved? {
         accounts::SavedZone::Unknown(name) => Err(ZoneNotUsed::Unknown(name)),
@@ -159,10 +149,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let context = Context::new(Arc::new(ManualClock::at_unix_secs(0)), Arc::new(SeededRandom::new(1)));
         let db = Db::open(&dir.path().join(FILE_NAME)).await.unwrap();
-        // Before the zone's table: the host's, and nothing to say.
+        db.migrate().await.unwrap();
+        // None set: the host's, and nothing to say.
         assert_eq!(use_server_zone(&context, &db).await, Ok(()));
         assert_eq!(context.zone().name(), context::Zone::host().name());
-        db.migrate().await.unwrap();
         // One that isn't the host's, whatever the host's is.
         let set = if context::Zone::host().name() == "Pacific/Chatham" { "Asia/Tokyo" } else { "Pacific/Chatham" };
         let mut tx = db.write().await.unwrap();

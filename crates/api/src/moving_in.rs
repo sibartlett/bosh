@@ -118,7 +118,7 @@ fn own_session(headers: &HeaderMap) -> Result<(), Box<Response>> {
 
 /// The move, as the request's browser tab sees its wizard.
 fn tabs(state: &AppState, headers: &HeaderMap, viewer: &Viewer) -> Result<MovingIn, Box<Response>> {
-    // Older clients share a wizard only within their own administrator account.
+    // A request that names no tab shares its administrator account's wizard.
     let tab = headers
         .get("x-bosh-plex-tab")
         .and_then(|value| value.to_str().ok())

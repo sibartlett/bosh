@@ -107,26 +107,6 @@ pub struct PhotoToFetch {
     pub url: String,
 }
 
-/// A movie matched before its credits were fetched.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WithoutCredits {
-    pub id: Uuid,
-    pub kind: String,
-    /// Its provider ids.
-    pub ids: Vec<(String, String)>,
-    pub revision: i64,
-    /// The language and country to ask for it in: a library's that holds
-    /// it in the language its text is in (one in the country its age
-    /// rating is for first, then the one asked about), so catching up its
-    /// credits leaves its text's language, and its rating's country where
-    /// a library there still holds it, as they are. Where no library holds
-    /// it in that language any more, still its text's language, in the
-    /// country of the one asked about; the one asked about's language only
-    /// for a movie whose text's language isn't known.
-    pub language: String,
-    pub country: String,
-}
-
 impl Catalog {
     /// `work`'s credits: cast in order, then crew by role and order.
     pub async fn credits(&self, work: Uuid) -> Result<Vec<Credit>, CatalogError> {
@@ -591,64 +571,6 @@ impl Catalog {
         tx.commit().await?;
         Ok(tries)
     }
-
-    /// The provider has no credits to give for `work` (it doesn't know it
-    /// any more, or its answer can't be read): it isn't asked again
-    /// until the work is refreshed.
-    pub async fn credits_not_found(&self, work: Uuid) -> Result<(), CatalogError> {
-        let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
-        sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// Movies in `library` matched before credits were fetched, after
-    /// `after`, in the order of their ids, each with the language and
-    /// country to ask for it in ([`WithoutCredits`]).
-    pub async fn works_without_credits(
-        &self,
-        library: Uuid,
-        after: Option<Uuid>,
-        limit: u32,
-    ) -> Result<Vec<WithoutCredits>, CatalogError> {
-        let limit = i64::from(limit);
-        let mut read = self.db.read().begin().await?;
-        let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision,
-                      COALESCE(held.language, NULLIF(w.language, ''), this.language) AS "language!: String",
-                      COALESCE(held.country, this.country) AS "country!: String"
-               FROM works w
-               JOIN libraries this ON this.id = ?1
-               LEFT JOIN libraries held ON held.id = (
-                   SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id
-                   WHERE o.work_id = w.id AND l.language = w.language
-                   ORDER BY l.country IS NOT w.rating_country, l.id != ?1, l.id LIMIT 1)
-               WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'
-                 AND w.refresh_locked = 0
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
-                 AND (?2 IS NULL OR w.id > ?2)
-               ORDER BY w.id LIMIT ?3"#,
-            library,
-            after,
-            limit
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        let mut works = Vec::with_capacity(rows.len());
-        for row in rows {
-            let ids = crate::matched::ids_of(&mut read, row.id).await?;
-            works.push(WithoutCredits {
-                id: row.id,
-                kind: row.kind,
-                ids,
-                revision: row.revision,
-                language: row.language,
-                country: row.country,
-            });
-        }
-        Ok(works)
-    }
 }
 
 /// The picture in a `blob:<sha256>`.
@@ -690,7 +612,6 @@ fn folded(name: &str) -> String {
 /// providers (the owner's stay), each person found by `provider`'s id for
 /// them or added. A person's name follows their credits until their own
 /// details are fetched, which name them from then on.
-#[allow(clippy::too_many_arguments, reason = "one transaction's parts")]
 pub(crate) async fn write_credits(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
@@ -699,7 +620,6 @@ pub(crate) async fn write_credits(
     language: &str,
     credits: &[NewCredit],
     seq: i64,
-    now: i64,
 ) -> Result<(), CatalogError> {
     sqlx::query!("DELETE FROM credits WHERE work_id = ?1 AND source = 'provider'", work).execute(&mut **tx).await?;
     for credit in credits {
@@ -715,7 +635,7 @@ pub(crate) async fn write_credits(
             Some(person) => {
                 sqlx::query!(
                     "UPDATE people SET name = ?2, sort_name = ?2, seq = ?3, folded = ?4
-                     WHERE id = ?1 AND (name != ?2 OR folded != ?4) AND refreshed IS NULL
+                     WHERE id = ?1 AND name != ?2 AND refreshed IS NULL
                        AND json_extract(field_sources, '$.name') IS NOT 'owner'",
                     person,
                     credit.name,
@@ -765,6 +685,5 @@ pub(crate) async fn write_credits(
         .execute(&mut **tx)
         .await?;
     }
-    sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut **tx).await?;
     Ok(())
 }

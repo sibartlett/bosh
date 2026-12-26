@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, BoxSetFilms, Catalog, Related, Rule, WithoutRelated};
+use catalog::{Access, BoxSetFilms, Catalog, Related, Rule};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -104,29 +104,19 @@ impl Fixture {
         id
     }
 
-    /// Writes `work`'s lists as the backfill does, as if never written.
+    /// Writes `work`'s lists, in place of those it had.
     async fn relate(&self, work: Uuid, recommended: &[&str], similar: &[&str]) {
         let related = Related {
             recommended: recommended.iter().map(|s| (*s).to_owned()).collect(),
             similar: similar.iter().map(|s| (*s).to_owned()).collect(),
             titles: Vec::new(),
         };
-        let mut tx = self.db.write().await.unwrap();
-        sqlx::query("UPDATE works SET related_fetched = NULL WHERE id = ?1")
+        let tmdb: String = sqlx::query_scalar("SELECT value FROM work_ids WHERE work_id = ?1 AND provider = 'tmdb'")
             .bind(work)
-            .execute(&mut *tx)
+            .fetch_one(self.db.read())
             .await
             .unwrap();
-        let (kind, value): (String, String) = sqlx::query_as(
-            "SELECT w.kind, i.value FROM works w JOIN work_ids i ON i.work_id = w.id AND i.provider = 'tmdb' WHERE w.id = ?1",
-        )
-        .bind(work)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        let asked = WithoutRelated { id: work, kind, value };
-        assert_eq!(self.catalog.write_related_asked("tmdb", &[(asked, related)]).await.unwrap(), 1);
+        assert!(self.catalog.write_related_again(work, &tmdb, &related).await.unwrap());
     }
 
     /// As Jellyfin apps' Similar ranks them: a film's box set first.

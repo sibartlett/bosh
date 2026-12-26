@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE requests SET title_id = ?4 WHERE connection_id = ?1 AND work_id = ?2 AND title_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e9d0588e63f1879f43cf2727e62805708ab1e566d9d545ab29f232fbc2817eb6"
+}

@@ -35,7 +35,7 @@ pub struct TrackLike {
     pub title: Option<String>,
     pub forced: bool,
     pub hearing_impaired: bool,
-    /// A commentary's subtitles; false in a choice kept before it was.
+    /// A commentary's subtitles.
     pub commentary: bool,
     /// Its codec, so a text track is chosen over pictures alike.
     pub codec: Option<String>,

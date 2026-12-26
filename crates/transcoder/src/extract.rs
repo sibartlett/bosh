@@ -959,8 +959,6 @@ impl Extractor {
     }
 
     async fn convert_file(self: &Arc<Self>, file: &Found, waits: Waits) -> ApiResult<String> {
-        // Not `_file.vtt`: earlier versions wrote those in place, so a crash
-        // or a full disk may have left them truncated.
         let track = format!("{}_sidecar", file.key);
         if let Some(text) = cached_vtt(&self.subs_dir.join(vtt_name(&track))).await {
             return Ok(text);
@@ -2558,8 +2556,7 @@ impl Window {
     }
 }
 
-/// What the WebVTT of `track` is kept as. Not `{track}.vtt`: earlier versions
-/// kept those without where the file puts each cue.
+/// What the WebVTT of `track` is kept as.
 fn vtt_name(track: &str) -> String {
     format!("{track}_placed.vtt")
 }

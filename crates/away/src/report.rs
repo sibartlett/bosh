@@ -75,24 +75,9 @@ pub struct AwayReport {
     /// The address the phone was seen at, when it was taken for home.
     pub seen: Option<String>,
     /// The addresses the name leads to, when they aren't the home's.
-    #[serde(default)]
     pub leads_to: Vec<String>,
     /// The proxy the phone came through, when that's what stopped the check.
-    #[serde(default)]
     pub proxy: Option<String>,
-    /// Whether Bosh could tell where the phone was: a pass kept from before
-    /// it asked (false) may be of a phone at home, behind a proxy.
-    #[serde(default)]
-    pub placed: bool,
-    /// On a pass from before, that a trusted proxy has since been seen at
-    /// Bosh's address giving no address for who it passes on: the phone
-    /// may have come through it.
-    #[serde(default)]
-    pub doubted: bool,
-    /// On a pass from before, the proxies Bosh didn't trust that have put
-    /// it in doubt since: trusting any of them drops it.
-    #[serde(default)]
-    pub doubts: Vec<String>,
 }
 
 impl AwayReport {
@@ -109,20 +94,12 @@ impl AwayReport {
             seen: None,
             leads_to: Vec::new(),
             proxy: None,
-            placed: true,
-            doubted: false,
-            doubts: Vec::new(),
         }
     }
 
     /// The proxy it names.
     pub fn through(&self) -> Option<IpAddr> {
         self.proxy.as_deref()?.parse().ok()
-    }
-
-    /// Whether it's a pass from before Bosh asked where its phone was.
-    pub fn unplaced_pass(&self) -> bool {
-        self.outcome.passed() && !self.placed
     }
 }
 
@@ -185,7 +162,6 @@ pub struct HomeReport {
     /// gave no address.
     pub proxy: Option<String>,
     /// Devices that came the long way this week, the latest first.
-    #[serde(default)]
     pub long_way: Vec<LongWayDevice>,
 }
 

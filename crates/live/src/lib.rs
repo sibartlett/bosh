@@ -517,7 +517,6 @@ pub struct Settings {
     pub recordings_folder: String,
     /// The folder was set; false when it's the default, which an
     /// unchanged field shouldn't pin.
-    #[serde(default)]
     pub recordings_folder_set: bool,
 }
 

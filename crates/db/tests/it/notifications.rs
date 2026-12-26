@@ -60,8 +60,8 @@ async fn a_requests_wants_are_told_of_as_each_is_met_instead_of_the_list_entry()
          (x'05','episode',x'04','en','A','A','provider',2),
          (x'06','episode',x'04','en','B','B','provider',3)",
         "INSERT INTO work_states(profile_id,work_id,listed,seq) VALUES(x'02',x'04',1,1)",
-        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq)
-         VALUES(x'07',x'02',x'04',x'03',x'08','seasons','[1]',1,1)",
+        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq,title_id)
+         VALUES(x'07',x'02',x'04',x'03',x'08','seasons','[1]',1,1,1)",
         "INSERT INTO wants(id,work_id,reason,library_id,state,since,seq) VALUES
          (x'09',x'05','request',x'03','wanted',1,1),(x'10',x'06','request',x'03','wanted',1,2)",
         "INSERT INTO want_requests VALUES(x'09',x'07'),(x'10',x'07')",

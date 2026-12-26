@@ -64,7 +64,7 @@ async fn an_original_of_hevc_is_offered_and_made_only_for_a_device_that_says_it_
     let s = server().await;
     film_becomes_hevc(&s).await;
     says(&s, SAMS_PHONE, &PLAYS_HEVC).await;
-    // One from before devices said, which leaves it out.
+    // One that hasn't said, which leaves it out.
     s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
     assert_eq!(offered(&s, "sam", SAMS_PHONE).await, (StatusCode::OK, WITH_ORIGINAL.map(str::to_owned).to_vec()));
     assert_eq!(offered(&s, "sam", SAMS_LAPTOP).await, (StatusCode::OK, LADDER.map(str::to_owned).to_vec()));
@@ -154,8 +154,8 @@ async fn one_device_that_stops_saying_it_plays_hevc_leaves_the_original_to_anoth
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
-             file_id, state, asked)
-         SELECT ?1, account_id, profile_id, ?2, work_id, copy_id, size, audio, burned, file_id, state, 2
+             file_id, state, asked, ask_size)
+         SELECT ?1, account_id, profile_id, ?2, work_id, copy_id, size, audio, burned, file_id, state, 2, ask_size
          FROM downloads WHERE id = ?3",
     )
     .bind(laptops)

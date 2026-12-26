@@ -182,14 +182,6 @@ impl Catalog {
                         replaced.insert(field.to_owned(), Value::Object(entry));
                     } else if let Some(Value::Object(entry)) = replaced.get_mut(field) {
                         entry.insert("on".into(), now.into());
-                        // One kept before its country was: the work's is
-                        // still the one it was given in.
-                        if field == "content_rating" && !entry.contains_key("country") {
-                            entry.insert(
-                                "country".into(),
-                                row.rating_country.clone().map_or(Value::Null, Value::String),
-                            );
-                        }
                     }
                     sources.insert(field.to_owned(), "owner".into());
                     // A sort title is kept as typed, to show, and sorts as

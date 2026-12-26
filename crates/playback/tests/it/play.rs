@@ -3150,8 +3150,8 @@ async fn pruning_removes_plays_older_than_the_setting_and_minutes_older_than_30_
     let mut tx = s.db.write().await.unwrap();
     for (minute, days) in [(1, 31), (2, 29)] {
         sqlx::query(
-            "INSERT INTO server_minutes (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh,
-                 streams, video, hardware) VALUES (?1, 1, 1, 1, 1, 1, 0, 0, 0)",
+            "INSERT INTO server_minutes (minute, streams, video, hardware, sent_home, sent_away)
+             VALUES (?1, 0, 0, 0, 0, 0)",
         )
         .bind(1_795_000_000_000i64 - days * 86_400_000 + minute)
         .execute(&mut *tx)

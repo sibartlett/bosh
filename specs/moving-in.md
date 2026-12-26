@@ -604,9 +604,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   empty](catalog.md#smart-rules): a later move makes it smart once neither
   uses it. A smart Plex collection or playlist whose filter names a
   collection that's smart here comes as Plex lists it.
-  A move records when it last changed such
-  a collection; for one from a move before that was kept, unchanged means
-  made during that move and changed no later than its end.
+  A move records when it last changed such a collection.
   A smart playlist an earlier move brought as Plex listed it is made smart
   in the same way, unless its person changed it since (its name or its
   titles).
