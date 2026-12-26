@@ -69,6 +69,21 @@
     text-overflow: ellipsis;
   }
 }
+/* "Downloading" and "Downloaded", both "Downloa…" once cut, are "Coming" and
+   "On device", and "Needs room" is "No room", where four actions leave them
+   too little: on a phone 320px wide, or a wider one with larger text (the
+   row's own, so the width is in `em`). */
+.dl-control .dl-narrow {
+  display: none;
+}
+@container actions (max-width: 23.5em) {
+  .dl-control .dl-wide {
+    display: none;
+  }
+  .dl-control .dl-narrow {
+    display: inline;
+  }
+}
 
 /* A season's, beside Mark as watched. */
 .season-bar .dl-season {

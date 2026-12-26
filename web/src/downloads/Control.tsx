@@ -515,14 +515,20 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
   );
 }
 
-/** The control's words, or on a phone the shorter ones where there are any: its name has them in full. */
-function Label({ text, short, children }: { text: string; short?: string; children?: ReactNode }) {
+/** The control's words, or on a phone (`short`), or only the narrowest (`narrow`), fewer where there are any: its name has them in full. */
+function Label(props: { text: string; short?: string; narrow?: string; children?: ReactNode }) {
+  const { text, short, narrow, children } = props;
   return (
     <span>
       {short ? (
         <>
           <span className="dl-full">{text}</span>
           <span className="dl-short">{short}</span>
+        </>
+      ) : narrow ? (
+        <>
+          <span className="dl-wide">{text}</span>
+          <span className="dl-narrow">{narrow}</span>
         </>
       ) : (
         text
@@ -566,7 +572,7 @@ function ControlMenu(props: {
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
-          <Label text={w?.label ?? t("download")} short={w?.short}>
+          <Label text={w?.label ?? t("download")} short={w?.short} narrow={w?.narrow}>
             {w?.pct != null && <span className="dl-pct"> {w.pct}%</span>}
           </Label>
         )}

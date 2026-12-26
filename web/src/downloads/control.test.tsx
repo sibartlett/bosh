@@ -123,6 +123,24 @@ describe("the control's words", () => {
   });
 });
 
+describe("the words where the narrowest phones cut the usual ones", () => {
+  it.each([
+    ["collecting", IPAD, "Downloading on iPad", "Coming"],
+    ["on_device", null, "Downloaded", "On device"],
+  ] as const)("a download %s has fewer there, which its name says whole", (state, on, label, narrow) => {
+    const of = downloadsOf("w1", [download("x1", on ?? deviceId(), state)], nothingHere, true);
+    const words = controlWords(of, twins, null)?.words;
+    expect(words).toMatchObject({ label, narrow });
+    expect(words?.short).toBeUndefined();
+  });
+
+  it("one short of room has fewer there too", () => {
+    const here = { ...nothingHere, room: new Map([["x1", 1e9]]) };
+    const of = downloadsOf("w1", [download("x1", deviceId(), "ready")], here, true);
+    expect(controlWords(of, twins, null)?.words).toMatchObject({ label: "Needs room", narrow: "No room" });
+  });
+});
+
 describe("a copy its device is to remove", () => {
   const going = (id: string, on: string, more = {}) => download(id, on, "on_device", { removing: true, ...more });
   const said = (...list: Download[]) => controlWords(downloadsOf("w1", list, nothingHere, true), twins, null);

@@ -2792,9 +2792,9 @@ Downloads**, its states by `?dl=…`).
   | Converting | ring, filling in `primary` | Converting 42% |
   | Waiting for a device | phone | Waiting for iPhone, or for a device |
   | Cleared before it came | clock | Waiting for iPad |
-  | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
-  | Short of room | storage (two drives) | Needs room |
-  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
+  | Downloading (collecting) | ring with the arrow inside | Downloading 35%; on the narrowest phones, Coming |
+  | Short of room | storage (two drives) | Needs room; on the narrowest phones, No room |
+  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's); on the narrowest phones, On device |
   | Failed | warning, `danger` | Download failed; on phones, Failed |
   | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
@@ -2815,7 +2815,11 @@ Downloads**, its states by `?dl=…`).
   others would be, and never runs over My List or Rate. "Removed from
   iPad" is **Removed** there and on any phone, since cut it would hide
   where from, and "Download failed" is **Failed**, since cut it would hide
-  that; the control's name says it whole, and so does its menu.
+  that; the control's name says it whole, and so does its menu. On the
+  narrowest phones (360px and under, or wider with Larger text)
+  "Downloading" and "Downloaded" would both be cut to "Downloa…", and
+  "Needs room" to "Needs ro…", so they're **Coming**, **On device** and
+  **No room** there, at the same text size.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which
