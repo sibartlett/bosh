@@ -1960,6 +1960,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel up and down, and the guide over the picture.
   - Behind live, the bar says how far ("1:24 behind") with **Back to
     live**; at live, a quiet Live mark. Seeking forward stops at live.
+  - **Try again**, on a channel that failed, opens a new session, which
+    plays from live even if the last one was paused or behind.
   - The guide over the picture is a band at the foot: the sections'
     channels with now (and its progress) and next; The whole guide leaves
     the player for the guide page.
