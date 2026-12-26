@@ -2467,7 +2467,7 @@
       .join("")}
       <p class="lv-guide-foot">Recordings go into your libraries, on their episode or movie. ${mock.admin ? "Members see their own here." : "Other people’s recordings aren’t listed."}</p>`;
   }
-  // `gone`: the first's library was removed, so it records nothing.
+  // `gone`: the rule whose library was removed, so it records nothing.
   function rulesList(gone) {
     const list = RULES.filter(seesRule);
     const keepText = (r) =>
@@ -2477,10 +2477,10 @@
       ? `<ul class="lv-rules">${list
           .map((r) => {
             const n = next(r);
-            const removed = gone && r === list[0];
+            const removed = r === gone;
             const wk = r.work && (r.work.startsWith("show") ? showOf(r.work) : null);
             const f = r.work && filmOf(r.work);
-            return `<li class="lv-rrow"><a class="lv-rmain" href="#live/rule/${r.id}">
+            return `<li class="lv-rrow"><a class="lv-rmain" href="#live/rule/${r.id}${removed ? "/state-library-removed" : ""}">
         <span class="lv-sart">${wk ? `<img src="${esc(wk.poster)}" alt="" class="is-poster" onerror="this.remove()">` : f ? `<img src="${f[0]}.jpg" alt="" class="is-poster" onerror="this.remove()">` : logo(chById(r.channel === "any" ? "drama" : r.channel), "is-plate")}</span>
         <span class="lv-swhat"><strong dir="auto">${esc(r.title)}</strong><small>${r.kind === "series" ? (r.episodes === "new" ? "New episodes" : "Every episode") : r.kind === "movie" ? "The movie, at any airing" : "One program"} · ${r.channel === "any" ? "Any channel" : esc(chLabel(chById(r.channel)))}</small>
           <small>${[r.before || r.after ? `${r.before} min early, ${r.after} late` : "On time", keepText(r), mock.admin && !mine(r) ? esc(possessive(nameOf(r.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
@@ -3130,7 +3130,7 @@
       <div class="p-overlay"${card ? "" : " hidden"}>${card}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong dir="auto">${esc(LP.state ? c.name : p?.title || c.name)}</strong><small>${LP.state ? `<span class="lv-mini-not">${icon("alert")}<span>Not playing on ${d}</span></span>` : `${icon("cast", "lv-mini-cast")}<span>${namesLine([...channelled(c), " · on ", named(devName(LP.cast))])}</span>`}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong dir="auto">${esc(LP.state ? c.name : p?.title || c.name)}</strong><small>${LP.state ? `<span class="lv-mini-not">${icon("alert")}<span>Not playing on ${d}</span></span>` : `${icon("cast", "lv-mini-cast")}<span>${namesLine([...channelled(c), " · on ", named(devName(LP.cast))])}</span>`}</small>${LP.notice ? `<small class="p-mini-said">${esc(LP.notice)}</small>` : ""}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the remote" title="Open the remote">${icon("expand")}</button>
         <button class="p-button" data-lv-p="stop" ${LP.state ? 'aria-label="Close the remote" title="Close the remote"' : `aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection"`}>${icon(LP.state ? "close" : "stop")}</button>
         ${p && !LP.state ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
@@ -3809,13 +3809,13 @@
         return;
       }
       lastLive = location.hash;
-      view.innerHTML = recordingsPage(a, parts[3] === "state-library-removed");
+      view.innerHTML = recordingsPage(a, parts[3] === "state-library-removed" ? RULES.find(seesRule) : null);
       S.flash = "";
       return;
     }
     if (sub === "rule") {
       if (!view.querySelector(".lv-head")) {
-        view.innerHTML = recordingsPage("rules", parts[3] === "state-library-removed");
+        view.innerHTML = recordingsPage("rules", parts[3] === "state-library-removed" ? ruleById(a) : null);
         S.flash = "";
       }
       const [kind, pid] = a.startsWith("new-")
@@ -4369,6 +4369,7 @@
     <a href="#live/watch/seven/on-1" data-lv-mock-menu>The cast menu with a channel in Now playing</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0">The small player as the remote</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0" data-lv-mock-waits="cast-taken-over">The small remote, a card waiting over changes not saved</a>
+    <a href="#live/watch/seven/on-1/state-cast-stop-failed" data-lv-mock-mini="0">The small remote, saying what it was refused over changes not saved</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-castguide>The guide while Seven plays on Kitchen TV</a>
     <a href="#live/watch/classics/on-1">No connection free for Kitchen TV</a>
     <a href="#live/watch/field1/on-1/state-cast-taken-over">Stopped: taken over</a>

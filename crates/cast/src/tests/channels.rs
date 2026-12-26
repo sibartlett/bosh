@@ -1750,6 +1750,8 @@ async fn a_change_that_gave_way_leaves_the_player_open_for_the_later_one_still_t
     let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
     s.cast(&sam(), &tv, alpha).await.unwrap();
     next(&mut sent, "LOAD").await;
+    // As most do, the device drops Alpha for a stream it's sent.
+    knobs.drops.store(true, Ordering::SeqCst);
     knobs.silent.store(true, Ordering::SeqCst);
     s.feeds.held.lock().unwrap().insert("Charlie".into());
     let (sam, key) = (sam(), tv.key());
