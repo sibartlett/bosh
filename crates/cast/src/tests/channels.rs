@@ -247,8 +247,9 @@ async fn setup_within(cast_within: Duration) -> Setup {
     Setup { _dir: dir, clock, live, tuning, casting, feeds, rules, base, seen }
 }
 
-/// A film's setup and its casting's channels.
-async fn setup_with_a_film() -> (super::Setup, Setup) {
+/// A film's setup and its casting's channels: Seven, of a provider with one
+/// connection.
+async fn setup_with_a_film() -> (super::Setup, Setup, Uuid) {
     let film = super::setup().await;
     let dir = tempfile::tempdir().unwrap();
     let context = film.casting.inner.context.clone();
@@ -256,7 +257,9 @@ async fn setup_with_a_film() -> (super::Setup, Setup) {
     film.casting.serve_live(tuning.clone());
     let (clock, casting, seen) = (film.clock.clone(), film.casting.clone(), film.seen.clone());
     let s = Setup { _dir: dir, clock, live, tuning, casting, feeds, rules: Rules::default(), base, seen };
-    (film, s)
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    (film, s, seven)
 }
 
 impl Setup {
@@ -1218,6 +1221,36 @@ async fn a_channel_moved_back_before_it_has_moved_plays_on_and_the_second_device
 }
 
 #[tokio::test]
+async fn a_channel_moved_back_keeps_its_device_from_one_asked_for_there_before() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (kitchen, _kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d, knobs) = s.device_and_knobs().await;
+    let sam = sam();
+    let plays = s.cast(&sam, &kitchen, seven).await.unwrap().session;
+    s.feeds.held.lock().unwrap().insert("Nine".into());
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (before, moved, back) = tokio::join!(
+        s.cast(&sam, &kitchen, nine),
+        async {
+            s.opens_become("Nine", 1).await;
+            s.casting.cast_channel(sam.clone(), moving(seven, &kitchen, &den)).await
+        },
+        async {
+            next(&mut den_sent, "LOAD").await;
+            let back = s.casting.cast_channel(sam.clone(), moving(seven, &den, &kitchen)).await;
+            s.feeds.held.lock().unwrap().clear();
+            back
+        }
+    );
+    was_overtaken(&before);
+    was_stopped(&moved);
+    assert_eq!(back.unwrap().session, plays);
+    assert_eq!(s.casting.channel_on(&kitchen.key(), SAM.profile).map(|(on, _)| on), Some(plays));
+}
+
+#[tokio::test]
 async fn at_the_streams_limit_another_channel_takes_the_place_of_one_still_starting_on_the_device() {
     let s = setup().await;
     s.provider("Antenna", &["Seven", "Nine"], 2).await;
@@ -1499,9 +1532,7 @@ async fn a_device_stuck_on_the_channel_it_dropped_another_for_is_closed() {
 #[tokio::test]
 async fn a_film_the_device_refuses_over_a_channel_closes_its_player_or_leaves_the_channel_playing() {
     for drops in [true, false] {
-        let (film, s) = setup_with_a_film().await;
-        s.provider("Antenna", &["Seven"], 1).await;
-        let seven = s.channel("Seven").await;
+        let (film, s, seven) = setup_with_a_film().await;
         let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
         let mut told = s.casting.channels_stopped();
         let started = s.cast(&sam(), &tv, seven).await.unwrap();
@@ -1527,9 +1558,7 @@ async fn a_film_the_device_refuses_over_a_channel_closes_its_player_or_leaves_th
 
 #[tokio::test]
 async fn a_film_whose_second_stream_never_reached_the_device_is_still_what_the_channel_went_for() {
-    let (film, s) = setup_with_a_film().await;
-    s.provider("Antenna", &["Seven"], 1).await;
-    let seven = s.channel("Seven").await;
+    let (film, s, seven) = setup_with_a_film().await;
     // One sent a stream of its own first, then the basic one.
     let (tv, mut sent, _say, knobs) = s.device_of("Chromecast Ultra").await;
     let mut told = s.casting.channels_stopped();
@@ -1549,9 +1578,7 @@ async fn a_film_whose_second_stream_never_reached_the_device_is_still_what_the_c
 #[tokio::test]
 async fn a_channel_the_device_refuses_over_a_film_closes_its_player_or_leaves_the_film_playing() {
     for drops in [true, false] {
-        let (film, s) = setup_with_a_film().await;
-        s.provider("Antenna", &["Seven"], 1).await;
-        let seven = s.channel("Seven").await;
+        let (film, s, seven) = setup_with_a_film().await;
         let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
         let started = s.casting.cast(SAM, film.cast(&tv)).await.unwrap();
         next(&mut sent, "LOAD").await;
@@ -1856,6 +1883,11 @@ async fn a_step_round_to_a_channel_whose_viewer_has_ended_doesnt_say_it_plays_on
     assert_eq!(stays(), None);
 }
 
+/// The channel Sam's cast plays on the device.
+fn on_air(s: &Setup, tv: &Found) -> String {
+    s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name
+}
+
 /// Channel up or down on `tv`, from a remote that only sends commands. A
 /// second on, as a device takes only so many casts in one.
 async fn presses(s: &Setup, tv: &Found, command: Command) -> Result<(), TargetError> {
@@ -1871,19 +1903,18 @@ async fn a_remote_that_only_sends_commands_goes_on_past_each_channel_the_device_
     let alpha = s.channel("Alpha").await;
     let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
     s.cast(&sam(), &tv, alpha).await.unwrap();
-    let plays = || s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name;
     // One refused, one off air.
     knobs.refuse.store(1, Ordering::SeqCst);
     s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
     assert!(presses(&s, &tv, Command::Next).await.is_err());
     assert!(presses(&s, &tv, Command::Next).await.is_err());
-    assert_eq!(plays(), "Alpha");
+    assert_eq!(on_air(&s, &tv), "Alpha");
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(plays(), "Delta");
+    assert_eq!(on_air(&s, &tv), "Delta");
     // It plays: down counts from it, off air as Charlie is.
     assert!(presses(&s, &tv, Command::Previous).await.is_err());
     presses(&s, &tv, Command::Previous).await.unwrap();
-    assert_eq!(plays(), "Bravo");
+    assert_eq!(on_air(&s, &tv), "Bravo");
 }
 
 #[tokio::test]
@@ -1898,21 +1929,20 @@ async fn the_other_way_and_a_channel_that_plays_count_from_what_plays_again() {
         assert!(presses(&s, &tv, command).await.is_err());
         assert_eq!(knobs.refuse.load(Ordering::SeqCst), 0);
     };
-    let plays = || s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name;
 
     // Down after a refused up: from Alpha, round to Delta. Refused too, up is from Alpha again.
     s.cast(&sam(), &tv, alpha).await.unwrap();
     refused(Command::Next).await;
     refused(Command::Previous).await;
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(plays(), "Bravo");
+    assert_eq!(on_air(&s, &tv), "Bravo");
 
     // Cast anew, the same channel counts from itself.
     s.cast(&sam(), &tv, alpha).await.unwrap();
     refused(Command::Next).await;
     s.cast(&sam(), &tv, alpha).await.unwrap();
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(plays(), "Bravo");
+    assert_eq!(on_air(&s, &tv), "Bravo");
 
     // A remote that says where it counts from is heard, and what it had refused is remembered.
     s.cast(&sam(), &tv, alpha).await.unwrap();
@@ -1922,7 +1952,7 @@ async fn the_other_way_and_a_channel_that_plays_count_from_what_plays_again() {
     let got = step(None).await;
     assert!(matches!(&got, Err(ChannelError::DidntPlay { channel, .. }) if channel.id == bravo), "{got:?}");
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(plays(), "Charlie");
+    assert_eq!(on_air(&s, &tv), "Charlie");
 }
 
 #[tokio::test]
@@ -1941,7 +1971,7 @@ async fn a_remote_that_only_sends_commands_comes_round_to_the_channel_playing() 
     // And then from Alpha: Bravo is tried again.
     s.feeds.failing.lock().unwrap().clear();
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Bravo");
+    assert_eq!(on_air(&s, &tv), "Bravo");
 }
 
 #[tokio::test]
@@ -1958,11 +1988,45 @@ async fn a_step_over_after_a_later_one_says_nothing_of_where_the_next_goes_on_fr
         async {
             s.opens_become("Bravo", 1).await;
             knobs.refuse.store(1, Ordering::SeqCst);
-            assert!(presses(&s, &tv, Command::Previous).await.is_err(), "it's refused");
+            // Said where it counts from, the one playing, not the one still tried.
+            let got = s.casting.step_channel(sam(), &tv.key(), false, None, None, None).await;
+            assert!(matches!(&got, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Delta"), "{got:?}");
         }
     );
     presses(&s, &tv, Command::Previous).await.unwrap();
-    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
+    assert_eq!(on_air(&s, &tv), "Charlie");
+}
+
+#[tokio::test]
+async fn a_step_refused_once_another_channel_plays_says_nothing_of_where_that_one_goes_on_from() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta", "Echo"], 3).await;
+    let (alpha, delta) = (s.channel("Alpha").await, s.channel("Delta").await);
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().extend(["Bravo".into(), "Delta".into()]);
+    let sam = sam();
+    let (chosen, stepped, ()) = tokio::join!(
+        s.cast(&sam, &tv, delta),
+        async {
+            s.opens_become("Delta", 1).await;
+            s.casting.step_channel(sam.clone(), &tv.key(), true, None, None, None).await
+        },
+        async {
+            s.opens_become("Bravo", 1).await;
+            s.feeds.held.lock().unwrap().remove("Delta");
+            while on_air(&s, &tv) != "Delta" {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            knobs.refuse.store(1, Ordering::SeqCst);
+            s.feeds.held.lock().unwrap().clear();
+        }
+    );
+    chosen.unwrap();
+    assert!(matches!(&stepped, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Bravo"), "{stepped:?}");
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(on_air(&s, &tv), "Echo");
 }
 
 #[tokio::test]
@@ -1977,7 +2041,7 @@ async fn a_remote_that_only_sends_commands_counts_from_what_plays_once_the_refus
     assert!(presses(&s, &tv, Command::Next).await.is_err());
     s.live.change_channel(charlie, live::ChannelChange { hidden: Some(true), ..Default::default() }).await.unwrap();
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Delta");
+    assert_eq!(on_air(&s, &tv), "Delta");
 }
 
 #[tokio::test]
@@ -1993,5 +2057,310 @@ async fn a_remote_that_only_sends_commands_goes_on_past_a_channel_that_cant_be_c
     assert!(matches!(&got, Err(ChannelError::NotMade { channel }) if channel.name == "Bravo"), "{got:?}");
     s.feeds.unmade.store(false, Ordering::SeqCst);
     presses(&s, &tv, Command::Next).await.unwrap();
-    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
+    assert_eq!(on_air(&s, &tv), "Charlie");
+}
+
+/// Sam's film plays on `tv`, and nothing is left of the channel before it.
+async fn only_the_film_plays(film: &super::Setup, s: &Setup, tv: &Found, plays: Uuid) {
+    s.opens_become("Seven", 0).await;
+    assert!(s.tuning.sessions_of(SAM.profile).is_empty());
+    let playing = s.casting.sessions(SAM.account);
+    assert_eq!(playing.iter().map(|p| (p.session, p.device.key())).collect::<Vec<_>>(), [(plays, tv.key())]);
+    assert_eq!(film.playback.live().iter().map(|p| p.id).collect::<Vec<_>>(), [plays]);
+    let state = s.casting.state();
+    assert!(state.pending.is_empty() && state.starting.is_empty() && state.asked_for.is_empty());
+}
+
+#[tokio::test]
+async fn a_film_cast_right_after_a_channel_still_tuned_plays_and_the_channel_gives_its_connection_up() {
+    let (film, s, seven) = setup_with_a_film().await;
+    let (tv, mut sent, _say) = s.device().await;
+    s.feeds.held.lock().unwrap().insert("Seven".into());
+    let sam = sam();
+    let (first, plays) = tokio::join!(s.cast(&sam, &tv, seven), async {
+        s.opens_become("Seven", 1).await;
+        let plays = s.casting.cast(SAM, film.cast(&tv)).await.unwrap().session;
+        // At once: its feed still sends nothing.
+        s.opens_become("Seven", 0).await;
+        s.feeds.held.lock().unwrap().clear();
+        plays
+    });
+    was_overtaken(&first);
+    only_the_film_plays(&film, &s, &tv, plays).await;
+    next(&mut sent, "LOAD").await;
+    never_sent(&mut sent, "LOAD");
+}
+
+#[tokio::test]
+async fn a_channel_tuned_as_a_later_film_still_starts_leaves_the_device_to_the_film() {
+    let (film, s, seven) = setup_with_a_film().await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    knobs.running.store(false, Ordering::SeqCst);
+    knobs.opening.send_replace(true);
+    s.feeds.held.lock().unwrap().insert("Seven".into());
+    let sam = sam();
+    let mut film_there = async || {
+        s.opens_become("Seven", 1).await;
+        let (plays, ()) = tokio::join!(s.casting.cast(SAM, film.cast(&tv)), async {
+            next(&mut sent, "LAUNCH").await;
+            // The channel's feed sends, as the film waits for the player.
+            s.feeds.held.lock().unwrap().clear();
+            while s.casting.state().asked_for.len() > 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            knobs.opening.send_replace(false);
+        });
+        plays.unwrap().session
+    };
+    let (first, plays) = tokio::join!(s.cast(&sam, &tv, seven), film_there());
+    was_overtaken(&first);
+    only_the_film_plays(&film, &s, &tv, plays).await;
+}
+
+#[tokio::test]
+async fn a_list_that_plays_the_devices_film_on_keeps_it_from_a_channel_still_tuned() {
+    let (film, s, seven) = setup_with_a_film().await;
+    let (tv, _sent, _say) = s.device().await;
+    let plays = s.casting.cast(SAM, film.cast(&tv)).await.unwrap().session;
+    s.feeds.held.lock().unwrap().insert("Seven".into());
+    let sam = sam();
+    let (first, ()) = tokio::join!(s.cast(&sam, &tv, seven), async {
+        s.opens_become("Seven", 1).await;
+        let list = Command::Play {
+            work: film.work,
+            start_ms: Some(0),
+            title: None,
+            copy: None,
+            audio: None,
+            subtitles: None,
+            queue_from: None,
+            from: None,
+            then: Some(vec![film.work]),
+        };
+        super::sends(&s.casting, &tv, SAM, list).await.unwrap();
+        s.feeds.held.lock().unwrap().clear();
+    });
+    was_overtaken(&first);
+    only_the_film_plays(&film, &s, &tv, plays).await;
+}
+
+#[tokio::test]
+async fn a_film_asked_for_before_the_channel_that_plays_doesnt_take_its_place() {
+    let (film, s, seven) = setup_with_a_film().await;
+    let (tv, _sent, _say) = s.device().await;
+    // The film's work and limits are still read.
+    let asked = Noted::title(&s.casting, &tv.key(), SAM.profile, None);
+    let plays = s.cast(&sam(), &tv, seven).await.unwrap();
+    let got = s.casting.cast_noted(SAM, film.cast(&tv), asked).await;
+    assert!(matches!(got, Err(CastError::Superseded)), "{got:?}");
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(session, _)| session), Some(plays.session));
+}
+
+#[tokio::test]
+async fn at_the_streams_limit_a_film_and_a_channel_each_take_the_place_of_the_other_still_starting() {
+    for channel_first in [true, false] {
+        let (film, s, seven) = setup_with_a_film().await;
+        film.streams_at_most(1).await;
+        film.playback.set_other_streams(Arc::new(s.tuning.clone()));
+        s.tuning.set_plays(Arc::new(film.playback.clone()));
+        let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+        // Asked once before, its setup API isn't waited for.
+        s.casting.cast(SAM, film.cast(&tv)).await.unwrap();
+        s.stop(&sam(), &tv).await.unwrap();
+        film.casts_become(0).await;
+        s.clock.advance(Duration::from_secs(1));
+        while sent.try_recv().is_ok() {}
+        knobs.silent.store(true, Ordering::SeqCst);
+        let loading = async {
+            next(&mut sent, "LOAD").await;
+            knobs.silent.store(false, Ordering::SeqCst);
+        };
+        // An administrator has no limits of Live TV's.
+        let sam = ChannelCaster { admin: false, ..sam() };
+        if channel_first {
+            let (first, second) = tokio::join!(s.cast(&sam, &tv, seven), async {
+                loading.await;
+                s.casting.cast(SAM, film.cast(&tv)).await
+            });
+            was_overtaken(&first);
+            only_the_film_plays(&film, &s, &tv, second.unwrap().session).await;
+        } else {
+            let (first, second) = tokio::join!(s.casting.cast(SAM, film.cast(&tv)), async {
+                loading.await;
+                s.cast(&sam, &tv, seven).await
+            });
+            assert!(matches!(first, Err(CastError::Superseded)), "{first:?}");
+            assert_eq!(s.tuning.sessions_of(SAM.profile), [second.unwrap().session]);
+            assert!(film.playback.live().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_channel_still_tuned_gives_way_to_no_film_of_another_profiles() {
+    let (film, s, seven) = setup_with_a_film().await;
+    let (tv, _sent, _say) = s.device().await;
+    s.feeds.held.lock().unwrap().insert("Seven".into());
+    let sam = sam();
+    let (first, second) = tokio::join!(s.cast(&sam, &tv, seven), async {
+        s.opens_become("Seven", 1).await;
+        let got = s.casting.cast(super::FRIEND, film.cast(&tv)).await;
+        s.feeds.held.lock().unwrap().clear();
+        got
+    });
+    second.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(first.unwrap().session));
+}
+
+#[tokio::test]
+async fn quick_presses_of_a_remote_that_only_sends_commands_each_go_one_further() {
+    // On the channel's own connection, and with one for each.
+    for connections in [1, 5] {
+        let s = setup().await;
+        s.save_sam().await;
+        s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta", "Echo"], connections).await;
+        let alpha = s.channel("Alpha").await;
+        let (tv, _sent, _say) = s.device().await;
+        let mut told = s.casting.channels_stopped();
+        s.cast(&sam(), &tv, alpha).await.unwrap();
+        s.feeds.held.lock().unwrap().extend(["Bravo".into(), "Charlie".into()]);
+        let (first, second, third) = tokio::join!(
+            presses(&s, &tv, Command::Next),
+            async {
+                s.opens_become("Bravo", 1).await;
+                presses(&s, &tv, Command::Next).await
+            },
+            async {
+                s.opens_become("Charlie", 1).await;
+                // Each lets its connection go to the next, though neither has sent anything.
+                s.opens_become("Bravo", 0).await;
+                presses(&s, &tv, Command::Next).await
+            }
+        );
+        assert!(first.is_err() && second.is_err(), "{first:?} {second:?}");
+        third.unwrap();
+        assert_eq!(on_air(&s, &tv), "Delta");
+        s.opens_become("Charlie", 0).await;
+        s.casts_become(1).await;
+        assert_eq!(s.tuning.sessions_of(SAM.profile).len(), 1);
+        told_nothing_more(&mut told).await;
+    }
+}
+
+#[tokio::test]
+async fn presses_all_at_once_each_count_though_none_has_come_to_its_channel_yet() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta", "Echo"], 5).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    // Neither plays before the next is worked out.
+    s.feeds.held.lock().unwrap().extend(["Bravo".into(), "Charlie".into()]);
+    let press = || presses(&s, &tv, Command::Next);
+    let (first, second, third) = tokio::join!(press(), press(), press());
+    assert!(first.is_err() && second.is_err(), "{first:?} {second:?}");
+    third.unwrap();
+    assert_eq!(on_air(&s, &tv), "Delta");
+}
+
+#[tokio::test]
+async fn a_press_the_other_way_goes_back_from_the_channel_still_tried() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let bravo = s.channel("Bravo").await;
+    let (tv, mut sent, _say) = s.device().await;
+    let plays = s.cast(&sam(), &tv, bravo).await.unwrap().session;
+    next(&mut sent, "LOAD").await;
+    s.feeds.held.lock().unwrap().insert("Charlie".into());
+    let (first, second) = tokio::join!(presses(&s, &tv, Command::Next), async {
+        s.opens_become("Charlie", 1).await;
+        presses(&s, &tv, Command::Previous).await
+    });
+    assert!(first.is_err());
+    second.unwrap();
+    // It plays on, as it did.
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(plays));
+    s.opens_become("Charlie", 0).await;
+    never_sent(&mut sent, "LOAD");
+}
+
+#[tokio::test]
+async fn at_the_streams_limit_a_film_whose_session_starts_as_a_later_channel_is_tuned_is_not_counted() {
+    // Still loading as the channel comes, and playing by then.
+    for loads in [false, true] {
+        let (film, s, seven) = setup_with_a_film().await;
+        film.streams_at_most(1).await;
+        film.playback.set_other_streams(Arc::new(s.tuning.clone()));
+        s.tuning.set_plays(Arc::new(film.playback.clone()));
+        let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+        knobs.silent.store(!loads, Ordering::SeqCst);
+        s.feeds.held.lock().unwrap().insert("Seven".into());
+        let sam = ChannelCaster { admin: false, ..sam() };
+        let until = async |so: &dyn Fn() -> bool| {
+            while !so() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        // Its setup API is still asked: it has no session yet.
+        let (_, second) = tokio::join!(s.casting.cast(SAM, film.cast(&tv)), async {
+            until(&|| s.casting.state().pending.contains_key(&tv.key())).await;
+            let (second, ()) = tokio::join!(s.cast(&sam, &tv, seven), async {
+                s.opens_become("Seven", 1).await;
+                until(&|| !film.playback.live().is_empty()).await;
+                if loads {
+                    until(&|| !s.casting.sessions(SAM.account).is_empty()).await;
+                }
+                knobs.silent.store(false, Ordering::SeqCst);
+                s.feeds.held.lock().unwrap().clear();
+            });
+            second
+        });
+        assert_eq!(s.tuning.sessions_of(SAM.profile), [second.unwrap().session]);
+        film.casts_become(1).await;
+        assert!(film.playback.live().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_second_quick_press_the_device_refuses_is_where_the_next_goes_on_from() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 3).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().insert("Bravo".into());
+    let (first, second) = tokio::join!(presses(&s, &tv, Command::Next), async {
+        s.opens_become("Bravo", 1).await;
+        knobs.refuse.store(1, Ordering::SeqCst);
+        presses(&s, &tv, Command::Next).await
+    });
+    assert!(first.is_err() && second.is_err());
+    assert_eq!(knobs.refuse.load(Ordering::SeqCst), 0);
+    assert_eq!(on_air(&s, &tv), "Alpha");
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(on_air(&s, &tv), "Delta");
+}
+
+#[tokio::test]
+async fn a_press_past_as_many_as_a_device_takes_leaves_the_one_still_tried() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    s.feeds.held.lock().unwrap().insert("Bravo".into());
+    let (first, ()) = tokio::join!(presses(&s, &tv, Command::Next), async {
+        s.opens_become("Bravo", 1).await;
+        while s.casting.count_cast(&tv.key()).is_ok() {}
+        let refused = super::sends(&s.casting, &tv, SAM, Command::Next).await;
+        assert!(matches!(refused, Err(TargetError::Said(Refusal::TooMany(_), _))), "{refused:?}");
+        assert_eq!(s.casting.counts_from(&tv.key(), SAM.profile, true, u64::MAX).await, Some(s.channel("Bravo").await));
+        s.feeds.held.lock().unwrap().clear();
+    });
+    first.unwrap();
+    assert_eq!(on_air(&s, &tv), "Bravo");
 }

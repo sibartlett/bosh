@@ -374,6 +374,8 @@ export function announce(words: string, within: Element = document.body) {
   to.textContent = "";
   clearTimeout(saying);
   saying = setTimeout(() => {
+    // A dialog it was in has gone, and the words would have with it.
+    if (!to.isConnected) return announce(words, lastOpened("dialog[open]"));
     to.textContent = words;
   }, 50);
 }

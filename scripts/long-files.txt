@@ -8,12 +8,12 @@
 3149 crates/jellyfin/tests/it/swiftfin.rs
 2008 crates/metadata/src/resize.rs
 4515 crates/moving-in/tests/it/plex.rs
-2456 crates/playback/src/decide.rs
+2528 crates/playback/src/decide.rs
 2369 crates/playback/src/downloads.rs
 2416 crates/playback/src/queue.rs
 3329 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs
-2504 crates/transcoder-api/src/lib.rs
+2521 crates/transcoder-api/src/lib.rs
 2368 web/src/live/guide/guide.css
 3751 web/src/player/player.test.tsx
 2130 web/src/work.tsx

@@ -1520,6 +1520,8 @@ test("Stop that can't reach the server says so and leaves the remote, which stop
   reached = true;
   await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+  // By the page's own region, as the remote's goes with it.
+  await waitFor(() => expect(announced()).toBe("Stopped Seven on Kitchen TV."));
 });
 
 test("Stop the server heard, its answer lost, closes the remote once the session is known to have ended", async () => {
@@ -2471,6 +2473,100 @@ test("a change refused over a rule being changed leaves the rule be, and the sma
   await userEvent.click(await screen.findByRole("button", { name: "Open the remote" }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
   expect(screen.getByText("It didn't play it.", { selector: ".p-notice" })).toBeTruthy();
+});
+
+const NINE_PLAYS = "Nine is playing on Kitchen TV.";
+/** What's read out over the page: by the region that no remote takes with it. */
+const announced = () => document.querySelector("#announce")?.textContent;
+
+test.each(["over a dialog", "with none open"])("a change of channel that works is read out once, %s", async (as) => {
+  const sockets = remoteSockets();
+  const change = starting();
+  signedIn({ ...ruleRoutes, "POST /api/v1/cast/channel/step": change.handler });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  const editor = as === "over a dialog" ? await overRule() : null;
+  await change.answer(started(nine));
+  await waitFor(() => expect(announced()).toBe(NINE_PLAYS));
+  if (editor) {
+    expect(document.querySelector("#announce")!.closest("dialog")).toBe(editor);
+    expect(at.current).toBe("/live/recordings/rules");
+    expect(within(editor).getByRole("radio", { name: "High" })).toHaveProperty("checked", true);
+  } else expect(at.current).toBe("/live/watch/ch102?on=t-kitchen");
+  // Not by the remote behind it too, nor by the one that takes its place.
+  expect(spoken()).toBe("");
+});
+
+test("a channel that starts while a dialog is open over its small remote is read out over it, once", async () => {
+  const sockets = remoteSockets();
+  const cast = starting();
+  const sent = signedIn({ ...ruleRoutes, "POST /api/v1/cast/channel": cast.handler });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [kitchen]);
+  await waitFor(() => expect(sent.some((r) => r.route === "POST /api/v1/cast/channel")).toBe(true));
+  const editor = await overRule();
+  await cast.answer(started());
+  await waitFor(() => expect(editor.querySelector("#announce")?.textContent).toBe("Seven is playing on Kitchen TV."));
+  expect(spoken()).not.toBe("Seven is playing on Kitchen TV.");
+});
+
+/** The whole remote, changing channel up as Record's options are opened over it. */
+async function changingUnderOptions() {
+  const sockets = remoteSockets();
+  const change = starting();
+  signedIn({
+    ...ruleRoutes,
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/cast/channel/step": change.handler,
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
+  return { change, options: await screen.findByRole("dialog", { name: "Record" }) };
+}
+
+test("a change that works under a dialog of the remote's, which goes with it, is still read out", async () => {
+  const { change, options } = await changingUnderOptions();
+  await change.answer(started(nine));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-kitchen"));
+  await waitFor(() => expect(announced()).toBe(NINE_PLAYS));
+  expect(options.isConnected).toBe(false);
+  expect(spoken()).toBe("");
+});
+
+test("Stop answered under a dialog of the remote's, which goes with it, is still read out", async () => {
+  const sockets = remoteSockets();
+  const stops = starting();
+  signedIn({
+    ...ruleRoutes,
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/cast/channel": () => started(),
+    "DELETE /api/v1/live/sessions/c1": stops.handler,
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  await screen.findByText("Playing on");
+  // Not by a command: the answer is the server's.
+  act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
+  const options = await screen.findByRole("dialog", { name: "Record" });
+  await stops.answer({ status: 204 });
+  await waitFor(() => expect(options.isConnected).toBe(false));
+  await waitFor(() => expect(announced()).toBe("Stopped Seven on Kitchen TV."));
+});
+
+test("a change refused under a dialog over the whole remote is read out over it, once", async () => {
+  const { change, options } = await changingUnderOptions();
+  await change.answer(refused);
+  await waitFor(() => expect(options.querySelector("#announce")?.textContent).toBe("It didn't play it."), {
+    timeout: DROPPED_WITHIN_MS + 2000,
+  });
+  expect(spoken()).not.toBe("It didn't play it.");
 });
 
 test("channel up in the remote goes on past a channel the device refused, playing its own on", async () => {

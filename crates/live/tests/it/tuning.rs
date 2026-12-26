@@ -1336,6 +1336,51 @@ async fn a_change_asked_for_before_the_one_that_plays_gives_way_though_it_comes_
 }
 
 #[tokio::test]
+async fn a_channel_still_starting_lets_its_connection_go_to_something_else_asked_for_later_there() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, alex) = (viewer(1, false, "Sam"), viewer(2, false, "Alex"));
+    s.mode("News", Mode::Hang);
+    s.mode("Films", Mode::Hang);
+    let (first, film) = (s.tuning.asks(), s.tuning.asks());
+    let change = |channel| Watch { asked: Some(first), ..watch(&sam, channel, 1) };
+    let (got, ()) = tokio::join!(s.tuning.watch(change(news)), async {
+        until("it's starting", || s.open("News") == 1).await;
+        // Another's, on another device, isn't the film's to end.
+        s.tuning.give_way(alex.profile, Uuid::from_u128(1), film, None).await;
+        s.tuning.give_way(sam.profile, Uuid::from_u128(2), film, None).await;
+        assert_eq!(s.open("News"), 1);
+        s.tuning.give_way(sam.profile, Uuid::from_u128(1), film, None).await;
+        until("its connection is let go", || s.open("News") == 0).await;
+    });
+    assert!(matches!(got, Err(TuneError::Ended(EndReason::Replaced))), "{got:?}");
+    // One asked for before it, and heard of after, takes no connection.
+    let got = s.tuning.watch(change(films)).await;
+    assert!(matches!(got, Err(TuneError::Ended(EndReason::Replaced))), "{got:?}");
+    assert_eq!(s.asked("Films"), 0);
+    assert_eq!(s.tuning.tuners(), 0);
+}
+
+#[tokio::test]
+async fn what_gives_way_on_a_device_ends_its_sessions_there_at_once_but_the_one_it_plays() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")]).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let there = s.tuning.watch(watch(&sam, news, 1)).await.unwrap().session;
+    let elsewhere = s.tuning.watch(watch(&sam, news, 2)).await.unwrap().session;
+    let film = s.tuning.asks();
+    s.tuning.give_way(sam.profile, Uuid::from_u128(1), film, Some(there)).await;
+    assert_eq!(s.tuning.ended_why(there), None);
+    let gone = s.tuning.give_way(sam.profile, Uuid::from_u128(1), film, None);
+    // Out of the profile's streams before its connection is let go.
+    assert_eq!(s.tuning.sessions_of(sam.profile), [elsewhere]);
+    gone.await;
+    assert_eq!(s.open("News"), 1, "still watched elsewhere");
+}
+
+#[tokio::test]
 async fn a_later_change_of_channel_stopped_first_still_keeps_the_earlier_one_from_playing() {
     let long = Duration::from_secs(60);
     let s = setup_timed(None, Timings { first_bytes: long, stall: long, tune_wait: long, ..timings() }).await;
