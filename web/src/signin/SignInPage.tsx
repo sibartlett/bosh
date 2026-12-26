@@ -288,7 +288,7 @@ export function SignInPage() {
                 void client.invalidateQueries({ queryKey: meQuery.queryKey });
                 void goIn(screen.to);
               }}
-              aside={<NotNow onClick={() => void goIn(screen.to)} />}
+              aside={(waits) => <NotNow waits={waits} onClick={() => void goIn(screen.to)} />}
             />
           )}
         </Panel>

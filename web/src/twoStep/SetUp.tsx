@@ -7,7 +7,7 @@
 // Required, where passkeys work, Use a passkey instead names one and adds
 // it. An account whose passkeys met Require is shown its recovery codes
 // once, at its next sign-in.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -18,12 +18,14 @@ import { meQuery, picksQuery } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
 import {
   asError,
+  BareButton,
   Button,
   cx,
   DialogFoot,
   Field,
   Icon,
   Notice,
+  offLook,
   Problem,
   Skeleton,
   useErrorFocus,
@@ -50,7 +52,7 @@ import { withWords } from "../i18n";
 
 /** Adding a passkey on the way in, with Account's words for naming it: loaded once chosen. */
 const SetUpPasskey = lazy(() => withWords(import("../passkeys/SetUpPasskey"), ["account"]));
-import { NotNow } from "./SecondStep";
+import { NotNow, OtherWay } from "./SecondStep";
 
 /**
  * A new secret for the app, asked for once as the screen (or dialog)
@@ -76,11 +78,17 @@ export function useNewApp(asking = true) {
 
 /**
  * The app's QR code, key and first code, then the codes: `kept` once
- * they're kept. `aside` is what's under it (Sign out, or Not now).
+ * they're kept. `aside` is what's under it (Sign out, or Not now). It and
+ * the other ways wait while a code or passkey is with the server: gone,
+ * the recovery codes its answer brings would never be shown.
  */
 export function SetUpApp(props: {
   offered?: boolean;
-  aside: ReactNode;
+  aside: (waits: boolean) => ReactNode;
+  /** Signing out: nothing more is sent, whose recovery codes nobody would see. */
+  leaving?: boolean;
+  /** When that was last asked for, if it was. */
+  leftAt?: number;
   /** The recovery codes are shown: they stay until they're kept. */
   onCodes?: () => void;
   onKept: () => void;
@@ -91,6 +99,7 @@ export function SetUpApp(props: {
   const [passkey, setPasskey] = useState(false);
   const app = useNewApp(!passkey);
   const [codes, setCodes] = useState<string[] | "lost" | null>(null);
+  const waits = useIsMutating({ mutationKey: CHANGING }) > 0;
   const passkeyOffered = !props.offered && !!where?.usable;
   // A passkey added, though the answer with its codes was lost.
   if (codes === "lost")
@@ -135,16 +144,19 @@ export function SetUpApp(props: {
         <Title>{t("twoStep.setUpTitle")}</Title>
         <Lede>{t("twoStep.passkeySetUpLede")}</Lede>
         <Suspense fallback={<Skeleton className="mt-8 h-44 w-full" />}>
-          <SetUpPasskey className="mt-8" onSet={(codes) => shown(codes ?? "lost")} />
+          <SetUpPasskey
+            className="mt-8"
+            leaving={props.leaving}
+            leftAt={props.leftAt}
+            onSet={(codes) => shown(codes ?? "lost")}
+          />
         </Suspense>
-        <button
-          type="button"
-          className="mt-6 min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-          onClick={() => setPasskey(false)}
-        >
-          {t("twoStep.useAppInstead")}
-        </button>
-        <div className="mt-8 text-base">{props.aside}</div>
+        <div className="mt-6">
+          <OtherWay waits={waits} onClick={() => setPasskey(false)}>
+            {t("twoStep.useAppInstead")}
+          </OtherWay>
+        </div>
+        <div className="mt-8 text-base">{props.aside(waits)}</div>
       </>
     );
   return (
@@ -162,6 +174,7 @@ export function SetUpApp(props: {
         <AppForm
           className="mt-8"
           app={app.app}
+          leaving={props.leaving}
           codeHint={t("twoStep.thenCodes")}
           submit={t("twoStep.continue")}
           onSet={(answer) => shown(answer.recovery_codes ?? [])}
@@ -169,11 +182,11 @@ export function SetUpApp(props: {
         />
       )}
       {passkeyOffered && (
-        <Button kind="secondary" icon="passkey" className="mt-6" onClick={() => setPasskey(true)}>
+        <Button kind="secondary" icon="passkey" className="mt-6" disabled={waits} onClick={() => setPasskey(true)}>
           {t("twoStep.usePasskeyInstead")}
         </Button>
       )}
-      <div className="mt-8 text-base">{props.aside}</div>
+      <div className="mt-8 text-base">{props.aside(waits)}</div>
     </>
   );
 }
@@ -190,6 +203,8 @@ export function AppForm(props: {
   /** In a dialog: Cancel beside the action. */
   cancel?: string;
   className?: string;
+  /** Its person is signing out: it's not sent. */
+  leaving?: boolean;
   onSet: (answer: AppSet) => void;
   /** The secret has gone (started again elsewhere, or too long): a new one, or proving it again first. */
   onStartAgain: () => void;
@@ -200,7 +215,6 @@ export function AppForm(props: {
   const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
   const finish = useMutation({
     mutationKey: CHANGING,
-    networkMode: "always",
     mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
     onSuccess: props.onSet,
     onError: (error) => {
@@ -230,7 +244,7 @@ export function AppForm(props: {
   const needed = props.app.password_needed;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (finish.isPending) return;
+    if (finish.isPending || props.leaving) return;
     const now = {
       password: needed && !password ? t("enterPassword") : undefined,
       // Emptied and read-only for the wait, the code isn't what's missing.
@@ -246,7 +260,7 @@ export function AppForm(props: {
       type="submit"
       kind="primary"
       busy={finish.isPending && t("twoStep.checking")}
-      aria-disabled={wait !== null || undefined}
+      aria-disabled={wait !== null || props.leaving || undefined}
       className={props.cancel ? undefined : "min-h-12 px-6 text-base max-wide:w-full"}
     >
       {props.submit}
@@ -354,19 +368,24 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
           <SetUpApp
             onCodes={() => onCodes(true)}
             onKept={() => void kept()}
-            aside={
+            leaving={signOut.isPending}
+            leftAt={signOut.submittedAt}
+            aside={(waits) => (
               <>
-                <button
-                  type="button"
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-primary-strong hover:underline"
+                <BareButton
+                  className={cx(
+                    "inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-medium text-primary-strong hover:underline",
+                    offLook,
+                  )}
+                  disabled={waits}
                   onClick={() => signOut.mutate()}
                 >
                   <Icon name="left" className="size-5" />
                   {t("twoStep.signOut")}
-                </button>
+                </BareButton>
                 {signOut.error && <Problem className="mt-3" error={signOut.error} />}
               </>
-            }
+            )}
           />
         )}
       </Panel>
