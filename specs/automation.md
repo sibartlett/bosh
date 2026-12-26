@@ -356,7 +356,16 @@ What building phase 7's requests settled, beyond the above:
   what's to come, with its failed wants. Some seasons' request keeps its
   met wants while it stays, so it reads the same. With every want met it
   goes, as a movie's does, 30 days after the last of them and after it was
-  made. A request
+  made. The request for a whole show, or its coming episodes, does the same
+  once the show has ended (or was canceled) and there's nothing more it
+  wants: until then it's ready, not waiting for each one to air. One that
+  arrived and was deleted isn't wanted again, as in a season's. What
+  arrived for it, and was forgotten while the show was running, counts
+  again. An episode still to come, one without a date included, keeps it
+  waiting, and one that failed keeps it as it is. If the show goes on
+  before the request goes, it's followed as any running show's; after, it
+  can be asked for again. Nothing is undone in Sonarr, so it may still get
+  new seasons by itself. None of this sends a notification. A request
   that goes with its profile or library (an account deleted takes its
   profiles) takes its wants that no one else asked for, and is undone in
   Radarr or Sonarr as removing it would be, by the same rules: a title it

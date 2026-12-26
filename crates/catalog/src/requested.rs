@@ -64,6 +64,14 @@ pub struct Requestable {
     pub imdb: Option<String>,
 }
 
+impl Requestable {
+    /// Whether a show may have more to come: it hasn't ended, as far as
+    /// its provider says. The SQL here says it by the same statuses.
+    pub fn running(&self) -> bool {
+        !matches!(self.status.as_deref(), Some("ended" | "canceled"))
+    }
+}
+
 /// An episode of a show, in the aired order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EpisodeOf {
@@ -1051,22 +1059,106 @@ impl Catalog {
         Ok(())
     }
 
+    /// The requests for a whole show, or its coming episodes, made before
+    /// `before`, whose show has ended ([`Requestable::running`]).
+    pub async fn requests_of_ended_shows(&self, before: i64) -> Result<Vec<RequestRow>, CatalogError> {
+        let rows = sqlx::query_as!(
+            StoredRequest,
+            r#"SELECT q.id AS "id!: Uuid", q.profile_id AS "profile!: Uuid", q.work_id AS "work!: Uuid",
+                      q.library_id AS "library!: Uuid", q.connection_id AS "connection!: Uuid", q.episodes, q.seasons,
+                      q.made, q.coming_since
+               FROM requests q JOIN works w ON w.id = q.work_id
+               WHERE q.episodes != 'seasons' AND w.kind = 'show' AND w.status IN ('ended', 'canceled')
+                 AND q.made < ?1
+               ORDER BY q.made, q.id"#,
+            before
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(RequestRow::from).collect())
+    }
+
+    /// Gives `request` a met want of each of `works` that arrived in its
+    /// library since it was made, met when it did: its own was forgotten
+    /// while its show was running ([`Self::forget_wants`]). One another
+    /// request has is shared. Says which, for open pages: it's no news to
+    /// notify anyone of.
+    pub async fn keep_arrived(&self, request: &RequestRow, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+        let ids = crate::ids_json(works);
+        let arrived = sqlx::query!(
+            r#"SELECT l.work_id AS "work!: Uuid", l.added AS "added!: i64",
+                      (SELECT id FROM wants WHERE work_id = l.work_id AND library_id = ?1 AND reason = 'request'
+                         AND state = 'met' AND ended >= ?3 ORDER BY ended LIMIT 1) AS "met?: Uuid"
+               FROM library_works l
+               WHERE l.library_id = ?1 AND l.work_id IN (SELECT unhex(value) FROM json_each(?2)) AND l.copies > 0
+                 AND l.added >= ?3"#,
+            request.library,
+            ids,
+            request.made
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if arrived.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut kept = Vec::with_capacity(arrived.len());
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        for episode in arrived {
+            let want = match episode.met {
+                Some(want) => want,
+                None => {
+                    let want = self.context.new_id();
+                    sqlx::query!(
+                        "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, ended, seq)
+                         SELECT ?1, id, 'request', ?3, ?4, 'met', ?5, ?5, ?6 FROM works WHERE id = ?2",
+                        want,
+                        episode.work,
+                        request.connection,
+                        request.library,
+                        episode.added,
+                        seq
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                    want
+                }
+            };
+            sqlx::query!(
+                "INSERT OR IGNORE INTO want_requests (want_id, request_id)
+                 SELECT w.id, r.id FROM wants w, requests r WHERE w.id = ?1 AND r.id = ?2",
+                want,
+                request.id
+            )
+            .execute(&mut *tx)
+            .await?;
+            kept.push(want);
+        }
+        tx.commit().await?;
+        Ok(kept)
+    }
+
     /// Requests with nothing left to follow, made before `before`: a
-    /// movie's, or some seasons', whose wants were all met before then, or
-    /// have gone. A whole show's, or its coming episodes', stay for the
-    /// episodes still to come.
-    pub async fn forget_requests(&self, before: i64) -> Result<u64, CatalogError> {
+    /// movie's, some seasons', or one of `complete` (an ended show's, with
+    /// nothing more to want), whose wants were all met before then, or have
+    /// gone. A running show's stays for the episodes still to come.
+    pub async fn forget_requests(&self, before: i64, complete: &[Uuid]) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
+        let complete = crate::ids_json(complete);
         let mut tx = self.db.write().await?;
         let works = sqlx::query!(
             r#"DELETE FROM requests WHERE made < ?1
-                 AND (episodes = 'seasons' OR (episodes = 'all' AND
-                      (SELECT kind FROM works WHERE id = requests.work_id) = 'movie'))
+                 AND (episodes = 'seasons'
+                      OR (episodes = 'all' AND (SELECT kind FROM works WHERE id = requests.work_id) = 'movie')
+                      -- Its show may go on since.
+                      OR (id IN (SELECT unhex(value) FROM json_each(?2))
+                          AND (SELECT status FROM works WHERE id = requests.work_id) IN ('ended', 'canceled')))
                  AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id
                                  WHERE wr.request_id = requests.id
                                    AND (w.ended IS NULL OR w.ended >= ?1 OR w.state = 'failed'))
                RETURNING work_id AS "w!: Uuid""#,
-            before
+            before,
+            complete
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -1080,8 +1172,7 @@ impl Catalog {
     /// Requests with a want that failed, and every one done, before
     /// `before`: to remove, as their wants have been kept 30 days.
     /// A movie's, or some seasons'; a whole show's, or its coming
-    /// episodes', stay for the episodes still to come, with their failed
-    /// wants.
+    /// episodes', stay with their failed wants, ended or not.
     pub async fn requests_failed_before(&self, before: i64) -> Result<Vec<Uuid>, CatalogError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT r.id AS "id!: Uuid" FROM requests r

@@ -2182,11 +2182,13 @@ version 1.
     and Remove. It's under Requests in the navigation, which stays
     highlighted. Four groups: couldn't get, on the way, ready to watch
     and **Following**, a request for a whole show or its coming
-    episodes, which never finishes; it shows its state as the others do
+    episodes, which stays until the show has ended and all of it has been
+    here 30 days; it shows its state as the others do
     (Requested, "As each one airs", or "Waiting for a copy" while the
     whole show, or a season asked for besides its coming episodes, has
-    something out that isn't here, On its way for an episode). A request for seasons alone says the same: "Waiting for a
-    copy", then "As each one airs" once only episodes still to air are
+    something out that isn't here, On its way for an episode). A
+    request for seasons alone says the same: "Waiting for a copy", then
+    "As each one airs" once only episodes still to air are
     missing. Failed, it's in couldn't get with the rest. Every group is
     newest first (ready to watch by when each arrived, the rest by when
     asked, a request asked again counting as new) and shows every request.

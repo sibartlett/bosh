@@ -311,7 +311,7 @@ test("All requests groups every request, Following too; a watched one leaves You
           asked("downloading", { progress: 0.5, watched_by: [] }),
           asked("failed", { id: "r2", work: "w2", title: "Tron", failure: "download_failed", watched_by: [] }),
           asked("requested", { id: "r4", work: "w4", title: "Silo", kind: "show", episodes: "coming", watched_by: [] }),
-          // Followed, with every episode out so far here: it never ends, so it can be removed.
+          // Followed, with every episode out so far here: it stays while the show runs, so it can be removed.
           asked("available", {
             id: "r6",
             work: "w6",

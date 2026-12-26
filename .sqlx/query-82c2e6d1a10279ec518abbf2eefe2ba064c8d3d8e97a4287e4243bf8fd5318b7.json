@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM requests WHERE made < ?1\n                 AND (episodes = 'seasons'\n                      OR (episodes = 'all' AND (SELECT kind FROM works WHERE id = requests.work_id) = 'movie')\n                      -- Its show may go on since.\n                      OR (id IN (SELECT unhex(value) FROM json_each(?2))\n                          AND (SELECT status FROM works WHERE id = requests.work_id) IN ('ended', 'canceled')))\n                 AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id\n                                 WHERE wr.request_id = requests.id\n                                   AND (w.ended IS NULL OR w.ended >= ?1 OR w.state = 'failed'))\n               RETURNING work_id AS \"w!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "82c2e6d1a10279ec518abbf2eefe2ba064c8d3d8e97a4287e4243bf8fd5318b7"
+}

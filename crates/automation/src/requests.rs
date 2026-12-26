@@ -151,8 +151,7 @@ impl Automation {
                 }
                 // A show still running has coming episodes to want, though
                 // none is listed yet; an ended one has none.
-                let running = !matches!(target.work.status.as_deref(), Some("ended" | "canceled"));
-                if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && running) {
+                if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && target.work.running()) {
                     return Err(RequestError::AlreadyHere);
                 }
                 (missing, failed.iter().any(|id| seen.contains(id)))
