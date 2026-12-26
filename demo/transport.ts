@@ -630,7 +630,7 @@ export function createTransport(
       const next = householdProfile(body.profile);
       if (!next) return missing();
       // What the profile before removed on Downloads, its Undo still offered.
-      body.removed?.forEach((id) => downloads.cancel(profile, id));
+      body.removed?.forEach((id) => downloads.cancel(profile, id, false));
       const played = body.playback && sessions.get(body.playback.id)?.now?.work;
       if (played && body.playback) {
         state.watch[played] = {

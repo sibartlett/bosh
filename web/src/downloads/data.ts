@@ -4,12 +4,15 @@
 // account's devices that keep them, each download's state as this device
 // sees it, the devices' names, and the ladder's sizes.
 import { api, call, Failure } from "../api";
+import { forNow } from "../askedAs";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { languageCode, languageName } from "../names";
 import { deviceId } from "../profile";
 import { qualityName } from "../quality";
+import { decodesHere, type Decoded } from "./decodes";
 import { deviceName, keepsNone } from "./device";
+import { smooth } from "./smooth";
 import type { components } from "../schema";
 import type { Here } from "./collector";
 import type { Kept, Rung, Size } from "./kept";
@@ -41,19 +44,42 @@ export const devicesQuery = {
 /**
  * The subtitles that come with a season's downloads asked for at once with
  * none named: those of the first episode that has any, as the server says.
+ * The device they're for tells only which copies can be the original.
  */
-export const usualOfSeveralQuery = (works: string[], size: Size, audio: string | null) => ({
+export const usualOfSeveralQuery = (works: string[], size: Size, audio: string | null, device: string | null) => ({
   // Not among the downloads' own, asked again at each percent of one.
-  queryKey: ["usual-subtitles", works, size, audio] as const,
+  queryKey: ["usual-subtitles", works, size, audio, device] as const,
   queryFn: () =>
     call(
       api.GET("/api/v1/conversions/usual", {
-        params: { query: { works: works.join(","), size, ...(audio ? { audio } : {}) } },
+        params: {
+          query: {
+            works: works.join(","),
+            size,
+            ...(audio ? { audio } : {}),
+            ...(device ? { device, from: deviceId() } : {}),
+          },
+        },
       }),
     ),
   // As the profile's choices and the files are now: what's downloaded follows it.
   staleTime: 0,
   refetchOnWindowFocus: false,
+});
+
+/**
+ * The sizes a work's download can be made at for a device, the original of
+ * a copy in HEVC among them where that device plays it: the work's own
+ * sizes are those any device plays.
+ */
+export const sizesForQuery = (work: string, device: string) => ({
+  queryKey: ["download-sizes", work, device] as const,
+  queryFn: () => call(api.GET("/api/v1/conversions/sizes", { params: { query: { work, device, from: deviceId() } } })),
+  // As the device last said, and as the files are now.
+  staleTime: 0,
+  refetchOnWindowFocus: false,
+  // The work's own sizes do meanwhile, and in its place.
+  retry: false,
 });
 
 /** Cancels a download, asks its device to remove it, or clears a failed one (`goesLater` where its device is still to remove it). */
@@ -65,6 +91,17 @@ export const endDownload = (d: Pick<Download, "id">) =>
   cancelDownload(d).catch((error: unknown) => {
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
+
+/** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
+export const cancelComing = (d: Pick<Download, "id">) =>
+  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
+    () => true,
+    (error: unknown) => {
+      // A switch of profile refuses with a 409 of its own.
+      if (error instanceof Failure && (error.status === 404 || error.code === "conflict")) return false;
+      throw error;
+    },
+  );
 
 /** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */
 export const goesAtOnce = (d: Pick<Download, "device">) => forHere(d) && !keepsNone();
@@ -103,13 +140,50 @@ export const tidyName = (name: string): string => name.trim().replace(/\s+/g, " 
 export const givenName = (d: AccountDevice | null | undefined): string | null =>
   d && d.name !== d.own_name ? d.name : null;
 
+/** How long a device goes unopened before its removal is suggested, and how lately one of its name must have been opened. */
+const UNUSED_FOR = 30 * 86_400_000;
+const USED_WITHIN = 7 * 86_400_000;
+
+/**
+ * The device in daily use that seems to have taken the place of `d`, one
+ * not opened for a month: a browser of the same name, as one that lost what
+ * it kept comes back as a new device. Null where there's none, or where
+ * either was named by someone, who tells them apart.
+ */
+export function replacedBy(d: AccountDevice, devices: AccountDevice[] | undefined, now = Date.now()) {
+  if (d.id === deviceId() || givenName(d) !== null || now - d.seen < UNUSED_FOR) return null;
+  return (
+    keepers(devices).find(
+      (o) =>
+        o.id !== d.id &&
+        o.kind === d.kind &&
+        o.own_name === d.own_name &&
+        givenName(o) === null &&
+        now - o.seen <= USED_WITHIN,
+    ) ?? null
+  );
+}
+
 /** The devices that keep Bosh's downloads: never an app's, which keeps its own. */
 export const keepers = (devices: AccountDevice[] | undefined): AccountDevice[] =>
   (devices ?? []).filter((d) => d.kind === "browser");
 
-/** Says to the server what this device is, and whether it keeps downloads: as it opens, and again where the server forgot it. */
-export const sayWhatItIs = (id = deviceId(), keeps_downloads = true) =>
-  call(api.PUT("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: deviceName(), keeps_downloads } }));
+/**
+ * Says to the server what this device is, whether it keeps downloads, and
+ * what of HEVC it then plays: as it opens, and again where the server forgot it.
+ */
+export async function sayWhatItIs(id = deviceId(), keeps_downloads = true) {
+  // For the profile it's begun for, whoever has the page once the browser has answered.
+  const say = forNow((decodes: Decoded[]) =>
+    call(
+      api.PUT("/api/v1/devices/{id}", {
+        params: { path: { id } },
+        body: { name: deviceName(), keeps_downloads, decodes },
+      }),
+    ),
+  );
+  return say(keeps_downloads ? await decodesHere() : []);
+}
 
 /** The ladder, largest first. */
 export const LADDER: Rung[] = ["1080p", "720p", "540p", "360p"];
@@ -185,27 +259,20 @@ export function sizesFor(width: number | null | undefined, height: number | null
 
 /** The sizes this device decodes smoothly as H.264 MP4, as the browser says (Media Capabilities). */
 export async function smoothHere(): Promise<Set<Rung>> {
-  const smooth = new Set<Rung>();
+  const sizes = new Set<Rung>();
   for (const size of LADDER) {
     const height = lines[size];
-    try {
-      const info = await navigator.mediaCapabilities.decodingInfo({
-        type: "file",
-        video: {
-          contentType: 'video/mp4; codecs="avc1.640028"',
-          width: Math.round((height * 16) / 9),
-          height,
-          bitrate: videoKbps[size] * 1000,
-          framerate: 30,
-        },
-      });
-      if (info.supported && info.smooth) smooth.add(size);
-    } catch {
-      // Not said: taken as smooth.
-      smooth.add(size);
-    }
+    const said = await smooth({
+      contentType: 'video/mp4; codecs="avc1.640028"',
+      width: Math.round((height * 16) / 9),
+      height,
+      bitrate: videoKbps[size] * 1000,
+      framerate: 30,
+    });
+    // Not said: taken as smooth.
+    if (said ?? true) sizes.add(size);
   }
-  return smooth;
+  return sizes;
 }
 
 /**

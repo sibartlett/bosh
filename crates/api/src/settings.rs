@@ -12,7 +12,8 @@ use catalog::{Catalog, CatalogError};
 use context::Zone;
 use i18n::Text;
 use playback::settings::{
-    CONVERSIONS_BUDGET_AT_MOST_GB, CONVERSIONS_BUDGET_GB, STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST,
+    CONVERSIONS_BUDGET_AT_MOST_GB, CONVERSIONS_BUDGET_GB, LOW_DISK_AT_MOST_GB, LOW_DISK_AT_MOST_PERCENT, LOW_DISK_GB,
+    LOW_DISK_PERCENT, STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST,
 };
 use playback::{PictureSubtitles, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -392,6 +393,18 @@ pub(crate) struct PlaybackSettingsView {
     /// What converted downloads' files take there now, in bytes; null
     /// where it can't be read (downloads not started yet).
     conversions_in_use_bytes: Option<u64>,
+    /// A disk is low with less than this free, in GB, or than
+    /// `low_disk_percent` of it where that's less: administrators are
+    /// warned, and new downloads wait. 5 unless set. Never less than where
+    /// downloads under way stop (1 GB, or 5 % of the disk where that's
+    /// less), however little is set.
+    low_disk_gb: u32,
+    /// The most it can be set to, in GB.
+    low_disk_at_most_gb: u32,
+    /// The share of the disk, in percent. 5 unless set.
+    low_disk_percent: u32,
+    /// The most it can be set to, in percent.
+    low_disk_at_most_percent: u32,
 }
 
 /// What changes; a field not sent stays. A limit sent as null follows its
@@ -414,6 +427,14 @@ pub(crate) struct PlaybackSettingsChange {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<u32>)]
     conversions_budget_gb: Option<Option<u32>>,
+    /// 1 to 1000, or null for the default (5).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<u32>)]
+    low_disk_gb: Option<Option<u32>>,
+    /// 1 to 50, or null for the default (5).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<u32>)]
+    low_disk_percent: Option<Option<u32>>,
 }
 
 /// A field that may be sent as null: `Some(None)` then, and `None` when
@@ -462,6 +483,10 @@ fn playback_view(
         conversions_budget_gb: settings.conversions_budget_gb,
         conversions_budget_at_most_gb: CONVERSIONS_BUDGET_AT_MOST_GB,
         conversions_in_use_bytes: in_use,
+        low_disk_gb: settings.low_disk_gb,
+        low_disk_at_most_gb: LOW_DISK_AT_MOST_GB,
+        low_disk_percent: settings.low_disk_percent,
+        low_disk_at_most_percent: LOW_DISK_AT_MOST_PERCENT,
     }
 }
 
@@ -482,7 +507,8 @@ fn no_playback() -> Response {
 }
 
 /// How the server plays: its transcoder, limits, video conversion,
-/// picture subtitles and the space for converted downloads.
+/// picture subtitles, the space for converted downloads and when a disk is
+/// low.
 #[utoipa::path(
     get,
     path = "/playback/settings",
@@ -559,6 +585,12 @@ pub(crate) async fn change_playback(
             }
             if let Some(gb) = change.conversions_budget_gb {
                 settings.conversions_budget_gb = gb.unwrap_or(CONVERSIONS_BUDGET_GB);
+            }
+            if let Some(gb) = change.low_disk_gb {
+                settings.low_disk_gb = gb.unwrap_or(LOW_DISK_GB);
+            }
+            if let Some(percent) = change.low_disk_percent {
+                settings.low_disk_percent = percent.unwrap_or(LOW_DISK_PERCENT);
             }
         })
         .await;

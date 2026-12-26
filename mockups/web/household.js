@@ -884,7 +884,7 @@
     show: "check",
     play: "play",
     download: "download",
-    live: "tv",
+    live: "antenna",
     request: "request",
   };
   // The editor's three tabs, each at its own address: Sees at the

@@ -44,7 +44,9 @@ mod clear;
 mod convert;
 mod copies;
 mod devices;
+mod files;
 mod keys;
+mod original;
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -63,9 +65,10 @@ use uuid::Uuid;
 use crate::history::PlayRow;
 use crate::language;
 use crate::offered::UsualSubtitles;
-use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
 use crate::subtitles::Wanted;
+use files::find_or_make_file;
+
 pub use copies::{Offered, OfferedIn};
 
 pub use clear::Cleared;
@@ -74,6 +77,7 @@ pub use devices::{
     OnDevice, OpenDevice,
 };
 pub use keys::KEY_LASTS_MS;
+pub use original::{Decodes, original_kbps};
 
 /// The job that converts a file; its subject is the file's id.
 pub const DOWNLOADS: &str = "playback.downloads";
@@ -190,48 +194,6 @@ fn audio_kbps() -> u32 {
     AudioCodec::Aac.default_kbps(DOWNLOAD_CHANNELS)
 }
 
-/// What a download's Original copies as it is: video every browser plays,
-/// H.264 in 8 bits, in SDR, as playback asks of a device
-/// ([`crate::decide::video_copies`]).
-fn original_plays() -> &'static DeviceProfile {
-    static PLAYS: OnceLock<DeviceProfile> = OnceLock::new();
-    PLAYS.get_or_init(|| DeviceProfile {
-        video: vec![VideoDecoder { codec: "h264".into(), max_bit_depth: Some(8), ..VideoDecoder::default() }],
-        ..DeviceProfile::default()
-    })
-}
-
-/// The video's bitrate, in kbit/s, of a copy whose video a download can
-/// copy as it is (playback.md#converted-downloads): one file of `bytes`
-/// (0 where unknown), its video H.264 in 8 bits, SDR, with no picture
-/// subtitle to burn in (the caller's to check). `None` where it can't.
-pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
-    let video = media.video()?;
-    // 4:2:0, as browsers decode it: the bit depth may be unsaid.
-    let chroma = video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
-    // A woven or turned picture is made anew (deinterlaced, turned), never
-    // copied.
-    let as_it_is = video.interlaced != Some(true) && video.rotation_degrees() == 0;
-    // SDR only: a Dolby Vision picture on an SDR base layer would keep its
-    // signalling, which playback may follow.
-    let sdr = !video.dynamic_range().is_hdr();
-    if !crate::decide::video_copies(video, media, original_plays()) || !chroma || !as_it_is || !sdr {
-        return None;
-    }
-    let bps = video.bitrate.filter(|b| *b > 0).or_else(|| {
-        // Matroska seldom says a stream's bitrate: the file's, less the
-        // other streams' that are said.
-        let whole = media.bitrate.filter(|b| *b > 0).or_else(|| {
-            let ms = media.duration_ms.filter(|d| *d > 0)?;
-            i64::try_from(bytes).ok().filter(|b| *b > 0).map(|b| b.saturating_mul(8_000) / ms)
-        })?;
-        let others: i64 = media.streams.iter().filter(|s| s.index != video.index).filter_map(|s| s.bitrate).sum();
-        Some(whole.saturating_sub(others).max(whole / 2))
-    })?;
-    // At least 1: a copy offered is never one of no size.
-    u32::try_from(bps / 1000).ok().map(|kbps| kbps.max(1))
-}
-
 /// What a copy that can be downloaded brings to it ([`offered`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Convertible {
@@ -244,15 +206,15 @@ pub(crate) struct Convertible {
 }
 
 impl Convertible {
-    /// `copy`'s, its probe read as `media`: `None` for one of several files
-    /// or without video.
-    pub(crate) fn of(copy: &CopyToPlay, media: &MediaInfo) -> Option<Self> {
+    /// `copy`'s, its probe read as `media`, for a device that `decodes`:
+    /// `None` for one of several files or without video.
+    pub(crate) fn of(copy: &CopyToPlay, media: &MediaInfo, decodes: Decodes) -> Option<Self> {
         let [part] = copy.parts.as_slice() else { return None };
         let video = media.video()?;
         Some(Self {
             width: video.width.or(part.width),
             height: video.height.or(part.height),
-            original_kbps: original_kbps(media, u64::try_from(part.size).unwrap_or(0)),
+            original_kbps: original_kbps(media, u64::try_from(part.size).unwrap_or(0), decodes),
         })
     }
 
@@ -725,6 +687,9 @@ struct FilePlan {
     audio: i64,
     burned: i64,
     subtitles: Vec<i64>,
+    /// The size it's made at instead of [`Size::Original`], for a device
+    /// that can't take the file there is.
+    instead: Size,
 }
 
 impl Downloads {
@@ -918,17 +883,7 @@ impl Downloads {
             return Err(DownloadError::CopyOfOne);
         }
         let device = ask.device;
-        if self.device_keeps(asker.account, device).await? != Some(true) {
-            return Err(DownloadError::NotFound);
-        }
-        // To a device its limits let it download to; another than the one
-        // asking, only with leave to send.
-        if asker.devices.as_ref().is_some_and(|devices| !devices.contains(&device)) {
-            return Err(DownloadError::NotThere);
-        }
-        if ask.from != Some(device) && !asker.send {
-            return Err(DownloadError::NotSent);
-        }
+        let decodes = self.may_have(asker, device, ask.from).await?;
         // Checked again below, where it counts: here, before the work.
         if self.held(asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
@@ -950,7 +905,7 @@ impl Downloads {
             let addressed = self.at_an_address(&found).await?;
             let audio = wanted.audio.languages(found.original_language.as_deref());
             let subtitles = Wanted::kept(chosen.get(work).cloned(), wanted.subtitles.clone());
-            plans.push((found.id, plan(&found, named, &ask, &audio, &subtitles, &addressed)?));
+            plans.push((found.id, plan(&found, named, &ask, &audio, &subtitles, &addressed, decodes)?));
         }
         let now = self.now();
         let (ask_size, ask_audio, ask_subtitles) =
@@ -972,9 +927,9 @@ impl Downloads {
         if again.is_some() && replaced.is_empty() {
             return Err(DownloadError::NotFound);
         }
-        for (n, (work, plan)) in plans.iter().enumerate() {
+        for (n, (work, mut plan)) in plans.into_iter().enumerate() {
             let (file, state) =
-                find_or_make_file(&mut tx, self.inner.playback.context(), plan, now, &mut stale).await?;
+                find_or_make_file(&mut tx, self.inner.playback.context(), &mut plan, decodes, now, &mut stale).await?;
             let id = self.inner.playback.context().new_id();
             let (size, state_name, subtitles) = (plan.size.as_str(), state.as_str(), json(&plan.subtitles));
             let ready = (state == State::Ready).then_some(now);
@@ -1039,23 +994,64 @@ impl Downloads {
     }
 
     /// What a download of `work` can be made at and of, where the request
-    /// names no copy, with the profile's `audio_languages`: as asking for
-    /// one takes it.
-    pub async fn offered(&self, work: &WorkToPlay, audio_languages: &[String]) -> Result<Offered, DbError> {
-        Ok(copies::offered_of(work, audio_languages, &self.at_an_address(work).await?))
+    /// names no copy, with the profile's `audio_languages`, for a device
+    /// that `decodes`: as asking for one takes it.
+    pub async fn offered(
+        &self,
+        work: &WorkToPlay,
+        audio_languages: &[String],
+        decodes: Decodes,
+    ) -> Result<Offered, DbError> {
+        Ok(copies::offered_of(work, audio_languages, &self.at_an_address(work).await?, decodes))
+    }
+
+    /// As [`Self::offered`], of a work the asker sees, for `device`, asked
+    /// from the device `from`: an original's video can be one not every
+    /// device plays. Refused as asking for one there would be.
+    pub async fn offered_for(
+        &self,
+        asker: &Asker,
+        work: Uuid,
+        device: Uuid,
+        from: Option<Uuid>,
+    ) -> Result<Offered, DownloadError> {
+        let decodes = self.may_have(asker, device, from).await?;
+        let catalog = self.inner.playback.catalog();
+        let found = catalog.work_to_play(&asker.access, work).await?.ok_or(DownloadError::NotFound)?;
+        let audio = catalog.tracks_wanted(asker.profile).await.audio;
+        Ok(self.offered(&found, &audio.languages(found.original_language.as_deref()), decodes).await?)
+    }
+
+    /// What `device` plays, one the asker may download to from the device
+    /// `from`; else why it may not.
+    async fn may_have(&self, asker: &Asker, device: Uuid, from: Option<Uuid>) -> Result<Decodes, DownloadError> {
+        let Some((true, decodes)) = self.keeps_and_plays(asker.account, device).await?.filter(|_| asker.allowed) else {
+            return Err(DownloadError::NotFound);
+        };
+        // To a device its limits let it download to; another than the one
+        // asking, only with leave to send.
+        if asker.devices.as_ref().is_some_and(|devices| !devices.contains(&device)) {
+            return Err(DownloadError::NotThere);
+        }
+        if from != Some(device) && !asker.send {
+            return Err(DownloadError::NotSent);
+        }
+        Ok(decodes)
     }
 
     /// The subtitles that come with a download of `works` at `size` with
     /// none asked for, over the audio asked for in `audio`, each work's as
     /// [`Self::ask`] would take them: those of the first that has any, as
     /// `None` is said only where none has. A work that can't be downloaded
-    /// counts for nothing.
+    /// counts for nothing. `device` is the one they're for and the one
+    /// asking; `None`, any.
     pub async fn usual_subtitles(
         &self,
         asker: &Asker,
         works: &[Uuid],
         size: Size,
         audio: Option<&str>,
+        device: Option<(Uuid, Option<Uuid>)>,
     ) -> Result<Option<UsualSubtitles>, DownloadError> {
         if !asker.allowed {
             return Err(DownloadError::NotFound);
@@ -1063,6 +1059,10 @@ impl Downloads {
         if works.is_empty() || works.len() > ASK_AT_MOST {
             return Err(DownloadError::Works);
         }
+        let decodes = match device {
+            Some((device, from)) => self.may_have(asker, device, from).await?,
+            None => Decodes::default(),
+        };
         let catalog = self.inner.playback.catalog();
         let settings = catalog.tracks_wanted(asker.profile).await;
         let kept = crate::subtitles::chosen_of(catalog, asker.profile, works).await;
@@ -1076,7 +1076,7 @@ impl Downloads {
             let addressed = self.at_an_address(&found).await?;
             let original = found.original_language.as_deref();
             let languages = settings.audio.languages(original);
-            let Some(media) = copies::chosen(&found, size, audio, &[], &languages, &addressed)
+            let Some(media) = copies::chosen(&found, size, audio, &[], &languages, &addressed, decodes)
                 .and_then(|copy| crate::offered::media(copy.parts.first()?, original))
             else {
                 continue;
@@ -1660,41 +1660,57 @@ impl Downloads {
 
     /// A `waiting` download whose device is back: its file is found or
     /// made again, and it's `queued` (or `ready`, when another download
-    /// made the same meanwhile).
+    /// made the same meanwhile). An original its device can't be given now
+    /// is made at a size instead.
     async fn make_again(&self, download: Uuid) -> Result<(), DbError> {
         let now = self.now();
-        let mut tx = self.db().write().await?;
         let Some(row) = sqlx::query!(
-            r#"SELECT copy_id AS "copy!: Uuid", size, audio, burned, subtitles FROM downloads
-               WHERE id = ?1 AND state = 'waiting'"#,
+            r#"SELECT copy_id AS "copy!: Uuid", size, audio, burned, subtitles, account_id AS "account!: Uuid",
+                      device_id AS "device!: Uuid"
+               FROM downloads WHERE id = ?1 AND state = 'waiting'"#,
             download
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(self.db().read())
         .await?
         else {
             return Ok(());
         };
-        let Some(size) = Size::of(&row.size) else { return Ok(()) };
-        let plan = FilePlan {
+        let Some(asked) = Size::of(&row.size) else { return Ok(()) };
+        let mut decodes = Decodes::default();
+        let (size, instead) = if asked == Size::Original {
+            decodes = self.keeps_and_plays(row.account, row.device).await?.unwrap_or_default().1;
+            self.original_still(row.copy, decodes).await?
+        } else {
+            (asked, asked)
+        };
+        let mut plan = FilePlan {
             copy: row.copy,
             size,
             audio: row.audio,
             burned: row.burned,
             subtitles: parse_tracks(&row.subtitles),
+            instead,
         };
+        let mut tx = self.db().write().await?;
         let mut stale = Vec::new();
-        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now, &mut stale).await?;
+        let (file, state) =
+            find_or_make_file(&mut tx, self.inner.playback.context(), &mut plan, decodes, now, &mut stale).await?;
         let ready = (state == State::Ready).then_some(now);
-        let state = state.as_str();
-        sqlx::query!(
-            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4 WHERE id = ?1",
+        let (state, size) = (state.as_str(), plan.size.as_str());
+        let made = sqlx::query!(
+            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4, size = ?5 WHERE id = ?1 AND state = 'waiting'",
             download,
             file,
             state,
-            ready
+            ready,
+            size
         )
         .execute(&mut *tx)
         .await?;
+        // Canceled meanwhile: nothing is made for it.
+        if made.rows_affected() == 0 {
+            return Ok(());
+        }
         tx.commit().await?;
         self.remove_stale(stale).await;
         Ok(())
@@ -1949,7 +1965,8 @@ impl Downloads {
 /// What a download of `work` would be made of, as `ask` asks: the copy,
 /// its size within the copy's, the audio track (of the language asked
 /// for, else of the profile's `audio_languages` as playback chooses, else
-/// the default), the subtitles beside it and one burned in.
+/// the default), the subtitles beside it and one burned in, for a device
+/// that `decodes`.
 fn plan(
     work: &WorkToPlay,
     copy: Option<Uuid>,
@@ -1957,18 +1974,23 @@ fn plan(
     audio_languages: &[String],
     subtitles_wanted: &Wanted,
     addressed: &HashSet<Uuid>,
+    decodes: Decodes,
 ) -> Result<FilePlan, DownloadError> {
     let subtitles_asked = ask.subtitles.as_deref().unwrap_or_default();
     let copy: &CopyToPlay = match copy {
         Some(id) => work.copies.iter().find(|c| c.id == id).ok_or(DownloadError::NotFound)?,
-        None => copies::chosen(work, ask.size, ask.audio.as_deref(), subtitles_asked, audio_languages, addressed)
-            .or(work.copies.first())
-            .ok_or(DownloadError::NotOffered("no_copy"))?,
+        None => {
+            let audio = ask.audio.as_deref();
+            copies::chosen(work, ask.size, audio, subtitles_asked, audio_languages, addressed, decodes)
+                .or(work.copies.first())
+                .ok_or(DownloadError::NotOffered("no_copy"))?
+        }
     };
     if addressed.contains(&copy.id) {
         return Err(DownloadError::NotOffered("at_an_address"));
     }
-    let copies::Candidate { made, media, .. } = copies::Candidate::of(work, copy).map_err(DownloadError::NotOffered)?;
+    let copies::Candidate { made, media, .. } =
+        copies::Candidate::of(work, copy, decodes).map_err(DownloadError::NotOffered)?;
     let audio = crate::offered::audio_heard(&media, ask.audio.as_deref(), audio_languages);
     let mut subtitles = Vec::new();
     let mut burned = -1;
@@ -2006,13 +2028,14 @@ fn plan(
     }
     let audio = audio.map_or(-1, |s| s.index);
     // The copy's own video only where it can be copied: else (a season's
-    // HEVC or HDR episode, say) the ladder's largest within it.
+    // HDR episode, say, or HEVC its device doesn't play) the ladder's largest within it.
+    let instead = Size::P1080.within(made.width, made.height);
     let size = match ask.size {
         Size::Original if burned < 0 && made.makes(Size::Original) => Size::Original,
-        Size::Original => Size::P1080.within(made.width, made.height),
+        Size::Original => instead,
         size => size.within(made.width, made.height),
     };
-    Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
+    Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles, instead })
 }
 
 /// `asked`, as kept with a download: not where it's too long to be a
@@ -2099,83 +2122,6 @@ fn offered(copy: &CopyToPlay) -> Result<MediaInfo, &'static str> {
     Ok(media)
 }
 
-/// The file made for `plan`, or a new one queued: its id and state. One
-/// kept since its downloads were collected is taken as it is, unless the
-/// copy's file changed since; one that failed is tried again.
-async fn find_or_make_file(
-    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
-    context: &context::Context,
-    plan: &FilePlan,
-    now: i64,
-    stale: &mut Vec<(Uuid, String)>,
-) -> Result<(Uuid, State), DbError> {
-    let size = plan.size.as_str();
-    let found = sqlx::query!(
-        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool",
-                  source IS NULL OR source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
-                                 FROM copy_parts p JOIN files s ON s.id = p.file_id
-                                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
-           FROM download_files f
-           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
-        plan.copy,
-        size,
-        plan.audio,
-        plan.burned
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    // A kept file made from what the copy's file no longer is (replaced,
-    // or written again), or never known, isn't taken: it goes (what was
-    // made of it once the caller commits, into `stale`), and it's made
-    // again.
-    let found = match found {
-        Some(row) if row.kept && row.changed => {
-            let subtitles = sqlx::query_scalar!("DELETE FROM download_files WHERE id = ?1 RETURNING subtitles", row.id)
-                .fetch_one(&mut **tx)
-                .await?;
-            stale.push((row.id, subtitles));
-            None
-        }
-        found => found,
-    };
-    match found {
-        Some(row) if row.state == "failed" => {
-            sqlx::query!(
-                "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL,
-                     no_room_since = NULL, started = NULL, started_progress = NULL
-                 WHERE id = ?1",
-                row.id
-            )
-            .execute(&mut **tx)
-            .await?;
-            Ok((row.id, State::Queued))
-        }
-        Some(row) => {
-            // A kept file is needed again: no longer the first to go.
-            if row.kept {
-                sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1", row.id).execute(&mut **tx).await?;
-            }
-            Ok((row.id, State::of(&row.state).unwrap_or(State::Queued)))
-        }
-        None => {
-            let id = context.new_id();
-            sqlx::query!(
-                "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
-                id,
-                plan.copy,
-                size,
-                plan.audio,
-                plan.burned,
-                now
-            )
-            .execute(&mut **tx)
-            .await?;
-            Ok((id, State::Queued))
-        }
-    }
-}
-
 /// About how long a conversion `progress` of the way through has left at
 /// `now`, in milliseconds, at the rate it has gone since it was first seen
 /// running (`started`, when it was that far): `None` until it has come 1%
@@ -2234,46 +2180,6 @@ mod tests {
         assert_eq!(Size::P540.within(Some(640), Some(480)), Size::P360);
         assert_eq!(Size::P720.within(Some(320), Some(240)), Size::P360, "the smallest when none fits");
         assert_eq!(Size::P1080.within(None, None), Size::P1080, "an unknown size is taken as asked");
-    }
-
-    #[test]
-    fn only_an_sdr_h264_video_in_8_bits_is_copied_as_it_is() {
-        let video = MediaStream {
-            index: 0,
-            kind: StreamKind::Video,
-            codec: "h264".into(),
-            width: Some(1920),
-            height: Some(1080),
-            bitrate: Some(9_500_000),
-            pix_fmt: Some("yuv420p".into()),
-            ..MediaStream::default()
-        };
-        let audio = MediaStream { index: 1, kind: StreamKind::Audio, codec: "truehd".into(), ..MediaStream::default() };
-        let media = |video: MediaStream| MediaInfo {
-            duration_ms: Some(5_340_000),
-            streams: vec![video, audio.clone()],
-            ..MediaInfo::default()
-        };
-        assert_eq!(original_kbps(&media(video.clone()), 0), Some(9_500), "the video's own bitrate");
-        let hevc = MediaStream { codec: "hevc".into(), ..video.clone() };
-        assert_eq!(original_kbps(&media(hevc), 0), None);
-        let ten_bits = MediaStream { pix_fmt: Some("yuv420p10le".into()), bit_depth: Some(10), ..video.clone() };
-        assert_eq!(original_kbps(&media(ten_bits), 0), None, "browsers don't play High 10");
-        let hdr = MediaStream { dynamic_range: Some(transcoder_api::DynamicRange::Hdr10), ..video.clone() };
-        assert_eq!(original_kbps(&media(hdr), 0), None);
-        let woven = MediaStream { interlaced: Some(true), ..video.clone() };
-        assert_eq!(original_kbps(&media(woven), 0), None, "deinterlaced, never copied");
-        let turned = MediaStream { rotation: Some(90), ..video.clone() };
-        assert_eq!(original_kbps(&media(turned), 0), None, "turned, never copied");
-        // Matroska saying no stream's bitrate: the file's, less the others'.
-        let unsaid = MediaStream { bitrate: None, ..video.clone() };
-        let mut film = media(unsaid.clone());
-        film.bitrate = Some(10_000_000);
-        film.streams[1].bitrate = Some(640_000);
-        assert_eq!(original_kbps(&film, 0), Some(9_360));
-        // Nor the file's: its size over its length.
-        let bytes = 6_675_000_000_u64;
-        assert_eq!(original_kbps(&media(unsaid), bytes), Some(10_000));
     }
 
     /// A copy of one file, `id`, of video `codec` at `width`×`height`.
@@ -2431,7 +2337,7 @@ mod tests {
                     device: Uuid::nil(),
                     from: None,
                 };
-                let made = plan(&work, None, &ask, &[], &wanted, &HashSet::new()).unwrap();
+                let made = plan(&work, None, &ask, &[], &wanted, &HashSet::new(), Decodes::default()).unwrap();
                 let track = made.subtitles.first().copied().or(Some(made.burned).filter(|burned| *burned >= 0));
                 let made = track.map(|index| (media.streams.iter().find(|s| s.index == index).unwrap(), index == 4));
                 let said = crate::offered::usual_subtitles(&media, &wanted, &[], audio);

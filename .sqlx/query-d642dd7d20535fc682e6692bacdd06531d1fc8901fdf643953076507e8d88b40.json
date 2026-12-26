@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET video = NULL WHERE id = ?1 AND state = 'queued' AND video IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d642dd7d20535fc682e6692bacdd06531d1fc8901fdf643953076507e8d88b40"
+}

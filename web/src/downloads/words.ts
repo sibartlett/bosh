@@ -25,6 +25,8 @@ export interface Words {
   ring: { pct: number; arrow: boolean } | null;
   /** The control's words: "Queued", "Downloaded", "On iPad". */
   label: string;
+  /** Fewer, for a phone, where the words are too many for it. */
+  short?: string;
   /** How far, where it moves. */
   pct: number | null;
   /** The menu's sentence. */

@@ -15,9 +15,10 @@
 //!   lets kept files go, oldest kept first, then evicts the oldest file no
 //!   device is collecting, its downloads `waiting` as above; one that
 //!   can't fit even then waits.
-//! - **Disk space**: below the data folder's first threshold, kept files
-//!   go, oldest kept first, then new conversions wait; below the second,
-//!   one under way stops (ops.md#disk-space).
+//! - **Disk space**: with the data folder's disk low, as Settings →
+//!   Playback has it, kept files go, oldest kept first, then new
+//!   conversions wait; with it nearly full, one under way stops
+//!   (ops.md#disk-space).
 //! - **Ended records**: a download `failed` is removed [`ENDED_KEPT_MS`]
 //!   after it ended. One on a device stays as long as the device is known:
 //!   a device unseen for a year with nothing waiting for it is forgotten,
@@ -38,7 +39,7 @@ use uuid::Uuid;
 
 use super::devices::{self, FORGET_DEVICE_MS};
 use super::{Downloads, KEY_LASTS_MS};
-use crate::machine;
+use crate::machine::{self, LowDisk};
 
 /// The job that clears up `conversions/` and ended downloads.
 pub const CLEAR_UP: &str = "playback.downloads_clear_up";
@@ -73,9 +74,9 @@ pub struct Cleared {
 /// Least room first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Room {
-    /// Below the second threshold: conversions under way stop.
+    /// Nearly full: conversions under way stop.
     NearlyFull,
-    /// Below the first: new conversions wait.
+    /// Low: new conversions wait.
     Low,
     Enough,
 }
@@ -289,8 +290,9 @@ impl Downloads {
     /// letting them all go would be room enough. The disk is measured once:
     /// some file systems free what's removed only later.
     pub(super) async fn room_for(&self, adding: u64, wanted: Room) -> Result<(bool, usize), DbError> {
-        let space = self.space().await;
-        if room_of(space, adding, 0) >= wanted {
+        let (space, low) = (self.space().await, self.inner.playback.settings().low_disk());
+        let room = |freeing| room_of(space, adding, freeing, low);
+        if room(0) >= wanted {
             return Ok((true, 0));
         }
         let kept = sqlx::query!(
@@ -300,7 +302,7 @@ impl Downloads {
         .fetch_all(self.db().read())
         .await?;
         let all: u64 = kept.iter().map(|k| u64::try_from(k.bytes).unwrap_or(0)).sum();
-        if room_of(space, adding, all) < wanted {
+        if room(all) < wanted {
             return Ok((false, 0));
         }
         let (mut freed, mut left, mut went) = (0u64, all, 0);
@@ -309,19 +311,19 @@ impl Downloads {
             if let Some(bytes) = self.discard(file.id).await? {
                 went += 1;
                 freed = freed.saturating_add(bytes);
-                if room_of(space, adding, freed) >= wanted {
+                if room(freed) >= wanted {
                     return Ok((true, went));
                 }
             } else if self.file_held(file.id).await? {
                 // A download took it meanwhile: unless the rest are still
                 // enough, none more goes.
-                if room_of(space, adding, freed.saturating_add(left)) < wanted {
+                if room(freed.saturating_add(left)) < wanted {
                     break;
                 }
             } else {
                 // Gone already, by another way: freed all the same.
                 freed = freed.saturating_add(u64::try_from(file.bytes).unwrap_or(0));
-                if room_of(space, adding, freed) >= wanted {
+                if room(freed) >= wanted {
                     return Ok((true, went));
                 }
             }
@@ -341,7 +343,7 @@ impl Downloads {
     /// `adding` more bytes are written there and `freeing` removed: enough
     /// where it can't be read.
     pub(super) async fn room_after(&self, adding: u64, freeing: u64) -> Room {
-        room_of(self.space().await, adding, freeing)
+        room_of(self.space().await, adding, freeing, self.inner.playback.settings().low_disk())
     }
 
     /// The free space and size of the disk `conversions/` is on, or the
@@ -423,11 +425,12 @@ fn summary(cleared: Cleared) -> String {
 }
 
 /// The room a disk with `space` (free, total) has once `adding` more
-/// bytes are written and `freeing` removed: enough where it can't be read.
-fn room_of(space: Option<(u64, u64)>, adding: u64, freeing: u64) -> Room {
+/// bytes are written and `freeing` removed, `low` as it's set: enough where
+/// it can't be read.
+fn room_of(space: Option<(u64, u64)>, adding: u64, freeing: u64, low: LowDisk) -> Room {
     match space.map(|(free, total)| (free.saturating_add(freeing).saturating_sub(adding), total)) {
         Some((free, total)) if machine::nearly_full(free, total) => Room::NearlyFull,
-        Some((free, total)) if machine::low(free, total) => Room::Low,
+        Some((free, total)) if low.is(free, total) => Room::Low,
         _ => Room::Enough,
     }
 }

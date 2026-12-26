@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET video = ?2 WHERE id = ?1 AND video IS NOT ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e82226fa7b48947ede886710ea0dcb82d049f1cb783859e88a3fc3016c5971a3"
+}
