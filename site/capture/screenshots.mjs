@@ -188,6 +188,8 @@ const guides = [
     async subject(page) {
       const section = page.getByRole("region", { name: "New accounts" });
       await section.getByRole("radio", { name: /^People in a group/, checked: true }).waitFor();
+      // The limits under it load after the rest.
+      await section.getByRole("radio", { name: /^Every library/, checked: true }).waitFor();
       return section;
     },
   },
@@ -420,7 +422,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     }
     if (light) await page.addInitScript(() => localStorage.setItem("bosh-theme", "light"));
     if (replies) {
-      // Answer these in place of the demo’s own sample responses.
+      // Answer these in place of the demo’s own sample responses, for a capture with no fixture of its own.
       await page.addInitScript((replies) => {
         window.boshCaptureTransport = (transport) => async (request, options) => {
           const reply = replies[new URL(request.url).pathname];
