@@ -151,6 +151,7 @@ pub(super) fn candidates<'a>(
             converter,
             quality: None,
             subtitles: wanted,
+            fmp4: false,
         };
         // A copy of several parts is planned as a whole: every part decided
         // alike, and the method the most any part converts.
@@ -291,7 +292,7 @@ fn plan_parts(
     input: &Input<'_>,
     quality: Option<QualityId>,
 ) -> Result<(Decision, Vec<PartPlan>), NotPlayable> {
-    let decide_rest = |lead: &Decision, asked: Option<Asked>| -> Result<Vec<PartPlan>, NotPlayable> {
+    let decide_rest = |lead: &Decision, asked: Option<Asked>, fmp4: bool| -> Result<Vec<PartPlan>, NotPlayable> {
         copy.parts
             .iter()
             .skip(1)
@@ -311,6 +312,7 @@ fn plan_parts(
                     asked,
                     quality,
                     subtitles: &wanted,
+                    fmp4,
                     ..*input
                 })?;
                 Ok(PartPlan { media: media.clone(), decision })
@@ -319,24 +321,35 @@ fn plan_parts(
     };
     let asked = if lead.method.is_stream() { Some(Asked::Stream) } else { input.asked };
     let mut lead = lead;
-    let mut others = decide_rest(&lead, asked)?;
+    let mut others = decide_rest(&lead, asked, false)?;
     let lengths_known = first.and_then(|m| m.duration_ms).is_some_and(|d| d > 0)
         && rest.iter().all(|m| m.as_ref().and_then(|m| m.duration_ms).is_some_and(|d| d > 0));
     if !lead.method.is_stream() && (!lengths_known || others.iter().any(|p| p.decision.method.is_stream())) {
         lead = decide(&Input { asked: Some(Asked::Stream), quality, ..*input })?;
-        others = decide_rest(&lead, Some(Asked::Stream))?;
+        others = decide_rest(&lead, Some(Asked::Stream), false)?;
     }
     // Joined, the parts' streams are alike: the same segments, and video
     // of one codec, copied or converted alike. Else every part's video is
     // converted, which makes them so.
-    let sent = sent(first, &lead);
-    if lead.method.is_stream() && others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent) {
+    let unalike = |lead: &Decision, others: &[PartPlan]| {
+        let sent = sent(first, lead);
+        lead.method.is_stream() && others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent)
+    };
+    // One copied into fMP4, as its picture ends before its sound: so are
+    // the others, where that makes them alike.
+    if unalike(&lead, &others)
+        && let Ok(in_fmp4) = decide(&Input { asked: Some(Asked::Stream), quality, fmp4: true, ..*input })
+        && let Ok(rest) = decide_rest(&in_fmp4, Some(Asked::Stream), true)
+        && !unalike(&in_fmp4, &rest)
+    {
+        (lead, others) = (in_fmp4, rest);
+    }
+    if unalike(&lead, &others) {
         lead = decide(&Input { asked: Some(Asked::Convert), quality, ..*input })?;
-        others = decide_rest(&lead, Some(Asked::Convert))?;
+        others = decide_rest(&lead, Some(Asked::Convert), false)?;
         // Converted, they can still differ in range (one HDR kept, one
         // SDR): every part is then made SDR.
-        let sent = self::sent(first, &lead);
-        if others.iter().any(|p| self::sent(p.media.as_ref(), &p.decision) != sent) {
+        if unalike(&lead, &others) {
             let videos = std::iter::once(&mut lead.stream)
                 .chain(others.iter_mut().map(|p| &mut p.decision.stream))
                 .filter_map(|s| s.as_mut()?.video.as_mut());

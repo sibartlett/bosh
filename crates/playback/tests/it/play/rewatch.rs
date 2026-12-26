@@ -451,3 +451,44 @@ async fn history_says_a_play_reached_its_end_whichever_session_wrote_it() {
     s.report(sam_on(TV), &next, BACK, PlayState::Stopped).await.unwrap();
     assert_eq!((s.watched().await, s.history().await), ((1, Some(BACK)), (1, 1)));
 }
+
+/// A film whose file says it is an hour, its picture and sound over after
+/// 40 minutes, is as long as those: it is watched and its place kept by
+/// that, and a place past it is its start.
+#[tokio::test]
+async fn a_film_that_ends_before_its_file_is_watched_by_its_own_length() {
+    let fake = Fake::new(TOKEN);
+    *fake.film_ends.lock().unwrap() = Some(2_400_000);
+    let s = setup(Some(fake)).await;
+    let ask = PlayRequest { start_ms: Some(3_000_000), ..s.request(browser()) };
+    let played = s.playback.play(sam_on(PHONE), ask).await.unwrap();
+    assert_eq!((played.duration_ms, played.start_ms), (Some(2_400_000), 0));
+    s.later(2);
+    s.report(sam_on(PHONE), &played, 2_100_000, PlayState::Playing).await.unwrap();
+    assert_eq!(s.times_watched().await, 0, "87 %");
+    s.later(10);
+    s.report(sam_on(PHONE), &played, 2_170_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    assert_eq!(s.times_watched().await, 1, "90 % of what there is");
+}
+
+/// Of a film in two parts, one's picture ends before its sound: both are
+/// copied into fMP4, which plays it to its end, rather than converted for
+/// being unalike.
+#[tokio::test]
+async fn parts_one_of_which_ends_in_sound_alone_are_all_copied_into_fmp4() {
+    let fake = Fake::new(TOKEN);
+    for end in ["cd1.mkv", "cd2.mkv"] {
+        fake.videos.lock().unwrap().push((end.into(), "h264".into(), 1920, 1080));
+    }
+    for part in ["cd1.mkv", "cd2.mkv"] {
+        *fake.ends.lock().unwrap() = vec![(part.into(), HOUR - 60_000, HOUR)];
+        fake.jobs.lock().unwrap().clear();
+        let s = two_parts(&fake).await;
+        let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+        assert_eq!(played.method, Method::Remux, "{part}: {:?}", played.reasons);
+        let jobs = fake.jobs.lock().unwrap().clone();
+        let formats: Vec<_> = jobs.iter().map(|(_, job)| job.segment_format).collect();
+        assert_eq!(formats, [transcoder_api::SegmentFormat::Fmp4; 2], "{part}");
+    }
+}

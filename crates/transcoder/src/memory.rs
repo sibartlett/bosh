@@ -575,6 +575,12 @@ mod tests {
             warnings: vec![],
             segment_format: Default::default(),
             sound_read_apart: true,
+            held_from: None,
+            sound_ends: None,
+            still: None,
+            decode_delay_ms: 0,
+            cuts_copies: false,
+            seeks_by_picture: false,
         };
         let media = MediaInfo::default();
         // 4K at 20 Mbps with a quarter to spare, and AAC: 25.192 Mbps for 3 minutes.

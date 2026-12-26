@@ -400,6 +400,7 @@ mod tests {
             converter: Converter { fmp4_segments: true, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         let audio = decision.stream.unwrap().audio.unwrap();

@@ -107,9 +107,9 @@ async fn setup_files(transcoder: Option<Fake>, files: &[&str], beside: &[&str]) 
 
     // Probed by a fake, which then stays the transcoder or goes: alike,
     // to the videos it's given.
-    let videos = transcoder.as_ref().map(|f| f.videos.clone()).unwrap_or_default();
-    let audios = transcoder.as_ref().map(|f| f.audios.clone()).unwrap_or_default();
-    let prober_fake = Fake { videos, audios, ..Fake::new(TOKEN) };
+    let given = transcoder.as_ref().map(|f| (f.videos.clone(), f.audios.clone(), f.ends.clone()));
+    let (videos, audios, ends) = given.unwrap_or_default();
+    let prober_fake = Fake { videos, audios, ends, ..Fake::new(TOKEN) };
     let addr = prober_fake.clone().serve().await;
     let url = Url::parse(&format!("http://{addr}/")).unwrap();
     let probing = Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap());

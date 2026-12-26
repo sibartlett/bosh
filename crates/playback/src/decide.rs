@@ -30,6 +30,7 @@ use transcoder_api::{
 };
 
 use crate::language;
+use crate::output::{holds_picture, silence_follows};
 use crate::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use crate::quality::{self, CopySize, QualityId};
 use crate::reason::Reason;
@@ -143,6 +144,9 @@ pub struct Input<'a> {
     pub quality: Option<QualityId>,
     /// The subtitles wanted.
     pub subtitles: &'a Wanted,
+    /// Copied video goes into fMP4 wherever the device takes it, as that of
+    /// another part of the copy does ([`holds_picture`]).
+    pub fmp4: bool,
 }
 
 /// The decision: how it plays, which audio, and for a stream what the
@@ -354,12 +358,16 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         reasons.push(Reason::AskedStream);
     }
     let as_it_is = fits && !recode_video;
-    let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts, fmp4));
+    let fmp4_first = fmp4 && (input.fmp4 || video.is_some_and(|v| holds_picture(v, audio)));
+    let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts && !fmp4_first, fmp4));
     let copy =
         CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
     // Converted video keeps to a bitrate, with its sound: a lossless
     // track's megabits would take most of a low one, so it's converted too.
     let video_converted = video.is_some() && copied.is_none();
+    let takes = |a: &MediaStream, segments: SegmentFormat| {
+        segments.carries_audio(&a.codec) && profile.streams_audio(&a.codec, segments)
+    };
     // The sound in `segments`: copied where it plays as it is and its
     // streams take the codec, else converted. What it takes of the
     // stream's bitrate, the video gives up.
@@ -367,8 +375,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         audio.map(|a| {
             if audio_plays
                 && !recode_audio
-                && segments.carries_audio(&a.codec)
-                && profile.streams_audio(&a.codec, segments)
+                && !silence_follows(video, a)
+                && takes(a, segments)
                 && !(video_converted && a.copies_lossless())
             {
                 AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
@@ -418,7 +426,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let audio_request = audio_in(segments);
     let audio_copied = audio_request.as_ref().is_some_and(|r| r.mode == AudioMode::Copy);
     let method = method.unwrap_or(if audio_copied || audio.is_none() { Method::Remux } else { Method::Audio });
-    if method == Method::Audio && audio_plays && !recode_audio {
+    if method == Method::Audio && audio_plays && !recode_audio && audio.is_some_and(|a| !takes(a, segments)) {
         // It plays the codec, but not inside these segments, or not in its
         // streams.
         reasons.push(Reason::AudioCodec);
@@ -673,8 +681,9 @@ fn shows_range(v: &MediaStream, profile: &DeviceProfile) -> bool {
 }
 
 /// The segments copied video goes into, if any the device takes carry it:
-/// H.264 in MPEG-TS first, as every HLS player takes it; HEVC, AV1 and
-/// VP9 in fMP4, HEVC in MPEG-TS where fMP4 isn't taken.
+/// H.264 in MPEG-TS first, as every HLS player takes it (but see
+/// [`holds_picture`]); HEVC, AV1 and VP9 in fMP4, HEVC in MPEG-TS where fMP4
+/// isn't taken.
 fn copy_segments(codec: &str, ts: bool, fmp4: bool) -> Option<SegmentFormat> {
     match codec {
         "h264" if ts => Some(SegmentFormat::Ts),
@@ -1046,8 +1055,8 @@ mod tests {
         }
     }
 
-    fn decided(media: &MediaInfo, container: &str, profile: &DeviceProfile) -> Result<Decision, NotPlayable> {
-        decide(&Input {
+    fn asked_of<'a>(media: &'a MediaInfo, container: &'a str, profile: &'a DeviceProfile) -> Input<'a> {
+        Input {
             media: Some(media),
             container: Some(container),
             profile,
@@ -1058,7 +1067,12 @@ mod tests {
             converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Unchosen,
-        })
+            fmp4: false,
+        }
+    }
+
+    fn decided(media: &MediaInfo, container: &str, profile: &DeviceProfile) -> Result<Decision, NotPlayable> {
+        decide(&asked_of(media, container, profile))
     }
 
     #[test]
@@ -1118,6 +1132,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, ..Converter::default() },
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap()
         };
@@ -1136,6 +1151,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, ..Converter::default() },
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap()
         };
@@ -1163,6 +1179,7 @@ mod tests {
             converter: Converter::default(),
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!(d.method, Method::Direct);
@@ -1183,6 +1200,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, ..Converter::default() },
                 quality,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap();
             d.stream.unwrap().video.unwrap().codec
@@ -1206,6 +1224,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, ..Converter::default() },
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap();
             assert_eq!(d.stream.unwrap().video.unwrap().codec, codec);
@@ -1230,6 +1249,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, hdr_hevc, ..Converter::default() },
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap();
             let video = d.stream.unwrap().video.unwrap();
@@ -1366,6 +1386,42 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_picture_that_ends_before_its_sound_goes_into_fmp4_where_the_device_takes_it() {
+        let mut m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
+        let mut segments = |picture: Option<i64>, sound: i64, profile: &DeviceProfile| {
+            m.streams[0].ends_ms = picture;
+            m.streams[1].ends_ms = Some(sound);
+            decided(&m, "mkv", profile).unwrap().stream.unwrap().segments
+        };
+        assert_eq!(segments(Some(3_000_000), 3_060_000, &browser()), SegmentFormat::Fmp4);
+        for (picture, sound) in [(Some(3_000_000), 3_001_000), (Some(3_060_000), 3_000_000), (None, 3_000_000)] {
+            assert_eq!(segments(picture, sound, &browser()), SegmentFormat::Ts, "{picture:?} {sound}");
+        }
+        let mut ts_only = browser();
+        ts_only.hls.as_mut().unwrap().segments = vec![Segments::Ts];
+        assert_eq!(segments(Some(3_000_000), 3_060_000, &ts_only), SegmentFormat::Ts);
+    }
+
+    #[test]
+    fn sound_that_ends_well_before_the_picture_is_converted_to_what_the_device_takes() {
+        let mut tv = browser();
+        tv.audio_passthrough = vec!["eac3".into()];
+        let mut m = media(vec![video("h264", 1920, 1080), audio(1, "eac3", 6, "eng")]);
+        let mut sound = |ends: Option<i64>| {
+            (m.streams[0].ends_ms, m.streams[1].ends_ms) = (Some(3_060_000), ends);
+            let d = decided(&m, "mkv", &tv).unwrap();
+            let made = d.stream.unwrap().audio.unwrap();
+            (d.method, d.reasons, made.mode, made.codec, made.channels)
+        };
+        let copied = sound(Some(3_055_000));
+        assert_eq!((copied.0, copied.2), (Method::Remux, AudioMode::Copy));
+        assert_eq!(sound(None), copied);
+        let made = sound(Some(3_045_000));
+        assert_eq!((made.0, made.2, made.3, made.4), (Method::Audio, AudioMode::Transcode, AudioCodec::Eac3, Some(6)));
+        assert_eq!(made.1, copied.1, "no fault of the codec's");
+    }
+
+    #[test]
     fn the_main_sound_in_the_default_language_is_chosen() {
         let mut commentary = audio(1, "aac", 2, "eng");
         commentary.title = Some("Director's commentary".into());
@@ -1439,6 +1495,7 @@ mod tests {
             converter: Converter { fmp4_segments: true, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         if asked.is_none() {
@@ -1526,6 +1583,7 @@ mod tests {
             converter: Converter { fmp4_segments: true, ..Converter::default() },
             quality: Some(QualityId::M4),
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!(lowered.audio, Some(2), "{lowered:?}");
@@ -1568,6 +1626,7 @@ mod tests {
                 converter: Converter::default(),
                 quality: Some(quality),
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap()
             .stream
@@ -1637,6 +1696,7 @@ mod tests {
                 converter,
                 quality,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             };
             decide(&input).unwrap().stream.unwrap()
         };
@@ -1693,6 +1753,7 @@ mod tests {
             converter: Converter { fmp4_segments: true, ..Converter::default() },
             quality: Some(QualityId::M4),
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         let a = d.stream.unwrap().audio.unwrap();
@@ -1904,6 +1965,7 @@ mod tests {
             converter: Converter::default(),
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!(d.stream.unwrap().audio.unwrap().channels, Some(1));
@@ -1956,6 +2018,7 @@ mod tests {
             converter: Converter::default(),
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!((d.audio, d.method), (Some(2), Method::Remux));
@@ -1976,6 +2039,7 @@ mod tests {
             converter: Converter::default(),
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         };
         let direct = decide(&input(Asked::Direct)).unwrap();
         assert_eq!((direct.method, direct.reasons), (Method::Direct, vec![Reason::AskedDirect]));
@@ -2011,6 +2075,7 @@ mod tests {
             converter: Converter::default(),
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::NotProbed]));
@@ -2059,6 +2124,7 @@ mod tests {
                 converter,
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap();
             let stream = d.stream.unwrap();
@@ -2105,6 +2171,7 @@ mod tests {
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -2142,6 +2209,7 @@ mod tests {
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         let video = d.stream.unwrap().video.unwrap();
@@ -2165,6 +2233,7 @@ mod tests {
             converter: without,
             quality: None,
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         };
         assert!(decide(&input).unwrap_err().0.contains(&Reason::NoStreams));
         assert!(decide(&Input { media: None, ..input }).unwrap_err().0.contains(&Reason::NoStreams), "not probed");
@@ -2197,6 +2266,7 @@ mod tests {
             converter: Converter::default(),
             quality: Some(QualityId::M4),
             subtitles: &Wanted::Unchosen,
+            fmp4: false,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons.as_slice()), (Method::Transcode, [Reason::Quality].as_slice()));
@@ -2288,6 +2358,7 @@ mod tests {
             },
             quality: None,
             subtitles: wanted,
+            fmp4: false,
         })
     }
 
@@ -2439,6 +2510,7 @@ mod tests {
             converter: Converter { burn_pictures: true, ..Converter::default() },
             quality: None,
             subtitles: &Wanted::Track(2),
+            fmp4: false,
         })
         .unwrap();
         assert_eq!((d.method, d.reasons.as_slice()), (Method::Direct, [Reason::SubtitlesLeftOut].as_slice()));

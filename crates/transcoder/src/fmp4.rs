@@ -851,6 +851,43 @@ fn rebuild(
     Ok(out)
 }
 
+/// Whether two inits say the same of how the segments are decoded: byte for
+/// byte, but for the bitrates (`btrt` and in `esds`). No player decodes by
+/// those, and FFmpeg writes the ones it guessed of copied streams from what
+/// it read first.
+pub fn same_but_bitrates(a: &[u8], b: &[u8]) -> bool {
+    a == b || (a.len() == b.len() && without_bitrates(a) == without_bitrates(b))
+}
+
+/// `init` with the bitrates it gives as zero.
+fn without_bitrates(init: &[u8]) -> Vec<u8> {
+    let mut out = init.to_vec();
+    let places = |kind: &'static [u8]| init.windows(kind.len()).enumerate().filter(move |(_, w)| *w == kind);
+    // A buffer size, the most and the average.
+    for (at, _) in places(b"\0\0\0\x14btrt") {
+        out[at + 8..].iter_mut().take(12).for_each(|b| *b = 0);
+    }
+    // An object type and a stream type before the same.
+    for (at, _) in places(b"esds") {
+        if let Some(config) = decoder_config(&init[at + 4..]) {
+            out[at + 4 + config + 2..].iter_mut().take(11).for_each(|b| *b = 0);
+        }
+    }
+    out
+}
+
+/// Where in an `esds` payload the decoder's configuration begins (ISO/IEC
+/// 14496-1, 7.2.6.6), as FFmpeg writes it: right after the elementary
+/// stream's identifier and flags.
+fn decoder_config(esds: &[u8]) -> Option<usize> {
+    let after_header = |at: usize, tag: u8| {
+        let lengths = esds.get(at + 1..)?.iter().take_while(|b| **b & 0x80 != 0).count();
+        (esds.get(at) == Some(&tag)).then_some(at + 2 + lengths)
+    };
+    let config = after_header(after_header(4, 3)? + 3, 4)?;
+    (config + 13 <= esds.len()).then_some(config)
+}
+
 fn is_video_track(trak: &Child) -> bool {
     let Ok(kids) = children(trak.payload) else { return false };
     let Some(Ok(mdia)) = child(&kids, b"mdia").map(|m| children(m.payload)) else { return false };
@@ -1339,6 +1376,23 @@ mod tests {
             let first = String::from_utf8_lossy(&packets.stdout).lines().next().unwrap().trim().to_owned();
             assert_eq!(first, after.to_string(), "{audio}");
         }
+    }
+
+    /// Inits that differ in the bitrates FFmpeg guessed alone are the same.
+    #[test]
+    fn inits_are_compared_without_their_bitrates() {
+        let init = |rates: u8, config: u8| {
+            let esds = [&[0, 0, 0, 0, 3, 0x80, 0x80, 0x80, 34, 0, 2, 0, 4, 0x80, 0x80, 0x80, 20, 0x40, 0x15][..]];
+            let rated = [&[0, 0, 0][..], &[0, 1, rates, 0, 0, 1, rates, 9]].concat();
+            let after = [&[5, 0x80, 0x80, 0x80, 5, config, 0x90][..], &[0, 0, 0, 20], b"btrt", &[0; 3], &[rates; 9]];
+            [b"\0\0\0\x36esds", &esds.concat()[..], &rated, &after.concat()].concat()
+        };
+        assert!(same_but_bitrates(&init(1, 0x11), &init(1, 0x11)));
+        assert!(same_but_bitrates(&init(1, 0x11), &init(2, 0x11)));
+        assert!(!same_but_bitrates(&init(1, 0x11), &init(1, 0x12)), "another decoder configuration");
+        assert!(!same_but_bitrates(&init(1, 0x11), &init(1, 0x11)[1..]));
+        // Cut short anywhere, nothing past the end is touched.
+        (0..init(1, 0x11).len()).for_each(|end| drop(without_bitrates(&init(1, 0x11)[..end])));
     }
 
     /// Streams of an init and fragments, changed: read box by box, taken

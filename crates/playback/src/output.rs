@@ -2,7 +2,8 @@
 //! was asked for and as it said it made it, for a player's How it plays.
 
 use transcoder_api::{
-    AudioMode, DynamicRange, JobCreated, JobRequest, MediaInfo, MediaStream, OutputRange, VideoCodec, VideoMode,
+    AudioMode, DynamicRange, JobCreated, JobRequest, MediaInfo, MediaStream, OutputRange, PICTURE_HELD_MS,
+    SOUND_COPIED_MS, VideoCodec, VideoMode,
 };
 
 pub use transcoder_api::SegmentFormat;
@@ -48,6 +49,21 @@ pub struct AudioOut {
     pub codec: String,
     /// `None` when not known.
     pub channels: Option<i64>,
+}
+
+/// Whether the last picture of `video` stays while its sound goes on
+/// ([`transcoder_api::PICTURE_HELD_MS`]). Copied, it is a frame a second:
+/// fMP4 says how long each is shown and MPEG-TS doesn't, which Chrome's own
+/// player stops at.
+pub(crate) fn holds_picture(video: &MediaStream, sound: Option<&MediaStream>) -> bool {
+    video.ends_ms.zip(sound.and_then(|s| s.ends_ms)).is_some_and(|(picture, sound)| sound - picture > PICTURE_HELD_MS)
+}
+
+/// Whether silence follows `sound` for so long, while the picture of `video`
+/// goes on, that it can't be copied ([`transcoder_api::SOUND_COPIED_MS`]).
+pub(crate) fn silence_follows(video: Option<&MediaStream>, sound: &MediaStream) -> bool {
+    let ends = video.and_then(|v| v.ends_ms).zip(sound.ends_ms);
+    ends.is_some_and(|(picture, sound)| picture - sound > SOUND_COPIED_MS)
 }
 
 impl StreamOut {

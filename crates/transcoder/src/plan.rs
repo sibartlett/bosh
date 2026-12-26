@@ -1102,6 +1102,177 @@ pub struct Plan {
     /// where FFmpeg's `noise` filter has no `drop` to cut it with
     /// ([`Capabilities::noise_drop`]).
     pub sound_read_apart: bool,
+    /// The first segment past the picture's end, in a film whose sound goes
+    /// on ([`TrackEnds`]): from there on the last picture stays.
+    pub held_from: Option<u32>,
+    /// Where converted sound ends before the film does ([`TrackEnds`]):
+    /// from there on there is silence.
+    pub sound_ends: Option<i64>,
+    /// The last keyframe of copied video that ends before the sound does,
+    /// copied into a file of its own, as a list that shows it for as long as
+    /// it stays ([`Plan::stills_list`]): made with the job.
+    pub still: Option<PathBuf>,
+    /// How long before it is shown a keyframe of copied video comes in the
+    /// file, and with it the cut between two segments of a process: the
+    /// sound of a segment ends that much before its picture. Read where one
+    /// of the two ends before the film does (0: not known).
+    pub decode_delay_ms: i64,
+    /// Whether FFmpeg can cut a copied track at a time
+    /// ([`Capabilities::noise_drop`]).
+    pub cuts_copies: bool,
+    /// Whether a seek in the file goes by its picture's times alone, as it
+    /// has no index: past the picture's end it lands anywhere.
+    pub seeks_by_picture: bool,
+}
+
+/// Where a film ends. The container says how long the longest of its tracks
+/// is, a subtitle's included, and a player asks for all of that. But a film
+/// ends where the last of its picture and sound does, and until there every
+/// segment holds both: a player given one without a track it had before
+/// stops there, or asks for it again and again. A track that ends before is
+/// carried on, sound with silence and the picture with its last, as players
+/// of whole files do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TrackEnds {
+    film_ms: i64,
+    /// Where the last of them ends, which the container may put a little
+    /// later.
+    last_ms: i64,
+    /// Where the picture ends, or the sound, where it is known to be before
+    /// the other does.
+    picture_ms: Option<i64>,
+    sound_ms: Option<i64>,
+}
+
+impl TrackEnds {
+    /// Those of the tracks a job takes, of `media`: none of them after what
+    /// the container says. A track that agrees with that, but for a part of
+    /// a segment too short for one of its own ([`uniform_layout`]), leaves
+    /// the film as long as that. Nothing is taken for ended where one of the
+    /// tracks doesn't say ([`MediaStream::ends_ms`]).
+    fn of(media: &MediaInfo, tracks: [Option<&MediaStream>; 2], duration_ms: i64, target_ms: i64) -> Self {
+        let whole = Self { film_ms: duration_ms, last_ms: duration_ms, picture_ms: None, sound_ms: None };
+        let end_of = |s: &MediaStream| media.stream(s.index)?.ends_ms.filter(|end| *end > 0);
+        let ends = tracks.map(|track| track.map(|s| end_of(s).map(|end| end.min(duration_ms))));
+        if ends.contains(&Some(None)) {
+            return whole;
+        }
+        let [picture, sound] = ends.map(Option::flatten);
+        let Some(last) = picture.max(sound) else { return whole };
+        let film_ms = if duration_ms - last < target_ms / 4 { duration_ms } else { last };
+        let before = |end: Option<i64>| end.filter(|end| *end < last);
+        Self { film_ms, last_ms: last, picture_ms: before(picture), sound_ms: before(sound) }
+    }
+}
+
+/// A track that ends no more than this before the film isn't carried on (ms):
+/// its last segment goes on to the film's end instead, as what a player has
+/// of the track nearly does.
+const JOINED_END_MS: i64 = transcoder_api::PICTURE_HELD_MS;
+/// The same for copied sound, which can't be carried on: past it, all of it
+/// is converted (by the server's choice, which knows what the device takes,
+/// where its media info says so).
+const JOINED_COPY_MS: i64 = transcoder_api::SOUND_COPIED_MS;
+/// Least of a track a segment has to hold where it ends (ms): a few of the
+/// sound's packets, or of the picture's frames.
+const LEAST_TRACK_MS: i64 = 250;
+/// Converted sound that ends within this of the film's end is left as it is.
+const SOUND_AGREES_MS: i64 = 500;
+/// More than a file's times go forward by at once (s), for FFmpeg's
+/// `-dts_delta_threshold`, which takes 10 for a jump.
+const NO_JUMP_SECS: &str = "10000000";
+/// How long after copied video silence starts (ms): an encoder's first packet
+/// is that much before its first sound, a frame of AAC, and would come before
+/// the last of the process before. Players take packets that go back for a
+/// broken stream.
+const SILENCE_LATE_MS: i64 = 24;
+/// How much longer a process that cuts its sound itself may go on, for the
+/// sound to get there (ms).
+const SOUND_LATE_MS: i64 = 2_000;
+/// How far before its end the picture is decoded for its last frame (ms).
+const LAST_FRAME_MS: i64 = 2_000;
+/// The same in a file without an index, where a seek doesn't go to a keyframe
+/// but anywhere: at least, and as many frames as there are from one to the
+/// next at most, with some to spare (x264 puts one every 250).
+const LAST_FRAME_UNINDEXED_MS: i64 = 12_000;
+const KEYFRAME_FRAMES: f64 = 300.0;
+
+/// How long before a remux's first keyframe its sound may start, as it came
+/// before that in the file (ms).
+const EARLY_SOUND_MS: i64 = 500;
+
+/// The bitstream filter that ends copied sound at `ms`.
+fn sound_until(ms: i64) -> String {
+    format!("noise=drop=gte(pts*tb\\,{})", secs(ms))
+}
+
+/// The bitstream filter that starts copied sound at `ms`.
+fn sound_from(ms: i64) -> String {
+    format!("noise=drop=lt(pts*tb\\,{})", signed_secs(ms))
+}
+
+/// The bitstream filter that ends copied video before the keyframe at `ms`.
+/// (`-t` would let that one through, which comes before it is shown.)
+fn picture_until(ms: i64) -> String {
+    format!("noise=drop=if(ld(0)\\,1\\,st(0\\,key*gte(pts*tb\\,{})))", signed_secs(ms - STILL_JITTER_MS))
+}
+
+/// How a copied keyframe that stays is shown again in a segment (ms): once a
+/// second or a little more often, and twice right before its end. MPEG-TS
+/// says when a frame is shown, not how long: a player has a segment's last
+/// two only once it has the next segment, and one that waits at a seek into
+/// what they fill (Chrome's own) never asks for that.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Stills {
+    segment_ms: f64,
+    /// Of those that come evenly.
+    even: i64,
+}
+
+/// How far before a segment's end those at its end are, and apart (ms).
+const STILL_LAST_MS: i64 = 60;
+/// How far before its time a keyframe may come and still be a segment's
+/// first (ms).
+const STILL_JITTER_MS: i64 = 20;
+
+impl Stills {
+    fn of(segment_ms: f64) -> Self {
+        Self { segment_ms, even: (segment_ms / 1000.0).ceil().max(1.0) as i64 }
+    }
+
+    fn a_segment(self) -> i64 {
+        self.even + 2
+    }
+
+    /// The bitstream filter that gives each its times, decoded `delay_ms`
+    /// before it is shown.
+    fn times(self, delay_ms: i64) -> String {
+        let Self { segment_ms, even } = self;
+        let (all, whole) = (self.a_segment(), segment_ms / 1000.0);
+        let (every, last) = (whole / even as f64, secs(STILL_LAST_MS));
+        // Which it is in its segment, and when that one starts.
+        let set = format!("st(0\\,mod(N\\,{all}))*0+floor(N/{all})*{whole}");
+        let at = format!("if(lt(ld(0)\\,{even})\\,ld(0)*{every}\\,{whole}-({all}-ld(0))*{last})");
+        let lasts =
+            format!("if(lt(ld(0)\\,{})\\,{every}\\,if(lt(ld(0)\\,{even})\\,{every}-2*{last}\\,{last}))", even - 1);
+        format!(
+            "setts=pts=({set}+{at})/TB:dts=({set}+{at}-{})/TB:duration=(st(0\\,mod(N\\,{all}))*0+{lasts})/TB",
+            secs(delay_ms)
+        )
+    }
+}
+
+/// The kind of file a copied keyframe is kept in, where copying it from there
+/// gives what copying it from the film does: the film's own.
+pub fn still_format(media: &MediaInfo) -> Option<&'static str> {
+    let name = media.format_name.as_deref()?;
+    let is = |kind: &str| name.split(',').any(|n| n == kind);
+    match () {
+        () if is("matroska") => Some("matroska"),
+        () if is("mov") => Some("mp4"),
+        () if is("mpegts") => Some("mpegts"),
+        () => None,
+    }
 }
 
 impl Plan {
@@ -1129,9 +1300,13 @@ impl Plan {
         }
         let requested =
             req.segment_seconds.filter(|s| s.is_finite()).unwrap_or(DEFAULT_SEGMENT_SECONDS).clamp(1.0, 10.0);
+        let source_video = media_video(media, req).filter(|_| req.video.is_some());
+        let source_audio = media_audio(media, req).filter(|_| req.audio.is_some());
         // Very long files get longer segments rather than more of them.
         let target_ms = ((requested * 1000.0).round() as i64).max((duration_ms + MAX_SEGMENTS - 1) / MAX_SEGMENTS);
         let segment_seconds = target_ms as f64 / 1000.0;
+        let ends = TrackEnds::of(media, [source_video, source_audio], duration_ms, target_ms);
+        let duration_ms = ends.film_ms;
         let mut warnings = Vec::new();
 
         // ---- subtitle burn-in ----
@@ -1141,7 +1316,7 @@ impl Plan {
         };
 
         // ---- video ----
-        let video = match (&req.video, media_video(media, req)) {
+        let video = match (&req.video, source_video) {
             (Some(vreq), Some(src)) => {
                 // A picture shown turned (a phone's portrait video, stored
                 // as landscape frames) is planned at the size it is shown:
@@ -1739,12 +1914,17 @@ impl Plan {
         };
 
         // ---- audio ----
-        let audio = match (&req.audio, media_audio(media, req)) {
+        let audio = match (&req.audio, source_audio) {
             (Some(areq), Some(src)) => {
-                let copy = areq.mode == AudioMode::Copy && segment_format.carries_audio(&src.codec);
+                let carried = segment_format.carries_audio(&src.codec);
+                // Silence can't be copied, and would be another stream than
+                // the sound was.
+                let ends_early = ends.sound_ms.is_some_and(|end| ends.last_ms - end > JOINED_COPY_MS);
+                let copy = areq.mode == AudioMode::Copy && carried && !ends_early;
                 let codec = areq.codec;
                 if areq.mode == AudioMode::Copy && !copy {
-                    warnings.push(format!("{} audio transcoded to {}", src.codec, codec.display_name()));
+                    let why = if carried { "the sound ends before the picture: " } else { "" };
+                    warnings.push(format!("{why}{} audio transcoded to {}", src.codec, codec.display_name()));
                 }
                 let (channels, bitrate) = areq.made(src.channels.unwrap_or(2).max(1) as u32);
                 // FFmpeg's AC-3 encoders take 32, 44.1 and 48 kHz only.
@@ -1782,24 +1962,28 @@ impl Plan {
         }
 
         // ---- segment layout ----
+        let copies_video = video.as_ref().is_some_and(|v| v.copy);
+        // A process never crosses the picture's end: a segment ends there.
+        let held = ends
+            .picture_ms
+            .filter(|end| ends.last_ms - end > JOINED_END_MS)
+            .filter(|_| !copies_video || still_format(media).is_some());
+        let pictured_ms = held.unwrap_or(duration_ms);
         let (boundaries, split_at, seek_at) = match (&video, keyframes) {
             (Some(v), Some(kf)) if v.copy => {
-                // Keyframe times are packet timestamps; `-ss` and the output
-                // timeline count from the container's start time (often far
-                // from zero in MPEG-TS).
-                let offset = media.start_ms.unwrap_or(0);
-                let relative: Vec<i64> = kf.iter().map(|t| t.saturating_sub(offset)).collect();
-                let (boundaries, split_at) = keyframe_layout(&relative, duration_ms, target_ms);
+                let relative = from_start(kf, media);
+                let (boundaries, split_at) = keyframe_layout(&relative, pictured_ms, target_ms);
                 let seek_at = remux_seek_points(&boundaries, &relative, seeks_back(media));
                 (boundaries, split_at, seek_at)
             }
             _ => {
-                let (boundaries, split_at) = uniform_layout(duration_ms, target_ms);
+                let (boundaries, split_at) = uniform_layout(pictured_ms, target_ms);
                 (boundaries.clone(), split_at, boundaries)
             }
         };
+        let converts_sound = audio.as_ref().is_some_and(|au| !au.copy);
 
-        Ok(Plan {
+        let mut plan = Plan {
             duration_ms,
             boundaries,
             split_at,
@@ -1816,8 +2000,135 @@ impl Plan {
             sound_read_apart: !crate::source::is_remote(Path::new(&req.input))
                 && !timestamps_jump(media)
                 && (audio.as_ref().is_none_or(|au| !au.copy) || ff.caps.noise_drop),
+            held_from: None,
+            sound_ends: ends.sound_ms.filter(|end| converts_sound && duration_ms - end > SOUND_AGREES_MS),
+            still: None,
+            decode_delay_ms: 0,
+            cuts_copies: ff.caps.noise_drop,
+            seeks_by_picture: timestamps_jump(media),
             audio,
-        })
+        };
+        if let Some(end) = held {
+            plan.hold_from(end, target_ms);
+        } else if let Some(end) = ends.picture_ms {
+            plan.join_end(end);
+        }
+        if let Some(end) = ends.sound_ms.filter(|end| !converts_sound || duration_ms - end <= JOINED_END_MS) {
+            plan.join_end(end);
+        }
+        Ok(plan)
+    }
+
+    /// Lays out the segments past the picture's `end`, where the last one
+    /// laid out ends, of about `target_ms`.
+    fn hold_from(&mut self, end: i64, target_ms: i64) {
+        let left = self.duration_ms - end;
+        let (boundaries, split_at) = if self.video.as_ref().is_some_and(|v| v.copy) {
+            // All alike, as the frames in them are ([`Stills`]).
+            let count = (left + target_ms - 1) / target_ms;
+            let boundaries: Vec<i64> = (0..=count).map(|k| k * left / count).collect();
+            let split_at = boundaries.iter().map(|at| at - STILL_JITTER_MS).collect();
+            (boundaries, split_at)
+        } else {
+            uniform_layout(left, target_ms)
+        };
+        self.held_from = Some(self.segment_count());
+        // No keyframe of the picture's is left out as past its end.
+        if let Some(last) = self.split_at.last_mut() {
+            *last = end - 1;
+        }
+        self.boundaries.extend(boundaries[1..].iter().map(|at| at + end));
+        self.split_at.extend(split_at[1..].iter().map(|at| at + end));
+        self.seek_at.extend(boundaries[1..].iter().map(|at| at + end));
+    }
+
+    /// Makes one segment of those a track that ends at `end` has nothing in
+    /// and the last it has something in.
+    fn join_end(&mut self, end: i64) {
+        while let last = self.boundaries.len() - 2
+            && last > 0
+            && self.boundaries[last] > end - LEAST_TRACK_MS
+        {
+            for times in [&mut self.boundaries, &mut self.split_at, &mut self.seek_at] {
+                times.remove(last);
+            }
+        }
+    }
+
+    /// The plan without its last picture held, where that couldn't be made
+    /// ([`Plan::still`]): one segment goes on from the last with a picture
+    /// to the film's end.
+    pub fn without_held_picture(mut self) -> Plan {
+        if let Some(from) = self.held_from.take() {
+            self.join_end(self.boundaries[from as usize]);
+        }
+        self
+    }
+
+    /// Where a process starting at `start`, which could make the segments
+    /// up to `limit`, stops: at the picture's end, and past the sound's once
+    /// its segment is whole (FFmpeg gives the silence that fills that only
+    /// once it has read all there is).
+    pub fn window_end(&self, start: u32, limit: u32) -> u32 {
+        let picture = self.held_from.filter(|from| start < *from);
+        let sound = self.sound_ends.map(|end| self.segment_for(end) + 1).filter(|end| start < *end);
+        [picture, sound].into_iter().flatten().fold(limit, u32::min)
+    }
+
+    /// How a copied keyframe that stays fills each of the segments it stays
+    /// in, and how many those are.
+    fn stills(&self) -> Option<(Stills, u32)> {
+        let from = self.held_from?;
+        let segments = self.segment_count() - from;
+        let held_ms = self.duration_ms - self.boundaries[from as usize];
+        Some((Stills::of(held_ms as f64 / f64::from(segments)), segments))
+    }
+
+    /// The list that shows the keyframe in the file `still` beside it for as
+    /// long as it stays (FFmpeg's concat demuxer). Repeated by FFmpeg
+    /// (`-stream_loop`), each would last a frame of the film's: it would read
+    /// hours of them at once, into memory, or stop before the segment's end
+    /// where a frame lasts long.
+    pub fn stills_list(&self) -> Option<String> {
+        let (stills, segments) = self.stills()?;
+        let each = stills.segment_ms / 1000.0 / stills.a_segment() as f64;
+        let entry = format!("file still\nduration {each:.6}\n");
+        Some(format!("ffconcat version 1.0\n{}", entry.repeat(stills.a_segment() as usize * segments as usize)))
+    }
+
+    /// How much earlier than a segment in which a copied keyframe stays its
+    /// sound starts, and the sound before it ends (ms): fMP4's segments are
+    /// cut where the keyframe is decoded, by a process that makes both, and
+    /// so they are where one process follows another.
+    fn held_lead_ms(&self) -> i64 {
+        let cut_early = self.still.is_some() && self.segment_format == SegmentFormat::Fmp4;
+        if cut_early { self.decode_delay_ms } else { 0 }
+    }
+
+    /// Whether a process that starts at `start` does so past the picture's
+    /// end: its last stays.
+    pub fn holds(&self, start: u32) -> bool {
+        self.held_from.is_some_and(|from| start >= from)
+    }
+
+    /// Whether a process that starts at segment `n` makes silence, as its
+    /// sound has ended before, or so soon after that a remux's may be all
+    /// before the keyframe it starts at ([`EARLY_SOUND_MS`]).
+    fn silent_from(&self, n: u32) -> bool {
+        let early_ms = if self.video.as_ref().is_some_and(|v| v.copy) { EARLY_SOUND_MS } else { 0 };
+        self.sound_ends.is_some_and(|end| end < self.boundaries[n as usize] + early_ms)
+    }
+
+    /// The plan for a process that starts at `start`, past the end of the
+    /// picture or the sound of `media`: the last picture stays, and silence
+    /// is in the sound's place. `None` where neither ended.
+    pub fn past_an_end(&self, media: &MediaInfo, start: u32) -> Option<Plan> {
+        let silent = start > 0 && self.silent_from(start);
+        let plan = silent.then(|| self.with_silence(media, false));
+        if !self.holds(start) {
+            return plan;
+        }
+        Some(plan.unwrap_or_else(|| self.clone()))
     }
 
     pub fn video_plan(&self, media: &MediaInfo, encoder_override: Option<&EncoderInfo>) -> Option<VideoPlan> {
@@ -2145,8 +2456,17 @@ impl Plan {
     /// and the frames come to memory whole, as for a job planned to decode
     /// there. What its encode is then ([`Plan::encode_kind`]).
     pub fn without_gpu_decoding(&self) -> Plan {
+        if self.video.as_ref().is_some_and(|v| !v.copy && v.hw_decode.is_some()) {
+            self.decoding_in_memory()
+        } else {
+            self.without_gpu_tonemapping()
+        }
+    }
+
+    /// This plan with its frames in memory whatever decodes them.
+    fn decoding_in_memory(&self) -> Plan {
         let mut plan = self.without_gpu_tonemapping();
-        if let Some(v) = plan.video.as_mut().filter(|v| !v.copy && v.hw_decode.is_some()) {
+        if let Some(v) = plan.video.as_mut() {
             v.hw_decode = None;
             v.gpu_scale = None;
             v.rga_turn = None;
@@ -2326,7 +2646,8 @@ impl Plan {
             if self.video.as_ref().is_some_and(|v| !v.copy) {
                 a.push_all(["-fps_mode:v", "cfr"]);
             }
-            self.mp4_audio(&mut a);
+            let from_ms = Some(-self.held_lead_ms()).filter(|from| self.holds(start) && *from < 0);
+            self.mp4_audio(&mut a, from_ms, self.sound_cut(start, end));
             // No timecode track from a MOV source; each fragment reaches the
             // pipe as soon as it is cut.
             a.push_all(["-f", "mp4", "-movflags", FMP4_MOVFLAGS, "-write_tmcd", "0", "-flush_packets", "1", "pipe:1"]);
@@ -2426,7 +2747,7 @@ impl Plan {
                 if hevc {
                     a.push_all(["-tag:v", "hvc1"]);
                 }
-                self.mp4_audio(&mut a);
+                self.mp4_audio(&mut a, None, None);
                 // The index first: it plays as soon as it opens, from anywhere.
                 a.push_all(["-movflags", "+faststart", "-f", "mp4"]);
             }
@@ -2459,9 +2780,47 @@ impl Plan {
     /// ("Malformed AAC bitstream"). FFmpeg's MP4 muxer would add this filter
     /// itself, but not with `delay_moov`, as fMP4 segments are written. AAC
     /// that has no headers (from MP4 or Matroska) passes through it as it is.
-    fn mp4_audio(&self, a: &mut Args) {
-        if self.audio.as_ref().is_some_and(|au| au.copied_aac) {
-            a.push_all(["-bsf:a", "aac_adtstoasc"]);
+    /// Copied sound starts at `from_ms` ([`Plan::held_lead_ms`]) and ends at
+    /// `cut_ms` ([`Plan::sound_cut`]).
+    fn mp4_audio(&self, a: &mut Args, from_ms: Option<i64>, cut_ms: Option<i64>) {
+        let Some(au) = self.audio.as_ref().filter(|au| au.copy) else { return };
+        let headers = au.copied_aac.then(|| "aac_adtstoasc".to_owned());
+        let filters: Vec<String> =
+            [from_ms.map(sound_from), cut_ms.map(sound_until), headers].into_iter().flatten().collect();
+        if !filters.is_empty() {
+            a.push_all(["-bsf:a", &filters.join(",")]);
+        }
+    }
+
+    /// Where the sound of a remux's process is cut that comes before one
+    /// whose sound starts right at its segment, as past the picture's end,
+    /// or silence does (ms, from its seek point). A process stops (`-t`) once
+    /// its first sound is that long ago, which in the file came before the
+    /// first keyframe: by up to half a second in MPEG-TS. The sound of most
+    /// remux processes begins as early.
+    fn sound_cut(&self, start: u32, end: u32) -> Option<i64> {
+        let au = self.audio.as_ref()?;
+        if !self.video.as_ref().is_some_and(|v| v.copy) {
+            return None;
+        }
+        let end_ms = self.boundaries[end as usize];
+        let cut_ms = end_ms - self.seek_at[start as usize];
+        let held_cut_ms = cut_ms - self.held_lead_ms();
+        if self.holds(start) {
+            let cut_ms = if end < self.segment_count() { held_cut_ms } else { cut_ms };
+            return (self.held_lead_ms() > 0).then_some(cut_ms);
+        }
+        let silent = match &au.silence {
+            Some(silence) => !silence.shortest,
+            None => end < self.segment_count() && self.silent_from(end),
+        };
+        match silent {
+            true if end == self.segment_count() => Some(cut_ms),
+            // There is more picture, which has to be cut too. (Of a frame a
+            // second, one may be decoded a segment before it is shown: some
+            // sound is left all the same.)
+            true => self.cuts_copies.then(|| (cut_ms - self.decode_delay_ms).max(LEAST_TRACK_MS)),
+            false => (self.held_from == Some(end) && (!au.copy || self.cuts_copies)).then_some(held_cut_ms),
         }
     }
 
@@ -2482,6 +2841,7 @@ impl Plan {
 
         let mut a = Args::default();
         a.push_all(["-loglevel", "error", "-nostats", "-progress", "pipe:2", "-y"]);
+        let general = a.0.len();
 
         // Global hardware devices and decoding. A tone mapper's device is
         // made from VAAPI's when a VAAPI encoder takes its frames.
@@ -2620,15 +2980,36 @@ impl Plan {
                 }
             }
         };
-        throttle(&mut a);
-        if seek_ms > 0 {
+        // Past the picture's end only the sound is read here, and what
+        // decodes goes with the picture's own input. Without an index
+        // (MPEG-TS), a seek goes by the picture, and misses there by much:
+        // it is read from before that on, at once, and nothing shown before
+        // the process starts is taken. What it skips is no jump of the
+        // file's times for FFmpeg to set right.
+        let holds = self.holds(start);
+        let decoding = if holds { a.0.split_off(general) } else { Vec::new() };
+        let picture_ends_ms = self.held_from.filter(|_| holds).map(|from| self.boundaries[from as usize]);
+        let read_on = picture_ends_ms.filter(|_| self.seeks_by_picture);
+        let held_lead_ms = if holds { self.held_lead_ms().min(seek_ms) } else { 0 };
+        if let Some(ends_ms) = read_on {
+            let from_ms = (ends_ms - LAST_FRAME_MS).max(0);
+            a.push_all(["-dts_delta_threshold", NO_JUMP_SECS, "-noaccurate_seek", "-ss", &secs(from_ms)]);
+            a.push_all(["-itsoffset", &signed_secs(from_ms - seek_ms)]);
+        } else {
+            throttle(&mut a);
+        }
+        if seek_ms > 0 && read_on.is_none() {
             // Converted audio starts at the keyframe like the copied video,
             // instead of at the seek point: no hole where an older process's
             // segment plays into this one's first.
-            if copy {
+            // (Not past the picture's end, where only the sound is read.)
+            if copy && (!holds || held_lead_ms > 0) {
                 a.push("-noaccurate_seek");
             }
-            a.push_all(["-ss", &secs(seek_ms)]);
+            a.push_all(["-ss", &secs(seek_ms - held_lead_ms)]);
+            if held_lead_ms > 0 {
+                a.push_all(["-itsoffset", &signed_secs(-held_lead_ms)]);
+            }
         }
         let partial_decode = |a: &mut Args| {
             let sound = self.audio.as_ref().filter(|au| au.silence.is_none());
@@ -2639,8 +3020,13 @@ impl Plan {
         partial_decode(&mut a);
         a.push_all(input_options(ctx.input).iter().copied());
         // Frames RGA turns, unturned by FFmpeg.
-        if let Some(v) = self.video.as_ref().filter(|v| v.rga_turn.is_some() && self.decodes_on_rkmpp()) {
-            a.push_all(unturned(v.stream_index).iter().map(String::as_str));
+        let unturn = |a: &mut Args| {
+            if let Some(v) = self.video.as_ref().filter(|v| v.rga_turn.is_some() && self.decodes_on_rkmpp()) {
+                a.push_all(unturned(v.stream_index).iter().map(String::as_str));
+            }
+        };
+        if !holds {
+            unturn(&mut a);
         }
         a.push("-i");
         a.push_os(input_arg(ctx.input));
@@ -2688,7 +3074,8 @@ impl Plan {
         // accurate seek counts it from the keyframe the seek landed on,
         // seconds before in a file with few of them.
         let sound_ends_ms = (lead_ms > 0 && end < self.segment_count()).then(|| end_ms - seek_ms - lead_ms);
-        let audio_input = if lead_ms > 0 {
+        let silence = self.audio.as_ref().and_then(|au| au.silence.as_ref());
+        let audio_input = if lead_ms > 0 && silence.is_none() {
             throttle(&mut a);
             let copied = self.audio.as_ref().is_some_and(|au| au.copy);
             if !copied {
@@ -2699,28 +3086,82 @@ impl Plan {
             a.push_all(input_options(ctx.input).iter().copied());
             a.push("-i");
             a.push_os(input_arg(ctx.input));
-            inputs
+            inputs += 1;
+            inputs - 1
+        } else if let Some(Silence { source, .. }) = silence {
+            // Silence starts where the sound would, a remux's where a
+            // process going on through its first keyframe cuts.
+            let early_ms = if copy { self.decode_delay_ms - SILENCE_LATE_MS } else { lead_ms };
+            let offset = start_ms - seek_ms - early_ms;
+            a.push_all(["-itsoffset", &signed_secs(offset), "-f", "lavfi", "-i", source]);
+            inputs += 1;
+            inputs - 1
         } else {
             0
         };
-        // Silence starts with the video, a remux's at the keyframe before
-        // its seek point.
-        let silence = self.audio.as_ref().and_then(|au| au.silence.as_ref());
-        if let Some(Silence { source, .. }) = silence {
-            a.push_all(["-itsoffset", &signed_secs(start_ms - seek_ms), "-f", "lavfi", "-i", source]);
+        // Past its end the picture comes from its last: copied, from the
+        // keyframe kept of it, a few times a segment; converted, from the
+        // frames before its end, the last of them repeated, all of them
+        // decoded and made as the film's are, for the same stream.
+        let (mut stays, mut last_frame) = (None, None);
+        if let Some(((stills, _), still)) = self.stills().zip(self.still.as_ref()).filter(|_| copy && holds) {
+            throttle(&mut a);
+            // As it is in its file, not made what a joined film would need.
+            a.push_all(["-f", "concat", "-auto_convert", "0", "-i"]);
+            a.push_os(input_arg(still));
+            // Decoded as late as fMP4's init says. MPEG-TS has none: as late
+            // as can be, so that none is before the last of the film's frames.
+            let times = stills.times(if self.segment_format == SegmentFormat::Ts { 0 } else { self.decode_delay_ms });
+            // (`-t` would let some through that come after the process's end:
+            // it goes by when FFmpeg takes them to be decoded.)
+            let all = stills.a_segment() * i64::from(end - start);
+            stays = Some(format!("{times},noise=drop=gte(n\\,{all})"));
+        } else if let Some((ends_ms, v)) = picture_ends_ms.zip(self.video.as_ref()) {
+            let before_ms = if self.seeks_by_picture {
+                ((KEYFRAME_FRAMES * 1000.0 / v.frame_rate) as i64).max(LAST_FRAME_UNINDEXED_MS)
+            } else {
+                LAST_FRAME_MS
+            };
+            let from_ms = (ends_ms - before_ms).max(0);
+            a.0.extend(decoding);
+            if from_ms > 0 {
+                // From the keyframe on: that frame may last longer.
+                a.push_all(["-noaccurate_seek", "-ss", &secs(from_ms)]);
+            }
+            unturn(&mut a);
+            a.push_all(input_options(ctx.input).iter().copied());
+            a.push("-i");
+            a.push_os(input_arg(ctx.input));
+            last_frame = Some(format!(
+                "[{inputs}:{}]tpad=stop=-1:stop_mode=clone,trim=start={},setpts=PTS-STARTPTS,",
+                v.stream_index,
+                secs(ends_ms - from_ms + 100)
+            ));
         }
 
         if seek_ms > 0 {
             a.push_all(["-output_ts_offset", &secs(seek_ms)]);
         }
 
+        let cut_ms = self.sound_cut(start, end);
+
         // Video.
         match &self.video {
-            Some(v) if v.copy => {
-                a.push_all(["-map", &format!("0:{}", v.stream_index), "-c:v", "copy"]);
-            }
+            Some(v) if v.copy => match &stays {
+                Some(times) => {
+                    a.push_all(["-map", &format!("{inputs}:0"), "-c:v", "copy", "-bsf:v", times]);
+                }
+                None => {
+                    a.push_all(["-map", &format!("0:{}", v.stream_index), "-c:v", "copy"]);
+                    // As `-t` does elsewhere, which the sound needs more of.
+                    if cut_ms.is_some() && end < self.segment_count() && self.held_from != Some(end) {
+                        a.push_all(["-bsf:v", &picture_until(end_ms - seek_ms)]);
+                    }
+                }
+            },
             Some(v) => {
-                let graph = self.filter_graph(v, encoder, pipeline, start_ms, ctx.shader_cache);
+                let input = last_frame.unwrap_or_else(|| format!("[0:{}]", v.stream_index));
+                let graph = self.filter_graph(v, encoder, pipeline, start_ms, ctx.shader_cache, &input);
                 a.push_all(["-filter_complex", &graph, "-map", "[vout]"]);
                 if let Some(enc) = encoder {
                     a.extend(encoder_args(enc, v, ctx.preset));
@@ -2741,11 +3182,12 @@ impl Plan {
         }
 
         // Audio.
+        let fills_sound = silence.is_none() && self.sound_ends.is_some_and(|sound_ends| sound_ends < end_ms);
         match &self.audio {
             Some(au) => {
                 match silence {
                     Some(silence) => {
-                        a.push_all(["-map", &format!("{inputs}:0")]);
+                        a.push_all(["-map", &format!("{audio_input}:0")]);
                         if silence.shortest {
                             a.push("-shortest");
                         }
@@ -2759,6 +3201,9 @@ impl Plan {
                     a.push_all(["-c:a", "copy", "-bsf:a", &drop]);
                 } else if au.copy {
                     a.push_all(["-c:a", "copy"]);
+                    if let Some(cut) = cut_ms.filter(|_| self.segment_format == SegmentFormat::Ts) {
+                        a.push_all(["-bsf:a", &sound_until(cut)]);
+                    }
                     // FFmpeg copies the packets the demuxer's seek landed
                     // on before the seek point too (`-copypriorss` -1): up
                     // to a keyframe interval of sound (1.5 s of E-AC-3 in
@@ -2767,15 +3212,21 @@ impl Plan {
                     // at the seek point, they are left out. (A remux's video
                     // starts at the keyframe before its seek point, and its
                     // sound with it.)
-                    if seek_ms > 0 && !copy {
+                    if seek_ms > 0 && (!copy || holds) && held_lead_ms == 0 {
                         a.push_all(["-copypriorss:a", "0"]);
                     }
                 } else {
-                    let trim = (lead_ms > 0).then(|| {
-                        let ends = sound_ends_ms.map(|ms| format!(":end={}", signed_secs(ms))).unwrap_or_default();
-                        format!("atrim=start=-{}{ends}", secs(lead_ms))
+                    // (Beside copied video as late as silence, and for the
+                    // same reason.)
+                    let from_ms = if holds && copy { SILENCE_LATE_MS - held_lead_ms } else { -lead_ms };
+                    let trim = (from_ms != 0 || read_on.is_some()).then(|| {
+                        let ends = sound_ends_ms.or(cut_ms.filter(|_| holds));
+                        let ends = ends.map(|ms| format!(":end={}", signed_secs(ms))).unwrap_or_default();
+                        format!("atrim=start={}{ends}", signed_secs(from_ms))
                     });
-                    let filters: Vec<&str> = trim.as_deref().into_iter().chain(au.downmix).collect();
+                    let trim = trim.or(cut_ms.map(|ms| format!("atrim=end={}", secs(ms))));
+                    let pad = fills_sound.then_some("apad");
+                    let filters: Vec<&str> = pad.into_iter().chain(trim.as_deref()).chain(au.downmix).collect();
                     if !filters.is_empty() {
                         a.push_all(["-af", &filters.join(",")]);
                     }
@@ -2799,9 +3250,17 @@ impl Plan {
         // Never shift timestamps (B-frame delay would otherwise move only the
         // process that starts at 0), so every process shares one timeline.
         a.push_all(["-avoid_negative_ts", "disabled"]);
-        if end < self.segment_count() {
+        if holds {
+            // A picture that stays comes all at once: FFmpeg would write it
+            // well before its sound, in other segments.
+            a.push_all(["-max_interleave_delta", "0"]);
+        }
+        // Nothing else ends silence and a picture that stays.
+        let endless = fills_sound || holds || silence.is_some_and(|silence| !silence.shortest);
+        if end < self.segment_count() || endless {
             // (Counted from the seek point.)
-            a.push_all(["-t", &secs(end_ms - seek_ms)]);
+            let late_ms = cut_ms.map_or(0, |_| SOUND_LATE_MS);
+            a.push_all(["-t", &secs(end_ms - seek_ms + late_ms)]);
         }
         a
     }
@@ -2813,8 +3272,8 @@ impl Plan {
         pipeline: Pipeline,
         start_ms: i64,
         shader_cache: Option<&Path>,
+        input: &str,
     ) -> String {
-        let input = format!("[0:{}]", v.stream_index);
         let (w, h) = (v.width, v.height);
         // The pixel format the encoder gets (from the CPU, or downloaded).
         let ten_bit = v.hdr.map(|_| ten_bit_format(encoder.map_or(HwAccel::None, |e| e.accel)));
@@ -3746,6 +4205,14 @@ pub fn keyframe_layout(keyframes: &[i64], duration_ms: i64, target_ms: i64) -> (
     (boundaries, split_at)
 }
 
+/// Keyframe times, which are packet timestamps, from the start of `media`:
+/// `-ss` and the output timeline count from the container's start time (often
+/// far from zero in MPEG-TS).
+pub fn from_start(keyframes: &[i64], media: &MediaInfo) -> Vec<i64> {
+    let offset = media.start_ms.unwrap_or(0);
+    keyframes.iter().map(|t| t.saturating_sub(offset)).collect()
+}
+
 /// Longest nudge past a remux boundary: just more than FFmpeg's back-off of
 /// 3/23 s (130 ms).
 const SEEK_NUDGE_MS: i64 = 140;
@@ -4244,6 +4711,216 @@ mod tests {
         assert_eq!(b, vec![0, 4_000, 8_400]);
     }
 
+    /// A film of a minute by its container, its picture and sound ending
+    /// where given.
+    fn ending(picture: i64, sound: i64) -> MediaInfo {
+        let mut film = media(DynamicRange::Sdr, None);
+        film.format_name = Some("matroska,webm".into());
+        film.streams[0].ends_ms = Some(picture);
+        film.streams[1].ends_ms = Some(sound);
+        film
+    }
+
+    /// A keyframe every two seconds.
+    fn keyframes() -> Vec<i64> {
+        (0..30).map(|k| k * 2_000).collect()
+    }
+
+    fn copying(sound: AudioMode) -> JobRequest {
+        let mut req = request();
+        req.video.as_mut().unwrap().mode = VideoMode::Copy;
+        req.audio.as_mut().unwrap().mode = sound;
+        req.segment_format = SegmentFormat::Fmp4;
+        req
+    }
+
+    #[test]
+    fn a_film_whose_tracks_agree_is_made_as_before() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let before = media(DynamicRange::Sdr, None);
+        for (picture, sound) in
+            [(60_000, 60_000), (59_960, 60_021), (59_100, 59_200), (59_600, 60_000), (60_000, 59_600)]
+        {
+            for req in [request(), copying(AudioMode::Copy), copying(AudioMode::Transcode)] {
+                let made = |film: &MediaInfo| Plan::build(&req, film, &ff, Some(&keyframes())).unwrap();
+                let (old, new) = (made(&before), made(&ending(picture, sound)));
+                assert_eq!(new.duration_ms, 60_000, "where it counts as watched, and the next one comes");
+                assert_eq!(
+                    (&new.boundaries, &new.split_at, &new.seek_at),
+                    (&old.boundaries, &old.split_at, &old.seek_at)
+                );
+                let last = new.segment_count();
+                assert_eq!(new.window_end(0, last), last);
+                for start in [0, last - 1] {
+                    assert!(new.past_an_end(&before, start).is_none());
+                    assert_eq!(args_string(&new, start, last), args_string(&old, start, last), "{picture} {sound}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_film_ends_with_the_last_of_its_picture_and_sound() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let made = |film: &MediaInfo| Plan::build(&request(), film, &ff, None).unwrap();
+        for (picture, sound) in [(30_000, 41_000), (41_000, 30_000), (41_000, 41_000)] {
+            let plan = made(&ending(picture, sound));
+            assert_eq!((plan.duration_ms, *plan.boundaries.last().unwrap()), (41_000, 41_000));
+        }
+        // One that doesn't say is taken to go on for as long as the file says.
+        let mut film = ending(30_000, 41_000);
+        film.streams[1].ends_ms = None;
+        assert_eq!(made(&film).duration_ms, 60_000);
+        // Without its sound, only the picture counts.
+        let mute = JobRequest { audio: None, ..request() };
+        assert_eq!(Plan::build(&mute, &ending(30_000, 41_000), &ff, None).unwrap().duration_ms, 30_000);
+    }
+
+    /// Whatever a file's packets say of its tracks, the job is as long as
+    /// the file says at most.
+    #[test]
+    fn tracks_that_end_after_the_file_says_end_with_it() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let far = 400_000_000_000_000;
+        for (picture, sound) in [(far, far + 20_000), (far + 20_000, far), (41_000, 44_000), (44_000, i64::MAX)] {
+            let mut film = ending(picture, sound);
+            film.duration_ms = Some(41_000);
+            for (request, keyframes) in [(request(), None), (copying(AudioMode::Copy), Some(&keyframes()[..20]))] {
+                let plan = Plan::build(&request, &film, &ff, keyframes).unwrap();
+                assert_eq!((plan.duration_ms, plan.held_from, plan.sound_ends), (41_000, None, None));
+                assert_eq!(plan.boundaries.last(), Some(&41_000), "{picture} {sound}");
+            }
+        }
+    }
+
+    #[test]
+    fn past_its_end_a_converted_pictures_last_frame_stays() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let film = ending(30_000, 41_000);
+        let plan = Plan::build(&request(), &film, &ff, None).unwrap();
+        assert_eq!(plan.held_from, Some(8), "{:?}", plan.boundaries);
+        assert_eq!(plan.boundaries[8], 30_000, "a segment ends where the picture does");
+        assert_eq!((plan.window_end(3, 11), plan.window_end(3, 5), plan.window_end(8, 11)), (8, 5, 11));
+        assert!(plan.past_an_end(&film, 7).is_none());
+        let held = args_string(&plan.past_an_end(&film, 9).unwrap(), 9, 11);
+        assert!(held.contains("-noaccurate_seek -ss 28.000 "), "{held}");
+        assert!(held.contains("tpad=stop=-1:stop_mode=clone,trim=start=2.100,setpts=PTS-STARTPTS,"), "{held}");
+        assert!(held.contains(" -max_interleave_delta 0 -t "), "it ends: {held}");
+        // It is made as the frames before it were, for the same init: decoded
+        // on the GPU too, by options of its input's and not the sound's.
+        let gpu = ffmpeg_with(vec![nvenc()], vec![]);
+        let plan = Plan::build(&request(), &film, &gpu, None).unwrap();
+        assert!(args_string(&plan, 7, 8).contains("-hwaccel "));
+        let held = args_string(&plan.past_an_end(&film, 9).unwrap(), 9, 11);
+        assert!(held.find("-hwaccel ") > held.find(" -i "), "{held}");
+        assert_eq!(held.matches("-hwaccel ").count(), 1, "{held}");
+        // Where a seek lands anywhere, from far enough before to find a
+        // keyframe.
+        let broadcast = MediaInfo { format_name: Some("mpegts".into()), ..film.clone() };
+        let plan = Plan::build(&request(), &broadcast, &ff, None).unwrap();
+        let held = args_string(&plan.past_an_end(&broadcast, 9).unwrap(), 9, 11);
+        assert!(held.contains("-noaccurate_seek -ss 17.500 ") && held.contains("trim=start=12.600,"), "{held}");
+    }
+
+    #[test]
+    fn past_its_end_a_copied_pictures_last_keyframe_stays() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let film = ending(30_000, 41_000);
+        let mut plan = Plan::build(&copying(AudioMode::Copy), &film, &ff, Some(&keyframes()[..15])).unwrap();
+        let from = plan.held_from.unwrap();
+        let (last, before) = (plan.segment_count(), plan.clone());
+        assert_eq!(plan.boundaries[from as usize..], [30_000, 33_666, 37_333, 41_000], "all alike");
+        (plan.still, plan.decode_delay_ms) = (Some("/jobs/1/stills".into()), 80);
+        let held = args_string(&plan.past_an_end(&film, from).unwrap(), from, last);
+        // Four a segment and two at its end, as many as there are segments,
+        // read as they are shown.
+        let list = plan.stills_list().unwrap();
+        assert_eq!(list.matches("file still\nduration 0.611111\n").count(), 18, "{list}");
+        assert!(held.contains(" -f concat -auto_convert 0 -i file:/jobs/1/stills "), "{held}");
+        assert!(held.contains(",noise=drop=gte(n\\,18) "), "{held}");
+        assert!(held.contains("-map 1:0 -c:v copy -bsf:v setts="), "{held}");
+        // One that couldn't be kept: the last segment with a picture goes on.
+        let without = before.without_held_picture();
+        assert_eq!((without.held_from, without.segment_count(), without.duration_ms), (None, from, 41_000));
+        // Nor where it ends just before.
+        let plan =
+            Plan::build(&copying(AudioMode::Copy), &ending(39_000, 41_000), &ff, Some(&keyframes()[..20])).unwrap();
+        assert_eq!((plan.held_from, plan.duration_ms), (None, 41_000));
+        assert!(plan.boundaries[plan.boundaries.len() - 2] < 39_000);
+    }
+
+    #[test]
+    fn stills_fill_a_segment_up_to_its_end() {
+        let stills = Stills::of(4_000.0);
+        assert_eq!(stills.a_segment(), 6);
+        let times = stills.times(80);
+        let at = "st(0\\,mod(N\\,6))*0+floor(N/6)*4+if(lt(ld(0)\\,4)\\,ld(0)*1\\,4-(6-ld(0))*0.060)";
+        assert!(times.starts_with(&format!("setts=pts=({at})/TB:dts=({at}-0.080)/TB:duration=(")), "{times}");
+        assert_eq!(Stills::of(900.0).even, 1);
+        assert_eq!(Stills::of(4_001.0).even, 5);
+    }
+
+    #[test]
+    fn past_the_sounds_end_there_is_silence() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let film = ending(41_000, 30_000);
+        let plan = Plan::build(&request(), &film, &ff, None).unwrap();
+        assert_eq!((plan.sound_ends, plan.segment_for(30_000)), (Some(30_000), 7));
+        assert_eq!((plan.window_end(3, 10), plan.window_end(3, 5), plan.window_end(8, 10)), (8, 5, 10));
+        assert!(plan.past_an_end(&film, 7).is_none(), "it still has some");
+        assert!(args_string(&plan, 7, 8).contains("-af apad"));
+        assert!(!args_string(&plan, 3, 7).contains("apad"));
+        let silent = args_string(&plan.past_an_end(&film, 8).unwrap(), 8, 10);
+        assert!(silent.contains("anullsrc") && silent.contains(" -t "), "{silent}");
+    }
+
+    #[test]
+    fn copied_sound_that_ends_well_before_the_picture_is_converted() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let made = |sound: i64| {
+            Plan::build(&copying(AudioMode::Copy), &ending(41_000, sound), &ff, Some(&keyframes()[..20])).unwrap()
+        };
+        let plan = made(30_000);
+        assert!(!plan.audio.as_ref().unwrap().copy);
+        assert_eq!(plan.warnings, ["the sound ends before the picture: eac3 audio transcoded to AAC"]);
+        // The server's own rule, which goes by where the picture ends rather
+        // than by how long the file says it is.
+        let mut longer = ending(41_000, 31_500);
+        longer.duration_ms = Some(41_900);
+        let plan = Plan::build(&copying(AudioMode::Copy), &longer, &ff, Some(&keyframes()[..20])).unwrap();
+        assert!(plan.audio.as_ref().unwrap().copy && plan.duration_ms == 41_900);
+        // Just before, it stays as it is, and no segment is without any.
+        let plan = made(33_000);
+        assert!(plan.audio.as_ref().unwrap().copy && plan.warnings.is_empty());
+        assert_eq!(plan.duration_ms, 41_000);
+        assert!(plan.boundaries[plan.boundaries.len() - 2] < 33_000, "{:?}", plan.boundaries);
+    }
+
+    #[test]
+    fn a_remuxs_silence_starts_where_the_sound_before_it_ends() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let film = ending(41_000, 25_000);
+        let mut plan = Plan::build(&copying(AudioMode::Transcode), &film, &ff, Some(&keyframes()[..20])).unwrap();
+        (plan.still, plan.decode_delay_ms) = (Some("/jobs/1/still".into()), 80);
+        plan.cuts_copies = true;
+        let (at, last) = (plan.window_end(0, 100), plan.segment_count());
+        // Both cut where the next keyframe comes in the file, 80 ms before it
+        // is shown; the picture before that keyframe.
+        let end = plan.boundaries[at as usize];
+        let before = args_string(&plan, 0, at);
+        assert!(before.contains(&format!("-af apad,atrim=end={} ", secs(end - 80))), "{before}");
+        assert!(before.contains(&format!("key*gte(pts*tb\\,{})", secs(end - STILL_JITTER_MS))), "{before}");
+        // Of a frame a second, decoded long before: some sound stays.
+        let slow = Plan { decode_delay_ms: 9_000, ..plan.clone() };
+        let one = args_string(&slow, at - 1, at);
+        assert!(one.contains("-af apad,atrim=end=0.250 ") && one.contains("key*gte(pts*tb"), "{one}");
+        let silent = args_string(&plan.past_an_end(&film, at).unwrap(), at, last);
+        let offset = end - plan.seek_at[at as usize] - 80 + SILENCE_LATE_MS;
+        assert!(silent.contains(&format!("-itsoffset {} -f lavfi", signed_secs(offset))), "{silent}");
+        assert!(silent.contains(&format!("atrim=end={} ", secs(41_000 - plan.seek_at[at as usize]))), "{silent}");
+        assert!(!silent.contains("-bsf:v"), "to the film's end");
+    }
+
     #[test]
     fn keyframe_layout_groups_short_gops() {
         let kf = vec![0, 2_002, 4_004, 6_006, 8_008, 10_010, 12_012];
@@ -4297,6 +4974,12 @@ mod tests {
             warnings: vec![],
             segment_format: SegmentFormat::Ts,
             sound_read_apart: true,
+            held_from: None,
+            sound_ends: None,
+            still: None,
+            decode_delay_ms: 0,
+            cuts_copies: false,
+            seeks_by_picture: false,
         };
         assert_eq!(plan.segment_for(0), 0);
         assert_eq!(plan.segment_for(3_999), 0);

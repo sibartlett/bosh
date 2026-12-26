@@ -489,6 +489,7 @@ mod tests {
                 converter: Converter { fmp4_segments: true, ..Converter::default() },
                 quality: None,
                 subtitles: &Wanted::Unchosen,
+                fmp4: false,
             })
             .unwrap();
             assert_eq!(decision.method, Method::Audio, "the video copied");
