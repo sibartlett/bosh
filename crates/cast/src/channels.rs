@@ -15,7 +15,6 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -132,18 +131,6 @@ pub struct ChannelStarted {
     pub session: Uuid,
     pub device: Found,
     pub channel: OnChannel,
-}
-
-/// Where a step counts from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CountsFrom {
-    /// The channel that plays.
-    Playing,
-    /// The one its caster names.
-    Channel(Uuid),
-    /// The one before it still tried, or that the device refused: its remote
-    /// can't say ([`Casting::counts_from`]).
-    Remembered,
 }
 
 /// Why a channel cast didn't start.
@@ -277,7 +264,7 @@ impl LiveRules for SeerRules {
 }
 
 /// The channel cast playing on the device of `key` for `profile`.
-fn on_device<'a>(state: &'a State, key: &str, profile: Uuid) -> Option<(Uuid, &'a Live)> {
+pub(crate) fn on_device<'a>(state: &'a State, key: &str, profile: Uuid) -> Option<(Uuid, &'a Live)> {
     let on_it = |live: &Live| live.channel.is_some() && live.device.key() == key && live.caster.profile == profile;
     state.sessions.iter().find(|(_, live)| on_it(live)).map(|(session, live)| (*session, live))
 }
@@ -365,31 +352,24 @@ impl Casting {
         take_over: Option<Uuid>,
         id: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
-        let from = from.map_or(CountsFrom::Playing, CountsFrom::Channel);
         let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
         self.step(who, key, forward, from, take_over, asked).await
     }
 
-    /// [`Self::step_channel`], counted `from` where it says, noted as `asked`.
+    /// [`Self::step_channel`], noted as `asked`.
     pub(crate) async fn step(
         &self,
         who: ChannelCaster,
         key: &str,
         forward: bool,
-        from: CountsFrom,
+        from: Option<Uuid>,
         take_over: Option<Uuid>,
-        mut asked: Noted,
+        asked: Noted,
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
         let profile = who.caster.profile;
-        asked.goes_on = from == CountsFrom::Remembered;
         // Kept until how it went is, which a press meanwhile would miss.
         let asked = Arc::new(asked);
-        let from = match from {
-            CountsFrom::Playing => None,
-            CountsFrom::Channel(from) => Some(from),
-            CountsFrom::Remembered => self.counts_from(key, profile, forward, asked.id).await,
-        };
         let on = self.channel_on(key, profile).map(|(_, on)| on.id);
         let mut counts_from = from.or(on).ok_or(CastError::NotFound)?;
         let mut tried = None;
@@ -443,12 +423,13 @@ impl Casting {
         if let Some(live) = playing.and_then(|session| state.sessions.get_mut(&session))
             // One asked for before the last that's over, or before the one that
             // plays, says nothing now.
-            && live.asked.max(live.stepped.asked) < asked.id
+            && live.stepped.asked < asked.id
         {
-            let before = live.stepped.refused.filter(|(way, _)| stepped.is_err() && *way == forward);
-            // Turned away untried, it leaves one before it to be counted from.
-            let over = if asked.tried.load(Ordering::SeqCst) { asked.id } else { live.stepped.asked };
-            live.stepped = Stepped { asked: over, refused: refused.or(before) };
+            if refused.is_some() {
+                live.stepped = Stepped { asked: asked.id, refused };
+            } else if stepped.is_ok() || live.stepped.refused.is_some_and(|(way, _)| way != forward) {
+                live.stepped.refused = None;
+            }
         }
         drop(state);
         stepped
@@ -603,7 +584,6 @@ impl Casting {
         if asked.ours.is_cancelled() {
             return Err(CastError::Superseded.into());
         }
-        asked.tried.store(true, Ordering::SeqCst);
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
@@ -765,7 +745,7 @@ impl Casting {
                             stop: stop.clone(),
                             shown_to,
                             channel: Some(channel.clone()),
-                            stepped: Stepped::default(),
+                            stepped: Stepped { asked: asked.id, refused: None },
                         },
                     );
                     Ok(loaded)

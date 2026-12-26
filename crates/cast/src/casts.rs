@@ -11,7 +11,6 @@
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -29,7 +28,7 @@ use crate::airplay::player::Session;
 use crate::devices::{Found, Protocol};
 use crate::player::{Connected, Ended, Event, Failure, Launched, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
-use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, State, menu, store};
+use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, State, channels, menu, store};
 use playback::subtitled::{self, Named};
 
 /// How long a cast may take to start, all its tries together: past it, it
@@ -106,7 +105,7 @@ pub(crate) struct AskedFor {
     /// What its caster calls it ([`Casting::give_up_cast`]).
     named: Option<Uuid>,
     /// A channel, or a change of one.
-    pub channel: bool,
+    channel: bool,
     /// The channel, once it's known: a step's is worked out.
     to: watch::Receiver<Option<Uuid>>,
     /// The keys of the devices the channel moves from.
@@ -135,8 +134,6 @@ pub(crate) struct Noted {
     /// It counts from the one asked for before it, still tried, which gives
     /// way as this is tuned, not once this needs its connection or plays.
     pub goes_on: bool,
-    /// It came to be tuned, not turned away before.
-    pub tried: AtomicBool,
     to: watch::Sender<Option<Uuid>>,
 }
 
@@ -181,8 +178,7 @@ impl Noted {
         state.asked_for.insert(id, asked);
         // In one look with its number: Live TV has them in the same order.
         let zap = casting.inner.tuning.get().map(live::tuning::Tuning::asks);
-        let tried = AtomicBool::new(false);
-        Self { casting: casting.clone(), id, named, zap, given_up, ours, goes_on: false, tried, to }
+        Self { casting: casting.clone(), id, named, zap, given_up, ours, goes_on: false, to }
     }
 
     /// It's the channel `channel`: what a press meanwhile counts from.
@@ -292,7 +288,7 @@ pub(crate) struct Live {
 /// Where a remote that only sends commands goes on from.
 #[derive(Default)]
 pub(crate) struct Stepped {
-    /// The step's number as it was asked for.
+    /// The step's number as it was asked for, or at first the cast's own.
     pub asked: u64,
     /// The channel the device refused, and whether it was asked for as
     /// channel up.
@@ -505,33 +501,28 @@ impl Casting {
         before.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.as_str(), a.channel)))
     }
 
-    /// The channels of `profile`'s tuned for the device of `key` and still
-    /// loading there, asked for before the cast `asked`.
-    fn loading_on(&self, key: &str, profile: Uuid, asked: u64) -> Vec<Uuid> {
-        let state = self.state();
-        let keys = [key.to_owned()];
-        let before = Self::starting_on(&state, &keys, profile, asked);
-        before.filter(|(.., channel)| *channel).map(|(session, ..)| session).collect()
-    }
-
     /// The channels `profile` asked for on the device of `key` before `asked`,
-    /// and still tried, give way to it and let their connections go.
-    pub(crate) async fn take_connections(&self, key: &str, profile: Uuid, asked: &Noted) {
-        let (Some(tuning), Some(zap)) = (self.inner.tuning.get(), asked.zap) else { return };
-        let loading = self.loading_on(key, profile, asked.id);
-        tuning.give_way(profile, menu::target_id(key), zap, &loading).await;
-    }
-
-    /// As [`Self::take_connections`], for the title `asked`, which needs none:
-    /// they go as soon as they can, and nothing waits for it.
-    pub(crate) fn let_connections_go(&self, key: &str, profile: Uuid, asked: &Noted) {
-        let (Some(tuning), Some(zap)) = (self.inner.tuning.get().cloned(), asked.zap) else { return };
-        // Out of the count of the profile's streams at once.
-        for session in self.loading_on(key, profile, asked.id) {
-            let _ = tuning.leave(profile, session, true);
+    /// and still tried, give way to it. Ready once their connections are let
+    /// go, which a title needn't wait for.
+    pub(crate) fn take_connections(
+        &self,
+        key: &str,
+        profile: Uuid,
+        asked: &Noted,
+    ) -> impl Future<Output = ()> + Send + use<> {
+        let (mut any, mut tuned) = (false, Vec::new());
+        for (_, before) in earlier(&self.state(), key, profile, asked.id).filter(|(_, a)| a.channel) {
+            before.ours.cancel();
+            any = true;
+            tuned.extend(before.session);
         }
-        let device = menu::target_id(key);
-        tokio::spawn(async move { tuning.give_way(profile, device, zap, &[]).await });
+        let tuning = self.inner.tuning.get().filter(|_| any).zip(asked.zap);
+        let gone = tuning.map(|(tuning, zap)| tuning.give_way(profile, menu::target_id(key), zap, &tuned));
+        async move {
+            if let Some(gone) = gone {
+                gone.await;
+            }
+        }
     }
 
     /// Where a remote that only sends commands counts channel up (`forward`)
@@ -543,16 +534,11 @@ impl Casting {
         loop {
             let mut to = {
                 let state = self.state();
-                let live = state.sessions.values().find(|live| {
-                    live.channel.is_some() && live.device.key() == key && live.caster.profile == profile
-                })?;
+                let (_, live) = channels::on_device(&state, key, profile)?;
                 // One that gave way to a later one is over, though it may not have heard.
-                let over = live.asked.max(live.stepped.asked);
-                let tried = state.asked_for.iter().filter(|(id, a)| {
-                    let theirs = a.channel && a.profile == profile && a.key == key;
-                    theirs && **id > over && **id < asked && !a.ours.is_cancelled()
-                });
-                match tried.max_by_key(|(id, _)| **id) {
+                let tried = earlier(&state, key, profile, asked)
+                    .filter(|(id, a)| a.channel && *id > live.stepped.asked && !a.ours.is_cancelled());
+                match tried.max_by_key(|(id, _)| *id) {
                     Some((_, last)) => last.to.clone(),
                     None => {
                         let refused = live.stepped.refused.filter(|(way, _)| *way == forward);
@@ -742,7 +728,7 @@ impl Casting {
             menu::changed(&state, &key);
             id
         };
-        self.let_connections_go(&key, caster.profile, asked);
+        tokio::spawn(self.take_connections(&key, caster.profile, asked));
         let started: StartedSession = Arc::default();
         let launched: Mutex<Launched> = Mutex::default();
         let trying = self.try_models(caster, &cast, &device, &work.title, &base, asked, &started, &launched);
@@ -1158,9 +1144,16 @@ impl Casting {
 /// and is still to play there, gives way to it: it never plays, however long
 /// it takes to be tuned or read.
 pub(crate) fn overtake(state: &State, key: &str, profile: Uuid, asked: u64) {
-    for (_, before) in state.asked_for.iter().filter(|(id, a)| **id < asked && a.key == key && a.profile == profile) {
+    for (_, before) in earlier(state, key, profile, asked) {
         before.ours.cancel();
     }
+}
+
+/// What `profile` asked for on the device of `key` before the cast `asked`,
+/// and hasn't played or failed yet, with its number.
+fn earlier<'a>(state: &'a State, key: &str, profile: Uuid, asked: u64) -> impl Iterator<Item = (u64, &'a AskedFor)> {
+    let before = state.asked_for.iter().filter(move |(id, a)| **id < asked && a.profile == profile && a.key == key);
+    before.map(|(id, a)| (*id, a))
 }
 
 /// Gives up what `profile` has on the device of `key`, playing or still
