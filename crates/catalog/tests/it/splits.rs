@@ -3,10 +3,12 @@
 //! (catalog.md#identity-and-ids). One that joins a title with copies of its
 //! own changes neither's labels.
 //!
-//! It also has which show a new episode joins by its folder.
+//! It also has which show a new episode joins by its folder, and which title
+//! a new file joins by its name.
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -618,4 +620,73 @@ async fn a_new_episode_joins_the_show_in_its_folder_in_any_case() {
     for folder in ["The%ire", "___ Wire"] {
         assert_ne!(add(folder, folder, 1).await, wire, "{folder}");
     }
+}
+
+/// A new film joins the one of its title and year, in any case; never one of
+/// another year or none, nor a show or an episode of the same title.
+#[tokio::test]
+async fn a_new_film_joins_the_one_of_its_title_and_year_in_any_case() {
+    let f = fixture().await;
+    let no_year = || Guess { year: None, ..film("Heat", 0, None) };
+    let mut named = episode("Heat", None, &[1]);
+    named.episode.as_mut().unwrap().title = Some("Heat".into());
+    let in_show = f.add("Heat/1.mkv", named).await;
+    let show = f.above(in_show).await.0;
+    let older = f.add("Heat (1986).mkv", film("Heat", 1986, None)).await;
+    let heat = f.add("Heat (1995).mkv", film("Heat", 1995, None)).await;
+    let undated = f.add("Heat.mkv", no_year()).await;
+    assert_eq!(HashSet::from([in_show, show, older, heat, undated]).len(), 5, "each its own");
+    assert_eq!(f.add("HEAT 1995.mkv", film("HEAT", 1995, None)).await, heat);
+    assert_eq!(f.add("Heat, again.mkv", no_year()).await, undated);
+}
+
+/// An episode in no folder of its show joins the one its name gives, in any
+/// case; never a film or an episode of the same title.
+#[tokio::test]
+async fn a_new_episode_in_no_folder_joins_the_show_of_its_title_in_any_case() {
+    let f = fixture().await;
+    let loose = |title: &str, number: i64| {
+        let mut guess = episode(title, None, &[number]);
+        let place = guess.episode.as_mut().unwrap();
+        place.show_folder = String::new();
+        place.title = Some("Andor".into());
+        guess
+    };
+    let film = f.add("Andor.mkv", Guess { year: None, ..film("Andor", 0, None) }).await;
+    let first = f.add("Andor 1.mkv", loose("Andor", 1)).await;
+    let andor = f.above(first).await.0;
+    assert_ne!(andor, film);
+    let second = f.add("ANDOR 2.mkv", loose("ANDOR", 2)).await;
+    assert_eq!(f.above(second).await.0, andor);
+    let other = f.add("Andora 1.mkv", loose("Andora", 1)).await;
+    assert_ne!(f.above(other).await.0, andor);
+}
+
+/// Nor does either join the title of the same name in another library, by its
+/// name alone: ids and the same contents join titles in any.
+#[tokio::test]
+async fn a_name_alone_never_joins_a_title_in_another_library() {
+    let f = fixture().await;
+    f.sql(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (x'00000000000000000000000000000009', 'Other', 'movies', 2, 'en', 'US', 0, 0);
+         INSERT INTO locations (id, library_id, connection_id, root, position)
+         VALUES (x'00000000000000000000000000000009', x'00000000000000000000000000000009',
+                 x'00000000000000000000000000000001', '/other', 1)",
+    )
+    .await;
+    let mut loose = episode("Andor", None, &[1]);
+    loose.episode.as_mut().unwrap().show_folder = String::new();
+    let heat = f.add("Heat.mkv", film("Heat", 1995, None)).await;
+    let andor = f.above(f.add("Andor.mkv", loose.clone()).await).await.0;
+    let group = |path: &str, guess: Guess| Group {
+        parts: vec![GroupPart { file: GroupFile::New(facts(path)), position: 0 }],
+        guess,
+        stack: false,
+        also: Vec::new(),
+    };
+    let others = [group("Other Heat.mkv", film("Heat", 1995, None)), group("Other Andor.mkv", loose)];
+    f.catalog.regroup(Uuid::from_u128(9), &others, &[], &mut Moves::default()).await.unwrap();
+    assert_ne!(f.work("Other Heat.mkv").await, heat);
+    assert_ne!(f.above(f.work("Other Andor.mkv").await).await.0, andor);
 }

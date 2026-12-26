@@ -502,12 +502,13 @@ catalog's `shows.rs`):
   don't clash (where two have, the one with files in the file's own
   folder (without the season folders at its end) first, when that's a folder in the
   show folder, then the one with the most), else, for a folder without ids, by a show of the same
-  title (case folded) and year in the library that has no ids yet; else
+  title (the case of A to Z ignored) and year in the library that has no ids yet; else
   it's a new show. An episode is found by its season and number (one
   without, by its title in its season), so a file renamed or moved keeps
   its episode and so its watch state, unless it moved into another
   show's folder: then it's that show's.
-- Not yet: punctuation folded in a show's name (only case is); splitting
+- Not yet: punctuation folded in a show's name, nor the case of letters
+  outside A to Z in a show's or a movie's; splitting
   a show merged before; walking the whole library when a folder would
   join or leave a show outside what a scan looks at; `season.nfo`;
   extras as works (their files are kept out of the shows, as for movies);

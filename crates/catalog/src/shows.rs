@@ -177,9 +177,12 @@ pub(crate) async fn find_show(
     }
     if guess.ids.is_empty() {
         let title = show_title(tx, library, guess).await?;
+        // The index and the order are named as in `Catalog::work_for`.
         return Ok(sqlx::query_scalar!(
-            r#"SELECT w.id AS "w!: Uuid" FROM works w JOIN library_works lw ON lw.work_id = w.id
-               WHERE lw.library_id = ?1 AND w.kind = 'show' AND w.title = ?2 COLLATE NOCASE AND w.year IS ?3
+            r#"SELECT w.id AS "w!: Uuid"
+               FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
+               WHERE lw.library_id = ?1 AND w.kind = 'show' AND w.parent_id IS NULL AND w.title = ?2 COLLATE NOCASE
+                 AND w.year IS ?3
                  AND NOT EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id)
                ORDER BY w.id LIMIT 1"#,
             library.id,
