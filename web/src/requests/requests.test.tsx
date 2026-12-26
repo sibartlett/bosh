@@ -2,7 +2,19 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { at, me, noConnection, serve, settled, start, UNREACHABLE, type Route } from "../testing";
+import {
+  ARABIC,
+  at,
+  HEBREW,
+  leftToRight,
+  me,
+  noConnection,
+  serve,
+  settled,
+  start,
+  UNREACHABLE,
+  type Route,
+} from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 import type { Me } from "../api";
 import { askedFor, goingOfWants, stateWords, whatAsked, type RequestView } from "./data";
@@ -1150,4 +1162,19 @@ test("with no connection, My List on the page of a title that isn't here says so
   expect(list.getAttribute("aria-pressed")).toBe("false");
   await back();
   expect(sent.some((s) => s.route.startsWith("PUT"))).toBe(false);
+});
+
+test("in All requests, each name written right to left has its own direction, and the line keeps its order", async () => {
+  const libraries = [{ library: "l1", name: ARABIC, kind: "movies" }];
+  const failed = asked("failed", { title: HEBREW, by: ["p", "m"], names: ["Sam", ARABIC], failure: "import_blocked" });
+  const adding = asked("importing", { id: "r2", work: "w2", title: ARABIC, by: ["m"], names: [HEBREW], profile: "m" });
+  signedIn({
+    "GET /api/v1/requests/options": () => ({ status: 200, body: { ...options, libraries } }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [failed, adding] } }),
+  });
+  start("/requests/all/everyone");
+  await screen.findByRole("link", { name: new RegExp(`^${HEBREW}`) });
+  const main = screen.getByRole("main");
+  await waitFor(() => expect(main.textContent).toContain(`Adding to ${ARABIC}`));
+  expect(leftToRight(main)).toEqual([]);
 });

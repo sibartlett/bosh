@@ -22,7 +22,7 @@
     recoveryLeft: 8,
     // Their passkeys, newest last; at most 10.
     passkeys: [
-      { id: "pk1", name: "MacBook Pro", added: "2026-10-02T09:30", last: "now" },
+      { id: "pk1", name: "Study computer", added: "2026-10-02T09:30", last: "now" },
       { id: "pk2", name: "iPhone", added: "2026-10-04T18:40", last: "2026-11-23T21:10" },
     ],
     // Where this browser has Bosh open: "name" (the HTTPS name passkeys belong to), "other" (another
@@ -47,7 +47,7 @@
     K.away
       ? [
           ["bosh.example.com", "Bosh’s address"],
-          ["bosh-nas.example.ts.net", "Its tailnet name, through Tailscale Serve"],
+          ["bosh.example.ts.net", "Its tailnet name, through Tailscale Serve"],
         ]
       : [];
   const U = () => window.boshUsers.U;
@@ -847,7 +847,7 @@
   group.querySelector("#mock-sx-pk").onchange = (e) => {
     const n = Number(e.target.value);
     const base = [
-      { id: "pk1", name: "MacBook Pro", added: "2026-10-02T09:30", last: "now" },
+      { id: "pk1", name: "Study computer", added: "2026-10-02T09:30", last: "now" },
       { id: "pk2", name: "iPhone", added: "2026-10-04T18:40", last: "2026-11-23T21:10" },
     ];
     K.passkeys = n

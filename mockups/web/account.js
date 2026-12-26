@@ -623,7 +623,7 @@
       return `${h}
         <section class="qc-check" aria-labelledby="qc-req-h">
           <div class="qc-req">
-            <span class="app-icon">${svg(/iphone|phone|pixel|android/i.test(r.device) ? "phone" : /mac|pc|windows|laptop/i.test(r.device) ? "computer" : "tv")}</span>
+            <span class="app-icon">${svg(/iphone|phone|pixel|android/i.test(r.device) ? "phone" : /mac|pc|windows|laptop|computer/i.test(r.device) ? "computer" : "tv")}</span>
             <div class="qc-req-text">
               <h2 id="qc-req-h">${esc(r.app)} <span class="qc-ver">${esc(r.version)}</span></h2>
               <p class="qc-device">Says it's on ${esc(r.device)}</p>

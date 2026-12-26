@@ -1,11 +1,12 @@
 // Moving through the guide (DESIGN.md#focus-and-keyboard, "Live TV's keys"):
 // the stars, a row still loading, and a cell that goes while it's needed.
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../../ahead";
 import { forgetShellShown } from "../../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../../shell/tv";
-import { me, serve, start, type Route } from "../../testing";
+import { ARABIC, HEBREW, leftToRight, me, serve, start, type Route } from "../../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.live();
@@ -796,3 +797,38 @@ test("the guide opened again cuts such a name to what's seen from where it opens
     },
     "השעה השלישית של הערב",
   ));
+
+test("a group's name and a run's titles, written right to left, keep their own directions and the line's order", async () => {
+  const at = Date.now() - 60_000;
+  const guide = rows(new URL("http://bosh/?limit=1"), 1);
+  const [first] = guide.rows;
+  first!.channel.name = ARABIC;
+  first!.programs = [HEBREW, "Late News", ARABIC].map((title, i) => ({
+    ...first!.programs[0]!,
+    title,
+    start: at + i * 5 * 60_000,
+    stop: at + (i + 1) * 5 * 60_000,
+  }));
+  const groups = group(1);
+  groups.body.items[0]!.name = HEBREW;
+  drawn = true;
+  onTv();
+  signedIn(1, {
+    "GET /api/v1/live/groups": () => groups,
+    "GET /api/v1/live/guide": () => ({ status: 200, body: guide }),
+  });
+  const run = await screen.findByRole("gridcell", { name: /short programs/ });
+  const heading = screen.getByRole("heading", { level: 2, name: new RegExp(`^${HEBREW}`) });
+  expect(leftToRight(heading)).toEqual([]);
+  expect(heading.className).toBe("min-w-0");
+  act(() => run.focus());
+  const line = document.querySelector(".lv-focused")!;
+  await waitFor(() => expect(line.textContent).toMatch(new RegExp(`^${HEBREW} · Late News · ${ARABIC} `)));
+  // The titles go left to right, each in its own direction: the first's isn't the line's.
+  expect([...line.querySelectorAll("bdi bdi")].map((e) => e.textContent)).toEqual([HEBREW, ARABIC]);
+  expect(line.querySelector("bdi")!.dir).toBe("ltr");
+  await userEvent.click(run);
+  const menu = await screen.findByRole("dialog");
+  expect(menu.textContent).toContain(`on ${ARABIC}`);
+  expect(leftToRight(menu)).toEqual([]);
+});

@@ -318,7 +318,7 @@ function Card(props: {
             castOn && (
               <span className="lv-card-cast" aria-hidden="true">
                 <Icon name="cast" className="lv-icon" />
-                {t("grid.onDevice", { device: castOn })}
+                <NamesLine text={t("grid.onDevice", { device: castOn })} names={[castOn]} />
               </span>
             )
           )}

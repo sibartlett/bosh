@@ -265,7 +265,7 @@
         age: { how: "rating", country: "United Kingdom", rating: "15" },
         hide: ["Too sad", "Not for anyone under sixteen, whatever the rating on the box says"],
         record: true,
-        // Robin downloads on the family's MacBook and Robin's own iPad only,
+        // Robin downloads on the family's Study computer and Robin's own iPad only,
         // and in Swiftfin on the iPad.
         dlTo: ["mac", "ipad", "swiftfin-ipad"],
         offlineDays: 7,
@@ -343,7 +343,7 @@
   // device come to it. Downloads (downloads.js) draws Simon's from here.
   const devices = {
     simon: [
-      { id: "mac", name: "MacBook Pro · Chrome", free: 41, seen: "today" },
+      { id: "mac", name: "Study computer · Chrome", free: 41, seen: "today" },
       { id: "iphone", name: "iPhone · Bosh app", free: 22, seen: "2 hours ago" },
       { id: "ipad", name: "iPad · Bosh app", free: 63, seen: "yesterday" },
       // Jellyfin apps, known from their sign-ins: they keep downloads of

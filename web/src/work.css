@@ -378,6 +378,8 @@
   line-height: 1.35;
 }
 .face :is(strong, small) {
+  /* A name written right to left (`dir="auto"`) keeps the face's side, and is cut at its own end. */
+  width: fit-content;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

@@ -41,7 +41,7 @@
   }
 }
 /* Where the quiet actions share one row under Play, each label is one line
-   in its slot: a longer one ("Converting for MacBook Pro") is cut short,
+   in its slot: a longer one ("Converting for Study computer") is cut short,
    never running over My List or Rate. */
 .dl-control .dl-short {
   display: none;

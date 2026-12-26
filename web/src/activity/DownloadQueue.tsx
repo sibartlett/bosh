@@ -12,7 +12,7 @@ import { api, call } from "../api";
 import { aboutLeft, ago, dayKey, size as bytesWords, timeOfDay } from "../format";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
-import { EmptyState, Icon, Problem, Skeleton } from "../ui";
+import { EmptyState, Icon, NamesLine, Problem, Skeleton } from "../ui";
 import type { components } from "../schema";
 import { fetchedPct, sizeWords } from "../downloads/data";
 import { shortName } from "../downloads/device";
@@ -85,7 +85,13 @@ export function DownloadQueue() {
             {converting ? (
               <>
                 <span className="num">{Math.floor((converting.progress ?? 0) * 100)}</span> %
-                <small>{t("queue.convertingFor", { title: converting.title, name: converting.profile.name })}</small>
+                <small>
+                  <NamesLine
+                    text={t("queue.convertingFor", { title: converting.title, name: converting.profile.name })}
+                    names={[converting.title, converting.profile.name]}
+                    wraps
+                  />
+                </small>
               </>
             ) : (
               t("queue.noneConverting")
@@ -175,21 +181,35 @@ function Row({ item: d, device }: { item: Queued; device: string }) {
         <span className="hist-thumb" aria-hidden="true" />
       )}
       <span className="hist-what">
-        <strong>{d.show ?? d.title}</strong>
-        {about && <small>{about}</small>}
+        <strong>
+          <bdi>{d.show ?? d.title}</bdi>
+        </strong>
+        {about && (
+          <small>
+            <NamesLine text={about} names={[d.title]} />
+          </small>
+        )}
       </span>
       <span className="hist-who">
         <Face id={d.profile.id} name={d.profile.name} picture={d.profile.picture} className="size-6 text-xs" />
-        <span>{d.profile.name}</span>
+        <span dir="auto">{d.profile.name}</span>
       </span>
       <span className="hist-dev dq-dev">
         <Icon name="device" className="size-4 text-muted" />
-        <span>{device}</span>
+        <span>
+          <NamesLine text={device} names={[d.device?.name]} wraps />
+        </span>
       </span>
       <span className="dq-state">
-        <b>{word}</b>
+        <b>
+          <NamesLine text={word} names={[short]} wraps />
+        </b>
         {pct != null && <progress className="dl-bar" max={100} value={pct} aria-label={word} />}
-        {line && <small>{line}</small>}
+        {line && (
+          <small>
+            <NamesLine text={line} names={[short]} wraps />
+          </small>
+        )}
       </span>
     </li>
   );

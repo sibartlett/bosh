@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
-import { events, me, serve, start, type Handler } from "../testing";
+import { ARABIC, events, HEBREW, leftToRight, me, serve, start, type Handler } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.activity();
@@ -302,4 +302,20 @@ test("no country shown means no credit", async () => {
   start("/activity");
   await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
   expect(screen.queryByText(/^Places:/)).toBeNull();
+});
+
+test("on a session's card, each name written right to left has its own direction, and the line keeps its order", async () => {
+  const session = {
+    ...priya,
+    profile: { ...priya.profile, name: HEBREW },
+    device: { ...priya.device, name: ARABIC },
+    work: { ...priya.work, show: ARABIC, title: HEBREW },
+    next: { count: 3, first: { id: "e1", work: "w3", kind: "film", title: ARABIC } },
+  };
+  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [session], totals } }) });
+  start("/activity");
+  const card = await screen.findByRole("listitem", { name: new RegExp(`^${ARABIC}: ${HEBREW} on`) });
+  expect(card.textContent).toContain(`S5 E3 · ${HEBREW}`);
+  expect(card.textContent).toContain(`${ARABIC} · Swiftfin 1.3`);
+  expect(leftToRight(card)).toEqual([]);
 });

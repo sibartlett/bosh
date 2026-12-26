@@ -242,8 +242,8 @@ export function Section(props: {
   badge?: ReactNode;
   children: ReactNode;
   id: string;
-  /** From `useHeadingFocus`: its heading can take focus. */
-  focus?: ReturnType<typeof useHeadingFocus>;
+  /** Its heading can take focus: from `useHeadingFocus`, or a ref alone where something else puts it there. */
+  focus?: Pick<ReturnType<typeof useHeadingFocus>, "heading"> & Partial<ReturnType<typeof useHeadingFocus>>;
 }) {
   const { heading, ...kept } = props.focus ?? {};
   return (

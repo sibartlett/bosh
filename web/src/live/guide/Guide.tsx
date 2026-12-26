@@ -872,7 +872,13 @@ export function Guide(props: {
           <div className="lv-focused">
             {stopProgram ? (
               <>
-                <bdi>{stopProgram.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
+                <bdi dir="ltr">
+                  <NamesLine
+                    text={stopProgram.programs.map((p) => p.title).join(" · ")}
+                    names={stopProgram.programs.map((p) => p.title)}
+                    wraps
+                  />
+                </bdi>{" "}
                 <span>
                   {timeOfDay(stopProgram.start)} – {timeOfDay(stopProgram.stop)}
                 </span>
@@ -917,21 +923,26 @@ export function Guide(props: {
           >
             {items.map((item) => {
               const section = sections[item.section]!;
-              if (item.kind === "head")
+              if (item.kind === "head") {
+                // One written right to left is cut at its own end: run past the edge, it would lose its beginning.
+                const cut = directionOf(section.title) === "rtl" ? "min-w-0" : undefined;
                 return (
                   <div key={`h:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
                     <div className="lv-sect-head" role="row">
-                      <div role="rowheader">
-                        <h2>
+                      <div role="rowheader" className={cut}>
+                        <h2 className={cut}>
                           {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
                           <RegionTag region={section.region} className="lv-region" />
-                          <span className="lv-sect-name">{section.title}</span>
+                          <span className="lv-sect-name" dir="auto">
+                            {section.title}
+                          </span>
                           <small>{section.total === null ? "" : count(section.total)}</small>
                         </h2>
                       </div>
                     </div>
                   </div>
                 );
+              }
               if (item.kind === "none")
                 return (
                   <div key={`n:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
@@ -1083,7 +1094,9 @@ const Row = memo(function Row(props: {
                 props.castOn && (
                   <small className="lv-oncast">
                     <Icon name="cast" className="lv-icon" />
-                    <span>{props.castOn}</span>
+                    <span dir="auto" className="text-left">
+                      {props.castOn}
+                    </span>
                   </small>
                 )
               )}

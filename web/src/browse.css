@@ -150,6 +150,10 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* A name written right to left keeps the card's side, and is cut at its own end. */
+:is(.entry, .resume-card) > strong[dir] {
+  width: fit-content;
+}
 .skeleton :is(.entry, .resume-card) > :is(strong, .resume-episode, small) {
   min-block-size: 1lh;
 }

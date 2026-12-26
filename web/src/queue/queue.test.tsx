@@ -9,7 +9,18 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import { pages } from "../ahead";
 import { workQuery } from "../api";
 import { SWITCHED } from "../askedAs";
-import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
+import {
+  ARABIC,
+  at,
+  HEBREW,
+  leftToRight,
+  me,
+  remoteSockets,
+  serve,
+  start,
+  type FakeSocket,
+  type Handler,
+} from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { closePlayer, forgetSession, noteSession } from "../player/store";
@@ -1067,4 +1078,37 @@ test("Up next follows the queue: what's first now takes the card's place, and no
   expect(await screen.findByRole("region", { name: "Alien" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove Alien from the queue" }));
   await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Alien" })).toBeNull());
+});
+
+test("in the queue, each name written right to left has its own direction, and the words between keep their order", async () => {
+  const film: Entry = { ...thing, title: HEBREW };
+  const episode: Entry = {
+    ...missiles,
+    title: HEBREW,
+    show: ARABIC,
+    added_by: { profile: "p", device: HEBREW },
+  };
+  await view(queueServer([film, episode], { now: { ...nowHeat, title: ARABIC } }));
+  const queue = document.body;
+  expect(queue.textContent).toContain(`S5 E4 · ${HEBREW}`);
+  expect(leftToRight(queue)).toEqual([]);
+});
+
+test("the cast menu's Next names a title written right to left in its own direction", async () => {
+  const server = queueServer([{ ...thing, title: HEBREW }, alien]);
+  const sockets = remoteSockets();
+  signedIn(server.routes);
+  start("/works/w9");
+  await connected(sockets, [{ ...laptop, name: ARABIC }]);
+  await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
+  const menu = screen.getByRole("dialog", { name: "Casting and remote control" });
+  await userEvent.click(within(menu).getByRole("button", { name: new RegExp(ARABIC) }));
+  const line = within(menu).getByRole("button", { name: new RegExp(`Queue on ${ARABIC}`) });
+  await vi.waitFor(() => expect(line.textContent).toMatch(new RegExp(`Next: ${HEBREW}.*1 more`)));
+  expect(leftToRight(menu)).toEqual([]);
+  await userEvent.click(line);
+  await vi.waitFor(() =>
+    expect(within(menu).getByRole("heading", { level: 2 }).textContent).toBe(`Queue on ${ARABIC}`),
+  );
+  expect(leftToRight(menu)).toEqual([]);
 });

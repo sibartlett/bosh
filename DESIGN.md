@@ -312,7 +312,8 @@ listing Apple's, then Windows', then Noto (Android, TVs):
 - A summary sets its own direction (`dir="auto"`), so Arabic and Hebrew
   read right to left. A title keeps the page's side and isolates its text
   (`<bdi>`), as does a title inside a sentence ("Starting تينيت", "Back
-  to …"), so the words around it keep their order.
+  to …"), so the words around it keep their order. Where it's cut, see
+  [Long names](#long-names).
 
 ### Sizes
 
@@ -466,7 +467,7 @@ and balance; numbers that change in place (times, counts) are tabular.
   `profile-sand` light, rising in one after another (none with reduced
   motion) and lifting under the pointer or focus.
 - **The end of setup** (`signin.html#ready`): centered under a `tint`
-  light, the app icon stamped in, "Simon's server is ready" at `title`
+  light, the app icon stamped in, "Living room server is ready" at `title`
   size, the library name above a live count ("60 of 240 files ready")
   with time left once known, and Go to Home; Home doesn't
   open by itself. With no library yet, Add a library leads and Go to Home
@@ -2560,7 +2561,7 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
      heading's end, **Shuffle** (with two or more) and **Clear**, quiet
      text buttons. Each entry is a row: a grip (dots), its still (80px,
      16:9, `radius-xs`), the title and a line (a film's year and length;
-     an episode's "S4 E1 · Home"), "Added on Simon's Mac Studio" when
+     an episode's "S4 E1 · Home"), "Added on Study computer" when
      another device added it, then Move up, Move down and Remove as 36px
      round icon buttons (44px to a finger). The row itself is **Play
      now**. On a desk, Move and Remove show on the row being pointed at
@@ -2828,7 +2829,7 @@ Downloads**, its states by `?dl=…`).
   never the long name nor what tells two of one name apart ("2nd, opened
   33 minutes ago"): the menu says which. Where the quiet actions share one
   row under Play (phones), each label is one line; a longer one ("Converting
-  for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
+  for Study computer") is cut with an ellipsis inside its slot, as the row's
   others would be, and never runs over My List or Rate. "Removed from
   iPad" is **Removed** there and on any phone, since cut it would hide
   where from, and "Download failed" is **Failed**, since cut it would hide
@@ -2860,14 +2861,14 @@ Downloads**, its states by `?dl=…`).
     device, where it's for this one, plays its picture's size smoothly.
     Choosing a picture subtitle takes it out of the list, and back once another is
     chosen (in the mockup, Español is pictures). A film in HEVC
-    (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
+    (`?copy=hevc`) has it for the Study computer and the iPhone, not the
     iPad: changing For adds or takes it out, a size picked that's gone giving way
     to the suggested one, and Download waits while a device's sizes are
     fetched. A copy whose video can't be copied (`?copy=hdr`) has none. A download made so says
     "Original" wherever its size is said ("Downloaded · Original ·
     9.6 GB"; `?dl=original` shows one converting).
   - **For**: only the devices this profile may download to. A select,
-    this device first ("This device (MacBook Pro · Chrome)") where it
+    this device first ("This device (Study computer · Chrome)") where it
     keeps downloads and the profile may download here, then, where the
     profile may send downloads, the account's other devices it may
     download to, by the names they're known by, the first chosen. There's
@@ -2884,7 +2885,7 @@ Downloads**, its states by `?dl=…`).
     downloads." on a TV, "This browser can't keep downloads." in one
     without the storage (`?dl=safari`, at phone width). Where this
     device could keep them but the profile may not download here, and it
-    may send: "Downloads to this MacBook Pro aren’t on for you; Simon can
+    may send: "Downloads to this Study computer aren’t on for you; Simon can
     turn them on." (the device by its short name, so it isn't read as the
     one chosen in For; the main profile's name, left out for the main
     profile itself; `?perm=send&dl=menu` as Alex).
@@ -2892,8 +2893,8 @@ Downloads**, its states by `?dl=…`).
     as Robin): where the profile may not download here and may not send,
     the menu holds no form, only why and where it can, beside the phone
     (or TV, or browser) icon: "Downloads to this iPhone aren’t on for
-    you. Choose Download on MacBook Pro or iPad instead.", "This TV’s
-    browser can’t keep downloads. Choose Download on MacBook Pro or iPad
+    you. Choose Download on Study computer or iPad instead.", "This TV’s
+    browser can’t keep downloads. Choose Download on Study computer or iPad
     instead." (on "your phone, tablet or computer" where any device is
     allowed), then
     See all downloads; its head's button says **Done**. The control stays
@@ -3226,13 +3227,13 @@ would let it download, the panel is This device's tab instead (above).
     last sentence only where the profile may send).
   - **A device the profile may not download to** (it could keep them):
     the phone icon, "Downloads to this iPhone aren’t on for you", then
-    where it may: "You download on MacBook Pro or iPad. Choose Download
+    where it may: "You download on Study computer or iPad. Choose Download
     there.", or, where it may send, "Choose Download on a film or an
-    episode to send it to MacBook Pro or iPad." With no device at all
+    episode to send it to Study computer or iPad." With no device at all
     chosen: "Simon chooses the devices you download to." No steps, and
     no ask: it's the main profile's to change, in the profile's limits.
   - On a TV with sending off, the TV's line becomes "Choose Download on
-    MacBook Pro or iPad instead." (or "your phone, tablet or computer").
+    Study computer or iPad instead." (or "your phone, tablet or computer").
 **Other devices** (`#downloads/other`, `?twins=1` for two of one
 name): the account's other devices that keep downloads (they're the
 account's, not a profile's), with what each holds of this profile's
@@ -3324,7 +3325,7 @@ there." when all are this profile's, "Its 6 downloads end, all Robin’s,
 and go…" when none are; then "If Bosh opens there again, it's added as
 a new device.", and, for each profile that downloads only on chosen
 devices among them this one, what it's left with: "Robin then downloads
-only on MacBook Pro and Swiftfin on iPad." (or "…nowhere, until Simon chooses a device."),
+only on Study computer and Swiftfin on iPad." (or "…nowhere, until Simon chooses a device."),
 as the device comes back new, on nobody's list. Cancel and a filled
 danger **Remove device**. It counts every profile's whether Mine or
 Everyone is showing.
@@ -3343,7 +3344,7 @@ and a profile that doesn't manage never sees them here; they're there to
 be chosen in a profile's limits. Renaming is a device's. Removing signs
 the app out, as ending it in Apps and devices does: "Remove Swiftfin ·
 iPad?", "Swiftfin on iPad is signed out. If it signs in again, it’s
-added as a new device. Robin then downloads only on MacBook Pro and
+added as a new device. Robin then downloads only on Study computer and
 iPad." (`?whose=everyone#downloads/other`).
 
 **Two devices with one name**, until one is renamed: each adds when it
@@ -3537,12 +3538,21 @@ and nothing scrolls sideways:
   39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
   for sentences the server words too. A name written right to left is set
   apart, so names beside it keep their order.
-- **In a line of times and numbers** (Live TV's: "8:00 PM · S2 E3 · The Long
-  Night"), a name written right to left doesn't turn the line around. The
+- **On its own** (a library in the sidebar, a title on a card, a device, a
+  profile, a face), a name written right to left is cut at its own end, never
+  at its beginning (`dir="auto"` on what cuts it). On one line it keeps the
+  page's side (`text-align: left`). On the two or three lines of a card, a
+  face or a phone's queue, the lines meet at the right, as wide as the longest
+  (`width: fit-content`), so "…" follows the last word.
+- **In a line with other words** ("S2 E3 · The Long Night", "On Kitchen TV",
+  "Next: Tenet · 2 more"), a name written right to left doesn't turn the line around. The
   time before it keeps its place, what follows is drawn before the name grows,
   and the name is cut at its own end. With no room for a word of it, the name
-  and what follows go. `NamesLine` does it, and leaves a line of other names
-  as it was.
+  goes with what leads to it and what follows. `NamesLine` does it, and leaves a line of other
+  names as it was. Several names keep the page's order, each in its own
+  direction. A line that wraps (`wraps`) has room for them whole, so it only
+  sets them apart. In a line cut after its second (an episode in search, or
+  next in a phone's queue), `NamesIn` shortens such a name, as in a sentence.
 - **In full**: on the title page, in Edit labels, and to a screen reader
   wherever a name is cut, in the remove button's name too.
 
@@ -3940,7 +3950,7 @@ neither sends nor manages.
   the PIN of a profile without an age limit clears it, as there's then
   nothing for it to hold to.
 - **What Robin sees** says them in one line, with the download icon:
-  "Downloads on MacBook Pro, iPad and Swiftfin on iPad only.", "Downloads on any device,
+  "Downloads on Study computer, iPad and Swiftfin on iPad only.", "Downloads on any device,
   and starts them from another device. Manages everyone’s downloads."
   (Alex), "No downloads." (Kids).
 
@@ -3950,7 +3960,7 @@ Refused); Downloads shows its own, with Mine or Everyone, Rename, Remove
 device and Remove downloads once watched only for a profile that
 manages. The mockup's household: Simon is the main profile (all three);
 Alex was given sending and managing; Robin, rated 15, downloads on the
-MacBook and the iPad only, and in Swiftfin on the iPad; Kids has
+Study computer and the iPad only, and in Swiftfin on the iPad; Kids has
 downloads off.
 
 ### Shown once
@@ -4348,7 +4358,7 @@ signs in by itself whether two-step is on or not.
   else, there's no button, and the aside says where passkeys work: over
   plain HTTP or an IP address, "**Passkeys need Bosh's address.** Open
   this page at bosh.example.com", the link to this page there ("Passkeys
-  work at bosh-nas.example.ts.net." when they belong to a name other than
+  work at bosh.example.ts.net." when they belong to a name other than
   Bosh's address); at another HTTPS name,
   "Passkeys here belong to bosh.example.com. Open Bosh there to use them."
 - **The second step** (`#two-step`): a [one-time code
@@ -5175,7 +5185,7 @@ every state below.
   asks to sign in with Plex again, choices kept, and Move in now is disabled with why under it.
 - **Under way** (`#settings/moving-in` while it runs): **Stop** in the
   area's head (it asks, not danger-colored: what came stays); a summary
-  ("DS920 → Simon's server", started, time left, that Plex keeps
+  ("Hall server → Living room server", started, time left, that Plex keeps
   playing), the whole move's bar and "4 of 9 steps done"; then the steps
   as a vertical line of marks: ticks (`tint`) with what each brought, the
   current one (`primary`, a spinner) with its detail in a `sunken` box
@@ -5185,7 +5195,7 @@ every state below.
   ended** are `trouble` notices at the top (offline icon; key icon with
   **Sign in with Plex**), the current mark outlined. Signed in to an account
   that doesn't own the server, the notice is "This Plex account doesn't own
-  DS920", with **Sign in with another Plex account**, and nothing says the
+  Hall server", with **Sign in with another Plex account**, and nothing says the
   move carries on. When the owner signed in from another tab meanwhile, the
   notice says instead that the move carries on with the sign-in it has, with no action;
   **Stopped** says what
@@ -5547,7 +5557,7 @@ up** (by day, each day headed with its date), **Recorded**
   and its copy in your library go. Its rule won't record it again"). In a
   list 760px wide or less the buttons go on a line of their own under the
   name; in a wider one, only where a long download state ("Converting for
-  MacBook Pro") would leave the name less than 112px.
+  Study computer") would leave the name less than 112px.
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
@@ -5794,7 +5804,7 @@ the device plays from live with no pause or seek. The mock's **Live TV
     it). That line is the whole of the honesty: no grayed-out pause, no
     ±10 s, no buffer bar, nothing else to explain.
     For the account's own players (a Bosh player), "Pause and rewind on
-    Simon's Mac Studio itself." and no button. On phones the line wraps,
+    Study computer itself." and no button. On phones the line wraps,
     the words first and the button under them;
   - under it the program's start and end around its progress, and Next;
   - the controls: channel up and down ("Channel up on Kitchen TV: 13.1

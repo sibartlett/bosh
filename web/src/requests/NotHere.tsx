@@ -87,10 +87,7 @@ export function NotHereCardView({
           <NotHerePoster card={card} />
           <CardBar request={asked ?? undefined} />
         </span>
-        <strong>
-          <bdi>{card.title}</bdi>
-        </strong>{" "}
-        <small>{caption.join(" · ")}</small>
+        <strong dir="auto">{card.title}</strong> <small>{caption.join(" · ")}</small>
         <Unseen>{unseen}</Unseen>
       </Link>
       {asked ? (

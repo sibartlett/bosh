@@ -2,7 +2,7 @@
 // question was answered or closed by itself (DESIGN.md#focus-and-keyboard,
 // "Recovering focus"). A second quick press, or a key still held, isn't one
 // of what it goes to: pressedTwice.ts.
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { putThere } from "./shell/tv";
 import { focusable, inSight } from "./ui/focusable";
 import { passOpener } from "./ui/modal";
@@ -30,6 +30,51 @@ export const unchosen = () => lost() || !!document.activeElement?.matches("main,
 export function handOn(from: Element, to: HTMLElement) {
   if (from.contains(document.activeElement) || unchosen()) to.focus({ preventScroll: !inSight(from) });
   passOpener(from, to);
+}
+
+/**
+ * For the rows in `list` that have an `attribute`, their id, and whose buttons
+ * are off while one of them is taken away: call what this gives with its id as
+ * that's asked for. Once it has gone and nothing is `working` (the others are on
+ * again, and a question it was asked in has closed), focus goes to the button of
+ * the next row, else of the one before, else to `heading` (the page's unless
+ * given), unless it was moved on meanwhile. Someone who has scrolled away isn't
+ * brought back. One that couldn't be taken keeps it.
+ */
+export function useNextRow(
+  working: boolean,
+  list: RefObject<HTMLElement | null>,
+  attribute: string,
+  heading?: RefObject<HTMLElement | null>,
+) {
+  const leaving = useRef<{ row: HTMLElement; near: HTMLElement[]; scrolled: boolean } | null>(null);
+  // Each time it's drawn: the row may go before the others are on again, or after.
+  useLayoutEffect(() => {
+    if (working || !leaving.current) return;
+    const { row, near, scrolled } = leaving.current;
+    if (row.isConnected) {
+      // Not taken, or the list isn't read again yet. Once someone does something else, it's no longer waited for.
+      const moveOn = () => (leaving.current = null);
+      document.addEventListener("pointerdown", moveOn);
+      return () => document.removeEventListener("pointerdown", moveOn);
+    }
+    leaving.current = null;
+    if (!unchosen()) return;
+    const next = near
+      .filter((other) => other.isConnected)
+      .map((other) => other.querySelector<HTMLElement>("button:not(:disabled)"))
+      .find(Boolean);
+    (next ?? heading?.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: scrolled });
+  });
+  return (id: string) => {
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? [])];
+    const at = rows.findIndex((row) => row.getAttribute(attribute) === id);
+    // Asked again once it has gone, as its question can stay open to say why it couldn't: as it was.
+    if (at < 0) return;
+    const now = { row: rows[at]!, near: nearby(rows, at), scrolled: false };
+    leaving.current = now;
+    document.addEventListener("scroll", () => (now.scrolled = true), { capture: true, once: true });
+  };
 }
 
 /**

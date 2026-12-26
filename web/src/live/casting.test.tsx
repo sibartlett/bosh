@@ -12,8 +12,11 @@ import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { chooseTarget, currentRemote, type Target } from "../remote/socket";
 import {
+  ARABIC,
   at,
   events,
+  HEBREW,
+  leftToRight,
   me,
   remoteSockets,
   serve,
@@ -2584,4 +2587,22 @@ test("on a device, a channel's name written right to left is by itself in the ca
   await waitFor(() => expect(names(`101 ${name} · on Kitchen TV`)).toEqual([name]));
   await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
   await waitFor(() => expect(names(`Live · 101 ${name}`)).toEqual([name]));
+});
+
+test("where a channel plays, a device's name written right to left has its own direction", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/live");
+  await connected(sockets, [playing({ ...kitchen, name: HEBREW }, { ...seven, name: ARABIC })]);
+  const channel = await screen.findByRole("link", { name: new RegExp(`playing on ${HEBREW}`) });
+  expect(leftToRight(channel)).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: /^Casting and remote control/ }));
+  const menu = await screen.findByRole("dialog", { name: "Casting and remote control" });
+  await within(menu).findByRole("link", { name: new RegExp(`^Open the remote for ${HEBREW}`) });
+  expect(leftToRight(menu)).toEqual([]);
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(channel);
+  await userEvent.click(await screen.findByRole("button", { name: `Leave the remote (${HEBREW} keeps playing)` }));
+  await waitFor(() => expect(document.querySelector(".p-mini-bar")!.textContent).toContain(`on ${HEBREW}`));
+  expect(leftToRight(document.querySelector(".p-mini-bar")!)).toEqual([]);
 });

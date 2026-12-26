@@ -60,7 +60,9 @@ function Row({ profile }: { profile: Profile }) {
   const role = roleName(profile.role);
   const text = (
     <span className="flex min-w-0 flex-col gap-0.5">
-      <strong className="truncate text-md font-medium">{profile.name}</strong>
+      <strong className="truncate text-left text-md font-medium" dir="auto">
+        {profile.name}
+      </strong>
       <small className="text-sm text-muted">
         {profile.main ? t("profiles.you") : profile.has_pin ? t("profiles.withPin", { role }) : role}
       </small>

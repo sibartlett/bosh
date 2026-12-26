@@ -13,7 +13,7 @@
      docker       true when the server runs in Docker with nothing mounted: the
                   picker shows only /media and /data, both empty, and the form
                   says plainly what to do.
-     serverName   for the picker's heading ("Folders on Simon's server")
+     serverName   for the picker's heading ("Folders on Living room server")
      folderLabel  the button that opens the picker (default "Add a folder")
      submitLabel  the main button's words (default "Add library", or "Save"
                   when editing)

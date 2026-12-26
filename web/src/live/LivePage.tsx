@@ -484,7 +484,7 @@ function GuidePage({
     return (
       <>
         <RegionTag region={g?.region} className="lv-region" />
-        {g?.name || t("channels.noGroup")}
+        <bdi>{g?.name || t("channels.noGroup")}</bdi>
       </>
     );
   };
@@ -600,7 +600,7 @@ function GuidePage({
     const g = byId.get(view.id);
     // Many groups: a region's tag where it has one.
     if (many && g?.region) return <RegionTag region={g.region} className="lv-region" />;
-    return g?.name || t("channels.noGroup");
+    return <NamesLine text={g?.name || t("channels.noGroup")} names={[g?.name]} />;
   };
   const goNow = () => {
     showDay(dayAt(0));
@@ -748,14 +748,20 @@ function GuidePage({
     const to = Math.min(programs.at(-1)!.stop, opened.to);
     menuShown = (
       <Menu
-        title={t("guide.runTitle", { span: timeSpan(from, to), channel: channel.name })}
+        title={
+          <NamesLine
+            text={t("guide.runTitle", { span: timeSpan(from, to), channel: channel.name })}
+            names={[channel.name]}
+            wraps
+          />
+        }
         onClose={() => setMenu(null)}
         rows={programs.map((p) => {
           const minutes = Math.max(1, Math.round((p.stop - p.start) / 60_000));
           const on = p.start <= now && now < p.stop;
           return {
             key: String(p.start),
-            main: p.title,
+            main: <bdi>{p.title}</bdi>,
             sub: [timeSpan(p.start, p.stop), t("guide.minutes", { count: minutes }), on && t("guide.onNowShort")]
               .filter(Boolean)
               .join(" · "),

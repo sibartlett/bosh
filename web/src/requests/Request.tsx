@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { useFocusNearby } from "../focusNearby";
-import { announce, BareButton, Button, cx, Icon, Menu } from "../ui";
+import { announce, BareButton, Button, cx, Icon, Menu, NamesLine } from "../ui";
 import {
   placesFor,
   removeRequest,
@@ -301,7 +301,7 @@ function Choice(props: {
                 checked={library === p.library}
                 onChange={() => setLibrary(p.library)}
               />
-              <span>{p.name}</span>
+              <span dir="auto">{p.name}</span>
             </label>
           ))}
         </fieldset>
@@ -366,14 +366,16 @@ export function RequestState(props: {
       <div className="rq-status-said" role="status">
         <p className="rq-status-head">
           <Icon name={words.icon} className="rq-icon" />
-          <span>{words.head}</span>
+          <span>
+            <NamesLine text={words.head} names={[library]} wraps />
+          </span>
         </p>
         <StateBar request={request} label={words.head} />
         {(words.sub || tail) && (
           <p className="rq-status-sub">
             {words.sub}
             {words.sub && tail && <br />}
-            {tail}
+            <NamesLine text={tail} names={[library, ...(request.names ?? [])]} wraps />
           </p>
         )}
       </div>
@@ -475,7 +477,9 @@ export function RequestLine({
   return (
     <p className={`rq-line is-${words.tone}`} tabIndex={focusable ? -1 : undefined}>
       <Icon name={words.icon} />
-      <span>{request.state === "importing" ? words.short : words.head}</span>
+      <span>
+        <NamesLine text={request.state === "importing" ? words.short : words.head} names={[library]} />
+      </span>
     </p>
   );
 }

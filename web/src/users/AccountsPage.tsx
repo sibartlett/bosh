@@ -269,9 +269,9 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
   const others = account.profiles.filter((p) => p !== main);
   const name = nameOf(account);
   const facts = [
-    <span key="sign" className="font-mono">
+    <bdi key="sign" className="font-mono">
       {account.name}
-    </span>,
+    </bdi>,
     others.length > 0 ? <span key="n">{t("row.profiles", { count: account.profiles.length })}</span> : null,
     account.home && !account.disabled ? <HomeNetwork key="home" /> : null,
     account.disabled ? (

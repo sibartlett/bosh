@@ -21,7 +21,7 @@ import { episodeCode, episodePath, titlesTogether } from "./shows/episodes";
 import { Portrait } from "./aboutWork";
 import { knownAs } from "./person";
 import { Elsewhere, SearchEverywhereLink, useBeyond, useElsewhereCount } from "./requests/Everywhere";
-import { Button, EmptyState, Icon, kindIcon, Problem, Stale, usePageTitle } from "./ui";
+import { Button, directionOf, EmptyState, Icon, kindIcon, NamesIn, Problem, Stale, usePageTitle } from "./ui";
 import { libraryHome } from "./libraryHome";
 
 /** How long typing pauses before a search is sent. */
@@ -275,6 +275,7 @@ export function SearchPage({ me }: { me: Me }) {
               const place = work.show!;
               const code = place.season != null ? episodeCode(place.season, place.number, place.also_numbers) : null;
               // Named as its season's row is, so what was typed is there whichever of two in one file it named.
+              const titles = [work.title, ...(work.also_titles ?? [])];
               const title = titlesTogether(work.title, work.also_titles);
               const line = code ? t("episode.line", { code, title }) : title;
               return (
@@ -297,7 +298,7 @@ export function SearchPage({ me }: { me: Me }) {
                         <bdi>{place.title}</bdi>
                       </strong>
                       <small>
-                        <bdi>{line}</bdi>
+                        <NamesIn text={line} names={titles.filter((name) => directionOf(name) === "rtl")} />
                       </small>
                     </span>
                   </Link>

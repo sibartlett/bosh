@@ -253,7 +253,7 @@ export function SeekBar(props: {
         <div ref={preview} className="p-preview" aria-hidden="true" data-testid="seek-preview">
           {sprite && <span className="p-preview-art" style={spriteStyle(sprite)} />}
           <strong>{clock(spot.at)}</strong>
-          {spotName && <small>{spotName}</small>}
+          {spotName && <small dir="auto">{spotName}</small>}
         </div>
       )}
     </div>

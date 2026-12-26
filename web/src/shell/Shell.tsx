@@ -459,7 +459,7 @@ function Sidebar(props: {
             data-side={tip.right !== undefined ? "start" : undefined}
             style={{ top: tip.top, left: tip.left, right: tip.right }}
           >
-            <span>{tip.name}</span>
+            <span dir="auto">{tip.name}</span>
             {tip.key && <kbd>[</kbd>}
           </div>,
           document.body,
@@ -681,7 +681,9 @@ function LibraryLink({ library, badge }: { library: Library; badge?: string }) {
   return (
     <Link to={libraryHome(library)} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
-      <span className="rail-name truncate">{library.name}</span>
+      <span className="rail-name truncate text-left" dir="auto">
+        {library.name}
+      </span>
       {badge && (
         <span className="rail-initial" aria-hidden="true">
           {badge}

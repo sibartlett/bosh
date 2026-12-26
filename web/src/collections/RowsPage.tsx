@@ -15,7 +15,7 @@ import { sentAfter } from "../askedAs";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
-import { Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
+import { Icon, NamesLine, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import { CollectionCover, worksWord } from "./covers";
 import {
   libraryCollectionsQuery,
@@ -196,7 +196,14 @@ function Rows({ place, library }: { place: Place; library?: string }) {
                       </strong>
                     </Link>
                     <small>
-                      {t("rows.line", { library: libraryName(row), kind: worksWord(libraryKind(row), row.count) })}
+                      <NamesLine
+                        text={t("rows.line", {
+                          library: libraryName(row),
+                          kind: worksWord(libraryKind(row), row.count),
+                        })}
+                        names={[libraryName(row)]}
+                        wraps
+                      />
                     </small>
                   </span>
                   <span className="rows-ctl">

@@ -24,6 +24,7 @@ import {
   Field,
   Icon,
   IconButton,
+  NamesLine,
   Notice,
   Problem,
   Skeleton,
@@ -545,16 +546,23 @@ function ChannelRow(props: {
             <RegionTag region={c.region} className="mr-1.5" />
             {c.name}
           </strong>
-          <small className="truncate text-sm text-muted">{props.group?.name ?? t("channels.noGroup")}</small>
+          <small className="truncate text-left text-sm text-muted" dir="auto">
+            {props.group?.name ?? t("channels.noGroup")}
+          </small>
         </span>
         <span className="grid min-w-0 text-sm leading-snug max-sm:order-last max-sm:basis-full max-sm:pl-[6.5rem] sm:w-60 sm:flex-none">
           {c.guide ? (
             <>
               <small className="text-xs text-muted">{t("channels.guide")}</small>
               <span className="truncate">
-                {c.guide_channel
-                  ? t("channels.guideIn", { channel: c.guide_channel, guide: props.guide?.name ?? "" })
-                  : props.guide?.name}
+                <NamesLine
+                  text={
+                    c.guide_channel
+                      ? t("channels.guideIn", { channel: c.guide_channel, guide: props.guide?.name ?? "" })
+                      : (props.guide?.name ?? "")
+                  }
+                  names={[c.guide_channel, props.guide?.name]}
+                />
               </span>
             </>
           ) : (

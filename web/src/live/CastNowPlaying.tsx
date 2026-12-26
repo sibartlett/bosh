@@ -146,7 +146,9 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           className="lv-cast-logo"
         />
         <p className="min-w-0 flex-1">
-          <strong className="block truncate font-semibold">{target.name}</strong>
+          <strong className="block truncate text-left font-semibold" dir="auto">
+            {target.name}
+          </strong>
           <small className="block truncate text-xs text-muted">
             <NamesLine
               lead={
@@ -245,7 +247,9 @@ export function StoppedRow(props: { stopped: CastStopped; onDismissed: () => voi
     <div className="lv-cast-now is-stopped mb-2 flex items-center gap-2.5 border-b border-line py-1.5 pb-2 pl-2.5">
       <ChannelLogo id={stopped.channel.id} name={stopped.channel.name} logo={false} className="lv-cast-logo" />
       <p className="min-w-0 flex-1">
-        <strong className="block truncate font-semibold">{stopped.device_name}</strong>
+        <strong className="block truncate text-left font-semibold" dir="auto">
+          {stopped.device_name}
+        </strong>
         <small className="block text-xs text-caution">
           {t("devices.channel.stopped", { why: stoppedWhy(stopped, t as never) })}
         </small>

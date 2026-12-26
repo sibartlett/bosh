@@ -15,7 +15,7 @@ export interface MenuRow {
   onChoose: () => void;
 }
 
-export function Menu(props: { title: string; rows: MenuRow[]; onClose: () => void }) {
+export function Menu(props: { title: ReactNode; rows: MenuRow[]; onClose: () => void }) {
   const { t } = useTranslation("live");
   const modal = useModal({
     onClose: props.onClose,

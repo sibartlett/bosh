@@ -8,7 +8,20 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { chooseTarget } from "../remote/socket";
 import { showQuery } from "../shows/progress";
-import { at, itemNames, me, noConnection, remoteSockets, serve, start, type Route, UNREACHABLE } from "../testing";
+import {
+  ARABIC,
+  at,
+  HEBREW,
+  itemNames,
+  leftToRight,
+  me,
+  noConnection,
+  remoteSockets,
+  serve,
+  start,
+  type Route,
+  UNREACHABLE,
+} from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
@@ -695,4 +708,24 @@ test("a list whose first title is a show starts it where its page's Play does", 
   await userEvent.click(screen.getByRole("button", { name: "Play" }));
   await waitFor(() => expect(at.current).toBe("/play/e1"));
   expect(at.state).toMatchObject({ start_ms: 0, from: { kind: "collection", id: "c1", at: 0 } });
+});
+
+test("a card's menu and its choice of playlists give a name written right to left its own direction", async () => {
+  signedIn({
+    ...home([card("w1", HEBREW)]),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", HEBREW) }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: { items: [{ id: "p1", title: ARABIC, count: 5, covers: [], smart: false, created: 1, updated: 1 }] },
+    }),
+  });
+  start("/");
+  const link = await screen.findByRole("link", { name: new RegExp(HEBREW) });
+  // What cuts a name has its direction, or the "…" would take its beginning.
+  expect(within(link).getByText(HEBREW).dir).toBe("auto");
+  fireEvent.keyDown(link, { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: HEBREW });
+  await userEvent.click(within(menu).getByRole("button", { name: /Add to a playlist/ }));
+  expect((await screen.findByText(ARABIC)).dir).toBe("auto");
+  expect(leftToRight(screen.getByText(ARABIC).closest("[role=dialog]")!)).toEqual([]);
 });

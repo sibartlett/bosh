@@ -29,7 +29,7 @@
 
   /* ---------- What Plex has, as the server reads it ---------- */
 
-  const PLEX = { name: "DS920", address: "192.168.1.20:32400", version: "1.41.3" };
+  const PLEX = { name: "Hall server", address: "192.168.1.20:32400", version: "1.41.3" };
   // Each Plex library, where its files are here, and so where it goes.
   //   here: its files are in one of this server's libraries
   //   check: some are, split across libraries; it goes into the one with most
@@ -190,7 +190,7 @@
   ];
   const FRIENDS = ["Jamie", "Sam", "Theo"];
   const SERVERS = [
-    { id: "ds920", name: "DS920", line: `${PLEX.address} · Plex ${PLEX.version} · 7 libraries`, own: true },
+    { id: "hall", name: "Hall server", line: `${PLEX.address} · Plex ${PLEX.version} · 7 libraries`, own: true },
     { id: "cabin", name: "Cabin", line: "Plex 1.40.0", own: true, away: true },
     { id: "nana", name: "Nana's Plex", line: "Shared with you by Nana", own: false },
   ];
@@ -206,7 +206,7 @@
   const M = {
     state: "never",
     signin: "works",
-    server: "ds920",
+    server: "hall",
     looked: false,
     forgot: false,
     scene: "going",
@@ -1042,7 +1042,7 @@
       return;
     }
     M.state = "planning";
-    M.server = "ds920";
+    M.server = "hall";
     if (!looked) {
       M.looked = false;
       save();

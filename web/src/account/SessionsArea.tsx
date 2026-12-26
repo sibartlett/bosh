@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { nearby } from "../focusNearby";
+import { useNextRow } from "../focusNearby";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { asError, useSay } from "../settings/common";
@@ -26,23 +26,16 @@ export function SessionsArea() {
   const end = useMutation({
     mutationFn: (session: Session) =>
       call(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id: session.id } } })),
+    onMutate: (session) => leaving(session.id),
     onSuccess: (_answer, session) => {
-      // Focus stays in the list: on the next row's button (else the one before), or the heading.
-      const rows = [...(list.current?.querySelectorAll<HTMLElement>("li[data-session]") ?? [])];
-      const at = rows.findIndex((row) => row.dataset.session === session.id);
-      const near = nearby(rows, at).map((row) => row.dataset.session);
       client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.id !== session.id));
       say(t("sessions.signedOutSaid", { name: browserOf(session.user_agent).name }));
-      requestAnimationFrame(() => {
-        const next = near
-          .map((id) => list.current?.querySelector<HTMLButtonElement>(`li[data-session="${id}"] button:not(:disabled)`))
-          .find(Boolean);
-        (next ?? document.querySelector<HTMLElement>("main h1"))?.focus();
-      });
     },
     // One that ended already, or anything else that changed: the list as it is now.
     onSettled: () => void client.invalidateQueries({ queryKey: sessionsQuery.queryKey }),
   });
+  // Focus stays in the list.
+  const leaving = useNextRow(end.isPending, list, "data-session");
   const everywhere = useMutation({
     mutationFn: () => call(api.POST("/api/v1/account/sign-out-everywhere")),
     onSuccess: () => {

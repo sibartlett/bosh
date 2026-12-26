@@ -247,6 +247,8 @@
   min-width: 0;
 }
 .ord-text strong {
+  /* A name written right to left (`dir="auto"`) keeps the row's side. */
+  text-align: left;
   font-weight: 500;
   font-size: var(--text-md);
   overflow: hidden;
@@ -894,6 +896,7 @@
   width: min(360px, calc(100vw - 24px));
 }
 .pick-what {
+  text-align: left;
   margin: 0 10px 8px;
   font-size: var(--text-sm);
   color: var(--color-muted);
@@ -940,6 +943,7 @@
   flex: 1;
 }
 .pick-row strong {
+  text-align: left;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1872,6 +1876,7 @@
   font-weight: 600;
 }
 .card-menu .menu-back > span {
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

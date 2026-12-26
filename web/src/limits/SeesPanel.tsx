@@ -359,7 +359,9 @@ function Check({ profile, name, labels }: { profile: string; name: string; label
                 picked === work.id && "bg-well font-semibold",
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{work.title}</span>
+              <span className="min-w-0 flex-1 truncate text-left" dir="auto">
+                {work.title}
+              </span>
               {work.year != null && <span className="text-sm text-media-meta">{work.year}</span>}
             </button>
           </li>
