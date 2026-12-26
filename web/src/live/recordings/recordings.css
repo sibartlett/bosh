@@ -110,6 +110,7 @@
   min-width: 0;
 }
 .lv-rule-what strong {
+  text-align: left;
   font-weight: 600;
 }
 .lv-rule-what small {
@@ -366,6 +367,7 @@
 }
 .lv-swhat strong {
   display: block;
+  text-align: left;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -550,6 +552,7 @@
   min-width: 0;
 }
 .lv-clash-list strong {
+  text-align: left;
   font-weight: 500;
   font-size: var(--text-sm);
 }
@@ -782,6 +785,7 @@
   box-shadow: var(--shadow-lg);
 }
 .lv-recpanel h2 {
+  text-align: left;
   margin: 6px 10px 8px;
   font: 600 var(--text-sm) var(--font-sans);
 }

@@ -1360,3 +1360,66 @@ test("a series' airing the guide has scheduled anew isn't said to be skipped", a
   expect(screen.queryByText(/^Won’t record/)).toBeNull();
   expect(sent.filter((s) => s.route === "DELETE /api/v1/live/rules/r1")).toEqual([]);
 });
+
+test("a recording's and a rule's name written right to left has its own direction, and what follows it stays in order", async () => {
+  const [title, episode, name] = ["خارج الخدمة", "הפרק הראשון", "ערוץ הדרמה"];
+  const named = { title, subtitle: episode, channel_name: name };
+  signedIn({
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(named)] } }),
+    "GET /api/v1/live/recordings": () => ({
+      status: 200,
+      body: { items: [recording({ ...named, id: "rec5", state: "recorded", size: 2_400_000_000 })] },
+    }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ title, channel_name: name })] } }),
+  });
+  for (const tab of ["", "/recorded"]) {
+    start(`/live/recordings${tab}`);
+    const heading = await screen.findByText(title, { selector: "strong" });
+    expect(heading.dir).toBe("auto");
+    const line = heading.closest(".lv-swhat")!.querySelector("small")!;
+    expect(line.textContent).toContain(`${episode} · ${name}`);
+    expect([...line.querySelectorAll("bdi")].map((e) => e.textContent)).toEqual([episode, name]);
+    cleanup();
+  }
+  start("/live/recordings/rules");
+  expect((await screen.findByText(title, { selector: "strong" })).dir).toBe("auto");
+});
+
+test("the rule's dialog and the program's keep an episode's name written right to left in its place", async () => {
+  const [title, episode, name] = ["خارج الخدمة", "הפרק הראשון", "ערוץ הדרמה"];
+  const guide = guideRows();
+  Object.assign(guide.rows[0]!.channel, { name });
+  Object.assign(guide.rows[0]!.programs[1]!, { title, subtitle: episode });
+  signedIn({ "GET /api/v1/live/guide": () => ({ status: 200, body: guide }) });
+  start("/live");
+  await userEvent.click(await screen.findByRole("gridcell", { name: new RegExp(`^${title}`) }));
+  const detail = await screen.findByRole("dialog", { name: title });
+  expect(within(detail).getByRole("heading", { name: title }).dir).toBe("auto");
+  expect(within(detail).getByText(episode, { selector: ".lv-dlg-line bdi" })).toBeTruthy();
+  expect(within(detail).getByText(name, { selector: "bdi" }).parentElement!.textContent).toBe(`101 ${name}`);
+  await userEvent.click(within(detail).getByRole("button", { name: /^Record series/ }));
+  const what = (await screen.findByText(title, { selector: ".lv-rule-what strong" })) as HTMLElement;
+  expect(what.dir).toBe("auto");
+  expect([...what.parentElement!.querySelectorAll("bdi")].map((e) => e.textContent)).toContain(episode);
+});
+
+test("in a conflict, a channel's and a profile's names written right to left keep their places", async () => {
+  const [channel_name, profile_name] = ["ערוץ הדרמה", "סם"];
+  const missed = recording({
+    channel_name,
+    profile: "p2",
+    profile_name,
+    rule: null,
+    state: "conflict",
+    reason: "conflict",
+  });
+  signedIn({ "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [missed] } }) });
+  start("/live/recordings");
+  const line = await waitFor(() => {
+    const found = document.querySelector(".lv-clash-list small");
+    if (!found) throw new Error("No conflict yet");
+    return found;
+  });
+  expect(line.textContent).toMatch(new RegExp(` · ${channel_name} · ${profile_name}’s recording$`));
+  expect([...line.querySelectorAll("bdi")].map((e) => e.textContent)).toEqual([channel_name, profile_name]);
+});

@@ -1525,7 +1525,7 @@
           ? `<div class="lv-start-pop"><h3>Watched most in your home this week</h3><ul>${popular
               .map((c) => {
                 const p = onNow(c);
-                return `<li><a href="#live/watch/${c.id}">${logo(c)}<span><b>${esc(c.num)} ${twinTag(c)}${esc(c.name)}</b>${unseen(c.offline && "Offline")} <small>${p ? esc(p.title) : "No guide"}</small></span></a></li>`;
+                return `<li><a href="#live/watch/${c.id}">${logo(c)}<span><b>${namesLine([`${c.num} `, { html: twinTag(c) }, named(c.name)])}</b>${unseen(c.offline && "Offline")} <small dir="auto">${p ? esc(p.title) : "No guide"}</small></span></a></li>`;
               })
               .join("")}</ul></div>`
           : ""
@@ -1537,9 +1537,30 @@
 
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
   // The way a name is written, by its first letter, as dir="auto" says it: for where the styles must know too.
-  const RTL =
-    /^[^\p{L}\u200e\u200f\u061c]*(?=[\p{L}\u200f\u061c])[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
-  const directionOf = (name) => (RTL.test(name) ? "rtl" : "ltr");
+  const RTL = /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+  const FIRST_LETTER = /[\p{L}\u200e\u200f\u061c]/u;
+  const directionOf = (name) => (RTL.test(FIRST_LETTER.exec(name)?.[0] ?? "") ? "rtl" : "ltr");
+  // A line of times, numbers and names, given apart. With a name written right to left it keeps its order, and that
+  // name is cut at its own end; any other line is plain text. One that wraps is never cut.
+  const namesLine = (parts, wraps) => {
+    const turned = (part) => part.name && RTL.test(part.text);
+    const cut = !wraps && parts.some(turned);
+    const line = parts.map((part) => {
+      const html = part.html ?? esc(part.text ?? part);
+      if (turned(part)) return cut ? `<span dir="auto">${html}</span>` : `<bdi>${html}</bdi>`;
+      return cut ? `<span>${html}</span>` : html;
+    });
+    return cut ? `<span class="lv-names">${line.join("")}</span>` : line.join("");
+  };
+  const named = (text) => ({ text, name: true });
+  // A program's line, its episode's name apart: "S2 E6 · The Long Night".
+  const linedUp = (line) => {
+    const [, code, name] = /^(S\d+ E\d+ · )(.+)$/.exec(line || "") || [];
+    return name ? [code, named(name)] : line ? [line] : [];
+  };
+  const channelled = (c) => [`${c.num} `, named(c.name)];
+  // What's there, with a dot between.
+  const dotted = (...groups) => groups.filter((g) => g?.length).flatMap((g, i) => (i ? [" · ", ...g] : g));
   // Phones 5px a minute: a half hour holds a two-line title.
   const PPM = () => (isPhone() ? 5 : window.boshTV?.on ? 6 : 5.2);
   // Under this width a program has no room for words (12 minutes on a phone).
@@ -1804,15 +1825,15 @@
       const marks =
         rec + (now && on !== null && !(rec && isPhone() && w + 2 < 120) ? icon("cast", "lv-cell-cast") : "");
       const rtl = directionOf(p.title) === "rtl";
-      const line = progLine(p) && esc(progLine(p));
-      const under = `${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${line && w > 120 ? " · " + line : ""}`;
+      const line = progLine(p);
+      const under = dotted([now ? `${p.at + p.len - NOW} min left` : clock(p.at)], w > 120 && linedUp(line));
       // Its words as shown, then what there's no room for.
       const label = [
         esc(p.title),
-        under,
+        esc(under.map((part) => part.text ?? part).join("")),
         p.fresh && "New",
         p.live && "Live",
-        w <= 120 && line,
+        w <= 120 && esc(line),
         now && `at ${clock(p.at)}, on now`,
         isRecorded(p) && !past && (recNow(p) ? "recording now" : "will record"),
         now && on !== null && `playing on ${esc(devName(on))}`,
@@ -1820,7 +1841,7 @@
         .filter(Boolean)
         .join(", ");
       return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${rtl ? " is-rtl" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
-        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><span class="lv-cell-text"><strong dir="${directionOf(p.title)}">${marks ? `<span class="lv-cell-marked"><span class="lv-cell-marks">${marks}</span>${esc(p.title)}</span>` : esc(p.title)}</strong> <small>${under}</small></span> ${tags(p) && w > 100 && !isPhone() ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
+        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><span class="lv-cell-text"><strong dir="${directionOf(p.title)}">${marks ? `<span class="lv-cell-marked"><span class="lv-cell-marks">${marks}</span>${esc(p.title)}</span>` : esc(p.title)}</strong> <small>${namesLine(under)}</small></span> ${tags(p) && w > 100 && !isPhone() ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
     // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
@@ -2119,7 +2140,7 @@
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
             ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off" aria-hidden="true">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast" aria-hidden="true">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
           <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(c.num)} <span dir="auto">${esc(c.name)}</span>${twinTag(c)}</small><strong dir="auto">${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
-            <small>${p ? `${progLine(p) ? esc(progLine(p)) + " · " : ""}${p.at + p.len - NOW} min left` : "&nbsp;"}</small></span>
+            <small>${p ? namesLine(dotted(linedUp(progLine(p)), [`${p.at + p.len - NOW} min left`])) : "&nbsp;"}</small></span>
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
           <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> <span dir="auto">${esc(n.title)}</span>` : "&nbsp;"}</span>
         </a>
@@ -2211,10 +2232,10 @@
       ? `<img class="lv-dlg-art" src="${esc(wk.kind === "episode" ? wk.art : wk.backdrop)}" alt="" onerror="this.outerHTML=this.dataset.plate" data-plate="${esc(plate)}">`
       : plate;
     dlg.innerHTML = `<div class="lv-dlg-hero">${hero}<button type="button" class="lv-dlg-x" data-lv-close aria-label="Close">${icon("close")}</button>
-        <div class="lv-dlg-over"><p class="lv-dlg-ch">${wk ? logo(c) : ""}<span>${esc(chLabel(c))}</span></p></div></div>
+        <div class="lv-dlg-over"><p class="lv-dlg-ch">${wk ? logo(c) : ""}<span>${namesLine(channelled(c), true)}</span></p></div></div>
       <div class="lv-dlg-body">
-        <h2 id="lv-dlg-title">${esc(p.title)}</h2>
-        <p class="lv-dlg-line">${[progLine(p) ? esc(progLine(p)) : "", `${d === 0 ? (now ? "On now" : past ? "Earlier today" : "Tonight") : dayLabel(d)}, ${span(p.at, p.at + p.len)}`, mins(p.len)].filter(Boolean).join(" · ")} ${tags(p)}</p>
+        <h2 id="lv-dlg-title" dir="auto">${esc(p.title)}</h2>
+        <p class="lv-dlg-line"><span>${namesLine(dotted(linedUp(progLine(p)), [`${d === 0 ? (now ? "On now" : past ? "Earlier today" : "Tonight") : dayLabel(d)}, ${span(p.at, p.at + p.len)}`], [mins(p.len)]), true)}</span> ${tags(p)}</p>
         ${now ? `<div class="lv-dlg-progress"><progress max="100" value="${pct}" aria-label="How far it is"></progress><span>${p.at + p.len - NOW} min left</span></div>` : ""}
         ${recState && !past ? `<p class="lv-dlg-rec">${recMark(recState)}</p>` : ""}
         ${wk?.summary ? `<p class="lv-dlg-summary">${esc(wk.summary)}</p>` : `<p class="lv-dlg-summary muted">${past ? "This has aired." : "The guide has no summary for this program."}</p>`}
@@ -2278,7 +2299,7 @@
       `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}">${PADS.map((n) => `<option value="${n}"${n === v ? " selected" : ""}>${n === 0 ? "On time" : n + " min"}</option>`).join("")}</select>${icon("down", "chev")}</div></div>`;
     dlg.innerHTML = `<form class="lv-rule" method="dialog" novalidate>
       <div class="lv-rule-head"><h2 id="lv-dlg-title">${isNew ? "Record" : "Recording rule"}</h2><button type="button" class="lv-dlg-x on-paper" data-lv-close aria-label="Close">${icon("close")}</button></div>
-      <p class="lv-rule-what">${c ? logo(c) : ""}<span><strong>${esc(r.title)}</strong><small>${p ? `${esc(progLine(p) || "")}${progLine(p) ? " · " : ""}${whenOn(p.day, p.at)} on ${esc(chLabel(c))}` : r.channel === "any" ? "On any channel" : `On ${esc(chLabel(chById(r.channel)))}`}${unseen(p && c.offline && "Offline")}</small></span></p>
+      <p class="lv-rule-what">${c ? logo(c) : ""}<span><strong dir="auto">${esc(r.title)}</strong><small>${p ? namesLine(dotted(linedUp(progLine(p)), [`${whenOn(p.day, p.at)} on `, ...channelled(c)]), true) : r.channel === "any" ? "On any channel" : `On ${esc(chLabel(chById(r.channel)))}`}${unseen(p && c.offline && "Offline")}</small></span></p>
       ${owner ? `<p class="lv-rule-owner">${icon("lock")}${esc(possessive(owner, "’"))} rule. ${mock.admin ? "As an administrator, you can change it; they’re told." : ""}</p>` : ""}
       ${kinds.length > 1 ? `<fieldset class="seg lv-seg"><legend>Record</legend><div class="seg-track">${kinds.map(([v, t]) => `<label><input type="radio" name="lv-kind" value="${v}"${r.kind === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div></fieldset>` : ""}
       <div class="lv-rule-series"${r.kind === "series" ? "" : " hidden"}>
@@ -2354,7 +2375,7 @@
       return `<li class="lv-srow${x.now ? " is-now" : ""}${missed ? " is-missed" : ""}">
         <span class="lv-stime"><strong>${clock(p.at - r.before)}</strong><small>to ${clock(p.at + p.len + r.after)}</small></span>
         <span class="lv-sart">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : logo(c, "is-plate")}</span>
-        <span class="lv-swhat"><strong>${esc(p.title)}</strong><small>${[progLine(p) ? esc(progLine(p)) : "", esc(chLabel(c)), mock.admin && !mine(r) ? `${esc(possessive(nameOf(r.by), "’"))} rule` : r.kind === "series" ? "Series rule" : ""].filter(Boolean).join(" · ")}</small></span>
+        <span class="lv-swhat"><strong dir="auto">${esc(p.title)}</strong><small>${namesLine(dotted(linedUp(progLine(p)), channelled(c), [mock.admin && !mine(r) ? `${possessive(nameOf(r.by), "’")} rule` : r.kind === "series" ? "Series rule" : ""].filter(Boolean)), true)}</small></span>
         <span class="lv-sstate">${state}</span>
         <button type="button" class="lv-icon-btn" data-lv-program="${p.id}" aria-label="Details: ${esc(p.title)}, ${whenOn(x.d, p.at)}">${icon("right")}</button></li>`;
     };
@@ -2391,7 +2412,7 @@
           (
             x,
           ) => `<li class="${x === missed ? "is-out" : ""}"><span class="lv-clash-bar" style="--a:${(x.p.at - 1200) / 180};--b:${(x.p.at + x.p.len - 1200) / 180}"><i></i></span>
-        <span><strong>${seesRule(x.r) ? esc(x.p.title) : "Another recording"}</strong><small>${span(x.p.at - x.r.before, x.p.at + x.p.len + x.r.after)} · ${seesRule(x.r) ? esc(chLabel(x.c)) + " · " : ""}${who(x)} rule, ${PRI[x.r.priority].toLowerCase()} priority</small></span>
+        <span><strong dir="auto">${seesRule(x.r) ? esc(x.p.title) : "Another recording"}</strong><small>${namesLine(dotted([span(x.p.at - x.r.before, x.p.at + x.p.len + x.r.after)], seesRule(x.r) && channelled(x.c), [{ html: `${who(x)} rule, ${PRI[x.r.priority].toLowerCase()} priority` }]), true)}</small></span>
         ${x === missed ? '<span class="lv-will-miss">Will be missed</span>' : '<span class="lv-sched">Records</span>'}</li>`,
         )
         .join("")}</ol>
@@ -2426,11 +2447,11 @@
         x.state === "recorded"
           ? `<span class="lv-done">${icon("check")}${x.gaps ? "Recorded, with gaps" : "Recorded"}</span><small>${x.size}</small>`
           : `<span class="lv-failed">${icon("alert")}${x.state === "missed" ? "Missed" : "Failed"}</span><small>${esc(x.why)}</small>`;
-      const title = `<strong>${esc(x.title)}</strong>`;
+      const title = `<strong dir="auto">${esc(x.title)}</strong>`;
       return `<li class="lv-srow${x.state === "recorded" ? "" : " is-missed"}">
         <span class="lv-stime"><strong>${clock(x.at)}</strong><small>to ${clock(x.at + x.len)}</small></span>
         <span class="lv-sart">${logo(c, "is-plate")}</span>
-        <div class="lv-srest"><span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? esc(possessive(nameOf(x.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
+        <div class="lv-srest"><span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${namesLine(dotted(linedUp(x.line), channelled(c), mock.admin && x.by !== mock.profile.id && [possessive(nameOf(x.by), "’")]), true)}</small></span>
         <span class="lv-sstate">${state}</span>
         <span class="lv-srow-acts">${x.state === "recorded" && x.key ? (window.downloadControl?.(x.key, x.title) || "").replace("sheet-secondary", "lv-btn secondary") : ""}<button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></div></li>`;
     };
@@ -2458,7 +2479,7 @@
             const f = r.work && filmOf(r.work);
             return `<li class="lv-rrow"><a class="lv-rmain" href="#live/rule/${r.id}">
         <span class="lv-sart">${wk ? `<img src="${esc(wk.poster)}" alt="" class="is-poster" onerror="this.remove()">` : f ? `<img src="${f[0]}.jpg" alt="" class="is-poster" onerror="this.remove()">` : logo(chById(r.channel === "any" ? "drama" : r.channel), "is-plate")}</span>
-        <span class="lv-swhat"><strong>${esc(r.title)}</strong><small>${r.kind === "series" ? (r.episodes === "new" ? "New episodes" : "Every episode") : r.kind === "movie" ? "The movie, at any airing" : "One program"} · ${r.channel === "any" ? "Any channel" : esc(chLabel(chById(r.channel)))}</small>
+        <span class="lv-swhat"><strong dir="auto">${esc(r.title)}</strong><small>${r.kind === "series" ? (r.episodes === "new" ? "New episodes" : "Every episode") : r.kind === "movie" ? "The movie, at any airing" : "One program"} · ${r.channel === "any" ? "Any channel" : esc(chLabel(chById(r.channel)))}</small>
           <small>${[r.before || r.after ? `${r.before} min early, ${r.after} late` : "On time", keepText(r), mock.admin && !mine(r) ? esc(possessive(nameOf(r.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-rpri pri-${r.priority}">${r.priority === "normal" ? "" : icon("priority")}${PRI[r.priority]}</span>
         <span class="lv-rnext">${n ? (n.d === 0 && n.p.at <= NOW && NOW < n.p.at + n.p.len ? `<small>Now</small>${recMark("Recording")}` : `<small>Next</small>${dayLabel(n.d)}, ${clock(n.p.at)}`) : "<small>Next</small>Not in the guide yet"}</span>${icon("right", "lv-go")}</a></li>`;
@@ -2672,7 +2693,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : "Leave the player (it keeps playing)"}" title="${LP.state ? "Back to the guide" : "Leave the player"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title" dir="auto">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${namesLine(dotted(channelled(c), p && linedUp(progLine(p)), p && [span(p.at, p.at + p.len)]))}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
@@ -2685,7 +2706,7 @@
           <div class="p-bar lv-bar-live" role="slider" tabindex="0" aria-label="Pause buffer" aria-valuemin="0" aria-valuemax="${LP.buffer}"><div class="p-track"><span class="lv-empty-buf"></span><span class="p-buffered"></span><span class="p-played"></span></div><span class="p-thumb"></span></div>
           <span class="lv-liveness"></span>
         </div>
-        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${Math.round(((NOW - p.at) / p.len) * 100)}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">Next: ${esc(n.title)}</span>` : ""}</div>` : ""}
+        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${Math.round(((NOW - p.at) / p.len) * 100)}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">${namesLine(["Next: ", named(n.title)])}</span>` : ""}</div>` : ""}
         <div class="p-controls">
           <div class="p-group">
             <button class="p-button p-play" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}" title="${LP.paused ? "Play" : "Pause"} (K)">${filled(LP.paused ? "play" : "pause")}</button>
@@ -2710,7 +2731,7 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${esc(chLabel(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
@@ -3069,7 +3090,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : `Leave the remote (${d} keeps playing)`}" title="${LP.state ? "Back to the guide" : "Leave the remote"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title" dir="auto">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${namesLine(dotted(channelled(c), p && linedUp(progLine(p)), p && [span(p.at, p.at + p.len)]))}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon("stop")}</button>`}
@@ -3084,7 +3105,7 @@
           <p class="lv-castnote">${note}</p>
           ${ownPlayer(i) ? "" : `<button type="button" class="lv-tolive lv-castnote-btn" data-lv-p="here">${icon("play")}Watch here to pause</button>`}
         </div>
-        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${pct}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">Next: ${esc(n.title)}</span>` : ""}</div><p class="p-sr">${esc(p.title)} ends at ${clock(p.at + p.len)}, ${p.at + p.len - NOW} minutes left.${n ? ` Next: ${esc(n.title)}.` : ""}</p>` : ""}
+        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${pct}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">${namesLine(["Next: ", named(n.title)])}</span>` : ""}</div><p class="p-sr">${esc(p.title)} ends at ${clock(p.at + p.len)}, ${p.at + p.len - NOW} minutes left.${n ? ` Next: ${esc(n.title)}.` : ""}</p>` : ""}
         <div class="p-controls">
           <div class="p-group">
             <button class="p-button" data-lv-p="ch-up" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))} (Page Up)">${icon("chUp")}</button>
@@ -3103,7 +3124,7 @@
       <div class="p-overlay"${card ? "" : " hidden"}>${card}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong>${esc(LP.state ? c.name : p?.title || c.name)}</strong><small>${LP.state ? `<span class="lv-mini-not">${icon("alert")}<span>Not playing on ${d}</span></span>` : `${icon("cast", "lv-mini-cast")}<span>${esc(chLabel(c))} · on ${d}</span>`}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong dir="auto">${esc(LP.state ? c.name : p?.title || c.name)}</strong><small>${LP.state ? `<span class="lv-mini-not">${icon("alert")}<span>Not playing on ${d}</span></span>` : `${icon("cast", "lv-mini-cast")}<span>${namesLine([...channelled(c), " · on ", named(devName(LP.cast))])}</span>`}</small></button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the remote" title="Open the remote">${icon("expand")}</button>
         <button class="p-button" data-lv-p="stop" ${LP.state ? 'aria-label="Close the remote" title="Close the remote"' : `aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection"`}>${icon(LP.state ? "close" : "stop")}</button>
         ${p && !LP.state ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
@@ -3251,7 +3272,7 @@
       up = neighbor(c, 1),
       down = neighbor(c, -1);
     const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
-    return `<div class="cast-now lv-cast-now">${logo(c)}<p><strong>${d}</strong><small><span class="lv-cast-live"><i aria-hidden="true"></i>Live</span> · ${esc(chLabel(c))}</small>${p ? `<small>${esc(p.title)} · ${p.at + p.len - NOW} min left</small>` : ""}${p ? `<span class="lv-cast-prog" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ""}</p>
+    return `<div class="cast-now lv-cast-now">${logo(c)}<p><strong>${d}</strong><small>${namesLine([{ html: `<span class="lv-cast-live"><i aria-hidden="true"></i>Live</span>` }, " · ", ...channelled(c)])}</small>${p ? `<small>${namesLine([named(p.title), ` · ${p.at + p.len - NOW} min left`])}</small>` : ""}${p ? `<span class="lv-cast-prog" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ""}</p>
       <a class="cast-next lv-cast-remote" href="#live/watch/${c.id}/on-${i}" aria-label="Open the remote for ${d}${n ? `. Next on ${esc(c.name)}: ${esc(n.title)} at ${clock(n.at)}` : ""}"><span>Remote</span>${icon("right", "lv-cast-go")}</a>
       <button type="button" data-lv-cast-ch="1" data-dev="${i}" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))}">${icon("chUp")}</button><button type="button" data-lv-cast-ch="-1" data-dev="${i}" aria-label="Channel down on ${d}: ${esc(chLabel(down))}" title="Channel down: ${esc(chLabel(down))}">${icon("chDown")}</button><button type="button" data-lv-cast-stop="${i}" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop">${icon("stop")}</button>
       ${k.note ? `<p class="lv-cast-note" role="status">${k.note}</p>` : ""}</div>`;
@@ -3440,9 +3461,9 @@
           const p = onNow(x),
             n = p && nextOf(x, p);
           const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
-          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b><span class="lv-pg-name">${esc(x.name)}</span>${twinTag(x)}${unseen(x.offline && "Offline")}</span>
-          <span class="lv-pg-now"><strong>${p ? esc(p.title) : "No guide"}</strong>${p ? `<span class="lv-pg-bar"><i style="width:${pct}%"></i></span>` : ""}</span>
-          <span class="lv-pg-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : ""}</span>${x.id === c.id ? `<span class="lv-pg-here">${LP.cast !== null ? `On ${esc(devName(LP.cast))}` : "Watching"}</span>` : ""}</a></li>`;
+          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b><span class="lv-pg-name" dir="auto">${esc(x.name)}</span>${twinTag(x)}${unseen(x.offline && "Offline")}</span>
+          <span class="lv-pg-now"><strong dir="auto">${p ? esc(p.title) : "No guide"}</strong>${p ? `<span class="lv-pg-bar"><i style="width:${pct}%"></i></span>` : ""}</span>
+          <span class="lv-pg-next">${n ? namesLine([{ html: `<b>${clock(n.at)}</b>` }, " ", named(n.title)]) : ""}</span>${x.id === c.id ? `<span class="lv-pg-here">${LP.cast !== null ? `On ${esc(devName(LP.cast))}` : "Watching"}</span>` : ""}</a></li>`;
         })
         .join("")}</ol>
     </aside>`;

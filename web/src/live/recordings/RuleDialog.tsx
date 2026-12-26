@@ -19,6 +19,7 @@ import {
   PHONE,
   useMediaQuery,
   Icon,
+  NamesLine,
   Problem,
   showModal,
   Spinner,
@@ -312,9 +313,9 @@ export function RuleDialog(props: {
             />
           )}
           <span>
-            <strong>{title}</strong>
+            <strong dir="auto">{title}</strong>
             <small>
-              {whatLine}
+              <NamesLine wraps text={whatLine} names={[program?.subtitle, opening.channel?.name]} />
               <Unseen>{isNew && opening.channel.offline && t("guide.offline")}</Unseen>
             </small>
           </span>

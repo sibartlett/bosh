@@ -15,7 +15,7 @@ import { noteIfMovedOn, sentAfter } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton, Unseen, usePageTitle } from "../ui";
+import { buttonClass, EmptyState, Icon, NamesLine, Problem, Skeleton, Unseen, usePageTitle } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";
 import { pinQueue, told, type Pin } from "./guide/pins";
@@ -862,12 +862,19 @@ function GuidePage({
                         />
                         <span>
                           <b>
-                            {c.number && `${c.number} `}
-                            <RegionTag region={region} className="lv-region" />
-                            {c.name}
+                            <NamesLine
+                              lead={
+                                <>
+                                  {c.number && `${c.number} `}
+                                  <RegionTag region={region} className="lv-region" />
+                                </>
+                              }
+                              text={c.name}
+                              names={[c.name]}
+                            />
                           </b>
                           <Unseen>{c.offline && t("guide.offline")}</Unseen>{" "}
-                          <small>
+                          <small dir="auto">
                             {on ? on.title : row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
                           </small>
                         </span>

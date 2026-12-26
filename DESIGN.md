@@ -3511,6 +3511,12 @@ and nothing scrolls sideways:
   39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
   for sentences the server words too. A name written right to left is set
   apart, so names beside it keep their order.
+- **In a line of times and numbers** (Live TV's: "8:00 PM · S2 E3 · The Long
+  Night"), a name written right to left doesn't turn the line around. The
+  time before it keeps its place, what follows is drawn before the name grows,
+  and the name is cut at its own end. With no room for a word of it, the name
+  and what follows go. `NamesLine` does it, and leaves a line of other names
+  as it was.
 - **In full**: on the title page, in Edit labels, and to a screen reader
   wherever a name is cut, in the remove button's name too.
 
@@ -5314,7 +5320,9 @@ ways inside itself, up to the window's height less the head.
   marks at its right; on more than one line, on a phone, the lines begin
   at the right. Scrolled, it goes under the channels from its end and its
   beginning stays until the cell's end or its tags, which stay put, reach
-  it. Channels' names and the cards' are cut at their own end too.
+  it. Channels' names, the cards', the player's and Recordings' are cut at
+  their own end too, and in a line of times and numbers the name alone turns
+  around: an episode's after its time ([Long names](#long-names)).
   The fade is no wider than the words can go (the cell less those 72px),
   so a quarter of an hour gives its name nearly all its room. Its
   picture scrolls away under the channels. A conflict: a 1px `caution`

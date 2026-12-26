@@ -377,7 +377,7 @@ const guide = () => document.querySelector<HTMLElement>(".lv-guide-scroll")!;
 const dayName = () => document.querySelector(".lv-day-name")!.textContent;
 
 /** The guide with a program each hour of every day, on a device in `zone` at `now`; `asked`, the days it asked for. */
-async function guideIn(zone: string, now: number, run: (asked: number[]) => Promise<void>) {
+async function guideIn(zone: string, now: number, run: (asked: number[]) => Promise<void>, subtitle?: string) {
   vi.useFakeTimers({ shouldAdvanceTime: true, now });
   vi.stubEnv("TZ", zone);
   try {
@@ -392,6 +392,7 @@ async function guideIn(zone: string, now: number, run: (asked: number[]) => Prom
         for (const [i, row] of body.rows.entries())
           row.programs = Array.from({ length: Math.ceil((to - first) / HOUR) }, (_, h) => ({
             ...row.programs[0]!,
+            subtitle,
             title: `At ${new Date(first + h * HOUR).toISOString().slice(8, 13)} on ${i + 1}`,
             start: first + h * HOUR,
             stop: first + (h + 1) * HOUR,
@@ -750,3 +751,48 @@ test("a program's name has the direction it's written in, and what marks it is w
     expect(shown.querySelector(".lv-cell-marked")!.textContent).toBe(name);
   }
 });
+
+test("an episode's name written right to left follows the time, cut to what's seen of its cell once scrolling rests", async () => {
+  const [plain, episode] = ["The Third Hour", "השעה השלישית של הערב"];
+  const body = rows(new URL("http://bosh/?limit=2"), 2);
+  // At noon, so that it's today whenever this runs.
+  const start = new Date().setHours(12, 0, 0, 0);
+  for (const [i, row] of body.rows.entries())
+    row.programs = [{ ...row.programs[0]!, start, stop: start + HOUR, ...{ subtitle: [plain, episode][i] } }];
+  signedIn(2, { "GET /api/v1/live/guide": () => ({ status: 200, body }) });
+  const [other, cell] = [await labeled("Now 1"), await labeled("Now 2")];
+  const under = (e: HTMLElement) => e.querySelector("small")!;
+  expect(under(other).children).toHaveLength(0);
+  const line = under(cell).querySelector<HTMLElement>(":scope > span")!;
+  expect(line.textContent).toMatch(new RegExp(`^12:00\\sPM · ${episode}$`));
+  expect([...line.querySelectorAll("[dir=auto]")].map((e) => e.textContent)).toEqual([episode]);
+  const [x, w] = [Number(cell.dataset.x), Number(cell.dataset.w)];
+  // Less than a step on from where the row was last marked.
+  for (const past of [w / 2, w / 2 + 40]) {
+    guide().scrollLeft = x + past;
+    fireEvent.scroll(guide());
+    await waitFor(() => expect(parseFloat(line.style.getPropertyValue("--seen"))).toBeCloseTo(w - past, 0));
+  }
+  guide().scrollLeft = x - 50;
+  fireEvent.scroll(guide());
+  await waitFor(() => expect(line.style.getPropertyValue("--seen")).toBe(""));
+});
+
+test("the guide opened again cuts such a name to what's seen from where it opens", () =>
+  guideIn(
+    "America/New_York",
+    NOW,
+    async () => {
+      // From 4 PM to 5 PM; the guide opens at 4:30.
+      const seen = async () => (await labeled("At 24T21 on 2")).querySelector<HTMLElement>("small > span")!;
+      const half = (HOUR / 2 / 60_000) * 5.2;
+      const cut = (line: HTMLElement) => parseFloat(line.style.getPropertyValue("--seen"));
+      expect(cut(await seen())).toBeGreaterThan(half - 5);
+      expect(cut(await seen())).toBeLessThanOrEqual(half);
+      fireEvent.click(screen.getAllByRole("link", { name: "Channels" })[0]!);
+      await waitFor(() => expect(document.querySelector(".lv-guide")).toBeNull());
+      fireEvent.click(screen.getAllByRole("link", { name: "Guide" })[0]!);
+      expect(cut(await seen())).toBeLessThanOrEqual(half);
+    },
+    "השעה השלישית של הערב",
+  ));
