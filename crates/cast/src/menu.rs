@@ -213,6 +213,14 @@ pub fn said(err: &CastError) -> Text {
     }
 }
 
+/// [`said`], where nothing before it says that it didn't play.
+fn said_alone(err: &CastError) -> Text {
+    match err {
+        CastError::Failed(_) => Text::new("casting.said.didntPlay").with_words("why", said(err)),
+        err => said(err),
+    }
+}
+
 impl Casting {
     /// What the device of `key` plays, as `profile` may see it: the work
     /// only where the profile may see it (`None`: no one's view).
@@ -298,10 +306,12 @@ impl Casting {
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
+        let didnt_play = |why| TargetError::Said(Refusal::Failed, said_alone(&CastError::Failed(why)));
         match self.step_channel(who, key, forward, None, None, None).await {
             Ok(_) => Ok(()),
+            Err(crate::ChannelError::Cast(CastError::Failed(why))) => Err(didnt_play(why)),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
-            Err(crate::ChannelError::DidntPlay { why, .. }) => Err(target_error(CastError::Failed(why))),
+            Err(crate::ChannelError::DidntPlay { why, .. }) => Err(didnt_play(why)),
             Err(crate::ChannelError::NoConnectionFree { channel, .. }) => Err(TargetError::Said(
                 Refusal::NotNow,
                 Text::new("casting.said.noConnectionFor").with("channel", channel.name),
@@ -312,12 +322,12 @@ impl Casting {
             Err(crate::ChannelError::Tune(err)) => {
                 // Its connection went to another channel as it started: why.
                 let why = if let live::tuning::TuneError::Ended(reason) = &err { reason.words() } else { None };
-                let why = why.unwrap_or_else(|| said(&CastError::Failed("casting.failed.didntPlay")));
-                Err(TargetError::Said(Refusal::Failed, why))
+                Err(why.map_or_else(
+                    || didnt_play("casting.failed.didntPlay"),
+                    |why| TargetError::Said(Refusal::Failed, why),
+                ))
             }
-            Err(crate::ChannelError::OffAir { .. }) => {
-                Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
-            }
+            Err(crate::ChannelError::OffAir { .. }) => Err(didnt_play("casting.failed.didntPlay")),
         }
     }
 
@@ -390,12 +400,7 @@ impl Casting {
         }
         let mut state = self.state();
         if state.problems.len() < KNOWN_AT_MOST || state.problems.contains_key(key) {
-            // Under the device's name, with nothing before it.
-            let why = match err {
-                CastError::Failed(_) => Text::new("casting.said.didntPlay").with_words("why", said(err)),
-                err => said(err),
-            };
-            state.problems.insert(key.to_owned(), why);
+            state.problems.insert(key.to_owned(), said_alone(err));
             changed(&state, key);
         }
     }

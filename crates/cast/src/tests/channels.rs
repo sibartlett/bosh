@@ -937,8 +937,8 @@ async fn stop_while_a_channel_is_tuned_gives_the_cast_up_and_the_device_never_he
 
 #[tokio::test]
 async fn stop_while_a_device_changes_channel_stops_it_and_doesnt_say_the_change_failed() {
-    // On one connection, which the change takes; and with one to spare.
-    for connections in [1, 2] {
+    // On one connection, which the change takes; and with one to spare. The device's Stop, or the change given up by name.
+    for (connections, id) in [(1, None), (2, None), (1, Some(Uuid::from_u128(1))), (2, Some(Uuid::from_u128(1)))] {
         let s = setup().await;
         s.provider("Antenna", &["Alpha", "Bravo"], connections).await;
         let alpha = s.channel("Alpha").await;
@@ -949,9 +949,12 @@ async fn stop_while_a_device_changes_channel_stops_it_and_doesnt_say_the_change_
         next(&mut sent, "LOAD").await;
         knobs.silent.store(true, Ordering::SeqCst);
         let key = tv.key();
-        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None, None), async {
+        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None, id), async {
             next(&mut sent, "LOAD").await;
-            s.stop(&sam, &tv).await.unwrap();
+            match id {
+                Some(id) => s.casting.give_up_cast(sam.caster.profile, id),
+                None => s.stop(&sam, &tv).await.unwrap(),
+            }
         });
         was_stopped(&got);
         next(&mut sent, "STOP").await;
@@ -963,7 +966,7 @@ async fn stop_while_a_device_changes_channel_stops_it_and_doesnt_say_the_change_
 
 #[tokio::test]
 async fn stop_while_the_channel_changed_to_is_tuned_stops_the_device() {
-    for connections in [1, 2] {
+    for (connections, id) in [(1, None), (2, None), (1, Some(Uuid::from_u128(1))), (2, Some(Uuid::from_u128(1)))] {
         let s = setup().await;
         s.provider("Antenna", &["Alpha", "Bravo"], connections).await;
         let alpha = s.channel("Alpha").await;
@@ -974,9 +977,12 @@ async fn stop_while_the_channel_changed_to_is_tuned_stops_the_device() {
         next(&mut sent, "LOAD").await;
         s.feeds.held.lock().unwrap().insert("Bravo".into());
         let key = tv.key();
-        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None, None), async {
+        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None, id), async {
             s.opens_become("Bravo", 1).await;
-            s.stop(&sam, &tv).await.unwrap();
+            match id {
+                Some(id) => s.casting.give_up_cast(sam.caster.profile, id),
+                None => s.stop(&sam, &tv).await.unwrap(),
+            }
             next(&mut sent, "STOP").await;
             s.feeds.held.lock().unwrap().clear();
         });
@@ -1574,6 +1580,12 @@ async fn a_step_from_a_channel_off_air_goes_on_past_it_whatever_the_device_plays
     let charlie = off_air(step(Some(bravo)).await);
     assert_eq!(charlie.name, "Charlie");
     assert_eq!(step(Some(charlie.id)).await.unwrap().channel.name, "Delta");
+
+    // Round to the one it plays, which plays on.
+    let plays = s.casting.channel_on(&tv.key(), SAM.profile).unwrap().0;
+    let before = s.channel("Charlie").await;
+    let round = step(Some(before)).await.unwrap();
+    assert_eq!((round.session, round.channel.name.as_str()), (plays, "Delta"));
 
     // With nothing playing there too, round at the end.
     s.stop(&sam(), &tv).await.unwrap();

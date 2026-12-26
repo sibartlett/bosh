@@ -465,7 +465,7 @@ export default function CastRemote(props: {
           else if (onCard) setPhase({ kind: "failed", message: why, step: { ...taking, to: tried } });
           else {
             setPhase({ kind: "playing" });
-            if (tried) steps.refused(direction, tried);
+            if (answer.channel) steps.refused(direction, answer.channel);
             // It stays on its channel; or, where the change reached it, it may have just dropped that one, which its
             // stop is about to say.
             if (!mayHaveDropped(answer)) tellWhy(why);

@@ -86,7 +86,7 @@ export type Cast =
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
   /** No feed of `channel`'s plays. `stopped`: the device's own channel had to stop to make way for it. */
   | { kind: "offline"; channel: CastChannel; stopped: boolean }
-  | { kind: "pairing"; device: string }
+  | { kind: "pairing"; device: string; message: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
   /** `channel`: which, where the server came to one the device didn't play. */
@@ -118,7 +118,8 @@ function answered(
   const channel = named && typeof named === "object" ? named : null;
   if (failure?.code === "no_connection_free")
     return { kind: "busy", connections: failure.details?.connections ?? [], channel };
-  if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
+  if (failure?.code === "pairing_needed")
+    return { kind: "pairing", device: failure.details?.device?.name ?? "", message: failure.message ?? "" };
   if (response.status === 503 && failure?.details?.reason === "offline" && channel)
     return { kind: "offline", channel, stopped: !!failure.details.stopped };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };

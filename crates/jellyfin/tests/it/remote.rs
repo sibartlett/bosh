@@ -949,7 +949,7 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_title_moved_to_an_app_takes_its_queue() {
     let s = server().await;
-    let (_, mut moonfin, id) = moonfin(&s).await;
+    let (token, mut moonfin, id) = moonfin(&s).await;
     let mut web = web_socket(&s, &s.sam).await;
     target(&mut web, &id).await;
     let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
@@ -979,12 +979,19 @@ async fn a_title_moved_to_an_app_takes_its_queue() {
     until(&mut web, |m| m["type"] == "error" && m["id"] == 1).await;
     assert_eq!(next_there().await, 2);
 
-    let session = left().await;
-    say(&mut web, play(2, &id, &session)).await;
-    let sent = next_of(&mut moonfin, "Play").await;
-    assert_eq!(sent["Data"]["ItemIds"], json!(vec![s.id(); 1 + 4]), "{sent}");
-    until(&mut web, |m| m["type"] == "done" && m["id"] == 2).await;
-    assert_eq!(next_there().await, 0, "gone from the browser");
+    // Sent, it's the browser's until the app plays it.
+    for (n, titles, plays) in [(2, 4, false), (3, 6, true)] {
+        let session = left().await;
+        say(&mut web, play(n, &id, &session)).await;
+        let sent = next_of(&mut moonfin, "Play").await;
+        assert_eq!(sent["Data"]["ItemIds"], json!(vec![s.id(); 1 + titles]), "{sent}");
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+        if plays {
+            let report = json!({ "ItemId": s.id(), "MediaSourceId": s.id(), "PositionTicks": 0, "IsPaused": false });
+            s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(report)).await;
+        }
+        assert_eq!(next_there().await, if plays { 0 } else { titles }, "gone from the browser once the app plays");
+    }
 }
 
 #[tokio::test]

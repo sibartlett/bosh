@@ -110,6 +110,8 @@ export function usePlayWhere(props: {
   show?: string;
   available: boolean;
   choice?: Tracks;
+  /** The page has a line for each device it plays on (`CastLines`), which says it in place of what became of Play. */
+  lines?: boolean;
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
   sayWhy?: boolean;
   /**
@@ -267,7 +269,7 @@ export function usePlayWhere(props: {
     play({ title: props.title, ...choice, ...place, ...follows }, false, work);
   };
   const words = said.to === to && said.words;
-  const heard = said.seen === "never" || (said.seen === "elsewhere" && isThere);
+  const heard = said.seen === "never" || (said.seen === "elsewhere" && isThere && !!props.lines);
   const status = (
     <>
       <p role="status" className={heard ? "sr-only" : "mt-2 text-sm text-muted empty:hidden"}>
@@ -345,6 +347,7 @@ export function PlayButton(props: {
   const away = useAway();
   const { start, where, status, there, toggle, stop, kept, from, reachable, ...now } = usePlayWhere({
     ...props,
+    lines: true,
     downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
   const downloaded = from === "downloaded";
@@ -533,7 +536,7 @@ export function FromTheStart(props: {
   choice?: Tracks;
 }) {
   const { t } = useTranslation("player");
-  const { start, where, status } = usePlayWhere(props);
+  const { start, where, status } = usePlayWhere({ ...props, lines: true });
   const ahead = useAhead(props, where);
   return (
     <>

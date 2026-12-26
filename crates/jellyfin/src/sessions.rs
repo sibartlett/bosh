@@ -47,7 +47,7 @@ use crate::items::{TICKS_PER_MS, tag};
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
 mod moving;
-use moving::{titles_after, with_queue};
+use moving::following;
 
 /// Apps whose capabilities are kept at most; past that, those of apps
 /// without a socket open longest unseen are forgotten.
@@ -364,6 +364,8 @@ pub(crate) struct AppTarget {
     /// stopped or replaced came late, and isn't taken.
     plays: Mutex<Plays>,
     outbox: Mutex<Option<Outbox>>,
+    /// The queue it was sent last, until it plays the title it went with.
+    moving: Mutex<Option<playback::Moving>>,
     /// What it said it can do, while it's linked to its socket.
     capabilities: Mutex<Capabilities>,
     /// The API, for what a command needs (the title's ids and resume point).
@@ -513,6 +515,7 @@ impl AppTarget {
             now: Mutex::new(None),
             plays: Mutex::new(Plays::default()),
             outbox: Mutex::new(None),
+            moving: Mutex::new(None),
             capabilities: Mutex::new(Capabilities::default()),
             inner: Arc::downgrade(inner),
         }
@@ -768,11 +771,9 @@ impl targets::Target for AppTarget {
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
-            let (command, moving) = with_queue(&inner, self, command).await;
-            let messages = command_messages(&Jellyfin { inner: inner.clone() }, self, command, from).await?;
-            self.pass(messages)?;
-            moving.iter().for_each(|moving| inner.playback.queue_moved(moving));
-            Ok(())
+            let (then, moving) = following(&inner, self, &command).await;
+            let messages = command_messages(&Jellyfin { inner }, self, command, then, from).await?;
+            self.pass(messages).map(|()| self.sent(moving))
         })
     }
 }
@@ -809,6 +810,7 @@ async fn command_messages(
     jellyfin: &Jellyfin,
     app: &AppTarget,
     command: Command,
+    then: Vec<Uuid>,
     from: Who,
 ) -> Result<Vec<String>, TargetError> {
     let inner = &jellyfin.inner;
@@ -822,13 +824,9 @@ async fn command_messages(
         }
     };
     let messages = match command {
-        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, then, .. } => {
+        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, .. } => {
             // An app keeps its own queue: it's sent what would go in Up
             // next here, a whole show as its next episode.
-            let then = match then {
-                Some(then) if !then.is_empty() => titles_after(&jellyfin.inner, app, &then).await,
-                _ => Vec::new(),
-            };
             let play =
                 Play { work, start_ms, copy, audio, subtitles, by, then, from: played_from, command: PlayCommand::Now };
             vec![play_message(jellyfin, app, play).await?]
@@ -1152,6 +1150,7 @@ impl Jellyfin {
         if !target.would_take(&reported) {
             return;
         }
+        target.plays_moved(&self.inner.playback, &reported);
         if let AppReported::Started(report) | AppReported::Progress(report) = &reported
             && !target.knows(report.work, copy)
         {

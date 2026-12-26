@@ -1001,7 +1001,7 @@ impl Queues {
     pub(crate) fn forget(&mut self, now: Duration) {
         self.all.retain(|q| match q.left {
             None => q.session.is_some(),
-            Some(_) => q.kept(now) && (!q.next.is_empty() || q.source.is_some()) && q.held_by == HeldBy::Server,
+            Some(_) => q.kept(now) && q.holds_any() && q.held_by == HeldBy::Server,
         });
         self.changes.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < Duration::from_secs(1)));
     }

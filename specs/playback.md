@@ -1452,7 +1452,7 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   `queue_from` with a remote's Play, asks for its own stream with it. A
   Jellyfin app keeps its own queue, so it's sent the titles after the one that
   moves, up to 100, unless that's an extra, and the queue here is let go once
-  the app has taken them, if it hasn't changed since. A remote's Play
+  the app plays the title, if it hasn't changed since. A remote's Play
   command takes `from` too, for a player or a cast device it's sent to (Play from a playlist while casting), and `then`, up to
   100 titles that go in Up next once it plays (a list shuffled, or in
   another order than its own, while casting): the player adds them, a cast

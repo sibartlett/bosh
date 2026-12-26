@@ -350,6 +350,12 @@ impl Casting {
             .await
             .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
             .ok_or(CastError::NotFound)?;
+        // Past those it couldn't play, round to the one it plays: that plays on.
+        if from.is_some()
+            && let Some((session, channel)) = self.channel_on(key, who.caster.profile).filter(|(_, c)| c.id == next)
+        {
+            return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
+        }
         let cast = ChannelCast {
             id,
             device: key.to_owned(),

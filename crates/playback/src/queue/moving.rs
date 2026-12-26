@@ -9,11 +9,13 @@ use super::{ADD_AT_MOST, HeldBy, KEPT_FOR, Queue, QueueError, Queues};
 use crate::sessions::Playback;
 
 /// What a queue has after the title playing, for the app that title moves
-/// to; [`Playback::queue_moved`] once the app was sent it.
+/// to; [`Playback::queue_moved`] once the app plays it.
 #[derive(Debug)]
 pub struct Moving {
     /// Up next, then what follows in the list it's played from, in order.
     pub works: Vec<Uuid>,
+    /// The title playing.
+    pub with: Uuid,
     /// The queue's key, and its version as this was read.
     key: u64,
     version: u64,
@@ -23,6 +25,11 @@ impl Queue {
     /// Whether it was left within [`KEPT_FOR`].
     pub(super) fn kept(&self, now: Duration) -> bool {
         self.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR)
+    }
+
+    /// Whether anything is to follow what plays.
+    pub(super) fn holds_any(&self) -> bool {
+        !self.next.is_empty() || self.source.is_some()
     }
 
     /// What's left out of what follows in its source: Up next's titles, and
@@ -46,9 +53,10 @@ impl Queue {
 }
 
 impl Queues {
-    /// Where the queue its device left last is, of those `takes`.
+    /// Where the queue its device left last is, of those `takes` that hold
+    /// something.
     pub(super) fn left_last(&self, takes: impl Fn(&Queue) -> bool) -> Option<usize> {
-        let left = self.all.iter().enumerate().filter(|(_, q)| q.session.is_none() && takes(q));
+        let left = self.all.iter().enumerate().filter(|(_, q)| q.session.is_none() && q.holds_any() && takes(q));
         left.max_by_key(|(_, q)| q.left).map(|(at, _)| at)
     }
 }
@@ -73,7 +81,7 @@ impl Playback {
                 return Ok(None);
             };
             let works: Vec<Uuid> = queue.visible(&queue.next).map(|e| e.work).collect();
-            let moving = Moving { works: Vec::new(), key: queue.key, version: queue.version };
+            let moving = Moving { works: Vec::new(), with: work, key: queue.key, version: queue.version };
             let source = queue.source.clone().filter(|source| source.kind.is_list());
             (queue.access.clone(), source, works, queue.passed_over(), moving)
         };
@@ -87,7 +95,7 @@ impl Playback {
         Ok(Some(Moving { works, ..moving }))
     }
 
-    /// The app took `moving` with the title: the device it came from doesn't
+    /// The app plays the title `moving` went with: the device it came from doesn't
     /// carry it on, unless its queue changed or something took it meanwhile.
     pub fn queue_moved(&self, moving: &Moving) {
         let mut state = self.queues();

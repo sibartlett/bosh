@@ -108,9 +108,9 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           const text = t("devices.channel.failed", {
             name: target.name,
             was: channel.name,
-            why: answer.kind === "failed" ? answer.message : "",
+            why: answer.message,
           });
-          if (answer.kind === "failed" && !mayHaveDropped(answer)) setNote({ text, who: null });
+          if (answer.kind === "pairing" || !mayHaveDropped(answer)) setNote({ text, who: null });
           else refusal.current = setTimeout(() => setNote({ text, who: null }), DROPPED_WITHIN_MS);
           return;
         }

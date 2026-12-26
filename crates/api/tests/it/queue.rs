@@ -1127,6 +1127,26 @@ async fn a_browser_picks_up_the_queue_it_left_last() {
     assert_eq!(next(&s.queue(again["session"].as_str().unwrap()).await), [fargo], "not the one before it");
 }
 
+/// One moved to it with nothing in it isn't what it carries on.
+#[tokio::test]
+async fn a_browser_picks_up_no_empty_queue_over_its_own() {
+    let s = server().await;
+    let [alien, brazil, _, heat, ronin] = s.films[..] else { unreachable!() };
+    let there = Uuid::from_u128(11);
+    let own = s.play(alien, json!({ "device": there })).await["session"].as_str().unwrap().to_owned();
+    s.add(&own, &[brazil], "last").await;
+    s.report(&own, 1_000, json!({ "state": "stopped" })).await;
+    s.clock.advance(Duration::from_secs(60));
+
+    let here = s.play(heat, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.report(&here, 1_000, json!({ "state": "stopped" })).await;
+    let moved = s.play(heat, json!({ "device": there, "queue_from": here })).await;
+    s.report(moved["session"].as_str().unwrap(), 1_000, json!({ "state": "stopped" })).await;
+
+    let again = s.play(ronin, json!({ "device": there })).await;
+    assert_eq!(next(&s.queue(again["session"].as_str().unwrap()).await), [brazil]);
+}
+
 /// A browser that shuffles a list sends what follows with `then`: the title
 /// playing, first in the new order too, leaves its old list, and one that
 /// can't be queued (gone, or still to air) is left out alone.

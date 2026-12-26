@@ -177,7 +177,8 @@ home video, track, album, artist, playlist, show or season), or a channel:
   gets there before the cast it's for would stop what played there. A cast
   given up first is refused when it comes (within 5 minutes), one starting
   goes as by Stop, and one that plays stops. What else plays or starts on the
-  device is left alone, the profile's own too.
+  device is left alone, the profile's own too, but for a channel's: the one
+  it's to take the place of stops with it.
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;
@@ -303,7 +304,8 @@ A cast is a playback session like any other
   connection free) they count from that one, so each press goes one further,
   past a run of them: from its card in the web client's remote, and for
   presses the same way in the remote and the cast menu's row, where the old
-  channel plays on. One press tries one channel.
+  channel plays on. One press tries one channel. Round to the one that plays,
+  it plays on.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one

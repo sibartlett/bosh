@@ -359,10 +359,17 @@ impl Casting {
     /// Gives up the cast `profile` calls `named`, wherever it got: stopped if
     /// it plays, and never started if it's still to come. A Stop may be heard
     /// before the cast it's for: it's kept until that comes, for
-    /// [`GIVEN_UP_WITHIN`]. Whatever else plays on the device is left alone.
+    /// [`GIVEN_UP_WITHIN`]. A channel starting stops with the one of the
+    /// profile's it's to take the place of, which would else end as a change
+    /// that failed. Whatever else plays on the device is left alone.
     pub fn give_up_cast(&self, profile: Uuid, named: Uuid) {
         let now = self.now();
         let mut state = self.state();
+        for (id, asked) in &state.asked_for {
+            if asked.channel && asked.profile == profile && asked.named == Some(named) {
+                give_up(&state, &asked.key, profile, |before, channel| channel && before < *id);
+            }
+        }
         if give_up_where(&state, |cast| cast.profile == profile && cast.named == Some(named)) {
             return;
         }

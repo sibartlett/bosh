@@ -1137,6 +1137,12 @@ async function castRow(routes: Record<string, Route>) {
   return { socket, stream, sent, menu, press };
 }
 
+test("a step in the cast menu to a device that wants a PIN says so at once", async () => {
+  const { menu, press } = await castRow({ "POST /api/v1/cast/channel/step": () => wantsItsPin });
+  await press("Channel up on Kitchen TV: 102 Nine");
+  await menu.findByText("Kitchen TV stays on Seven: It wants a PIN.", undefined, { timeout: DROPPED_WITHIN_MS - 200 });
+});
+
 test("channel up in the cast menu goes on past each channel the device doesn't play, and down goes from its own", async () => {
   const answers = [refusedOf(nine), busy(third), offAir(seven), refusedOf(nine), () => started(third), refusedOf(nine)];
   const { sent, menu, press } = await castRow({
@@ -2361,15 +2367,21 @@ test("a step the device refuses, playing its channel on, says why", async () => 
 
 test("channel up in the remote goes on past a channel the device refused, playing its own on", async () => {
   const sockets = remoteSockets();
-  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => refused });
+  // The server names the channel it asked the device for: with no word from it, none was refused.
+  let unheard = true;
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => (unheard ? refused : refusedOf(nine)) });
   start("/live/watch/ch101?on=t-kitchen");
   await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await waitFor(() => expect(stepsSent(sent)).toHaveLength(1));
+  unheard = false;
   await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
   await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 103 Channel 103" }));
   // The other way counts from what plays.
   await userEvent.click(await screen.findByRole("button", { name: /^Channel down on Kitchen TV/ }));
   await waitFor(() =>
     expect(stepsSent(sent)).toEqual([
+      { device: "t-kitchen", direction: "next" },
       { device: "t-kitchen", direction: "next" },
       { device: "t-kitchen", direction: "next", from: "ch102" },
       { device: "t-kitchen", direction: "previous" },

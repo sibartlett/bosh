@@ -25,6 +25,10 @@ that, that casting is on in **Settings → Network** and that the server can rea
 4. If AirPlay asks for a PIN, enter the code shown on the TV and choose
    **Pair and play**.
 
+While the movie plays on the TV, **Play** on its page becomes **Pause** and
+**Stop** is under it. To start over, open the menu beside it and choose
+**From the start**.
+
 ### Move what you’re watching to the TV
 
 1. In the player, open **Watch on another device** at the top. The button

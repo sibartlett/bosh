@@ -2,10 +2,15 @@
 // announcing itself as a player, obeying a remote's commands and reporting
 // what plays; the casting and remote control menu, its now-playing panel,
 // and Play going where it says.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
+import type { WorkInfo } from "../api";
+import { EpisodeCard } from "../shows/cards";
+import type { components } from "../schema";
 import {
   at,
   DROPPED,
@@ -535,6 +540,35 @@ test.each([
 /** What's under the actions of the page: where its title plays. */
 const lines = () => [...document.querySelectorAll(".cast-line span")].map((line) => line.textContent);
 const answer = (socket: FakeSocket, id: unknown) => act(() => socket.say({ type: "done", id: id as number }));
+
+test("a card's Play sent to a device goes on saying so once it plays, as nothing else there does", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/works/w1");
+  const kitchen = { ...laptop, id: "t-kitchen", name: "Kitchen TV", kind: "google_cast", device: undefined };
+  const socket = await connected(sockets, [{ ...kitchen, state: { playing: "idle" } }]);
+  act(() => chooseTarget(kitchen as unknown as Target));
+  const show = {
+    show: "s1",
+    show_title: "Lost",
+    season: 1,
+    number: 2,
+    next: false,
+  } as unknown as components["schemas"]["EpisodeCard"];
+  const work = { id: "e1", title: "Pilot", available: true } as unknown as WorkInfo;
+  const card = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <EpisodeCard work={work} show={show} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(within(card.container).getByRole("button", { name: /Lost/ }));
+  answer(socket, commands(socket).at(-1)!.id);
+  const said = await within(card.container).findByText(/^Playing .* on Kitchen TV\.$/);
+  act(() => socket.say({ type: "target", target: { ...kitchen, state: { playing: "playing", work: "e1" } } }));
+  expect(said.className).not.toContain("sr-only");
+});
 
 test("while the device Play goes to plays a title, Play on its page is its pause, with Stop under it", async () => {
   const sockets = remoteSockets();
