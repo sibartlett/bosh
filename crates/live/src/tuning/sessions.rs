@@ -248,7 +248,9 @@ impl Tuning {
             }
             state.played_zaps.insert((profile, device), (zap, now));
         }
-        inner.end_where(|s| on_it(s) && s.zap < zap, &EndReason::Replaced);
+        // But what the caller ends itself, once this has played there.
+        let kept = |s: &Session| watch.replaces == Some(s.id) || watch.uncounted.contains(&s.id);
+        inner.end_where(|s| on_it(s) && s.zap < zap && !kept(s), &EndReason::Replaced);
         // Recently watched now; the home's Watched most once it has lasted
         // a minute ([`Tuning::count_plays`]).
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {

@@ -892,6 +892,7 @@ async fn an_airplay_cast_takes_no_volume() {
             stop: tokio_util::sync::CancellationToken::new(),
             shown_to: Arc::default(),
             channel: None,
+            refused: None,
         },
     );
     assert!(matches!(s.casting.control(session, Control::Volume(30)).await, Err(CastError::KeepsVolume)));

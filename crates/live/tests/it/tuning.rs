@@ -1304,6 +1304,26 @@ async fn of_two_channel_changes_at_once_on_a_device_the_later_one_asked_stays() 
 }
 
 #[tokio::test]
+async fn what_a_casts_device_plays_goes_on_as_a_later_change_takes_an_earlier_ones_connection() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Sport", "sport.uk")]).await;
+    s.limit(p, 2, 0).await;
+    let (news, films, sport) = (s.channel("News").await, s.channel("Films").await, s.channel("Sport").await);
+    let sam = viewer(1, false, "Sam");
+    let plays = s.watch(&sam, news, 1).await.unwrap().session;
+    // A change the device is still loading: the caster ends what plays there.
+    let change = |channel, uncounted| Watch { replaces: Some(plays), uncounted, ..watch(&sam, channel, 1) };
+    let earlier = s.tuning.watch(change(films, vec![plays])).await.unwrap().session;
+    assert_eq!(s.tuning.sessions_of(sam.profile).len(), 2);
+    let later = s.tuning.watch(change(sport, vec![plays, earlier])).await.unwrap().session;
+    assert_eq!(s.tuning.ended_why(earlier), Some(EndReason::Replaced));
+    assert_eq!(
+        s.tuning.sessions_of(sam.profile).into_iter().collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([plays, later])
+    );
+}
+
+#[tokio::test]
 async fn a_later_change_of_channel_stopped_first_still_keeps_the_earlier_one_from_playing() {
     let long = Duration::from_secs(60);
     let s = setup_timed(None, Timings { first_bytes: long, stall: long, tune_wait: long, ..timings() }).await;

@@ -307,7 +307,9 @@ impl Casting {
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
         let didnt_play = |why| TargetError::Said(Refusal::Failed, said_alone(&CastError::Failed(why)));
-        match self.step_channel(who, key, forward, None, None, None).await {
+        // It can't say which the device refused, as Bosh's own remote does.
+        let past = self.steps_from(key, from.profile, forward);
+        match self.step_channel(who, key, forward, past, None, None).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(CastError::Failed(why))) => Err(didnt_play(why)),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),

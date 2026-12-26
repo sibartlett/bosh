@@ -248,6 +248,10 @@ pub(crate) struct Live {
     pub shown_to: Arc<HashSet<Uuid>>,
     /// A Live TV channel, in place of a work: its session is a live one.
     pub channel: Option<crate::channels::OnChannel>,
+    /// The channel the device last refused as this one played on, and
+    /// whether it was asked for as channel up: where a remote that only
+    /// sends commands goes on from.
+    pub refused: Option<(bool, Uuid)>,
 }
 
 impl Live {
@@ -446,6 +450,13 @@ impl Casting {
     ) -> impl Iterator<Item = (Uuid, String)> + 'a {
         let asked = state.asked_for.iter().filter(move |(id, a)| **id < moved && a.profile == profile);
         asked.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.clone())))
+    }
+
+    /// Whether `profile` asked for another cast on the device after the one
+    /// numbered `asked`, which hasn't played or failed yet: one still tuned
+    /// isn't starting there.
+    pub(crate) fn asked_after(&self, key: &str, profile: Uuid, asked: u64) -> bool {
+        self.state().asked_for.iter().any(|(id, a)| *id > asked && a.profile == profile && a.key == key)
     }
 
     /// Whether a newer cast than `cast_id` is starting on the device, but
@@ -667,6 +678,7 @@ impl Casting {
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
                             channel: None,
+                            refused: None,
                         },
                     );
                     // Under this lock, as whoever finds it here may move it on

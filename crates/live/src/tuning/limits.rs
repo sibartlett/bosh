@@ -220,7 +220,8 @@ impl Inner {
 /// The tuners holding a provider's connections, and who holds each: but
 /// the tuner `except`, and with what is `own` not counted as watching. The
 /// first idle one is let go, so those no one is on come first, and one whose
-/// channel plays on the device last: it goes on should the next not play.
+/// channel plays on the device last, of a cast's two the one that isn't only
+/// loading there: it goes on should the next not play.
 pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, own: Option<&Own>) -> Holding {
     let mut holding: Holding = state
         .tuners
@@ -235,7 +236,8 @@ pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, own: 
         })
         .collect();
     holding.sort_by_key(|(t, _)| {
-        (state.sessions.values().any(|s| s.tuner.id == t.id), state.starting(t.id).next().is_some())
+        let watched = state.sessions.values().filter(|s| s.tuner.id == t.id).map(|s| s.zap).min();
+        (watched.is_some(), state.starting(t.id).next().is_some(), std::cmp::Reverse(watched))
     });
     holding
 }

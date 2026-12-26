@@ -99,7 +99,8 @@ pub struct Watch {
     /// itself.
     pub streams: Option<usize>,
     /// The profile's sessions and plays not counted against its streams:
-    /// those that end as this one plays (a cast's moving to its device).
+    /// those the caller ends as this one plays (a cast's moving to its
+    /// device), which don't end before, though on the same device.
     pub uncounted: Vec<Uuid>,
 }
 
