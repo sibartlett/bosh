@@ -516,6 +516,12 @@ catalog's `shows.rs`):
 
 ## Sidecars
 
+In a movie library with NFOs or pictures, the scan checks once which
+folders below the location's root hold one movie. A single video file
+qualifies on its own, as do multiple copies with the same title and year.
+The scan uses that result separately for `movie.nfo` and each kind of
+folder picture.
+
 Read beside the file, and in its folder for the folder's work:
 
 - **NFO** (Kodi's and Jellyfin's format, as Pley reads them): ids, which
@@ -1409,6 +1415,11 @@ Each run reports both times, and the time spent in discovery, probing,
 waiting on providers and writing to the database (these overlap). CI
 checks the fixture's outcomes; a smaller check against the live providers
 tests compatibility and reports its own times, apart from the benchmark.
+
+The [local scan benchmark](../bench-results/2026-12-26-scanning-artwork.md)
+times repeat walks and background card preparation while a reader browses
+a synthetic movie library. It checks the page and card images separately
+from the first-scan targets above.
 
 Other scanner targets:
 

@@ -649,11 +649,11 @@ impl Resizer {
             let mut bytes = Some(bytes);
             let last = asks.len() - 1;
             for (i, ask) in asks.into_iter().enumerate() {
-                // The last takes the bytes themselves, the others a copy.
+                // Share the original across widths. The last can take it even on a fallback.
                 let bytes = if i == last { bytes.take() } else { bytes.clone() };
                 let Some(bytes) = bytes else { return };
-                let load = async move { Ok(Some(Arc::try_unwrap(bytes).unwrap_or_else(|b| b.as_ref().clone()))) };
-                if let Err(err) = resizer.made(&hash, &ask, load).await {
+                let source = Source::<Ready<_>> { load: None, bytes: Some(Some(bytes)) };
+                if let Err(err) = resizer.made_from(&hash, &ask, source).await {
                     tracing::debug!(hash, "a picture's card copy can't be made: {err}");
                 }
             }
@@ -1852,9 +1852,9 @@ pub(crate) mod tests {
         assert!(CARD_WIDTHS.iter().all(|w| kept(*w).is_file()), "both made");
         // Asked for, each is served without reading the poster.
         for width in CARD_WIDTHS {
-            let unread = async { Err(io::Error::other("read")) };
-            let made = resizer.made(&hash, &ask(*width), unread).await.unwrap().unwrap();
+            let made = resizer.made(&hash, &ask(*width), unread()).await.unwrap().unwrap();
             assert_eq!(picture::read(&made.bytes).map(|(_, w, _)| w), Some(*width));
+            assert_eq!(made, Resizer::uncached().bytes(poster.clone(), &ask(*width)).await.unwrap());
         }
         // Without a cache, nothing is made.
         let read = Arc::new(AtomicUsize::new(0));

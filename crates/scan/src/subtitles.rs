@@ -44,13 +44,11 @@ pub fn stem(name: &str) -> &str {
 /// is `Heat.mkv`'s, `Heat 2.en.srt` isn't).
 pub fn subtitles_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<&'a Entry> {
     let (folder, file) = split(path);
+    let Some(entries) = listed.by_folder.get(folder) else { return Vec::new() };
     let own = fold(stem(file));
     let others = listed.videos.get(folder);
-    let mut found: Vec<&Entry> = listed
-        .by_folder
-        .get(folder)
-        .into_iter()
-        .flatten()
+    let mut found: Vec<&Entry> = entries
+        .iter()
         .filter(|(name, _)| {
             let of = |video: &str| name.strip_prefix(video).is_some_and(|rest| rest.starts_with('.'));
             of(&own) && !others.into_iter().flatten().any(|other| other.len() > own.len() && of(other))
