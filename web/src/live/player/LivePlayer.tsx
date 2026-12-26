@@ -114,6 +114,9 @@ export default function LivePlayer(props: {
   const { channel, mini } = props;
   const client = useQueryClient();
   const [watching, setWatching] = useState<Watching | null>(null);
+  // Start with the server's delivery. Only a fallback during this session overrides it.
+  const [fallback, setFallback] = useState(false);
+  const delivery = watching && (fallback ? "hls" : watching.delivery);
   const [card, setCard] = useState<Card | null>({ kind: "starting" });
   const carded = card !== null && card.kind !== "starting";
   const [state, setState] = useState<SessionState | null>(null);
@@ -156,6 +159,7 @@ export default function LivePlayer(props: {
       switch (asked.kind) {
         case "watching":
           mine = asked.watching.session;
+          setFallback(false);
           setWatching(asked.watching);
           setState(asked.watching.state);
           setCard(null);
@@ -230,9 +234,6 @@ export default function LivePlayer(props: {
   const video = useRef<HTMLVideoElement>(null);
   const snapshot = useRef<HTMLCanvasElement>(null);
   const stream = useRef<Stream | null>(null);
-  // The raw stream's delivery, until it falls back to HLS.
-  const [delivery, setDelivery] = useState<"ts" | "hls" | null>(null);
-  useEffect(() => setDelivery(watching ? watching.delivery : null), [watching]);
   // Each new reader of the raw stream (a seek, back to live, playing on after a pause, a freeze).
   const [reader, setReader] = useState(0);
   const lastReader = useRef<number | null>(null);
@@ -284,7 +285,7 @@ export default function LivePlayer(props: {
           if (sessionRef.current !== watching.session) return;
           if (answer.kind === "ended") return endWith(answer.ended);
           if (again === "hls" && watching.hls) {
-            setDelivery("hls");
+            setFallback(true);
             return;
           }
           lastReader.current = performance.now();
@@ -311,7 +312,7 @@ export default function LivePlayer(props: {
     };
     const failed = (message: string) => {
       if (delivery === "ts" && watching.hls) {
-        setDelivery("hls");
+        setFallback(true);
         return;
       }
       // Nothing plays behind the card: no more reports keeping the

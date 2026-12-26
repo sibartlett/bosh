@@ -8,7 +8,7 @@ import { pages } from "../ahead";
 import { settleSaves } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
-import { playHls } from "./player/stream";
+import { playHls, playTs } from "./player/stream";
 import { byRegion, regionName, regionNames } from "./region";
 import { at, DROPPED, events, me, playsStreams, serve, start, twoTabs, type Handler } from "../testing";
 
@@ -459,6 +459,25 @@ test("a channel that fails as it plays lets its session go, and Try again asks a
   }
 });
 
+test("a raw channel that falls back to HLS starts raw again on Try again", async () => {
+  vi.mocked(playTs).mockClear();
+  vi.mocked(playHls).mockClear();
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: { ...watching, delivery: "ts" } }),
+  });
+  start("/live/watch/ch101");
+  await waitFor(() => expect(playTs).toHaveBeenCalledTimes(1));
+  expect(playHls).not.toHaveBeenCalled();
+  act(() => vi.mocked(playTs).mock.lastCall![2].onFailed("Stream failed"));
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(playHls).mock.lastCall![1]).toBe(watching.hls);
+  act(() => vi.mocked(playHls).mock.lastCall![2].onFailed("Stream failed"));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(playTs).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(playTs).mock.lastCall![1]).toBe(watching.stream);
+  expect(playHls).toHaveBeenCalledTimes(1);
+});
+
 test("a picture the browser can't decode is asked for smaller once, on the same session, and played again", async () => {
   vi.mocked(playHls).mockClear();
   let asked = 0;
@@ -738,6 +757,7 @@ test("a number typed goes to its channel when typing stops", async () => {
 });
 
 test("channel up opens the next channel at its own address, the last stopped on purpose", async () => {
+  vi.mocked(playHls).mockClear();
   const stopped: string[] = [];
   const sent = signedIn({
     "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
@@ -746,6 +766,7 @@ test("channel up opens the next channel at its own address, the last stopped on 
       body: {
         ...watching,
         session: "s2",
+        stream: "/api/v1/live/sessions/s2/index.m3u8",
         state: sessionState({ session: "s2", channel: { id: "ch102", name: "Nine", number: "102" } }),
       },
     }),
@@ -758,9 +779,12 @@ test("channel up opens the next channel at its own address, the last stopped on 
   start("/live");
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
   const up = await screen.findByRole("button", { name: "Channel up: 102 Nine" });
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
   await userEvent.click(up);
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch102/watch")).toBe(true));
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(playHls).mock.lastCall![1]).toBe("/api/v1/live/sessions/s2/index.m3u8");
   expect(stopped).toEqual(["?on_purpose=true"]);
   // Still the whole player, on the new channel.
   expect(await screen.findByRole("button", { name: "Stop watching Nine" })).toBeTruthy();
