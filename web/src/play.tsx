@@ -26,8 +26,10 @@ import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type Pla
 import { readAhead } from "./player/ahead";
 import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
-import { sentence, worded, type Sentence } from "./i18n";
-import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
+import { asSaid, sentence, worded, type Sentence } from "./i18n";
+import { nothingToStop } from "./live/cast";
+import { CastLines, usePlaysThere, type PlaysThere } from "./playsThere";
+import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote, type Target } from "./remote/socket";
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
@@ -48,6 +50,14 @@ export interface PlayChoice {
 
 /** The copy and tracks a page chose. */
 type Tracks = Pick<PlayChoice, "copy" | "audio" | "subtitles">;
+
+/** What became of Play, and of a pause or a Stop from the page, said while `to` is still where Play goes. */
+interface Said {
+  to: string;
+  words: Sentence | null;
+  /** Read out, and not seen: ever, or while the line under Play (playsThere.tsx) says it. */
+  seen?: "never" | "elsewhere";
+}
 
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
@@ -111,7 +121,7 @@ export function usePlayWhere(props: {
   downloads?: { away: boolean; resumeMs?: number; inTurn?: boolean };
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
-  const { t } = useTranslation("player");
+  useTranslation("player");
   const client = useQueryClient();
   const play = usePlay(props.work);
   const remote = useRemote();
@@ -128,9 +138,47 @@ export function usePlayWhere(props: {
   // What became of Play sent to another player, said while it's still
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
-  const [said, say] = useState<{ to: string; words: Sentence | null }>({ to: "", words: null });
+  const [said, say] = useState<Said>({ to: "", words: null });
   const to = on?.id ?? missing ?? "";
-  const setSaid = (words: Sentence | null) => say({ to, words });
+  const setSaid = (words: Sentence | null, seen?: Said["seen"]) => say({ to, words, seen });
+  // Where it plays now, the device Play goes to among them.
+  const plays = usePlaysThere(props.work);
+  const there = plays.find(({ target }) => target.id === on?.id) ?? null;
+  // Once it no longer plays there, that it does isn't said.
+  const isThere = !!there;
+  useEffect(() => {
+    if (isThere) return () => say((was) => (was.seen === "elsewhere" ? { to: "", words: null } : was));
+  }, [isThere]);
+  /** Has a device that plays it pause, go on or stop; `done` is said once it has, or why it hasn't. */
+  const tell = (target: Target, type: "pause" | "resume" | "stop", done: Sentence) => {
+    setSaid(null);
+    const said = () => setSaid(done, "never");
+    sendCommand(target.id, { type }).then(said, (failed: Error) =>
+      type === "stop" && nothingToStop(failed) ? said() : setSaid(asSaid(failed.message)),
+    );
+  };
+  /** Pauses it on the device Play goes to, or has it go on there. */
+  const toggle = ({ target, paused }: PlaysThere) => {
+    const words = { title: props.title, name: target.name };
+    if (paused)
+      tell(
+        target,
+        "resume",
+        sentence((t) => t("player:play.playingOn", words)),
+      );
+    else
+      tell(
+        target,
+        "pause",
+        sentence((t) => t("player:play.pausedOn", words)),
+      );
+  };
+  const stop = (target: Target) =>
+    tell(
+      target,
+      "stop",
+      sentence((t) => t("player:play.stoppedOn", { name: target.name })),
+    );
   // An AirPlay device that wants a PIN first: Play is sent again once
   // paired.
   const [pairing, setPairing] = useState<{
@@ -199,7 +247,11 @@ export function usePlayWhere(props: {
         ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
         ...follows,
       }).then(
-        () => setSaid(sentence((t) => t("player:play.playingOn", { title, name: target.name }))),
+        () =>
+          setSaid(
+            sentence((t) => t("player:play.playingOn", { title, name: target.name })),
+            "elsewhere",
+          ),
         (failed: Error) => {
           if (failed instanceof Refused && failed.code === "pairing_needed") {
             setSaid(null);
@@ -222,14 +274,10 @@ export function usePlayWhere(props: {
     play({ title: props.title, ...choice, ...place, ...follows }, false, work);
   };
   const words = said.to === to && said.words;
-  // It plays there already, moved from the player here, say: Play's own line says so too.
-  const there =
-    !words && on?.state.work === props.work && ["playing", "buffering"].includes(on.state.playing ?? "")
-      ? t("play.playingOn", { title: props.title, name: on.name })
-      : null;
+  const heard = said.seen === "never" || (said.seen === "elsewhere" && isThere);
   const status = (
     <>
-      <p role="status" className="mt-2 text-sm text-muted empty:hidden">
+      <p role="status" className={heard ? "sr-only" : "mt-2 text-sm text-muted empty:hidden"}>
         {words ? worded(words) : ""}
       </p>
       {pairing && pairing.id === to && (
@@ -244,7 +292,7 @@ export function usePlayWhere(props: {
       )}
     </>
   );
-  return { start, where, status, there, kept, from, reachable };
+  return { start, where, status, plays, there, toggle, stop, kept, from, reachable };
 }
 
 /**
@@ -259,10 +307,10 @@ function useAhead(props: { work: string; available: boolean; choice?: Tracks }, 
   };
 }
 
-/** Where a row of actions has why its Play can't play drawn: null until the row is drawn; with none, it's under Play. */
+/** Where a row of actions has what's under them drawn (where it plays, and why Play can't play): null until the row is drawn; with none, it's under Play. */
 const BelowActions = createContext<HTMLElement | null | undefined>(undefined);
 
-/** A row's actions, then why its Play can't play: under them all, so the note's width leaves them side by side. */
+/** A row's actions, then where its title plays and why its Play can't: under them all, so the note's width leaves them side by side. */
 export function WhyBelow({ children }: { children: ReactNode }) {
   const [below, setBelow] = useState<HTMLElement | null>(null);
   return (
@@ -299,9 +347,10 @@ export function PlayButton(props: {
 }) {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
+  const main = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const away = useAway();
-  const { start, where, status, there, kept, from, reachable } = usePlayWhere({
+  const { start, where, status, there, toggle, stop, kept, from, reachable, ...now } = usePlayWhere({
     ...props,
     downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
@@ -328,26 +377,48 @@ export function PlayButton(props: {
     : resume
       ? t("play.resume")
       : t("play.play");
-  const label = downloaded ? t("play.verbDownloaded", { verb }) : where ? t("play.verbOn", { verb, where }) : verb;
+  // The device Play goes to plays it already: Play is its pause, never a restart.
+  const pauses = there?.target.can.includes("pause") ? there : null;
+  const does = pauses && (pauses.paused ? t("play.continue") : t("play.pause"));
+  const label = downloaded
+    ? t("play.verbDownloaded", { verb })
+    : where
+      ? t("play.verbOn", { verb: does ?? verb, where })
+      : verb;
   const below = use(BelowActions);
   const why = !plays && (
     <Unavailable work={props.work} forgets={props.forgets ?? { work: props.work, title: props.title }} />
+  );
+  const under = (now.plays.length > 0 || why) && (
+    <>
+      <CastLines
+        there={now.plays}
+        code={props.code}
+        onStop={(target) => {
+          // Its button goes with it.
+          main.current?.focus();
+          stop(target);
+        }}
+      />
+      {why}
+    </>
   );
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
       <span className="split-play" data-alternatives={where || kept ? "" : undefined}>
         <button
+          ref={main}
           type="button"
           className="action"
           data-page-start=""
-          aria-disabled={!plays || undefined}
+          aria-disabled={(!plays && !pauses) || undefined}
           aria-describedby={plays ? undefined : `${props.work}-unavailable`}
           // Resume plays from the place; Play from the start (a download, from where it got to here).
-          onClick={() => start(resume || downloaded ? undefined : 0)}
+          onClick={() => (pauses ? toggle(pauses) : start(resume || downloaded ? undefined : 0))}
           onPointerEnter={() => ahead(resume ? undefined : 0)}
           onFocus={() => ahead(resume ? undefined : 0)}
         >
-          <PlayMark />
+          <PlayMark pause={!!pauses && !pauses.paused} />
           {label}
         </button>
         <button
@@ -430,8 +501,7 @@ export function PlayButton(props: {
       ) : null}
       {props.note && <p className="play-note">{props.note}</p>}
       {status}
-      {there && <p className="mt-2 text-sm text-muted">{there}</p>}
-      {why && (below === undefined ? why : below && createPortal(why, below))}
+      {under && (below === undefined ? under : below && createPortal(under, below))}
     </div>
   );
 }

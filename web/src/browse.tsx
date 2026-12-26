@@ -449,7 +449,7 @@ export function GridSkeleton({
   );
 }
 
-/** Play's triangle, filled as the mockup draws it; `round`, a dark circle over a picture with the triangle in it. */
-export function PlayMark({ round }: { round?: boolean }) {
-  return <i className={round ? "play-mark is-round" : "play-mark"} aria-hidden="true" />;
+/** Play's triangle, filled as the mockup draws it; `round`, a dark circle over a picture with the triangle in it; `pause`, two bars. */
+export function PlayMark({ round, pause }: { round?: boolean; pause?: boolean }) {
+  return <i className={cx("play-mark", round && "is-round", pause && "is-pause")} aria-hidden="true" />;
 }

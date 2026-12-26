@@ -1379,8 +1379,8 @@
   }
 }
 
-/* ---- What a mark did, under the actions, with Undo ---- */
-.work-note {
+/* ---- Under the actions: where the title plays now, with Stop; and what a mark did, with Undo ---- */
+:is(.cast-line, .work-note) {
   flex-basis: 100%;
   display: flex;
   align-items: center;
@@ -1389,7 +1389,21 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-.work-note .link-button {
+:is(.cast-line, .work-note) .link-button {
   padding: 6px 2px;
   margin-left: 4px;
+}
+.cast-line .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--color-accent);
+}
+.cast-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cast-line strong {
+  font-weight: 600;
+  color: var(--color-ink);
 }

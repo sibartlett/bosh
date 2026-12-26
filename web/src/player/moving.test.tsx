@@ -275,7 +275,7 @@ test("a device chosen takes what plays from where it is, and the page it was ope
   await waitFor(() => expect(at.current).toBe("/works/w1"));
   expect(document.querySelector("section.player")).toBeNull();
   await waitFor(() => expect(document.getElementById("announce")!.textContent).toBe("Playing Heat on Kitchen TV."));
-  expect(within(document.querySelector("main")!).getByText("Playing Heat on Kitchen TV.")).toBeTruthy();
+  expect(document.querySelector("main .cast-line")?.textContent).toBe("Playing on Kitchen TVStop");
   expect(currentRemote().chosen?.id).toBe("t-kitchen");
 });
 
