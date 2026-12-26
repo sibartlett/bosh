@@ -859,15 +859,14 @@ async fn an_episode_play_shuffled_starts_with_has_no_source() {
     assert!(s.queue(&session).await["source"].is_null());
     // What plays changes quality as the title is on its way.
     let session = session_of(&s, s1e1, json!({})).await;
-    let shuffled = [s.episode(2, 1).await];
+    let shuffled = [s.episode(2, 1).await, s.episode(1, 5).await];
     let (first, undo) = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &shuffled).await.unwrap();
     drop(undo);
     let session = session_of(&s, s1e1, json!({ "replaces": session })).await;
     let session = session_of(&s, first, json!({ "replaces": session })).await;
     assert!(s.queue(&session).await["source"].is_null());
-    // Another episode played from its page since is its show's again.
-    let other = if first == s1e1 { s.episode(1, 3).await } else { s1e1 };
-    let session = session_of(&s, other, json!({})).await;
+    // An episode played from its show's page since is its show's again.
+    let session = session_of(&s, s1e1, json!({ "from": { "kind": "show", "id": s.show } })).await;
     assert_eq!(s.queue(&session).await["source"]["kind"], "show");
 }
 

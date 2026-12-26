@@ -672,8 +672,7 @@
       b.innerHTML = pIcon(P.playing ? "pause" : "play");
     });
     // The small player's does nothing until it starts.
-    const waits = ["starting", "converting"].includes(P.state);
-    $('.p-mini-bar [data-p="toggle"]').setAttribute("aria-disabled", String(waits));
+    $('.p-mini-bar [data-p="toggle"]').setAttribute("aria-disabled", String(P.state === "starting"));
     // Seek bar
     const bar = $(".p-bar");
     bar.setAttribute("aria-valuenow", Math.round(P.time));
@@ -1096,6 +1095,7 @@
   function toggle() {
     if (P.state === "ended") return startOver();
     if (P.state === "moving") return stayHere();
+    if (P.state === "converting") return pauseStart();
     if (!["playing", "buffering"].includes(P.state)) return;
     P.playing = !P.playing;
     sync();

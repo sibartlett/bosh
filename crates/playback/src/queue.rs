@@ -352,9 +352,6 @@ pub(crate) struct Queue {
     /// It was given what follows a title about to be sent to play, which may
     /// be the one playing ([`Playback::queue_to_follow`]).
     staged: bool,
-    /// The title Play shuffled is sending to play first, which starts it
-    /// with no source, an episode too.
-    leads: Option<Uuid>,
     source: Option<Source>,
     /// The profile's access as its session started: the limits, read
     /// again where they can be.
@@ -668,7 +665,6 @@ impl Queues {
                     hidden: Vec::new(),
                     after_extra: false,
                     staged: false,
-                    leads: None,
                     interrupted: None,
                     stamp: 0,
                 });
@@ -735,9 +731,6 @@ impl Queues {
     fn take_back(&mut self, change: Change) -> Option<Uuid> {
         let queue = self.all.iter_mut().find(|q| q.key == change.key)?;
         queue.staged = false;
-        if change.replaced.is_some() {
-            queue.leads = None;
-        }
         let changed = match change.replaced {
             Some(replaced) if replaced.version == queue.version => {
                 queue.next = replaced.next;
@@ -832,7 +825,6 @@ impl Queues {
                     hidden: Vec::new(),
                     after_extra: false,
                     staged: false,
-                    leads: None,
                     interrupted: None,
                     stamp: 0,
                 },
@@ -914,6 +906,7 @@ impl Queues {
         if playing.work != takeover.work {
             playing = Entry { work: takeover.work, title: takeover.title, ..playing };
         }
+        // It moves on past one of its titles played, and not past one of Up next's.
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
             source.last = Some((takeover.work, at));
             source.last_since = takeover.at_ms;
@@ -1623,9 +1616,7 @@ impl Playback {
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_of(profile, &access, &group, works, true).await?;
         let (first, rest) = titles.split_first().ok_or(QueueError::NotFound)?;
-        let kind = QueueKind::of(&first.kind);
-        let undo = self.put_beside(session, changer, kind, rest, None)?;
-        self.queues().queues.led_by(&undo, kind, first.id);
+        let undo = self.put_beside(session, changer, QueueKind::of(&first.kind), rest, None)?;
         self.staged(session);
         Ok((first.id, undo))
     }
@@ -1677,9 +1668,7 @@ impl Playback {
         let kind = QueueKind::of(&first.kind).ok_or(QueueError::NotQueueable)?;
         let added = self.entries_of(rest, profile, device_name);
         let now = self.now_elapsed();
-        let mut state = self.queues();
-        let undo = state.queues.put_by_kind(profile, None, device, &access, now, kind, added, None)?;
-        state.queues.led_by(&undo, Some(kind), first.id);
+        let undo = self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, None)?;
         Ok((first.id, undo))
     }
 

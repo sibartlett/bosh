@@ -9,10 +9,7 @@ use catalog::{Access, ListKind, QueueTitle};
 use uuid::Uuid;
 
 use super::files::InTurn;
-use super::{
-    Queue, QueueError, QueueKind, QueueUndo, Queues, SOURCE_SHOWN, Source, SourceKind, SourceRef, Takeover, queueable,
-    today,
-};
+use super::{Queue, QueueError, SOURCE_SHOWN, Source, SourceKind, SourceRef, Takeover, queueable, today};
 use crate::sessions::Playback;
 
 /// Titles asked for at once at most.
@@ -34,7 +31,8 @@ impl Queue {
     /// A title played from somewhere named (Play on another page) changes it.
     /// One nothing is named for keeps it as it carries on or plays an entry,
     /// and an extra or a trailer only interrupts it; else an episode's is its
-    /// show, unless Play shuffled sent it, and a film has none. Up next stays.
+    /// show, unless a list's titles wait in Up next (Play shuffled's first
+    /// title), and a film has none. Up next stays.
     pub(super) fn starts_from(&mut self, takeover: &mut Takeover, carries_on: bool) {
         let from = takeover.from.take();
         let keeps = if takeover.entry.is_some() {
@@ -43,15 +41,11 @@ impl Queue {
         } else {
             (carries_on || takeover.extra) && !from.as_ref().is_some_and(|from| from.named)
         };
-        // What plays on while Play shuffled's first title is on its way leaves it to come.
-        let leads = !takeover.extra && self.leads == Some(takeover.work);
-        if leads || !keeps {
-            self.leads = None;
-        }
         if keeps {
             return;
         }
-        self.source = from.filter(|from| from.named || !leads).map(|from| Source {
+        let in_list = self.next.iter().any(|entry| entry.from_list);
+        self.source = from.filter(|from| from.named || !in_list).map(|from| Source {
             kind: from.source.kind,
             id: from.source.id,
             title: from.title,
@@ -61,16 +55,6 @@ impl Queue {
             shown: Vec::new(),
             shown_at: Vec::new(),
         });
-    }
-}
-
-impl Queues {
-    /// Play shuffled's change `undo` is for `first`, of `kind`, sent to play now.
-    pub(super) fn led_by(&mut self, undo: &QueueUndo, kind: Option<QueueKind>, first: Uuid) {
-        let changed = |q: &&mut Queue| Some(q.kind) == kind && undo.0.iter().any(|change| change.key == q.key);
-        if let Some(queue) = self.all.iter_mut().find(changed) {
-            queue.leads = Some(first);
-        }
     }
 }
 
