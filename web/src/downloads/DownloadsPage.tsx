@@ -48,8 +48,10 @@ import {
   hasTwin,
   keepers,
   longName,
+  replacedBy,
   seen,
   shortName,
+  shortOf,
   sizeWords,
   toThisDevice,
   whose,
@@ -1273,6 +1275,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   );
   const groups = twinsInOrder(ids).map((device) => ({
     device,
+    // The one in use in its place, where it seems left behind: said to those who may remove it.
+    newer: server.mayManage ? replacedBy(device, server.devices) : null,
     list: all
       .filter((s) => s.download.device === device.id)
       .sort((a, b) => ORDER.indexOf(a.shown) - ORDER.indexOf(b.shown)),
@@ -1288,10 +1292,10 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
     );
   return (
     <>
-      {!groups.some((g) => g.list.length) ? (
+      {!groups.some((g) => g.list.length || g.newer) ? (
         <p className="dl-none">{everyone ? t("other.noneEveryone") : t("other.none")}</p>
       ) : (
-        groups.map(({ device, list }) => {
+        groups.map(({ device, list, newer }) => {
           const live = list.filter((s) => !gone.has(s.download.id)).length;
           return (
             <section key={device.id} className="dl-section dl-dev" aria-labelledby={`dl-dev-${device.id}-h`}>
@@ -1307,6 +1311,19 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                   ? t("other.asOfShown")
                   : t("other.asOf", { when: ago(device.seen) })}
               </p>
+              {newer && (
+                <p className="dl-older">
+                  <span>{t("other.newer", { name: shortOf(newer), when: ago(newer.seen) })}</span>
+                  <button
+                    type="button"
+                    className="dl-small-button"
+                    aria-label={t("device.removeIt", { name: longName(device.id, server.devices) })}
+                    onClick={() => setRemoving(device)}
+                  >
+                    {t("device.remove")}
+                  </button>
+                </p>
+              )}
               {list.length ? (
                 <ul className="dl-list">
                   {list.map((s) => (

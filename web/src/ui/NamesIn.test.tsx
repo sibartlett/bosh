@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { NAME_SHOWS, NamesIn, shortName } from "./NamesIn";
+import { directionOf, NAME_SHOWS, NamesIn, shortName } from "./NamesIn";
 
 afterEach(cleanup);
 
@@ -65,4 +65,11 @@ test("a cut falls between characters as they're seen", () => {
   const family = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}";
   expect(shortName(family.repeat(NAME_SHOWS))).toBe(family.repeat(NAME_SHOWS));
   expect(shortName(family.repeat(NAME_SHOWS + 1))).toBe(`${family.repeat(NAME_SHOWS - 1)}…`);
+});
+
+test("a name is written the way its first letter is, whatever's before it", () => {
+  for (const name of ["חדשות הערב", "نشرة الأخبار", "24 שעות", "«أفلام» BBC", "𞤀𞤣𞤤𞤢𞤥", "\u200fBBC عربي"])
+    expect(directionOf(name), name).toBe("rtl");
+  for (const name of ["Late News", "BBC عربي", "おはよう", "٢٤ Hours", "24/7", "", "\u200eעברית"])
+    expect(directionOf(name), name).toBe("ltr");
 });

@@ -2054,6 +2054,7 @@
         <a href="#two-step/locked">… too many wrong codes (5 in 15 minutes)</a>
         <a href="#two-step/stopped">… the app stopped (100 wrong in a row)</a>
         <a href="#two-step/pk-cancel">… no passkey used</a>
+        <a href="#two-step/pk-unchecked">… a passkey the server couldn't check</a>
         <a href="#two-step/recovery">… a recovery code</a>
         <a href="#two-step/used">Signed in with a recovery code</a>
         <a href="#two-step/used/stopped">… after the app stopped</a>
@@ -2577,11 +2578,20 @@
           const notice = (kind, ic, text) =>
             `<div class="notice ${kind}" role="alert" data-say="${esc(`${icon(ic)}<p>${text}</p>`)}"></div>`;
           const cancelled = step === "pk-cancel";
+          const unchecked =
+            step === "pk-unchecked"
+              ? notice(
+                  "problem",
+                  "alert",
+                  "<strong>Your passkey couldn't be checked. Try again, or sign in another way.</strong> Can't reach the server. Check that it's running, then try again.",
+                )
+              : "";
           if (second === "passkeys" && !["recovery", "stopped"].includes(step))
             return `<div class="panel">
    <h1 tabindex="-1">Two-step sign-in</h1>
    <p class="lede">${passkeysHere() ? "Confirm it's you with your passkey." : passkeysElsewhere()}</p>
    ${cancelled ? notice("trouble", "info", "No passkey was used. Try again, or use a recovery code.") : ""}
+   ${unchecked}
    <div class="actions">${passkeysHere() ? `<button type="button" class="button" data-passkey-second>${icon("passkey")}Use your passkey</button>` : ""}<button type="button" class="text-button" data-go="#two-step/recovery">Use a recovery code</button></div>
    ${back}</div>`;
           const recovery = step === "recovery" || step === "stopped";
@@ -2596,6 +2606,7 @@
    <p class="lede">${step === "stopped" ? "Codes from your app stopped working after too many wrong ones, so enter a recovery code." : recovery ? "Enter one of your recovery codes. Each works once." : "Enter the code from your authenticator app."}</p>
    ${locked ? notice("problem", "alert", "Too many wrong codes. Try again in 12 minutes.") : ""}
    ${cancelled ? notice("trouble", "info", "No passkey was used. Try again, or enter a code.") : ""}
+   ${unchecked}
    <form id="code-form" novalidate${step === "stopped" ? ' data-stopped="true"' : ""}>
     ${
       recovery

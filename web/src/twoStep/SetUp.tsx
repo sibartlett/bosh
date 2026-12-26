@@ -33,7 +33,9 @@ import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
   aboutProof,
+  CHANGING,
   codeProblem,
+  lockedFor,
   useLockedFor,
   lockedWords,
   sixDigits,
@@ -183,6 +185,8 @@ export function AppForm(props: {
   const [password, setPassword] = useState("");
   const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
   const finish = useMutation({
+    mutationKey: CHANGING,
+    networkMode: "always",
     mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
     onSuccess: props.onSet,
     onError: (error) => {
@@ -194,24 +198,33 @@ export function AppForm(props: {
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: finish.error, isPending: finish.isPending });
   const failure = finish.error instanceof Failure ? finish.error : null;
-  const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";
-  const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
+  // Gone, it stays so whatever's typed, with Start again.
+  const [form, toError] = useErrorFocus({ ...finish, reset: gone ? undefined : finish.reset });
+  const wait = useLockedFor(failure, finish.reset, () => setCode(""));
+  const said = gone ? failure.message : wait !== null ? lockedWords(wait) : null;
   const other =
-    finish.error && !said && !problems.code && !problems.password && !aboutProof(finish.error) ? finish.error : null;
+    finish.error &&
+    !gone &&
+    lockedFor(failure) === null &&
+    !problems.code &&
+    !problems.password &&
+    !aboutProof(finish.error)
+      ? finish.error
+      : null;
   const needed = props.app.password_needed;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (finish.isPending) return;
     const now = {
       password: needed && !password ? t("enterPassword") : undefined,
-      code: sixDigits(code) ? undefined : t("twoStep.sixDigits"),
+      // Emptied and read-only for the wait, the code isn't what's missing.
+      code: wait !== null || sixDigits(code) ? undefined : t("twoStep.sixDigits"),
     };
     setProblems(now);
     if (now.password || now.code) return toError();
+    if (wait !== null) return;
     finish.mutate({ code: sendable(code), ...(needed ? { password } : {}) });
   };
   const button = (
@@ -256,6 +269,7 @@ export function AppForm(props: {
         digits
         value={code}
         error={problems.code}
+        locked={wait !== null}
         busy={finish.isPending}
         onChange={(value) => {
           setCode(value);
@@ -282,7 +296,13 @@ export function AppForm(props: {
         )}
       </div>
       {other && <Problem error={asError(other)} />}
-      {props.cancel ? <DialogFoot cancel={props.cancel}>{button}</DialogFoot> : <div>{button}</div>}
+      {props.cancel ? (
+        <DialogFoot cancel={props.cancel} waits={finish.isPending}>
+          {button}
+        </DialogFoot>
+      ) : (
+        <div>{button}</div>
+      )}
     </form>
   );
 }

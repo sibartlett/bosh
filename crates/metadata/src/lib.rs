@@ -1019,21 +1019,23 @@ pub async fn queue_pictures(jobs: &jobs::Jobs) {
     }
 }
 
-/// A match run's line for its record: what changed besides the works
-/// matched, which it counts.
+/// A match run's line for its record: what became of titles besides those
+/// matched, which it counts, and of box sets, which aren't titles.
 fn match_summary(m: &Matched) -> String {
     let parts = [
         (m.matched, "matched"),
         (m.merged, "merged"),
-        (m.waiting, "waiting for a provider"),
+        (m.waiting, "in Needs a match"),
         (m.held, "held for a look"),
         (m.credited, "credited"),
         (m.revisited, "looked at again"),
-        (m.box_sets, "in box sets"),
         (m.related, "given related titles"),
     ];
-    let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
-    format!("Works: {}", said.join(", "))
+    let said: Vec<String> =
+        parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| jobs::counted(*n as u64, what, what)).collect();
+    let titles = (!said.is_empty()).then(|| format!("Titles: {}", said.join(", ")));
+    let sets = (m.box_sets > 0).then(|| jobs::counted(m.box_sets as u64, "box set read again", "box sets read again"));
+    titles.into_iter().chain(sets).collect::<Vec<_>>().join("; ")
 }
 
 impl Handler for Matcher {
@@ -1110,6 +1112,20 @@ impl Handler for Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_match_runs_line_keeps_titles_and_box_sets_apart() {
+        let run = |matched| match_summary(&matched);
+        assert_eq!(
+            run(Matched { waiting: 1, credited: 1234, ..Matched::default() }),
+            "Titles: 1 in Needs a match, 1,234 credited"
+        );
+        assert_eq!(
+            run(Matched { related: 2, box_sets: 1, ..Matched::default() }),
+            "Titles: 2 given related titles; 1 box set read again"
+        );
+        assert_eq!(run(Matched { box_sets: 3, ..Matched::default() }), "3 box sets read again");
+    }
 
     #[test]
     fn a_close_call_decided_again_takes_another_only_for_the_runtime() {

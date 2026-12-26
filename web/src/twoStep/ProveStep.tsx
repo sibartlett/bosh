@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { usePasskeysWhere, provePasskey } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
+import { usePasskeyWindow } from "../passkeys/window";
 import { OrRule } from "../sso/parts";
 import { Button } from "../ui";
 import { CodeField } from "./CodeField";
@@ -24,26 +25,34 @@ export function passkeyProblem(error: unknown): string | undefined {
 /**
  * Using one of the account's passkeys to confirm it's the person: whether
  * it's offered here (`hasPasskeys`, and passkeys work at this page), and
- * asking for it, `null` when none was used, said in `said`.
+ * asking for it, which gives the answer to `use`; when none was used, `said`
+ * says so. `clear` forgets that, as another way is tried or the form is
+ * closed, and closes the browser's window if it's open: nothing is sent then.
  */
 export function usePasskeyStep(hasPasskeys: boolean) {
   const { t } = useTranslation("signin");
   const where = usePasskeysWhere();
-  const [busy, setBusy] = useState(false);
+  const browser = usePasskeyWindow();
   const [said, setSaid] = useState<string | null>(null);
-  const ask = async (): Promise<PasskeyAnswer | null> => {
+  const ask = (use: (passkey: PasskeyAnswer) => void) => {
     setSaid(null);
-    setBusy(true);
-    try {
-      return await provePasskey();
-    } catch (error) {
-      setSaid(canceled(error) ? t("passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error));
-      return null;
-    } finally {
-      setBusy(false);
-    }
+    browser.run(
+      async (signal) => use(await provePasskey(signal)),
+      (error) =>
+        setSaid(canceled(error) ? t("passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error)),
+    );
   };
-  return { offered: hasPasskeys && !!where?.usable, busy, said, ask, clear: () => setSaid(null) };
+  const clear = () => {
+    browser.close();
+    setSaid(null);
+  };
+  return {
+    offered: hasPasskeys && !!where?.usable,
+    busy: browser.waiting,
+    said,
+    ask,
+    clear,
+  };
 }
 
 /** The second step's field and passkey button: `appWorks` asks the app's code, else a recovery code. */
@@ -66,6 +75,8 @@ export function SecondStepPart(props: {
   );
   const field = (
     <CodeField
+      // The same field, with its focus, once whether the app works is known.
+      key="code"
       ref={props.fieldRef}
       label={props.appWorks ? t("twoStep.appLabel") : t("twoStep.recoveryLabel")}
       hint={props.appWorks ? t("confirm:recoveryWorks") : undefined}

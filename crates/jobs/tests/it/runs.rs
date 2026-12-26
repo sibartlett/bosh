@@ -15,6 +15,13 @@ use jobs::{
     Schedule, StopWhy,
 };
 
+#[test]
+fn a_count_in_a_summary_is_one_or_many_and_grouped() {
+    let files = |n| jobs::counted(n, "file", "files");
+    let said = [0, 1, 2, 999, 1_000, 12_345, 1_234_567].map(files);
+    assert_eq!(said, ["0 files", "1 file", "2 files", "999 files", "1,000 files", "12,345 files", "1,234,567 files"]);
+}
+
 /// A backlog of `items`, done one at a time while it's quiet, going on
 /// from its checkpoint; and other subjects that do as their names say.
 struct Backlog {

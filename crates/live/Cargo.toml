@@ -17,6 +17,7 @@ catalog.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
+i18n.workspace = true
 icu_collator.workspace = true
 icu_locale_core.workspace = true
 integrations.workspace = true

@@ -245,7 +245,7 @@ const busy = (on = seven) => ({
           provider: "Northwind IPTV",
           channel: nine,
           recording: false,
-          viewers: [{ name: "Alex", device: "Bedroom TV", small: false }],
+          viewers: [{ name: "Alex", device: "Bedroom TV", small: false, starting: false }],
           people: 1,
           yours: false,
           can_take_over: true,
@@ -1426,6 +1426,15 @@ const givenUp = {
 
 /** What the server answers a cast the device refuses. */
 const refused = { status: 503, body: { code: "cast_failed", message: "It didn't play it." } };
+/** What it answers one whose connection went to another channel as it started. */
+const takenOver = {
+  status: 410,
+  body: {
+    code: "gone",
+    message: "Alex took over this connection to watch Ten.",
+    details: { reason: "taken_over", by: "Alex", channel: "Ten" },
+  },
+};
 /** The same, naming the channel, as the server does. */
 const refusedOf = (on: { id: string; name: string; number: string }) => ({
   status: 503,
@@ -2146,6 +2155,32 @@ test.each(["before", "after"])(
     await new Promise((resolve) => setTimeout(resolve, DROPPED_WITHIN_MS + 200));
     expect(screen.queryByText("It didn't play it.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Nine didn't start on Kitchen TV" })).toBeTruthy();
+  },
+);
+
+test.each(["before", "after"])(
+  "a step whose connection is taken as it starts, dropping its channel, has one reason: its stop heard %s the answer",
+  async (when) => {
+    const sockets = remoteSockets();
+    const stream = events();
+    const change = starting();
+    const sent = signedIn({ "POST /api/v1/cast/channel/step": change.handler });
+    start("/live/watch/ch101?on=t-kitchen");
+    const socket = await connected(sockets, [playing(kitchen)]);
+    await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+    await vi.waitFor(() => expect(stepsSent(sent)).toHaveLength(1));
+    await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+    const stop = () => {
+      act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
+      act(() => socket.say({ type: "target", target: kitchen }));
+    };
+    if (when === "before") stop();
+    await change.answer(takenOver);
+    if (when === "after") stop();
+    await screen.findByRole("heading", { name: "Nine didn't start on Kitchen TV" });
+    // Past when a reason alone would have been said.
+    await new Promise((resolve) => setTimeout(resolve, DROPPED_WITHIN_MS + 200));
+    expect(screen.queryByText(takenOver.body.message)).toBeNull();
   },
 );
 

@@ -12,6 +12,7 @@ use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 use super::hls::{HlsError, rung};
+use super::starting::Joining;
 use super::tuner::Tuner;
 use super::{
     ChannelRow, Delivery, EndReason, Ending, Gone, Inner, LiveSession, Now, Played, Report, Session, SessionState,
@@ -58,7 +59,24 @@ impl Tuning {
                 .map(|s| s.id)
         };
         let choosing = Watch { replaces: watch.replaces.or(on_device), ..watch.clone() };
-        let (tuner, _joining) = inner.tuner_for(&choosing, &channel).await?;
+        let (tuner, joining) = inner.tuner_for(&choosing, &channel).await?;
+        // Where its connection went to another channel meanwhile, that's why,
+        // whatever it stopped at.
+        self.start_session(watch, channel, zap, tuner, &joining)
+            .await
+            .map_err(|err| joining.taken_in(&inner.state()).map_or(err, TuneError::Ended))
+    }
+
+    /// `watch`'s session on `tuner`, once that plays.
+    async fn start_session(
+        &self,
+        watch: Watch,
+        channel: ChannelRow,
+        zap: u64,
+        tuner: Arc<Tuner>,
+        joining: &Joining,
+    ) -> Result<Watching, TuneError> {
+        let inner = &self.0;
         // A tuner just started: its first bytes, to know what it sends.
         if !tuner.buffer.has_data() {
             let mut stop = tuner.stop.subscribe();
@@ -99,15 +117,17 @@ impl Tuning {
         // The channel plays: a film on the device ends now, before the
         // channel's HLS needs the transcoder its conversion holds (a box
         // with one hardware session). Not where it would be refused anyway
-        // (a later zap on the device, the streams limit), which leaves the
-        // film playing; a channel whose HLS can't be made then has ended it.
+        // (its connection taken, a later zap on the device, the streams
+        // limit), which leaves the film playing; a channel whose HLS can't be made then has ended it.
         if delivery == Delivery::Hls
             && let Some(plays) = inner.plays.get()
         {
             let refused = {
                 let state = inner.state();
-                if state.later_zap(watch.viewer.profile, watch.device, zap) {
-                    Some(TuneError::Replaced)
+                if let Some(reason) = joining.taken_in(&state) {
+                    Some(TuneError::Ended(reason))
+                } else if state.later_zap(watch.viewer.profile, watch.device, zap) {
+                    Some(TuneError::Ended(EndReason::Replaced))
                 } else {
                     watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
                 }
@@ -197,9 +217,11 @@ impl Tuning {
             let count = inner.plays.get().and_then(|plays| plays.counting());
             let _counting = count.as_ref().map(playback::StreamsCount::hold);
             let mut state = inner.state();
-            let refused = if state.later_zap(profile, device, zap) {
+            let refused = if let Some(reason) = joining.taken_in(&state) {
+                Some(TuneError::Ended(reason))
+            } else if state.later_zap(profile, device, zap) {
                 // A later zap on the device played first: it stays.
-                Some(TuneError::Replaced)
+                Some(TuneError::Ended(EndReason::Replaced))
             } else {
                 watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
             };

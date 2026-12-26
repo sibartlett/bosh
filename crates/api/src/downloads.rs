@@ -21,8 +21,8 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::Cut;
 use playback::downloads::{
-    Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, DeviceRemoved, Download, DownloadError, Downloads,
-    Holder, Keyed, Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
+    Action, Ask, Asker, CheckIn, Collect, Decodes, Device, DeviceChange, DeviceRemoved, Download, DownloadError,
+    Downloads, Holder, Keyed, Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
 use targets::{AccountDevice, Who};
@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::play::{file_answer, keyed_cors, wanted};
-use crate::works::UsualSubtitlesInfo;
+use crate::works::{DownloadLanguagesInfo, DownloadSizeInfo, UsualSubtitlesInfo};
 use crate::{AppState, Viewer};
 use tokio_util::io::ReaderStream;
 
@@ -440,6 +440,71 @@ pub(crate) struct UsualSubtitlesQuery {
     size: DownloadSize,
     /// The audio's language they'd be asked for with; left out, the usual.
     audio: Option<String>,
+    /// The device they'd be for, and the one asking, as it says: an
+    /// original's copy can depend on it. Left out, any.
+    device: Option<Uuid>,
+    from: Option<Uuid>,
+}
+
+/// Which work's downloads, and for which device, sizes are asked about.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct DownloadSizesQuery {
+    work: Uuid,
+    /// The device they'd be for.
+    device: Uuid,
+    /// The device asking, as it says.
+    from: Option<Uuid>,
+}
+
+/// The sizes a work's download can be made at for one device.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadSizesView {
+    /// As the work's, with an `original` of the video this device says it
+    /// plays.
+    downloads: Vec<DownloadSizeInfo>,
+    /// As the work's.
+    downloads_for: Vec<DownloadLanguagesInfo>,
+}
+
+/// The sizes a work's download can be made at for one device, one the
+/// profile may download to. Not every device plays every video, so one can
+/// have an `original` where another has none.
+#[utoipa::path(
+    get,
+    path = "/conversions/sizes",
+    operation_id = "get_download_sizes",
+    tag = "playback",
+    params(DownloadSizesQuery),
+    responses(
+        (status = 200, description = "The sizes", body = DownloadSizesView),
+        (status = 400, description = "The query isn't a request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "The profile may not download to that device (`not_there`), or send to another (`not_sent`)", body = ApiError),
+        (status = 404, description = "No such work or device, or the profile may not download", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn sizes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<DownloadSizesQuery>, QueryRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
+    };
+    let downloads = take!(downloads_of(&state));
+    let asker = take!(asker(&state, &viewer).await);
+    match downloads.offered_for(&asker, query.work, query.device, query.from).await {
+        Ok(offered) => Json(DownloadSizesView {
+            downloads: offered.sizes.into_iter().map(Into::into).collect(),
+            downloads_for: offered.languages.into_iter().map(Into::into).collect(),
+        })
+        .into_response(),
+        Err(err) => failed(&err),
+    }
 }
 
 /// The subtitles that come with downloads of several works, a season's say,
@@ -462,7 +527,8 @@ pub(crate) struct DownloadsUsualView {
         (status = 200, description = "The first of them that has any", body = DownloadsUsualView),
         (status = 400, description = "The query isn't a request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 404, description = "The profile may not download", body = ApiError),
+        (status = 403, description = "The profile may not download to that device (`not_there`), or send to another (`not_sent`)", body = ApiError),
+        (status = 404, description = "The profile may not download, or no such device", body = ApiError),
         (status = 422, description = "`invalid`: none, too many, or not ids", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
@@ -482,7 +548,8 @@ pub(crate) async fn usual_subtitles(
     };
     let downloads = take!(downloads_of(&state));
     let asker = take!(asker(&state, &viewer).await);
-    match downloads.usual_subtitles(&asker, &works, query.size.size(), query.audio.as_deref()).await {
+    let device = query.device.map(|device| (device, query.from));
+    match downloads.usual_subtitles(&asker, &works, query.size.size(), query.audio.as_deref(), device).await {
         Ok(usual) => Json(DownloadsUsualView { subtitles: usual.map(Into::into) }).into_response(),
         Err(err) => failed(&err),
     }
@@ -533,6 +600,16 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     .into_response()
 }
 
+/// Which downloads a cancel is for.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct Coming {
+    /// Only while it's still on its way to its device: one there already,
+    /// or that failed, stays. Any, unless said.
+    #[serde(default)]
+    coming: bool,
+}
+
 /// Cancels one of the profile's converted downloads, or for a profile that
 /// manages the account's downloads, any of the account's; one on a device
 /// is removed from it at its next check-in.
@@ -541,11 +618,13 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     path = "/conversions/{id}",
     operation_id = "cancel_download",
     tag = "playback",
-    params(("id" = Uuid, Path, description = "The download's id")),
+    params(("id" = Uuid, Path, description = "The download's id"), Coming),
     responses(
         (status = 204, description = "Cancelled"),
+        (status = 400, description = "The query isn't a request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such download of the profile's", body = ApiError),
+        (status = 409, description = "With `coming`, it's on its device already or it failed: it stays", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -554,12 +633,16 @@ pub(crate) async fn cancel(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    asked: Result<Query<Coming>, QueryRejection>,
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(Coming { coming })) = asked else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
+    };
     let downloads = take!(downloads_of(&state));
     let manage = take!(manages(&state, &viewer).await);
-    match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
+    match downloads.cancel(viewer.account, viewer.profile, manage, id, coming).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
@@ -573,7 +656,7 @@ pub(crate) async fn cancel_all(state: AppState, viewer: Viewer, removed: Vec<Uui
     // Its own still go when what it manages can't be read.
     let manage = manages(&state, &viewer).await.unwrap_or(false);
     for id in removed.into_iter().take(500) {
-        match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
+        match downloads.cancel(viewer.account, viewer.profile, manage, id, false).await {
             Ok(()) | Err(DownloadError::NotFound) => {}
             Err(err) => tracing::warn!("a download removed before a switch of profile wasn't canceled: {err}"),
         }
@@ -899,7 +982,26 @@ pub(crate) struct AccountDeviceBody {
     /// its service worker running (on iPhone and iPad, opened from the Home
     /// Screen).
     keeps_downloads: bool,
+    /// The video it plays from a file it keeps, beyond the H.264 every
+    /// browser does, in MP4 tagged `hvc1`: what an `original` can be of
+    /// there. Left out, none.
+    #[serde(default)]
+    #[schema(max_items = 2)]
+    decodes: Vec<DecodedVideo>,
 }
+
+/// Video a device plays from a file it keeps.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DecodedVideo {
+    /// HEVC in 8 bits (Main), up to level 5.1.
+    Hevc,
+    /// HEVC in 10 bits (Main 10), up to level 5.1.
+    Hevc10,
+}
+
+/// The names a device says, at most: each once.
+const DECODES_AT_MOST: usize = 2;
 
 /// Says what this device is called and whether it keeps downloads: it's a
 /// target for downloads while it does. The id is the device's own, the one
@@ -932,8 +1034,15 @@ pub(crate) async fn set_device(
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "downloads.notADevice").into_response();
     };
+    if body.decodes.len() > DECODES_AT_MOST {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notADevice").into_response();
+    }
+    let decodes = Decodes {
+        hevc: body.decodes.contains(&DecodedVideo::Hevc),
+        hevc10: body.decodes.contains(&DecodedVideo::Hevc10),
+    };
     let downloads = take!(downloads_of(&state));
-    match downloads.set_device(viewer.account, id, &body.name, body.keeps_downloads).await {
+    match downloads.set_device(viewer.account, id, &body.name, body.keeps_downloads, decodes).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }

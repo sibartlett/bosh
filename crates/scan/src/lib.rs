@@ -1291,17 +1291,18 @@ impl Scanner {
 /// its last scan couldn't read.
 fn report_scan(job: &JobCx, s: &Scanned) {
     let parts = [
-        (s.added, "added"),
-        (s.changed, "changed"),
-        (s.moved, "moved"),
-        (s.returned, "back"),
-        (usize::try_from(s.removed).unwrap_or(usize::MAX), "removed"),
-        (s.missing, "missing"),
-        (s.nfos, "NFOs read"),
-        (s.artwork, "pictures"),
-        (s.subtitles, "subtitles"),
+        (s.added as u64, "added", "added"),
+        (s.changed as u64, "changed", "changed"),
+        (s.moved as u64, "moved", "moved"),
+        (s.returned as u64, "back", "back"),
+        (s.removed, "removed", "removed"),
+        (s.missing as u64, "missing", "missing"),
+        (s.nfos as u64, "NFO read", "NFOs read"),
+        (s.artwork as u64, "picture", "pictures"),
+        (s.subtitles as u64, "subtitle", "subtitles"),
     ];
-    let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    let said: Vec<String> =
+        parts.iter().filter(|(n, ..)| *n > 0).map(|(n, one, many)| jobs::counted(*n, one, many)).collect();
     let newly = s.newly_unreadable.len();
     // Files still being written, and folders that stay unreadable, are
     // found again by every re-scan: on their own they're nothing new.
@@ -1312,21 +1313,20 @@ fn report_scan(job: &JobCx, s: &Scanned) {
     job.done((s.added + s.changed + s.moved + s.returned) as u64);
     job.failed(newly as u64);
     job.skipped((s.settling + s.unreadable - newly) as u64);
-    let plural = |n: usize| if n == 1 { "" } else { "s" };
     let mut notes: Vec<_> = (!said.is_empty()).then(|| format!("Files: {}", said.join(", "))).into_iter().collect();
     if s.settling > 0 {
-        notes.push(format!("{} file{} still being written", s.settling, plural(s.settling)));
+        notes.push(jobs::counted(s.settling as u64, "file still being written", "files still being written"));
     }
     if let Some((first, more)) = s.newly_unreadable.split_first() {
         // Said alone by a scan that found nothing else.
         let cant = if notes.is_empty() { "Can't" } else { "can't" };
         notes.push(match more.len() {
             0 => format!("{cant} read {first}"),
-            n => format!("{cant} read {first} and {n} other folder{}", plural(n)),
+            n => format!("{cant} read {first} and {}", jobs::counted(n as u64, "other folder", "other folders")),
         });
     }
     if let n @ 1.. = s.unreadable - newly {
-        notes.push(format!("{n} folder{} still unreadable", plural(n)));
+        notes.push(jobs::counted(n as u64, "folder still unreadable", "folders still unreadable"));
     }
     job.summary(notes.join("; "));
 }

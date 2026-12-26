@@ -270,6 +270,20 @@ pub(crate) fn bounded_summary(text: &str) -> Option<String> {
     Some(bounded(text, SUMMARY_AT_MOST)).filter(|s| !s.is_empty())
 }
 
+/// How many, in a run's [summary](crate::JobCx::summary): "1 file", "1,234
+/// files".
+pub fn counted(n: u64, one: &str, many: &str) -> String {
+    let digits = n.to_string();
+    let mut shown = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            shown.push(',');
+        }
+        shown.push(digit);
+    }
+    format!("{shown} {}", if n == 1 { one } else { many })
+}
+
 /// What a run waits for, as kept: a short name of lowercase letters, digits
 /// and underscores, or nothing.
 pub(crate) fn bounded_reason(name: &str) -> Option<String> {

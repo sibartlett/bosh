@@ -22,6 +22,7 @@ import { backgroundQuery } from "./background";
 import {
   aboutSpan,
   daysAgo,
+  endedFailed,
   failsWords,
   nightKey,
   nightState,
@@ -137,7 +138,7 @@ export function rowsOf(runs: Run[], zone?: string): Row[] {
   const nights = new Map<string, Run[]>();
   for (const run of runs) {
     const started = new Date(run.started);
-    if (run.kind === "playback.previews" && run.outcome !== "failed" && run.outcome !== "gave_up") {
+    if (run.kind === "playback.previews" && !endedFailed(run)) {
       const key = `${run.job} ${nightKey(started, zone)}`;
       const night = nights.get(key);
       if (night) {
@@ -533,7 +534,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
     );
   }
   const run = row.run;
-  const failed = run.outcome === "failed" || run.outcome === "gave_up";
+  const failed = endedFailed(run);
   const subject = subjectWords(run.subject);
   // A run whose files failed opens to them, and can try them again.
   const which = !failed && run.failed > 0 && NAMES_ITEMS.has(run.kind);

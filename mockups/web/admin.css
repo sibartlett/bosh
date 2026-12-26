@@ -1527,7 +1527,6 @@ dialog.adm-dialog.wide {
   }
   /* Removing what it edits, under them. */
   .dialog-save .btn.danger {
-    order: 1;
     flex-basis: 100%;
     justify-content: flex-start;
     padding-inline: 0;

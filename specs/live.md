@@ -416,10 +416,11 @@ Wave 1 settled these:
   batch at a time, and those the read didn't see go at its end. Guides are
   read again when a lineup is added, removed or chosen from, and when an
   edit shows channels or gives one another guide channel.
-- **A playlist's guide** (`url-tvg`) becomes a guide connection once; one
-  an administrator removes isn't made again, and one that doesn't open is
-  tried at a later refresh: 6 hours on, then 12, doubling to a week. A
-  playlist that names another guide (another scheme, host, port or path;
+- **A playlist's guide** (`url-tvg`) becomes a guide connection once, which
+  goes with its provider in the same write, even one added just as the
+  provider is removed. One an administrator removes isn't made again, and
+  one that doesn't open is tried at a later refresh: 6 hours on, then 12,
+  doubling to a week. A playlist that names another guide (another scheme, host, port or path;
   not only another query, where tokens that change each time go) has it
   tried at once. So is an Xtream-style guide (`xmltv.php` with a
   `username` and `password`) once its playlist's connection is changed,
@@ -642,15 +643,19 @@ which channels hold them and who watches (names only to administrators),
 on which device by the name it has now
 ([playback.md](playback.md#an-accounts-devices)). A
 viewer may take over a connection only they watch; an administrator may take
-one no other administrator watches. Everyone ended by a take-over is told,
-in words that name the taker only to people in the same home. A recording
-is never taken over.
+one no other administrator watches. Someone whose channel is still starting
+holds its connection as much as someone watching: they're listed, named and
+taken over by the same rules, and the words say they're starting it.
+Everyone ended by a take-over is told, in words that name the taker only to
+people in the same home. A recording is never taken over.
 
 The words, as the web player has them: the person taking over sees each
 connection in use, "Take over" beside each they may take, and, for an
 administrator, "Taking over stops Alex's picture, and tells them why"; a
-member sees another person's connection as "Someone in your home". The
-person ended sees "Simon took over this connection", what Simon is
+member sees another person's connection as "Someone in your home". One
+whose channel is still starting is "Alex · Kitchen TV, starting the
+channel", and as there's no picture to stop yet, "Taking over stops Alex's
+channel, and tells them why". The person ended sees "Simon took over this connection", what Simon is
 watching (where their profile sees that channel) and what still plays ("Channels from your HDHomeRun still
 play"), with another channel and the guide; someone outside the home is
 told only that someone needed the connection.
@@ -739,8 +744,18 @@ Wave 2 settled these:
   A viewer joining a tuner already running keeps its feed; its HLS is
   sized to it (below).
 - **Failing over.** A feed the provider refuses (no connection free, a
-  refused account, not there) gives way at once. One that breaks, ends or
-  sends nothing for 15 s is connected again, 5 times at most with a wait
+  refused account, not there) gives way at once. Not there is a `404` or
+  `410`, or what an HDHomeRun answers for a channel it hasn't or can't
+  receive (`X-HDHomeRun-Error` 801 and 807; no tuner free is 805): with no
+  other feed the channel is offline at once, and marked so if the feed never
+  played. Two of those may be a moment's: a playlist not there yet (a `404`
+  at an HLS address, or at the picture's own playlist, which some providers
+  make only once the channel is asked for), and a feed that played before
+  then. Another feed is tried at once here too; with none, the same feed is
+  asked again 5 times, over 12 s in all, before the channel is offline. A
+  playlist passed over for a feed that plays isn't marked offline, as being
+  asked once may be what makes it. One that breaks, ends or sends nothing for
+  15 s is connected again, 5 times at most with a wait
   doubling from 0.5 s, counted afresh after 4 MiB came; then the next feed
   not tried whose provider has a connection free (its own counted free).
   It's written on in the same buffer, positions going on from the last
@@ -807,11 +822,17 @@ Wave 2 settled these:
   `details.connections` each connection the channel could use: the
   provider, its channel (null where the asker's profile doesn't see it;
   administrators see every one), a recording or not, its viewers (names and
-  devices only to administrators and the viewer's own account, and
-  whether each is a small player), how many people, `yours`, and
+  devices only to administrators and the viewer's own account, whether each
+  is a small player, and whether its channel is still `starting`), how many
+  people, `yours`, and
   `can_take_over`. Asking again with `take_over` takes it. Those ended
   get a `live_session_ended` event and their next report or read answers
-  `410` with `reason: taken_over`, `by` and `channel`. Every local viewer
+  `410` with `reason: taken_over`, `by` and `channel`. One whose channel was
+  still starting has no session: its `watch` answers the same `410`, its
+  message saying who took it, and a Jellyfin app is told on its socket. So
+  it is where a recording takes the connection (`recording`). A start on
+  the taker's own device, given up for the one taking over, answers
+  `replaced`. Every local viewer
   is in the home for now, so the taker is always named. `channel`, here and
   where a recording took the connection, goes by the channels the ended
   session's profile sees as it ends, as `details.connections` does: null
@@ -1023,6 +1044,10 @@ the routes in `crates/api/src/live_recordings.rs`.
   series rule made from an airing with the guide's series id and one made
   from an airing without one are two, though both record the airings
   matched by title.
+  A change (`PATCH`) keeps what it doesn't send, as saved at that moment,
+  and the client sends only what the person changed, `keep` with
+  `keep_latest`: two people changing different things both keep theirs, and
+  of two changing the same thing the later one stays.
   A rule whose library was removed stays, records nothing, and says why
   with `reason: library_gone` until it's given another library.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
@@ -1035,7 +1060,10 @@ the routes in `crates/api/src/live_recordings.rs`.
 - **The schedule** (`/live/schedule`, at most 15 days at a time) is worked
   out when a rule changes, after each guide refresh, and every 5 minutes.
   Where it can't be (the database busy), what changed is kept all the same,
-  and it's tried again at once, then every 10 seconds.
+  and it's tried again at once, then every 10 seconds. A rule added or
+  changed, and a recording stopped, answers from what its own write knows,
+  so once it's saved it never answers with an error, and the schedule is
+  worked out at once.
   Each rule's airings in the guide ahead are its candidates (the airing it
   was made from first); a program already recorded, canceled, or (for a
   series or movie) already in the library is skipped. Two rules recording

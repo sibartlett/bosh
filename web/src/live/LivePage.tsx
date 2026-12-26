@@ -59,6 +59,7 @@ import { RuleDialog, type RuleOpening } from "./recordings/RuleDialog";
 import type { ChannelView, ProgramView } from "./watch";
 import "../work.css";
 import "./guide/guide.css";
+import "./guide/menu.css";
 import "./recordings/recordings.css";
 
 type Tab = "guide" | "channels" | RecordingsTab;

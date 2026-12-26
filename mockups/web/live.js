@@ -1535,6 +1535,10 @@
   /* ---------- The guide ---------- */
 
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
+  // The way a name is written, by its first letter, as dir="auto" says it: for where the styles must know too.
+  const RTL =
+    /^[^\p{L}\u200e\u200f\u061c]*(?=[\p{L}\u200f\u061c])[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+  const directionOf = (name) => (RTL.test(name) ? "rtl" : "ltr");
   // Phones 5px a minute: a half hour holds a two-line title.
   const PPM = () => (isPhone() ? 5 : window.boshTV?.on ? 6 : 5.2);
   // Under this width a program has no room for words (12 minutes on a phone).
@@ -1795,6 +1799,10 @@
           : "";
       const rec =
         isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? "Recording now" : "Will record"}"></i>` : "";
+      // A phone's narrow cell has room for one mark: the channel beside it says it's casting.
+      const marks =
+        rec + (now && on !== null && !(rec && isPhone() && w + 2 < 120) ? icon("cast", "lv-cell-cast") : "");
+      const rtl = directionOf(p.title) === "rtl";
       const line = progLine(p) && esc(progLine(p));
       const under = `${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${line && w > 120 ? " · " + line : ""}`;
       // Its words as shown, then what there's no room for.
@@ -1810,8 +1818,8 @@
       ]
         .filter(Boolean)
         .join(", ");
-      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
-        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong> <small>${under}</small> ${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
+      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${rtl ? " is-rtl" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><span class="lv-cell-text"><strong dir="${directionOf(p.title)}">${marks ? `<span class="lv-cell-marked"><span class="lv-cell-marks">${marks}</span>${esc(p.title)}</span>` : esc(p.title)}</strong> <small>${under}</small></span> ${tags(p) && w > 100 && !isPhone() ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
     // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
@@ -1860,7 +1868,7 @@
           : "";
     return `<div class="lv-row${c.offline ? " is-offline" : ""}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
-        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
+        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"${isPhone() && !twinTag(c) ? ` dir="${directionOf(c.name)}"` : ""}><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span dir="auto">${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
         <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${spoken(c)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
       </div>
       <div class="lv-track">${drawn.join("")}${runOut}</div>
@@ -2109,10 +2117,10 @@
           ${unseen(watchLabel(c), true)}
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
             ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off" aria-hidden="true">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast" aria-hidden="true">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
-          <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
+          <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(c.num)} <span dir="auto">${esc(c.name)}</span>${twinTag(c)}</small><strong dir="auto">${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
             <small>${p ? `${progLine(p) ? esc(progLine(p)) + " · " : ""}${p.at + p.len - NOW} min left` : "&nbsp;"}</small></span>
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
-          <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : "&nbsp;"}</span>
+          <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> <span dir="auto">${esc(n.title)}</span>` : "&nbsp;"}</span>
         </a>
         <button type="button" class="lv-star on-art" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${spoken(c)} ${fav ? "from" : "to"} Favorites">${fav ? filled("star") : icon("star")}</button></li>`;
     };
@@ -2247,6 +2255,8 @@
   /* ---------- A recording rule ---------- */
 
   const PADS = [0, 1, 2, 5, 10, 15, 30, 60];
+  // On a phone, Stop recording is under Cancel and Save: moved in the page, so Tab follows what's seen.
+  const stopUnder = matchMedia("(max-width: 680px)");
   function ruleDialog(r, p) {
     const isNew = !r.id;
     const c = p && chById(p.ch);
@@ -2292,6 +2302,10 @@
         <button type="button" class="lv-btn quiet" data-lv-close>Cancel</button><button class="lv-btn primary" data-lv-save-rule="${r.id || ""}" data-program="${p?.id || ""}">${isNew ? (r.kind === "series" ? "Record the series" : "Record") : "Save"}</button></div>
     </form>`;
     dlg.dataset.back = "#live/recordings/rules";
+    const foot = dlg.querySelector(".lv-rule-foot"),
+      stop = foot.querySelector("[data-lv-drop-rule]");
+    stopUnder.onchange = () => stop && (stopUnder.matches ? foot.append(stop) : foot.prepend(stop));
+    stopUnder.onchange();
     // One being edited is saved once something changes; a new one can be at once.
     const form = dlg.querySelector("form"),
       save = dlg.querySelector("[data-lv-save-rule]"),
@@ -2565,9 +2579,11 @@
       LP.paused = false;
     }
     if (["no-connection", "taken-over", "offline", "switching", "taken-back"].includes(sample)) LP.state = sample;
-    if (["no-connection-small", "no-connection-unseen"].includes(sample)) LP.state = "no-connection";
+    if (["no-connection-small", "no-connection-starting", "no-connection-unseen"].includes(sample))
+      LP.state = "no-connection";
     LP.unseenHolds = sample === "no-connection-unseen";
     LP.smallHolds = sample === "no-connection-small";
+    LP.startHolds = sample === "no-connection-starting";
     if (sample === "failover") LP.failedOver = true;
     LP.notSent = sample === "not-sent";
     if (sample === "recording") S.recording[onNow(c)?.id] = "program";
@@ -2961,6 +2977,7 @@
     LP.behind = 0;
     LP.failedOver = false;
     LP.smallHolds = false;
+    LP.startHolds = false;
     LP.notice = "";
     LP.madeWay = sample === "cast-made-way";
     clearInterval(LP.timer);
@@ -3188,15 +3205,18 @@
         say(`Starting ${c.name} on ${d}.`);
         lp.querySelector('[data-lv-p="cast"]')?.focus();
         return true;
-      case "take":
+      case "take": {
         tookOver.add(c.id);
         LP.state = "";
+        const from = chById(LP.smallHolds ? "field1" : "world").name;
         LP.smallHolds = false;
+        LP.startHolds = false;
         castStarting(c.id, i);
         drawPlayer();
-        say(`Took over the connection from Field Sports 1. Starting ${c.name} on ${d}.`);
+        say(`Took over the connection from ${from}. Starting ${c.name} on ${d}.`);
         lp.querySelector('[data-lv-p="cast"]')?.focus();
         return true;
+      }
       case "stop": {
         const name = c.name,
           wasMini = LP.mini,
@@ -3440,7 +3460,7 @@
       // A small player holds its connection like any other, so it's named and can be taken over.
       LP.smallHolds
         ? { ch: "field1", who: "robin", device: "Kitchen laptop", what: "watching", admin: false, small: true }
-        : { ch: "world", who: "robin", device: "Bedroom TV", what: "watching", admin: false },
+        : { ch: "world", who: "robin", device: "Bedroom TV", what: "watching", admin: false, starting: LP.startHolds },
       { ch: "drama", who: "simon", what: "recording", title: "Silo" },
     ];
     // Outside the profile's groups: the connection is listed without its channel.
@@ -3460,14 +3480,14 @@
               : "Only they, or an administrator, can end it";
         if (unseenCh && u.what !== "recording")
           return `<li class="lv-conn"><span class="lv-logo lv-conn-unseen" aria-hidden="true">${icon("tv")}</span><span class="lv-conn-text"><strong>A channel you can’t see</strong><small>${esc(name)}</small><small class="lv-conn-why">${esc(why)}</small></span></li>`;
-        return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === "recording" ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ""}${u.small ? ", in a small player" : ""} · ${esc(pr.title)}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ""}</span>
+        return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === "recording" ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ""}${u.small ? ", in a small player" : ""}${u.starting ? ", starting the channel" : ` · ${esc(pr.title)}`}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ""}</span>
         ${can ? `<button class="p-quiet lv-take" data-lv-p="take" data-ch="${u.ch}">Take over</button>` : ""}</li>`;
       })
       .join("");
     return `<div class="p-card lv-noconn" role="alert">${icon("alert", "lv-card-icon")}<h2>No connection free for ${esc(c.name)}</h2>
       <p>${esc(c.name)} comes only from Northwind IPTV, which plays 2 channels at once. Both are in use:</p>
       <ul class="lv-conns">${rowsHtml}</ul>
-      ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}
+      ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : LP.startHolds ? "Robin’s channel" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}
       <div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><button class="p-quiet" data-lv-p="retry">Try again</button></div></div>`;
   }
   function act(a, t) {
@@ -3584,14 +3604,17 @@
           say(`Stopped recording ${p.title}. What it wrote is gone.`);
         });
       }
-      case "take":
+      case "take": {
         tookOver.add(c.id);
         LP.state = "";
+        const from = chById(LP.smallHolds ? "field1" : "world").name;
         LP.smallHolds = false;
+        LP.startHolds = false;
         drawPlayer();
-        say(`Took over the connection from Field Sports 1. Playing ${c.name}.`);
+        say(`Took over the connection from ${from}. Playing ${c.name}.`);
         lp.querySelector('[data-lv-p="toggle"]')?.focus();
         return;
+      }
       case "retry":
         return drawPlayer();
       case "here":
@@ -4268,6 +4291,7 @@
     <a href="#live/watch/seven/state-failover">Switched to another feed</a>
     <a href="#live/watch/classics">No connection free</a>
     <a href="#live/watch/classics/state-no-connection-small">No connection free: one is a small player’s</a>
+    <a href="#live/watch/classics/state-no-connection-starting">No connection free: one is a channel still starting</a>
     <a href="#live/watch/classics/state-no-connection-unseen">No connection free: one is a channel the profile can’t see (as a member)</a>
     <a href="#live/watch/field1/state-taken-over">Taken over</a>
     <a href="#live/watch/racing">A channel offline</a>

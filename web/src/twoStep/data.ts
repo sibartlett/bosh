@@ -2,10 +2,11 @@
 // (specs/accounts.md#two-step-sign-in, #password-sign-in; DESIGN.md#signing-in-safely),
 // and what a refused code says.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
+import { useStayed, useUntil } from "../ui";
 
 export type Asked = components["schemas"]["AskedView"];
 export type TwoStep = components["schemas"]["TwoStepInfo"];
@@ -95,22 +96,33 @@ export function codeProblem(error: unknown, recovery = false): string | undefine
  * For a form whose code field (`field`, there while `shown`) shows only
  * with two-step on: a code was needed and none was sent, as two-step came
  * on since `me` was read (another tab, another browser). `me` is read
- * again, so the field shows, and focus moves to it once it's there.
+ * again, so the field shows, and focus moves to it once it's there, unless
+ * the person moved to something else since it was sent (`isPending`).
  */
-export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, shown: boolean) {
+export function useCodeNowNeeded(
+  field: RefObject<HTMLInputElement | null>,
+  shown: boolean,
+  isPending: boolean | string,
+) {
   const client = useQueryClient();
-  const waiting = useRef(false);
+  // What was asked is asked still, while the field is waited for: they were there as it was sent.
+  const asked = useRef<boolean | string>(true);
   useEffect(() => {
-    if (!shown || !waiting.current) return;
-    waiting.current = false;
-    field.current?.focus();
-  }, [shown, field]);
+    if (isPending) asked.current = isPending;
+  }, [isPending]);
+  const [waiting, setWaiting] = useState<boolean | string>(false);
+  const stayed = useStayed(isPending || waiting);
+  useEffect(() => {
+    if (!shown || !waiting) return;
+    setWaiting(false);
+    if (stayed()) field.current?.focus();
+  }, [shown, waiting, field]);
   return (error: unknown) => {
     if (!codeNeeded(error)) return;
-    if (!shown) waiting.current = true;
+    if (!shown) setWaiting(asked.current);
     // `me` back without a second step: no field comes, and one that shows later is another form's.
     void client.invalidateQueries({ queryKey: ["me"] }).finally(() => {
-      if (!client.getQueryData<Me>(["me"])?.account.two_step) waiting.current = false;
+      if (!client.getQueryData<Me>(["me"])?.account.two_step) setWaiting(false);
     });
   };
 }
@@ -125,6 +137,12 @@ export function aboutProof(error: unknown): boolean {
   return error instanceof Failure && ["wrong_password", "wrong_code", "passkey_refused"].includes(error.code ?? "");
 }
 
+/**
+ * The key of what changes two-step sign-in: once sent, the dialog it's in waits for the answer.
+ * Offline it fails at once (`networkMode`), never held to be sent later.
+ */
+export const CHANGING = ["change two-step"];
+
 /** Too many wrong codes: how long to wait, in seconds, where the server said. */
 export function lockedFor(error: unknown): number | null {
   if (!(error instanceof Failure) || error.status !== 429 || error.reason !== "two_step_locked") return null;
@@ -133,18 +151,26 @@ export function lockedFor(error: unknown): number | null {
 }
 
 /**
- * How long a refusal locks the code field, in seconds, or `null`: `end`
- * runs once the wait is over, to clear the refusal and open the field again.
+ * How long a refusal locks the code field, in seconds, or `null`. The wait
+ * goes on whatever else is tried meanwhile (a passkey, a missing password),
+ * and ends by itself: `end` runs then, to clear the refusal, if it's still
+ * the last answer. `empty` clears the code that was wrong, so it isn't there
+ * to be sent again after.
  */
-export function useLockedFor(error: unknown, end: () => void): number | null {
-  const wait = lockedFor(error);
-  const ended = useEffectEvent(end);
+export function useLockedFor(error: unknown, end: () => void, empty: () => void): number | null {
+  const [lock, setLock] = useState<{ wait: number; until: number } | null>(null);
   useEffect(() => {
+    const wait = lockedFor(error);
     if (wait === null) return;
-    const timer = setTimeout(ended, wait * 1000);
-    return () => clearTimeout(timer);
-  }, [error, wait]);
-  return wait;
+    setLock({ wait, until: Date.now() + wait * 1000 });
+    empty();
+  }, [error]);
+  useUntil(lock?.until ?? null, () => {
+    setLock(null);
+    if (lockedFor(error) !== null) end();
+  });
+  // From the moment it's refused, so what else a refusal draws never shows first.
+  return lockedFor(error) ?? lock?.wait ?? null;
 }
 
 /** "Too many wrong codes. Try again in 12 minutes." */

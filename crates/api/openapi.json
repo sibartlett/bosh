@@ -5968,6 +5968,16 @@
               }
             }
           },
+          "410": {
+            "description": "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "There's no transcoder to send the channel",
             "content": {
@@ -6072,6 +6082,16 @@
           },
           "409": {
             "description": "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Its connection went to another channel as it started (`details.reason`: `taken_over`, `recording`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8511,6 +8531,109 @@
         "x-access": "session"
       }
     },
+    "/api/v1/conversions/sizes": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "The sizes a work's download can be made at for one device, one the\nprofile may download to. Not every device plays every video, so one can\nhave an `original` where another has none.",
+        "operationId": "get_download_sizes",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "description": "The device they'd be for.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The device asking, as it says.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sizes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadSizesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile may not download to that device (`not_there`), or send to another (`not_sent`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such work or device, or the profile may not download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/conversions/usual": {
       "get": {
         "tags": [
@@ -8545,6 +8668,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "description": "The device they'd be for, and the one asking, as it says: an\noriginal's copy can depend on it. Left out, any.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -8578,8 +8720,18 @@
               }
             }
           },
+          "403": {
+            "description": "The profile may not download to that device (`not_there`), or send to another (`not_sent`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "The profile may not download",
+            "description": "The profile may not download, or no such device",
             "content": {
               "application/json": {
                 "schema": {
@@ -8629,11 +8781,30 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "coming",
+            "in": "query",
+            "description": "Only while it's still on its way to its device: one there already,\nor that failed, stays. Any, unless said.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "204": {
             "description": "Cancelled"
+          },
+          "400": {
+            "description": "The query isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
             "description": "Not signed in",
@@ -8647,6 +8818,16 @@
           },
           "404": {
             "description": "No such download of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "With `coming`, it's on its device already or it failed: it stays",
             "content": {
               "application/json": {
                 "schema": {
@@ -14771,7 +14952,7 @@
             }
           },
           "410": {
-            "description": "A later change of channel on the device played first (`details.reason`: `replaced`)",
+            "description": "It didn't start: a later change of channel on the device played first, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16296,7 +16477,7 @@
             }
           },
           "422": {
-            "description": "It didn't open; `details.reason` says why",
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
             "content": {
               "application/json": {
                 "schema": {
@@ -21685,7 +21866,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "How the server plays: its transcoder, limits, video conversion,\npicture subtitles and the space for converted downloads.",
+        "summary": "How the server plays: its transcoder, limits, video conversion,\npicture subtitles, the space for converted downloads and when a disk is\nlow.",
         "operationId": "get_playback_settings",
         "responses": {
           "200": {
@@ -30035,6 +30216,14 @@
           "keeps_downloads"
         ],
         "properties": {
+          "decodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecodedVideo"
+            },
+            "description": "The video it plays from a file it keeps, beyond the H.264 every\nbrowser does, in MP4 tagged `hvc1`: what an `original` can be of\nthere. Left out, none.",
+            "maxItems": 2
+          },
           "keeps_downloads": {
             "type": "boolean",
             "description": "Whether it keeps downloads: the web client on a secure address with\nits service worker running (on iPhone and iPad, opened from the Home\nScreen)."
@@ -36616,6 +36805,14 @@
           }
         }
       },
+      "DecodedVideo": {
+        "type": "string",
+        "description": "Video a device plays from a file it keeps.",
+        "enum": [
+          "hevc",
+          "hevc10"
+        ]
+      },
       "DeliveryName": {
         "type": "string",
         "description": "How a channel is sent.",
@@ -36760,7 +36957,7 @@
           },
           "low": {
             "type": "boolean",
-            "description": "Below its threshold: 5 GB, or 5 % of it where that's less."
+            "description": "Less free than Settings → Playback has it (`low_disk_gb`, or\n`low_disk_percent` of it where that's less)."
           },
           "total_bytes": {
             "type": "integer",
@@ -37015,6 +37212,30 @@
           },
           "size": {
             "$ref": "#/components/schemas/DownloadSize"
+          }
+        }
+      },
+      "DownloadSizesView": {
+        "type": "object",
+        "description": "The sizes a work's download can be made at for one device.",
+        "required": [
+          "downloads",
+          "downloads_for"
+        ],
+        "properties": {
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadSizeInfo"
+            },
+            "description": "As the work's, with an `original` of the video this device says it\nplays."
+          },
+          "downloads_for": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadLanguagesInfo"
+            },
+            "description": "As the work's."
           }
         }
       },
@@ -45578,6 +45799,24 @@
               "null"
             ]
           },
+          "low_disk_gb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 1000, or null for the default (5).",
+            "minimum": 0
+          },
+          "low_disk_percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 50, or null for the default (5).",
+            "minimum": 0
+          },
           "picture_subtitles": {
             "type": [
               "string",
@@ -45615,7 +45854,11 @@
           "convert_video",
           "picture_subtitles",
           "conversions_budget_gb",
-          "conversions_budget_at_most_gb"
+          "conversions_budget_at_most_gb",
+          "low_disk_gb",
+          "low_disk_at_most_gb",
+          "low_disk_percent",
+          "low_disk_at_most_percent"
         ],
         "properties": {
           "conversions_budget_at_most_gb": {
@@ -45642,6 +45885,30 @@
           "convert_video": {
             "type": "boolean",
             "description": "Whether video is converted for devices that can't play it. Off,\nthey play only copies whose video they play as it is; audio is\nstill converted."
+          },
+          "low_disk_at_most_gb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most it can be set to, in GB.",
+            "minimum": 0
+          },
+          "low_disk_at_most_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most it can be set to, in percent.",
+            "minimum": 0
+          },
+          "low_disk_gb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A disk is low with less than this free, in GB, or than\n`low_disk_percent` of it where that's less: administrators are\nwarned, and new downloads wait. 5 unless set. Never less than where\ndownloads under way stop (1 GB, or 5 % of the disk where that's\nless), however little is set.",
+            "minimum": 0
+          },
+          "low_disk_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The share of the disk, in percent. 5 unless set.",
+            "minimum": 0
           },
           "picture_subtitles": {
             "type": "string",
@@ -55277,7 +55544,7 @@
                 "items": {
                   "$ref": "#/components/schemas/DownloadSizeInfo"
                 },
-                "description": "The sizes a converted download of it can be made at, the largest\nfirst, `original` before the ladder's: none where none of its\ncopies can be downloaded."
+                "description": "The sizes a converted download of it can be made at for any device,\nthe largest first, `original` before the ladder's: none where none\nof its copies can be downloaded. A device can be offered more\n(`/conversions/sizes`)."
               },
               "downloads_for": {
                 "type": "array",

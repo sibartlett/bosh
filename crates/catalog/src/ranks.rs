@@ -761,7 +761,8 @@ impl Handler for Ranks {
             .map_err(|err| JobError::retry(err.to_string()))?;
             job.done(done.files);
             if done.files > 0 {
-                job.summary(format!("{} files of {} titles ranked", done.files, done.titles));
+                let files = jobs::counted(done.files, "file", "files");
+                job.summary(format!("{files} of {} ranked", jobs::counted(done.titles, "title", "titles")));
                 tracing::debug!(titles = done.titles, files = done.files, "files were ranked for background work");
             } else if job.checkpoint.as_deref().is_none_or(<[u8]>::is_empty) {
                 // A pass that ranked nothing is a check, whichever its

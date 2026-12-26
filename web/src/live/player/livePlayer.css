@@ -44,7 +44,6 @@
 .lv-plate .lv-plate-logo {
   --logo-w: 112px;
   font-size: clamp(20px, 3.2vw, 40px);
-  border-radius: var(--radius-md);
 }
 .lv-still {
   position: absolute;

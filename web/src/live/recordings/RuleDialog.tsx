@@ -112,20 +112,24 @@ export function RuleDialog(props: {
   // What it opened with, to tell a change (DESIGN.md#saving-in-a-dialog).
   const opened = useRef({ kind, onlyHere, before, after, keep, latest, priority, library: rule?.library });
   const o = opened.current;
-  const dirty =
-    kind !== o.kind ||
-    onlyHere !== o.onlyHere ||
-    before !== o.before ||
-    after !== o.after ||
-    keep !== o.keep ||
-    (keep === "latest" && latest !== o.latest) ||
-    priority !== o.priority ||
-    (libraryPicked && library !== (o.library ?? choices[0]?.id));
+  const keepChanged = keep !== o.keep || (keep === "latest" && latest !== o.latest);
+  const keepLatest = keep === "latest" ? latest : null;
+  // Only what was changed here, which is all a rule being edited is sent: the rest stays as someone else may
+  // have saved it since.
+  const changes = {
+    ...(libraryPicked && library !== (o.library ?? choices[0]?.id) ? { library } : {}),
+    ...(onlyHere !== o.onlyHere ? { only_this_channel: onlyHere } : {}),
+    ...(before !== o.before ? { padding_before: before * 60 } : {}),
+    ...(after !== o.after ? { padding_after: after * 60 } : {}),
+    // One choice, so whole: how many are kept is no use without that the latest are.
+    ...(keepChanged ? { keep, keep_latest: keepLatest } : {}),
+    ...(priority !== o.priority ? { priority } : {}),
+  };
+  const dirty = kind !== o.kind || Object.keys(changes).length > 0;
 
   const owner = rule && rule.profile !== props.me.profile ? rule.profile_name || t("rec.someone") : null;
   const save = useMutation({
     mutationFn: async (): Promise<Rule> => {
-      const keepLatest = keep === "latest" ? latest : null;
       if (opening.kind === "new") {
         return call(
           api.POST("/api/v1/live/rules", {
@@ -147,15 +151,7 @@ export function RuleDialog(props: {
       return call(
         api.PATCH("/api/v1/live/rules/{id}", {
           params: { path: { id: opening.rule.id } },
-          body: {
-            library: library || null,
-            ...(series ? { only_this_channel: onlyHere } : {}),
-            padding_before: before * 60,
-            padding_after: after * 60,
-            keep,
-            keep_latest: keepLatest,
-            priority,
-          },
+          body: changes,
         }),
       );
     },

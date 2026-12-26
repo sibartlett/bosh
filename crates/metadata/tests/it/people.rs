@@ -1219,6 +1219,8 @@ async fn a_refresh_waiting_for_a_provider_is_woken_when_a_saved_one_opens_and_ke
     assert_eq!(title().await, "Heat, la traque", "the provider opening wakes it");
     jobs.stop();
     tokio::time::timeout(std::time::Duration::from_secs(15), running).await.unwrap().unwrap();
+    let runs = jobs.runs(&jobs::RunFilter::default(), 1).await.unwrap();
+    assert_eq!((runs[0].kind.as_str(), runs[0].done), (metadata::REFRESH, 1), "its record counts the title");
     hurrying.abort();
 }
 

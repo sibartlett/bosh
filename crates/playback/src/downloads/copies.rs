@@ -8,7 +8,7 @@ use catalog::{CopyToPlay, WorkToPlay};
 use transcoder_api::MediaInfo;
 use uuid::Uuid;
 
-use super::{Convertible, Size, SizeOffered, offered, subtitles_in};
+use super::{Convertible, Decodes, Size, SizeOffered, offered, subtitles_in};
 use crate::offered::{download_audio, each_once};
 
 /// What a work's downloads can be made at and of.
@@ -31,8 +31,8 @@ pub struct OfferedIn {
     pub sizes: Vec<SizeOffered>,
 }
 
-/// The copy a download of `work` at `size` takes, where none is named,
-/// among those offered for download: one that can be read now, else one
+/// The copy a download of `work` at `size` takes, for a device that
+/// `decodes`, where none is named, among those offered for download: one that can be read now, else one
 /// to wait for ([`best`]'s, the usual one). Of those:
 ///
 /// 1. The audio comes first: those with the language `audio` asks for, as
@@ -50,17 +50,24 @@ pub(super) fn chosen<'a>(
     subtitles: &[String],
     languages: &[String],
     addressed: &HashSet<Uuid>,
+    decodes: Decodes,
 ) -> Option<&'a CopyToPlay> {
-    let copies = candidates(work, addressed);
+    let copies = candidates(work, addressed, decodes);
     let heard: Vec<_> = copies.iter().map(|c| c.heard(audio, languages)).collect();
     let shown: Vec<_> = copies.iter().map(|c| c.shown(subtitles)).collect();
     take(&copies, size, &heard, &shown).map(|c| c.copy)
 }
 
 /// What downloads of `work` can be made at and of ([`Offered`]), its audio
-/// heard in the profile's `languages`: as [`chosen`] takes each copy.
-pub(super) fn offered_of(work: &WorkToPlay, languages: &[String], addressed: &HashSet<Uuid>) -> Offered {
-    let copies = candidates(work, addressed);
+/// heard in the profile's `languages`, for a device that `decodes`: as
+/// [`chosen`] takes each copy.
+pub(super) fn offered_of(
+    work: &WorkToPlay,
+    languages: &[String],
+    addressed: &HashSet<Uuid>,
+    decodes: Decodes,
+) -> Offered {
+    let copies = candidates(work, addressed, decodes);
     let sizes_with = |heard: &[Heard], shown: &[Shown]| -> Vec<SizeOffered> {
         let offered = Size::ALL.into_iter().filter_map(|size| {
             // Never a size larger than the copy taken for it.
@@ -132,11 +139,12 @@ struct Heard {
 type Shown = (usize, usize);
 
 impl<'a> Candidate<'a> {
-    /// `work`'s `copy` as a download is made of it, else why it can't be.
-    pub(super) fn of(work: &WorkToPlay, copy: &'a CopyToPlay) -> Result<Self, &'static str> {
+    /// `work`'s `copy` as a download is made of it for a device that
+    /// `decodes`, else why it can't be.
+    pub(super) fn of(work: &WorkToPlay, copy: &'a CopyToPlay, decodes: Decodes) -> Result<Self, &'static str> {
         let mut media = offered(copy)?;
         crate::original::mark(&mut media, work.original_language.as_deref());
-        let made = Convertible::of(copy, &media).ok_or("no_video")?;
+        let made = Convertible::of(copy, &media, decodes).ok_or("no_video")?;
         Ok(Self { copy, made, media })
     }
 
@@ -162,9 +170,9 @@ impl<'a> Candidate<'a> {
 }
 
 /// `work`'s copies that can be downloaded, in their order: the newest first.
-fn candidates<'a>(work: &'a WorkToPlay, addressed: &HashSet<Uuid>) -> Vec<Candidate<'a>> {
+fn candidates<'a>(work: &'a WorkToPlay, addressed: &HashSet<Uuid>, decodes: Decodes) -> Vec<Candidate<'a>> {
     let offered = work.copies.iter().filter(|copy| !addressed.contains(&copy.id));
-    offered.filter_map(|copy| Candidate::of(work, copy).ok()).collect()
+    offered.filter_map(|copy| Candidate::of(work, copy, decodes).ok()).collect()
 }
 
 /// [`chosen`]'s rule, with what's `heard` in each copy and `shown` with it.
@@ -223,7 +231,7 @@ mod tests {
         ]);
         let none = HashSet::new();
         let taken = |work: &WorkToPlay, size, addressed: &HashSet<Uuid>| {
-            chosen(work, size, None, &[], &[], addressed).map(|c| c.id.as_u128())
+            chosen(work, size, None, &[], &[], addressed, Decodes::default()).map(|c| c.id.as_u128())
         };
         let id = |work: &WorkToPlay, size| taken(work, size, &none);
         assert_eq!(id(&film, Size::Original), Some(2), "of the largest the ladder makes, one copied as it is");
@@ -254,7 +262,7 @@ mod tests {
         let with = |copy, languages| with_tracks(copy, languages, &[]);
         let taken = |copies: &[&CopyToPlay], size, audio| {
             let work = work(copies.iter().copied().cloned().collect());
-            chosen(&work, size, audio, &[], &[], &HashSet::new()).map(|c| c.id.as_u128())
+            chosen(&work, size, audio, &[], &[], &HashSet::new(), Decodes::default()).map(|c| c.id.as_u128())
         };
         let french = Some("fr");
         let hd = with(copy(1, "h264", 1920, 1080, true), &["eng"]);
@@ -288,7 +296,8 @@ mod tests {
         let taken = |copies: &[&CopyToPlay], size, audio, subtitles: &[&str], languages: &[&str]| {
             let work = work(copies.iter().copied().cloned().collect());
             let named = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
-            let copy = chosen(&work, size, audio, &named(subtitles), &named(languages), &HashSet::new());
+            let copy =
+                chosen(&work, size, audio, &named(subtitles), &named(languages), &HashSet::new(), Decodes::default());
             copy.map(|c| c.id.as_u128())
         };
         let hd = with_tracks(copy(1, "h264", 1920, 1080, true), &["eng", "fre"], &["eng"]);
@@ -338,7 +347,7 @@ mod tests {
         ];
         let work = work(copies.to_vec());
         let none = HashSet::new();
-        let said_of = offered_of(&work, &[], &none);
+        let said_of = offered_of(&work, &[], &none, Decodes::default());
         let listed: Vec<_> = said_of.languages.iter().map(|x| (x.audio.as_deref(), x.subtitles.join(" "))).collect();
         assert_eq!(
             listed,
@@ -371,11 +380,11 @@ mod tests {
                 let said = listed(subtitles).or_else(|| listed(None)).map_or(&said_of.sizes, |x| &x.sizes);
                 let asked: Vec<_> = subtitles.map(str::to_owned).into_iter().collect();
                 for size in Size::ALL {
-                    let taken = chosen(&work, size, audio, &asked, &[], &none).unwrap();
+                    let taken = chosen(&work, size, audio, &asked, &[], &none, Decodes::default()).unwrap();
                     match said.iter().find(|s| s.size == size) {
                         Some(said) => assert_eq!(said.copy, taken.id, "{size:?}, {audio:?}, {subtitles:?}"),
                         None => assert!(
-                            !Convertible::of(taken, &offered(taken).unwrap()).unwrap().makes(size),
+                            !Convertible::of(taken, &offered(taken).unwrap(), Decodes::default()).unwrap().makes(size),
                             "{size:?}, {audio:?}, {subtitles:?}"
                         ),
                     }
@@ -387,7 +396,7 @@ mod tests {
     #[test]
     fn each_size_a_download_is_offered_at_names_the_copy_it_takes() {
         let offered = |copies: &[CopyToPlay]| {
-            let offered = offered_of(&work(copies.to_vec()), &[], &HashSet::new());
+            let offered = offered_of(&work(copies.to_vec()), &[], &HashSet::new(), Decodes::default());
             assert_eq!(offered.languages, [], "they have none");
             offered.sizes.into_iter().map(|s| (s.size.as_str(), s.copy.as_u128(), s.kbps)).collect::<Vec<_>>()
         };

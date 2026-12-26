@@ -25,12 +25,12 @@ export function StopQuestion(props: {
   const recordingNow = (r: Recording) => r.id === recording.id && r.state === "recording";
   const stop = useMutation({
     // Its rule, or null for one that has ended. The schedule is read again first, so one that ended unheard isn't
-    // asked about. The server refuses to stop one that ends after that.
+    // asked about. The server refuses to stop one that ends after that, or that ended where it can't be read.
     mutationFn: () =>
       inTurn([
-        () => client.fetchQuery({ ...scheduleQuery, staleTime: 0 }),
-        async ({ items }) => {
-          if (!items.some(recordingNow)) return null;
+        () => client.fetchQuery({ ...scheduleQuery, staleTime: 0 }).catch(() => null),
+        async (read) => {
+          if (read && !read.items.some(recordingNow)) return null;
           const known = rules.data?.items.find((r) => r.id === recording.rule);
           try {
             return { rule: await unrecord(recording, known) };

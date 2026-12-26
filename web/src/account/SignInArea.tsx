@@ -35,6 +35,7 @@ import { TwoStepSection } from "../twoStep/AccountSection";
 import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import {
   codeProblem,
+  lockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
@@ -226,7 +227,6 @@ function PasswordPart({ me }: { me: Me }) {
   const [code, setCode] = useState("");
   const client = useQueryClient();
   const codeField = useRef<HTMLInputElement>(null);
-  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const rulesId = useId();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -267,8 +267,10 @@ function PasswordPart({ me }: { me: Me }) {
       } else setProblems({ current: error.message });
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: change.error, isPending: change.isPending });
+  const busy = change.isPending || step.busy;
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, busy);
+  const wait = useLockedFor(change.error, change.reset, () => setCode(""));
+  const [form, toError] = useErrorFocus({ error: change.error, isPending: busy, reset: change.reset });
   /** What's missing before it's sent: the second step only when it's a code. */
   const missing = (withCode: boolean) => {
     const now: Problems = {
@@ -288,17 +290,19 @@ function PasswordPart({ me }: { me: Me }) {
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (change.isPending || step.busy || missing(true)) return;
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (busy || missing(wait === null) || wait !== null) return;
+    step.clear();
     change.mutate({ current, new: next, sign_out_elsewhere: out, ...(second ? { code: sendable(code) } : {}) });
   };
-  const usePasskey = async () => {
-    if (change.isPending || step.busy || missing(false)) return;
-    const passkey = await step.ask();
-    if (passkey) change.mutate({ current, new: next, sign_out_elsewhere: out, passkey });
+  const usePasskey = () => {
+    if (busy || missing(false)) return;
+    step.ask((passkey) => change.mutate({ current, new: next, sign_out_elsewhere: out, passkey }));
   };
-  const wait = useLockedFor(change.error, change.reset);
   const other =
-    change.error && wait === null && !(change.error instanceof Failure && change.error.status === 422)
+    change.error &&
+    lockedFor(change.error) === null &&
+    !(change.error instanceof Failure && change.error.status === 422)
       ? change.error
       : null;
   return (
@@ -325,7 +329,7 @@ function PasswordPart({ me }: { me: Me }) {
           <SecondStepPart
             fieldRef={codeField}
             appWorks={appWorks}
-            passkey={{ ...step, onUse: () => void usePasskey() }}
+            passkey={{ ...step, onUse: usePasskey }}
             value={code}
             error={problems.code}
             locked={wait !== null}
@@ -366,7 +370,12 @@ function PasswordPart({ me }: { me: Me }) {
         </div>
         {other && <Problem error={asError(other)} />}
         <div>
-          <Button type="submit" kind="primary" busy={change.isPending && t("signIn.changing")}>
+          <Button
+            type="submit"
+            kind="primary"
+            busy={change.isPending && t("signIn.changing")}
+            aria-disabled={wait !== null || undefined}
+          >
             {t("signIn.change")}
           </Button>
         </div>

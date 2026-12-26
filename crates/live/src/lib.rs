@@ -456,37 +456,47 @@ impl Live {
         self.rebuild().await
     }
 
-    /// Forgets a provider: its connection goes, and its feeds, groups and
-    /// channels with it.
+    /// Forgets a provider: its connection goes, and its feeds, groups,
+    /// channels and playlist's guide with it.
     pub async fn remove_provider(&self, id: Uuid) -> Result<(), LiveError> {
+        let store = self.0.connections.store();
+        let mut tx = self.0.db.write().await?;
+        // Read in the same write, so a guide added just before goes too.
         let header: Option<Uuid> = sqlx::query_scalar!(
             r#"SELECT header_guide AS "id: Uuid" FROM live_providers WHERE connection_id = ?1"#,
             id
         )
-        .fetch_optional(self.0.db.read())
+        .fetch_optional(&mut *tx)
         .await?
         .flatten();
-        if !self.discard_connection(id).await? {
+        if !store.delete_in(&mut tx, id).await? {
             return Err(LiveError::NotFound("provider"));
         }
-        if let Some(header) = header
-            && let Err(err) = self.discard_connection(header).await
-        {
-            tracing::warn!(provider = %id, "a removed provider's playlist guide can't be removed: {err}");
+        if let Some(header) = header {
+            store.delete_in(&mut tx, header).await?;
+        }
+        tx.commit().await?;
+        for gone in [Some(id), header].into_iter().flatten() {
+            self.let_go(gone).await;
         }
         self.rebuild().await
     }
 
     /// Removes connection `id` (a provider's or a guide's, with its Live TV
     /// rows): gone from the store first, so no open that starts after can
-    /// find it, then closed and its cache taken away. Whether it was there.
-    pub async fn discard_connection(&self, id: Uuid) -> Result<bool, LiveError> {
-        if !self.0.connections.store().delete(id).await? {
-            return Ok(false);
+    /// find it, then closed and its cache taken away.
+    pub async fn discard_connection(&self, id: Uuid) -> Result<(), LiveError> {
+        if self.0.connections.store().delete(id).await? {
+            self.let_go(id).await;
         }
+        Ok(())
+    }
+
+    /// Closes a connection that's gone from the store, and takes its cache
+    /// away.
+    async fn let_go(&self, id: Uuid) {
         self.0.connections.close(id).await;
         self.0.connections.remove_cache(id).await;
-        Ok(true)
     }
 }
 

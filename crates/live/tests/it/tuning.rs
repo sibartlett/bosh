@@ -44,6 +44,8 @@ enum Mode {
     Play,
     /// Answers 404.
     Fail,
+    /// Answers 403, as a provider with no connection free may.
+    Refuse,
     /// Sends a second's worth, then nothing.
     Stall,
     /// Answers, then sends nothing.
@@ -81,6 +83,9 @@ async fn list(State(feeds): State<Shared>, Path(name): Path<String>) -> String {
 
 async fn file(State(feeds): State<Shared>, Path(name): Path<String>) -> Response {
     *feeds.asked.lock().unwrap().entry(name.clone()).or_default() += 1;
+    if feeds.modes.lock().unwrap().get(&name) == Some(&Mode::Refuse) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     match feeds.files.lock().unwrap().get(&name).cloned() {
         Some(body) => {
             let kind = if name.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
@@ -96,6 +101,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     let mode = feeds.modes.lock().unwrap().get(&key).copied().unwrap_or(Mode::Play);
     match mode {
         Mode::Fail => return StatusCode::NOT_FOUND.into_response(),
+        Mode::Refuse => return StatusCode::FORBIDDEN.into_response(),
         Mode::Play | Mode::Stall | Mode::Hang | Mode::Slow => {}
     }
     let open = feeds.open.lock().unwrap().entry(key).or_default().clone();
@@ -342,6 +348,13 @@ impl Setup {
         let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
         let page = self.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
         page.items.into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
+    }
+
+    /// Whether the channel `name` is shown as offline.
+    async fn is_offline(&self, name: &str) -> bool {
+        let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+        let page = self.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().any(|c| c.name == name && c.offline)
     }
 
     async fn watch(&self, who: &Viewer, channel: Uuid, device: u128) -> Result<Watching, TuneError> {
@@ -604,14 +617,14 @@ async fn a_feed_that_never_plays_is_offline_and_tried_again_later() {
     let news = s.channel("News").await;
     let sam = viewer(1, false, "Sam");
     let watching = s.watch(&sam, news, 1).await.unwrap();
-    assert_eq!(s.asked("News"), 2, "tried twice");
+    assert_eq!(s.asked("News"), 1, "not there, it's asked for once");
     assert_eq!(s.open("NewsTwo"), 1);
     s.tuning.leave(sam.profile, watching.session, true).unwrap();
     until("stopped", || s.tuning.tuners() == 0).await;
 
     // Offline now: the other provider's is chosen first.
     let again = s.watch(&sam, news, 1).await.unwrap();
-    assert_eq!(s.asked("News"), 2, "the offline feed isn't asked");
+    assert_eq!(s.asked("News"), 1, "the offline feed isn't asked");
     s.tuning.leave(sam.profile, again.session, true).unwrap();
     until("stopped", || s.tuning.tuners() == 0).await;
 
@@ -627,6 +640,168 @@ async fn a_feed_that_never_plays_is_offline_and_tried_again_later() {
     s.mode("News", Mode::Fail);
     s.mode("NewsTwo", Mode::Fail);
     assert!(matches!(s.watch(&sam, news, 1).await, Err(TuneError::Offline)));
+}
+
+/// The waits between tries as they are, for what a person waits; no sweep.
+fn as_waited() -> Timings {
+    Timings { sweep_every: Duration::from_secs(3600), retry_every: Duration::from_secs(3600), ..Timings::default() }
+}
+
+#[tokio::test]
+async fn a_channel_that_isnt_there_is_offline_at_once() {
+    let s = setup_timed(None, as_waited()).await;
+    let a = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    let b = s.provider("b", &[("Films Two", "films.uk")]).await;
+    s.limit(a, 2, 0).await;
+    s.limit(b, 2, 0).await;
+    s.mode("News", Mode::Fail);
+    s.mode("Films", Mode::Fail);
+    let sam = viewer(1, false, "Sam");
+    let news = s.channel("News").await;
+    // Said as it's asked for, not once it seemed to play.
+    assert!(matches!(s.watch(&sam, news, 1).await, Err(TuneError::Offline)));
+    assert_eq!(s.asked("News"), 1);
+    assert!(s.is_offline("News").await);
+    // Its other feed plays at once.
+    s.watch(&sam, s.channel("Films").await, 1).await.unwrap();
+    assert_eq!((s.asked("Films"), s.open("FilmsTwo")), (1, 1));
+}
+
+#[tokio::test]
+async fn a_playlist_that_isnt_there_yet_is_waited_for() {
+    // An encoder started as it's asked for: 404 until its first segments
+    // are made; the playlist itself, or the one its master names.
+    for master in [false, true] {
+        let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+        if master {
+            let text = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nnews.m3u8\n".to_vec();
+            s.feeds.files.lock().unwrap().insert("master.m3u8".into(), text);
+        }
+        let a = s.hls_provider("a", if master { "master.m3u8" } else { "news.m3u8" }).await;
+        // Another feed is tried at once, and isn't there: back to the first.
+        let b = s.provider("b", &[("News Two", "news.uk")]).await;
+        s.limit(a, 1, 0).await;
+        s.limit(b, 1, 0).await;
+        s.mode("NewsTwo", Mode::Fail);
+        let news = s.channel("News").await;
+        let sam = viewer(1, false, "Sam");
+        let (watching, ()) = tokio::join!(s.watch(&sam, news, 1), async {
+            until("the other was tried", || s.asked("NewsTwo") == 1).await;
+            assert_eq!(s.asked("news.m3u8"), 1);
+            s.hls("news", 0..3, &fake::gop(0, 3), None);
+        });
+        let mut stream = s.tuning.stream(&watching.unwrap().key, None).unwrap();
+        stream.next().await.unwrap().unwrap();
+        assert_eq!(s.asked("NewsTwo"), 1, "one that's nowhere isn't asked again");
+    }
+}
+
+#[tokio::test]
+async fn a_playlist_that_never_comes_is_offline() {
+    let s = setup().await;
+    let a = s.hls_provider("a", "news.m3u8").await;
+    s.limit(a, 1, 0).await;
+    let news = s.channel("News").await;
+    assert!(matches!(s.watch(&viewer(1, false, "Sam"), news, 1).await, Err(TuneError::Offline)));
+    assert_eq!(s.asked("news.m3u8"), 6, "asked for a few times");
+    assert!(s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_playlist_waited_for_that_plays_isnt_left_said_to_be_offline() {
+    let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+    let a = s.hls_provider("a", "news.m3u8").await;
+    s.limit(a, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let (watching, ()) = tokio::join!(s.watch(&sam, news, 1), async {
+        until("it isn't there", || s.asked("news.m3u8") == 1).await;
+        // There, but empty, for longer than a feed that breaks is tried.
+        s.hls("news", 0..0, &[], None);
+        until("it was given up on", || s.asked("news.m3u8") >= 5).await;
+        s.hls("news", 0..3, &fake::gop(0, 3), None);
+    });
+    let mut stream = s.tuning.stream(&watching.unwrap().key, None).unwrap();
+    stream.next().await.unwrap().unwrap();
+    assert!(!s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_feed_that_played_and_isnt_there_a_moment_goes_on() {
+    let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    s.mode("News", Mode::Fail);
+    until("asked for again", || s.asked("News") == 2).await;
+    s.mode("News", Mode::Play);
+    until("it plays again", || s.open("News") == 1).await;
+    let state = || s.tuning.state_of(sam.profile, watching.session).unwrap();
+    until("the same session goes on", || state().connected).await;
+    assert!(!state().failing_over);
+
+    // Gone for good, it's off.
+    s.mode("News", Mode::Fail);
+    until("it ended", || s.tuning.state_of(sam.profile, watching.session).is_err()).await;
+    assert!(matches!(s.tuning.stream(&watching.key, None), Err(Gone::Ended(EndReason::Offline))));
+}
+
+#[tokio::test]
+async fn a_playlist_waited_for_and_then_refused_isnt_said_to_be_offline() {
+    let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+    s.hls_provider("a", "news.m3u8").await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let (watching, ()) = tokio::join!(s.watch(&sam, news, 1), async {
+        until("it isn't there", || s.asked("news.m3u8") == 1).await;
+        s.mode("news.m3u8", Mode::Refuse);
+    });
+    assert!(matches!(watching, Err(TuneError::Offline)));
+    assert!(!s.is_offline("News").await, "its provider may only be busy");
+}
+
+#[tokio::test]
+async fn a_playlist_waited_for_isnt_said_to_be_offline_while_its_provider_is_busy() {
+    let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+    let list = format!(
+        "#EXTM3U\n#EXTINF:-1 tvg-id=\"news.uk\",News\n{0}/h/news.m3u8\n#EXTINF:-1 tvg-id=\"films.uk\",Films\n{0}/s/Films.ts\n",
+        s.base
+    );
+    let a = s.serve_list("a", &list).await;
+    s.limit(a, 1, 0).await;
+    s.provider("b", &[("News Two", "news.uk")]).await;
+    s.mode("NewsTwo", Mode::Fail);
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    let (watching, ()) = tokio::join!(s.watch(&sam, news, 1), async {
+        until("the other was tried", || s.asked("NewsTwo") == 1).await;
+        // Its provider's one connection goes to another between two asks.
+        while s.watch(&kid, films, 2).await.is_err() {}
+    });
+    assert!(matches!(watching, Err(TuneError::Offline)));
+    assert!(!s.is_offline("News").await);
+}
+
+#[tokio::test]
+async fn a_feed_that_played_is_waited_for_though_another_isnt_there() {
+    let s = setup_timed(None, Timings { backoff: Duration::from_millis(50), ..timings() }).await;
+    s.provider("a", &[("News", "news.uk")]).await;
+    s.provider("b", &[("News Two", "news.uk")]).await;
+    s.mode("NewsTwo", Mode::Fail);
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    s.mode("News", Mode::Fail);
+    until("it was waited for twice", || s.asked("News") >= 4).await;
+    assert_eq!(s.asked("NewsTwo"), 1, "one that's nowhere isn't asked again");
+    s.mode("News", Mode::Play);
+    until("the same session goes on", || {
+        s.open("News") == 1 && s.tuning.state_of(sam.profile, watching.session).unwrap().connected
+    })
+    .await;
+    assert!(!s.is_offline("News").await);
 }
 
 #[tokio::test]
@@ -977,7 +1152,7 @@ async fn of_two_channel_changes_at_once_on_a_device_the_later_one_asked_stays() 
     let later = s.watch(&sam, films, 1).await.unwrap();
     assert!(!earlier.is_finished(), "News hasn't started");
     s.mode("News", Mode::Play);
-    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Replaced)));
+    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Ended(EndReason::Replaced))));
     assert_eq!(s.tuning.sessions_of(sam.profile), vec![later.session]);
     assert!(s.tuning.stream(&later.key, None).is_ok(), "Films goes on");
 
@@ -1023,7 +1198,7 @@ async fn a_later_change_of_channel_stopped_first_still_keeps_the_earlier_one_fro
     let later = s.watch(&sam, films, 1).await.unwrap();
     s.tuning.leave(sam.profile, later.session, true).unwrap();
     s.mode("News", Mode::Play);
-    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Replaced)), "stopped means stopped");
+    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Ended(EndReason::Replaced))), "stopped means stopped");
     assert!(s.tuning.sessions_of(sam.profile).is_empty());
     // Another device of the profile's isn't held back by it.
     s.watch(&sam, news, 2).await.unwrap();
@@ -1422,6 +1597,111 @@ async fn a_connection_someone_is_still_joining_isnt_anyones_to_take() {
     assert!(matches!(s.tuning.watch(taking).await, Err(TuneError::NotYours)));
     assert!(!joining.is_finished());
     joining.abort();
+}
+
+/// Asks for each channel at once, on a device of its own each, and waits
+/// until `feed`'s connection is open: none has its session yet.
+async fn starting(
+    s: &Setup,
+    provider: Uuid,
+    feed: &str,
+    watches: Vec<Watch>,
+) -> Vec<tokio::task::JoinHandle<Result<Watching, TuneError>>> {
+    s.mode(feed, Mode::Slow);
+    let count = watches.len();
+    let asked: Vec<_> = watches
+        .into_iter()
+        .map(|watch| {
+            let tuning = s.tuning.clone();
+            tokio::spawn(async move { tuning.watch(watch).await })
+        })
+        .collect();
+    until("the channel is starting for each", || {
+        s.open(feed) == 1 && s.tuning.in_use(provider).iter().any(|c| c.viewers.len() == count)
+    })
+    .await;
+    asked
+}
+
+#[tokio::test]
+async fn a_connection_a_channel_is_still_starting_on_is_said_and_taken_over_as_one_watched() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid, owner) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"), viewer(3, true, "Owner"));
+    // Kid may no longer watch: no channel is named to them.
+    let access = Access::default();
+    access.0.lock().unwrap().insert(kid.profile, Ok(None));
+    s.tuning.set_allowed(Arc::new(access));
+    let started = starting(&s, p, "News", vec![watch(&sam, news, 1), watch(&kid, news, 2)]).await;
+
+    // Held for both, who are said to be starting, and no member's to take.
+    let ana = viewer(4, false, "Ana");
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&ana, films, 4).await else { panic!("a connection free") };
+    let mut said: Vec<_> = busy[0].viewers.iter().map(|v| (v.name.as_str(), v.starting)).collect();
+    said.sort_unstable();
+    assert_eq!(said, [("Kid", true), ("Sam", true)]);
+    assert!(!busy[0].can_take_over && !busy[0].recording);
+    let mut taking = watch(&ana, films, 4);
+    taking.take_over = Some(busy[0].connection);
+    assert!(matches!(s.tuning.watch(taking).await, Err(TuneError::NotYours)));
+
+    // An administrator may, and each is told who did, and what for where
+    // their profile sees it.
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&owner, films, 3).await else { panic!("a connection free") };
+    assert!(busy[0].can_take_over, "an administrator, from members");
+    let mut taking = watch(&owner, films, 3);
+    taking.take_over = Some(busy[0].connection);
+    assert_eq!(s.tuning.watch(taking).await.unwrap().channel.name, "Films");
+    for (start, named) in started.into_iter().zip([Some("Films"), None]) {
+        match start.await.unwrap() {
+            Err(TuneError::Ended(EndReason::TakenOver { by, channel, .. })) => {
+                assert_eq!((by.as_str(), channel.as_deref()), ("Owner", named));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    until("News's connection closed", || s.open("News") == 0).await;
+    assert_eq!(s.tuning.sessions(), 1, "only the owner's");
+}
+
+#[tokio::test]
+async fn a_channel_still_starting_gives_way_to_a_recording_and_to_its_own_viewer() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    s.tuning.set_allowed(Arc::new(Access::default()));
+    let sam = viewer(1, false, "Sam");
+
+    // Their own start is theirs to take: on another device told so, and on
+    // the same one given up for the channel asked for after.
+    for (device, reason) in [(2, "taken_over"), (1, "replaced")] {
+        let started = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
+        let Err(TuneError::NoConnectionFree(busy)) = s.watch(&sam, films, device).await else { panic!("free") };
+        assert!(busy[0].can_take_over, "only they hold it");
+        let mut taking = watch(&sam, films, device);
+        taking.take_over = Some(busy[0].connection);
+        let taken = s.tuning.watch(taking).await.unwrap();
+        for start in started {
+            match start.await.unwrap() {
+                Err(TuneError::Ended(why)) => assert_eq!(why.as_str(), reason),
+                other => panic!("{other:?}"),
+            }
+        }
+        s.tuning.leave(sam.profile, taken.session, true).unwrap();
+        until("every connection closed", || s.open("News") == 0 && s.open("Films") == 0).await;
+    }
+
+    let started = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
+    let _recording = s.tuning.record(films).await.unwrap();
+    for start in started {
+        match start.await.unwrap() {
+            Err(TuneError::Ended(EndReason::Recording { channel })) => assert_eq!(channel.as_deref(), Some("Films")),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 #[tokio::test]

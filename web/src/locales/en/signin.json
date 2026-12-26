@@ -213,6 +213,7 @@
     "waiting": "Waiting for your passkey…",
     "useInstead": "Use a passkey instead",
     "use": "Use a passkey",
+    "notChecked": "Your passkey couldn't be checked. Try again, or sign in another way.",
     "noneUsedHere": "No passkey was used.",
     "signIn": "Sign in with a passkey",
     "needAddress": "Passkeys need Bosh’s address."

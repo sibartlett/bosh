@@ -169,9 +169,9 @@ test("free space names what each disk holds, and a low one says what Bosh does a
   await waitFor(() => expect(within(free).getAllByRole("listitem")).toHaveLength(2));
   const [first, second] = within(free).getAllByRole("listitem");
   expect(first?.textContent).toMatch(/The data folder and transcoding.*2\.1\sTB free of 4\.0\sTB/);
-  expect(first?.textContent).not.toMatch(/Under 5 GB/);
+  expect(first?.textContent).not.toMatch(/Space is low/);
   expect(second?.textContent).toMatch(
-    /Movies.*3\.0\sGB free of 8\.0\sTB.*Under 5 GB or 5% free\..*New files may not fit/,
+    /Movies.*3\.0\sGB free of 8\.0\sTB.*Space is low\. What counts as low is set in Settings → Playback\..*New files may not fit/,
   );
   expect(screen.getByText("Space is low on the disk with Movies.")).toBeTruthy();
 });

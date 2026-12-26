@@ -17,7 +17,7 @@ use sources_api::SourcePath;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::{CANCELED, ENDED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
+use super::{CANCELED, Canceled, ENDED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
 use crate::LiveError;
 use crate::tuning::TuneError;
 
@@ -278,17 +278,15 @@ impl Recordings {
         // Written by the delete already, unless it came as the server
         // stopped; never over another end. Deleted again meanwhile, it's
         // said deleted already: not canceled after.
-        let canceled = match inner.cancel_recording(job.id).await {
-            Ok(canceled) => canceled,
-            Err(err) => {
-                tracing::error!("a canceled recording can't be written: {err}");
-                true
+        let canceled = inner.cancel_recording(job.id).await.unwrap_or_else(|err| {
+            tracing::error!("a canceled recording can't be written: {err}");
+            // Its delete dropped the want.
+            Some(Canceled { want: None, path: None })
+        });
+        if let Some(canceled) = canceled {
+            if let Some(want) = canceled.want {
+                let _ = inner.catalog.drop_want(want).await;
             }
-        };
-        if let Ok(Some(want)) = inner.want_of(job.id).await {
-            let _ = inner.catalog.drop_want(want).await;
-        }
-        if canceled {
             inner.changed(job.id, job.profile, RecordingState::Canceled);
         }
         // Those that shared it record without it.

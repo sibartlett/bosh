@@ -52,25 +52,59 @@ export async function autofillOffered(): Promise<boolean> {
   }
 }
 
+/** As the browser says a window was stopped. */
+const stopped = () => new DOMException("", "AbortError");
+
 /**
- * What the browser's own window gives, for the profile that opened it: with
- * another on the page by then (switched in another tab), as if it was
- * closed, so nothing's sent with it as the next profile's. `saves`: what it
- * gives was to be saved, so that it wasn't is said.
+ * What the browser's own window gives, for the profile and the form that
+ * opened it: with another profile on the page by then (switched in another
+ * tab), or `signal` aborted, as if it was closed, so nothing's sent with it.
+ * A browser may answer after it was told to stop. `unkept` is given an
+ * answer dropped so, and says so where the profile moved on.
  */
-async function stillTheirs<T>(ask: () => Promise<T>, saves = false): Promise<T> {
+async function stillTheirs<T>(
+  ask: () => Promise<T>,
+  signal: AbortSignal | undefined,
+  unkept?: (given: T) => void,
+): Promise<T> {
   const profile = profileNow();
+  if (signal?.aborted) throw stopped();
   const given = await ask();
-  if (!movedOnFrom(profile)) return given;
-  if (saves) noteIfMovedOn(profile);
-  throw new DOMException("", "AbortError");
+  if (!signal?.aborted && !movedOnFrom(profile)) return given;
+  unkept?.(given);
+  // What it gives was to be saved, so that it wasn't is said; not of one they canceled.
+  if (unkept && !signal?.aborted) noteIfMovedOn(profile);
+  throw stopped();
 }
 
 /**
- * Makes a passkey, as `navigator.credentials.create` with the server's
- * options (`POST /account/passkeys/options`): the browser's answer, as JSON.
+ * Has the browser forget a passkey it made that the server never kept, so
+ * it isn't offered where it can't work; one that can't be told keeps it.
  */
-export async function makePasskey(options: unknown): Promise<Json> {
+async function forget(rpId: string, credentialId: string) {
+  const pkc = window.PublicKeyCredential as unknown as {
+    signalUnknownCredential?: (which: { rpId: string; credentialId: string }) => Promise<void>;
+  };
+  try {
+    await pkc.signalUnknownCredential?.({ rpId, credentialId });
+  } catch {
+    // Not taken: it stays, unused.
+  }
+}
+
+/** Of one made with `options` that they then chose not to add. */
+export function forgetPasskey(options: unknown, credential: Json) {
+  void forget(rpIdOf(publicKeyOf(options)), String(credential.id));
+}
+
+const rpIdOf = (key: Json) => String((key.rp as Json | undefined)?.id ?? window.location.hostname);
+
+/**
+ * Makes a passkey, as `navigator.credentials.create` with the server's
+ * options (`POST /account/passkeys/options`): the browser's answer, as JSON,
+ * until `signal` aborts it.
+ */
+export async function makePasskey(options: unknown, signal?: AbortSignal): Promise<Json> {
   const key = publicKeyOf(options);
   const user = key.user as Json;
   const publicKey = {
@@ -80,8 +114,9 @@ export async function makePasskey(options: unknown): Promise<Json> {
     excludeCredentials: credentials(key.excludeCredentials),
   } as unknown as PublicKeyCredentialCreationOptions;
   const made = (await stillTheirs(
-    () => navigator.credentials.create({ publicKey }),
-    true,
+    () => navigator.credentials.create({ publicKey, signal }),
+    signal,
+    (unkept) => unkept && void forget(rpIdOf(key), unkept.id),
   )) as PublicKeyCredential | null;
   if (!made) throw new DOMException("", "NotAllowedError");
   const response = made.response as AuthenticatorAttestationResponse;
@@ -110,12 +145,14 @@ export async function askPasskey(options: unknown, how: { conditional?: boolean;
     challenge: bytes(String(key.challenge)),
     allowCredentials: credentials(key.allowCredentials),
   } as unknown as PublicKeyCredentialRequestOptions;
-  const used = (await stillTheirs(() =>
-    navigator.credentials.get({
-      publicKey,
-      signal: how.signal,
-      ...(how.conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
-    }),
+  const used = (await stillTheirs(
+    () =>
+      navigator.credentials.get({
+        publicKey,
+        signal: how.signal,
+        ...(how.conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
+      }),
+    how.signal,
   )) as PublicKeyCredential | null;
   if (!used) throw new DOMException("", "NotAllowedError");
   const response = used.response as AuthenticatorAssertionResponse;

@@ -371,25 +371,15 @@ impl Jellyfin {
 
     /// Tells `play`'s app its channel ended, other than by its own player.
     async fn tell_live_ended(&self, play: &LivePlay, reason: &EndReason) {
-        let text = match reason {
-            EndReason::TakenOver { by, channel: Some(channel), .. } => {
-                Text::new("jellyfin.liveTakenOver").with("by", by).with("channel", channel)
+        if let EndReason::Stopped(note) = reason {
+            // Stopped in Activity: said as a film's stop is.
+            let Some(target) = self.apps().target(play.token) else { return };
+            if let Err(err) = target.stopped(&note.by, note.message.as_deref()) {
+                tracing::info!("a Jellyfin app stopped from Activity couldn't be told: {err:?}");
             }
-            EndReason::TakenOver { by, channel: None, .. } => Text::new("jellyfin.liveTakenOverUnnamed").with("by", by),
-            EndReason::Recording { channel: Some(name) } => Text::new("jellyfin.liveRecording").with("channel", name),
-            EndReason::Recording { channel: None } => Text::new("jellyfin.liveRecordingUnnamed"),
-            EndReason::Offline => Text::new("jellyfin.liveOffline"),
-            EndReason::NotAllowed => Text::new("jellyfin.liveNotAllowed"),
-            EndReason::Stopped(note) => {
-                // Stopped in Activity: said as a film's stop is.
-                let Some(target) = self.apps().target(play.token) else { return };
-                if let Err(err) = target.stopped(&note.by, note.message.as_deref()) {
-                    tracing::info!("a Jellyfin app stopped from Activity couldn't be told: {err:?}");
-                }
-                return;
-            }
-            EndReason::Left | EndReason::Gone | EndReason::Replaced => return, // Its own player knows.
-        };
+            return;
+        }
+        let Some(text) = reason.words() else { return };
         let Some(target) = self.apps().target(play.token) else { return };
         let language = match play.language {
             Some(language) => language,
@@ -1832,17 +1822,18 @@ async fn open(
             tell(jellyfin, token.id, "jellyfin.liveNoConnectionFree", headers).await;
             return Err(NotOpened::Playback);
         }
+        // As its session would have ended.
+        Err(TuneError::Ended(reason)) => {
+            if let Some(words) = reason.words() {
+                tell(jellyfin, token.id, words, headers).await;
+            }
+            return Err(NotOpened::Playback);
+        }
         Err(TuneError::StreamsLimit(_)) => {
             tell(jellyfin, token.id, "jellyfin.tooManyStreams", headers).await;
             return Err(NotOpened::Playback);
         }
-        Err(
-            TuneError::Offline
-            | TuneError::NoTranscoder(_)
-            | TuneError::NotConverted(_)
-            | TuneError::NotYours
-            | TuneError::Replaced,
-        ) => {
+        Err(TuneError::Offline | TuneError::NoTranscoder(_) | TuneError::NotConverted(_) | TuneError::NotYours) => {
             return Err(NotOpened::Playback);
         }
         Err(TuneError::Live(err)) => return Err(NotOpened::Err(failed(err))),
@@ -1906,12 +1897,12 @@ fn app_language(headers: &HeaderMap) -> Option<&'static str> {
 }
 
 /// Shows the app why it can't play, on its socket, where it takes it.
-async fn tell(jellyfin: &Jellyfin, token: Uuid, key: &'static str, headers: &HeaderMap) {
+async fn tell(jellyfin: &Jellyfin, token: Uuid, words: impl Into<Text>, headers: &HeaderMap) {
     let Some(target) = jellyfin.apps().target(token) else { return };
     let accept = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
     let language = jellyfin.language(accept).await;
     let header = Text::new("jellyfin.liveTv").render(language);
-    let text = Text::new(key).render(language);
+    let text = words.into().render(language);
     if let Err(err) = target.show(&header, &text, Some(10_000)) {
         tracing::debug!("a Jellyfin app couldn't be told it can't play: {err:?}");
     }

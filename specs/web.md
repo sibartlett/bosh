@@ -559,7 +559,20 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   one, as the Downloads page's does, and × clears them. One the server
   refuses stays as it was, with why, and the others go on. Where every
   one asked for failed, on every device, its control says "Download
-  failed", as a title's does (decided in #492).
+  failed", as a title's does (decided in #492). Another device's share
+  can be ended from it: × cancels what's on its way there, leaving any that
+  arrives meanwhile and saying how many it canceled, and the trash can,
+  asked first, removes what's there the next time Bosh opens on it. Both
+  are the profile's own downloads alone, and do nothing while a switch of
+  profile is asked for.
+- **An older device of the same name**: a browser whose storage was cleared
+  comes back as a new device, leaving its old record. On Other devices, a
+  profile that manages the account's is told in the older one's section
+  that another of its name is in use, with Remove, which asks as its
+  menu's does. It's only suggested, and only where all of this holds: Bosh
+  hasn't opened there for 30 days; another browser of the same name opened
+  within 7; and nobody named either. So two phones in use are never
+  suggested, nor any device by itself removed.
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
@@ -591,7 +604,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   estimated from the bitrate the server gives and the length; first,
   where a copy offers it, the original, "Original · 1080p", never
   suggested, and gone while the subtitles chosen are pictures in its
-  copy, as the server says. Which copy it takes is the server's to say,
+  copy, as the server says. Where a copy is in HEVC, the sizes are those of
+  the device chosen (`GET /conversions/sizes`), Original among them only
+  where it plays HEVC; the work's own stand in where they can't be had, and
+  Download waits until they're known. Which copy it takes is the server's to say,
   for each size and for the audio and subtitles picked (`downloads_for`):
   the sizes, the one suggested among them, are those of the copies that
   what's picked takes. Audio lists every language of the work's copies
@@ -615,7 +631,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   subtitles, the profile's usual choices first.
 - **This device** says what it is (`PUT /api/v1/devices/{id}`, its name
   as "iPhone · Bosh app" or "Mac · Chrome") where it keeps downloads,
-  with the playback device id it already has. It goes on
+  with the playback device id it already has, and which HEVC it plays
+  (`decodes`): asked of a file as a download is, an MP4 tagged `hvc1`, not
+  of streaming. `decodingInfo` with type `file` must say it's supported and
+  smooth at 4K and 60 frames a second; without it, or with no answer in 3
+  seconds, `canPlayType` must answer "probably". It goes on
   checking in where the profile may no longer download but still has
   downloads here, so the check-in removes them.
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
@@ -685,7 +705,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   counts as watched is removed from this device and reported removed.
 - **Removing**: one row's ×, a season or all, from the page or a
   control's menu. A season, all, and another device's copy from a title's
-  menu ask first (decided in #492). Online it goes from here, is canceled on the server
+  or a season's menu ask first (decided in #492). Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and
   the server is told at the next check-in. Where the server can't be
   reached or fails as it's told, the removal is kept on the device and told
@@ -902,7 +922,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     typed (`123 456`), `one-time-code` for the browser to fill, with Use
     a recovery code beside Continue, which takes the recovery code's
     letters and dash as typed. A wrong or reused code is said beside the
-    field and cleared; too many says how long to wait. With the app
+    field and cleared; too many says how long to wait. A passkey the
+    server couldn't check (it failed, or can't be reached) says that and
+    why, apart from one that's refused, and the same button tries again. With the app
     stopped after 100 wrong codes in a row, only a recovery code is
     asked for. Signed in with a recovery code, a screen says how many
     are left; after the app stopped, that someone may know the password,
@@ -1993,7 +2015,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   rules allow ([live.md](live.md#connections)); a viewer taken over or
   taken back sees why. Focus starts on Choose another channel, never on
   Take over. A small player's connection is listed like any other, with
-  "in a small player" after its device, and can be taken over.
+  "in a small player" after its device, and can be taken over; one whose
+  channel is still starting, with "starting the channel". Someone whose
+  start is taken over sees who took it, as someone watching does.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so
   once, where Play goes to a player that takes no channel), and the live player has a
@@ -2463,6 +2487,21 @@ who has gone on to something else meanwhile, and a failure of no field
 moves nothing: TMDB that can't be reached or found is said below its form,
 since the key may be fine. The sign-in page's second step empties the code
 then too, so focus goes back to it, for someone still there.
+Handing over ownership, changing an email address, a sign-in provider's
+form and its question before a change do the same.
+
+Every form that asks for a code waits after too many wrong ones: none is
+sent until the time the server gave is up, which is said once, and the
+form comes back by itself, without the wrong code. A passkey still works
+meanwhile, and what it came to is said beside the wait. While the
+browser's passkey window is open, Cancel, Back and Escape close it. A
+passkey used or made after that isn't sent, and the browser is told to
+forget one it had already made (`web/src/passkeys/window.ts`), as it is
+when the passkey isn't named and saved. It isn't told to where the
+server may have it: the answer to saving it was lost, or the server
+failed. Once a change to two-step sign-in, or a passkey's name, is sent,
+the dialog waits for the answer, since recovery codes may be shown only
+then.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
@@ -2533,7 +2572,7 @@ See [notifier settings](notifications.md#the-notifier-role).
 | Connections          | Manage the shared [mail server](integrations.md#mail-server) here. Add Radarr and Sonarr here and manage them in Automation. Add ntfy and Discord here and manage them in Notifications. Each connection has its settings, health and Test action. Saved secrets are never shown.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Live TV              | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Automation           | Radarr and Sonarr (phase 7): each with its health and why, added by its address and API key, tested before it's added (Test keeps nothing; Add makes the connection, and where its answer was lost, Add again goes on with the one it made and Cancel removes it; a new one is named apart from those there, "Radarr 2"), its health pill saying a refused key as Key refused, its quality profile and root folder chosen from what it has, its webhook's address (the server's own address on the way to Radarr or Sonarr, or the browser's where it has none) to copy into it and make again, and removing it; where each movies or shows library's requests go (a connection and root folder, or nowhere). A connection added gives its kind's libraries with nowhere to send requests to it ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)), and when a disk is low (`low_disk_gb`, `low_disk_percent`; [ops.md](ops.md#disk-space))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Network              | Reverse proxies, after the address's summary: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use, saying when everyone through it would then count as home), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, including the owner's link from Needs attention in the bell); Address, a page of its own (**Network → Address**, `/settings/network/address`; summarized first on Network's page, both addresses ranked, each with Copy): Bosh's address ("Use bosh.example.com at home and away") and, smaller beneath it, the address On this network ("For a TV or app at home"), how it's reached (Home only by default, HTTPS at home only, Tailscale, Tailscale Funnel, a reverse proxy with a domain), each way's guide, and the checks from away (a QR code for a phone) and from home, each with its report and what to do about a failure, or about a proxy that hides where a phone is, which the owner can trust there ([remote.md](remote.md#the-check), [DESIGN.md](../DESIGN.md#boshs-address); built, including "Watch away from home too?" and the daily DNS check); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
 | Users                | Accounts and profiles, roles, limits, [invitations with optional email](accounts.md#email-invitations), its Sign-in tab (requiring two-step sign-in, with how many accounts have a second step; single sign-on: the provider, which the owner alone sets up, checks and tries; automatic accounts for nobody, anyone or a group, administrators by group, signing out at the provider; password sign-in, which the owner turns off while the provider is on; and Tailscale sign-in), an account's two-step, which an administrator turns off for someone who lost their devices, home accounts for casting; built but for home accounts ([casting.md](casting.md#who-may-cast))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Other apps           | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -2711,7 +2750,10 @@ as an unknown one does.
     the video it's on has got ("Working on … · 38 %", quietly), a
     backlog's progress with the nights left at the last week's pace, what
     its last run did and how many it couldn't, in the words Past runs has
-    for it (which gathers a night's seek previews into one row), its failures with Try them again (seek previews'
+    for it (which gathers a night's seek previews into one row), each kind
+    naming what the server counts (videos, folders, files, titles,
+    pictures) or, for a backup or a guide, just that it failed, with what
+    failed once under the row, its failures with Try them again (seek previews'
     files, or the jobs waiting to try again) and See which (while seek
     previews' failures are tried again, the box says how many, which it's
     on and how far, with See which only, and a polite line says what came
@@ -3355,6 +3397,13 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   whoever is there. The tab remembers the newest 200, by profile and
   without what they play, past a reload; where the browser keeps nothing,
   until one.
+- **Switched here with a change of one request still on its way**, the
+  switch doesn't wait. The change is the profile's before. If it then
+  fails, the page says so in the words for a change left behind, once,
+  and never sends it again. Nothing is said if it's saved, or what it
+  changed is gone (`404`).
+- **A page opened at one of its sections** (`#quiet-hours`) stays at the
+  top while it says there that a change wasn't saved.
 - **Switched here partway through a change** of several requests, the
   switch waits, as the page's profile, until all of it is done, and isn't
   made if it fails, which it says. After 10 seconds:

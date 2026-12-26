@@ -6,6 +6,7 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 
+use i18n::Text;
 use playback::quality::QualityId;
 use playback::{Client, PlayState, StopNote};
 use uuid::Uuid;
@@ -202,6 +203,22 @@ impl EndReason {
             Self::NotAllowed => "not_allowed",
         }
     }
+
+    /// Why, for the viewer it ended for; none where their own player knows,
+    /// and for a stop in Activity, which has words of its own.
+    pub fn words(&self) -> Option<Text> {
+        Some(match self {
+            Self::TakenOver { by, channel: Some(channel), .. } => {
+                Text::new("liveTv.ended.takenOver").with("by", by).with("channel", channel)
+            }
+            Self::TakenOver { by, channel: None, .. } => Text::new("liveTv.ended.takenOverUnnamed").with("by", by),
+            Self::Recording { channel: Some(channel) } => Text::new("liveTv.ended.recording").with("channel", channel),
+            Self::Recording { channel: None } => Text::new("liveTv.ended.recordingUnnamed"),
+            Self::Offline => Text::new("liveTv.ended.offline"),
+            Self::NotAllowed => Text::new("liveTv.ended.notAllowed"),
+            Self::Stopped(_) | Self::Left | Self::Gone | Self::Replaced => return None,
+        })
+    }
 }
 
 /// A session ended, for its viewer's events.
@@ -235,6 +252,8 @@ pub struct BusyViewer {
     /// the account's own has the name it has now in its record.
     pub client: playback::Client,
     pub small: bool,
+    /// Their channel is still starting: nothing plays yet.
+    pub starting: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -261,9 +280,11 @@ pub enum TuneError {
     /// make: why.
     #[error("the transcoder can't make the channel's HLS: {0}")]
     NotConverted(String),
-    /// A later change of channel on the device played first: it stays.
-    #[error("a later channel took the device")]
-    Replaced,
+    /// It ended as it started, as its session would have: its connection
+    /// went to another channel, or a later change of channel on the device
+    /// played first.
+    #[error("the channel ended as it started")]
+    Ended(EndReason),
     #[error(transparent)]
     Live(#[from] crate::LiveError),
     #[error("the pause buffer: {0}")]

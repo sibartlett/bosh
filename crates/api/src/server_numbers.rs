@@ -12,7 +12,7 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
-use playback::machine::{Bucket, Disk, Kept};
+use playback::machine::{Bucket, Disk, Kept, LowDisk};
 use playback::{Machine, Range, Sample};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -85,7 +85,8 @@ pub(crate) struct DiskHolds {
 pub(crate) struct DiskView {
     free_bytes: u64,
     total_bytes: u64,
-    /// Below its threshold: 5 GB, or 5 % of it where that's less.
+    /// Less free than Settings → Playback has it (`low_disk_gb`, or
+    /// `low_disk_percent` of it where that's less).
     low: bool,
     holds: Vec<DiskHolds>,
 }
@@ -151,13 +152,14 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
     };
     let folders = folders(&state, machine).await;
     let (disks, _) = state.disk_looks.disks(folders, state.context.now_ms()).await;
+    let low = playback.settings().low_disk();
     Json(ServerNumbers {
         // The latest of the last few that read them: one read that failed
         // leaves the panel as it was, but an old reading isn't now.
         now: hour.iter().rev().take(NOW_FROM_THE_LAST).find_map(SampleView::of),
         hour: hour.iter().filter_map(SampleView::of).collect(),
         transcoder,
-        disks: disks.iter().map(disk_view).collect(),
+        disks: disks.iter().map(|disk| disk_view(disk, low)).collect(),
     })
     .into_response()
 }
@@ -193,11 +195,11 @@ pub(crate) async fn folders(state: &AppState, machine: &Machine) -> Vec<Folder> 
     folders
 }
 
-fn disk_view(disk: &Disk) -> DiskView {
+fn disk_view(disk: &Disk, low: LowDisk) -> DiskView {
     DiskView {
         free_bytes: disk.free,
         total_bytes: disk.total,
-        low: playback::machine::low(disk.free, disk.total),
+        low: low.is(disk.free, disk.total),
         holds: disk
             .holds
             .iter()

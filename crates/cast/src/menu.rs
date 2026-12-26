@@ -311,7 +311,13 @@ impl Casting {
             Err(crate::ChannelError::NotAllowed) => {
                 Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.said.noLiveTv")))
             }
-            Err(crate::ChannelError::OffAir { .. } | crate::ChannelError::Tune(_)) => {
+            Err(crate::ChannelError::Tune(err)) => {
+                // Its connection went to another channel as it started: why.
+                let why = if let live::tuning::TuneError::Ended(reason) = &err { reason.words() } else { None };
+                let why = why.unwrap_or_else(|| said(&CastError::Failed("casting.failed.didntPlay")));
+                Err(TargetError::Said(Refusal::Failed, why))
+            }
+            Err(crate::ChannelError::OffAir { .. }) => {
                 Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
             }
         }

@@ -176,6 +176,9 @@
       // The space for converted downloads (conversions_budget_gb), in GB; 50 unless set.
       budget: 50,
       budgetUnit: "GB",
+      // What counts as low disk space: the smaller of a size in GB and a share of the disk in %.
+      lowGb: 5,
+      lowPercent: 5,
       saved: {},
     },
   };
@@ -1209,6 +1212,23 @@
         ${pb.budget !== 50 ? '<button type="button" class="btn quiet" data-budget-default>Use the default, 50 GB</button>' : ""}
       </section>`;
   }
+  // Low disk space: the smaller of the two applies to each disk. The point
+  // where downloads under way stop is the server's own, and stays under it.
+  function lowDiskSection() {
+    const pb = S.pb;
+    const field = (id, label, value, most) =>
+      `<div class="field num"><label for="${id}">${label}</label><input id="${id}" type="number" inputmode="numeric" min="1" max="${most}" value="${value}"></div>`;
+    return `<section class="pb-section" aria-labelledby="low-h">
+        <div class="pb-head"><h2 id="low-h">Low disk space</h2>${savedMark("low")}</div>
+        <p class="area-sub">When a disk has less free than the smaller of these, administrators are told and new downloads wait.</p>
+        <div class="row limits">
+          ${field("pb-low-gb", "Free space, in GB", pb.lowGb, 1000)}
+          ${field("pb-low-percent", "Share of the disk, in %", pb.lowPercent, 50)}
+        </div>
+        <p class="hint">On a large disk, the free space is usually the smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk smaller than 20 GB, and a disk is always low by then.</p>
+        ${pb.lowGb !== 5 || pb.lowPercent !== 5 ? '<button type="button" class="btn quiet" data-low-defaults>Use the defaults, 5 GB and 5%</button>' : ""}
+      </section>`;
+  }
   function playbackPage() {
     const pb = S.pb;
     const changedLimits = pb.conversions !== 4 || pb.streams !== 8;
@@ -1254,7 +1274,8 @@
           <div class="field grow"><label for="pb-scratch">Where conversions are written while they play</label><input id="pb-scratch" class="mono" value="${esc(pb.scratch)}" spellcheck="false" aria-describedby="pb-scratch-hint"><p class="hint" id="pb-scratch-hint">A fast disk with room for a few gigabytes. Changing it takes effect after a restart.</p></div>
           <button class="btn secondary">Save</button>
         </form>
-      </section>`;
+      </section>
+      ${lowDiskSection()}`;
   }
 
   /* Server: phase 1a has only what setup's Your server step can skip */
@@ -1802,6 +1823,8 @@
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
+  // On a phone, removing what a dialog edits is under Cancel and Save: moved in the page, so Tab follows what's seen.
+  const removeUnder = matchMedia("(max-width: 480px)");
   // A dialog another file draws that edits in its own form: its foot stays
   // in view, Save waits until a control differs from how it opened, and
   // backing out with changes asks. `ready`: it opens with something to save
@@ -1810,6 +1833,9 @@
     const foot = dialog.querySelector(".dialog-foot"),
       save = foot.querySelector(".btn.primary");
     foot.classList.add("dialog-save");
+    const remove = foot.querySelector(".btn.danger");
+    removeUnder.onchange = () => remove && (removeUnder.matches ? foot.append(remove) : foot.prepend(remove));
+    removeUnder.onchange();
     const controls = () => [...dialog.querySelectorAll("input, select, textarea")];
     const valueOf = (c) => (["checkbox", "radio"].includes(c.type) ? c.checked : c.value);
     const first = new Map(controls().map((c) => [c, valueOf(c)]));
@@ -2280,6 +2306,14 @@
       saveBudget(50, "GB", "pb-budget");
       return;
     }
+    if (t.closest("[data-low-defaults]")) {
+      Object.assign(S.pb, { lowGb: 5, lowPercent: 5 });
+      S.pb.saved.low = true;
+      route();
+      say("Saved: the defaults, 5 GB and 5%.");
+      view.querySelector("#pb-low-gb").focus();
+      return;
+    }
     if (t.closest("[data-limit-defaults]")) {
       S.pb.conversions = 4;
       S.pb.streams = 8;
@@ -2630,6 +2664,27 @@
         return;
       }
       saveBudget(gbs, unit, t.id);
+      return;
+    }
+    if (t.id === "pb-low-gb" || t.id === "pb-low-percent") {
+      const gb = t.id === "pb-low-gb";
+      const v = Number(t.value);
+      const field = t.closest(".field");
+      field.querySelector(".field-error")?.remove();
+      if (!Number.isInteger(v) || v < 1 || v > Number(t.max)) {
+        t.setAttribute("aria-invalid", "true");
+        t.setAttribute("aria-describedby", `${t.id}-error`);
+        field.insertAdjacentHTML(
+          "beforeend",
+          `<p class="field-error" id="${t.id}-error" role="alert">${svg("alert")}Enter from 1 to ${gb ? "1,000 GB" : "50%"}.</p>`,
+        );
+        return;
+      }
+      S.pb[gb ? "lowGb" : "lowPercent"] = v;
+      S.pb.saved.low = true;
+      route();
+      say("Saved.");
+      view.querySelector(`#${t.id}`).focus();
       return;
     }
     if (t.id === "pb-conversions" || t.id === "pb-streams") {

@@ -739,9 +739,10 @@ pub(crate) struct WorkDetail {
     copies: Vec<CopyInfo>,
     /// What its copies hold, summed up: its page's Picture and sound.
     formats: FormatsInfo,
-    /// The sizes a converted download of it can be made at, the largest
-    /// first, `original` before the ladder's: none where none of its
-    /// copies can be downloaded.
+    /// The sizes a converted download of it can be made at for any device,
+    /// the largest first, `original` before the ladder's: none where none
+    /// of its copies can be downloaded. A device can be offered more
+    /// (`/conversions/sizes`).
     downloads: Vec<DownloadSizeInfo>,
     /// The same with languages asked for, where any size then comes of
     /// another copy, or can't be made: each audio alone, then with the
@@ -1115,7 +1116,7 @@ async fn detail(
         work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages, original)).collect();
     let formats = FormatsInfo::of_copies(&offers);
     let downloads = match state.downloads.get() {
-        Some(downloads) => downloads.offered(&work, &audio_languages).await?,
+        Some(downloads) => downloads.offered(&work, &audio_languages, playback::downloads::Decodes::default()).await?,
         None => playback::downloads::Offered::default(),
     };
     let copies: Vec<CopyInfo> = work

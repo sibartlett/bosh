@@ -10,7 +10,7 @@ import { Link, Navigate, useNavigate } from "react-router";
 import { api, Failure, type Me } from "../api";
 import { andList } from "../format";
 import { aboutFields, AreaHead, asError, callWithReason, fieldError, reasonOf } from "../settings/common";
-import { AskFirst, Button, buttonClass, Field, focusFirst, Problem, Skeleton } from "../ui";
+import { AskFirst, Button, buttonClass, Field, Problem, Skeleton, useErrorFocus } from "../ui";
 import { isOwner } from "../users/data";
 import { providerChanged, providerPath, providerQuery, trimSlash, type Provider } from "./data";
 import { ButtonPicture } from "./parts";
@@ -123,10 +123,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     if (!save.isPending) save.mutate(false);
   };
   // Refused, the question closed if it was open: to the first field in error.
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (save.error) focusFirst(form.current);
-  }, [save.error]);
+  const [form] = useErrorFocus(save);
   const copy = () => {
     void navigator.clipboard?.writeText(redirectFor(draft.address)).then(() => setCopied(true));
   };

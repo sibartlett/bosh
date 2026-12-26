@@ -2366,7 +2366,9 @@ are (`DialogFoot`):
   takes a line under them. Where the buttons don't fit side by side,
   Cancel is above and the action under it.
 - **Focus**: a question opens on Cancel. An editor opens on its first
-  field, or what it says of itself.
+  field, or what it says of itself. One that asks who you are opens on
+  what proves it: the password, or the provider's button where only that
+  will do. Once that's proved, it's a question again.
 
 A form on a page isn't a dialog: its primary button comes first, at the left.
 
@@ -2799,7 +2801,7 @@ Downloads**, its states by `?dl=…`).
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
   | Failed | warning, `danger` | Download failed |
-  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices) |
+  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
@@ -2815,7 +2817,9 @@ Downloads**, its states by `?dl=…`).
   33 minutes ago"): the menu says which. Where the quiet actions share one
   row under Play (phones), each label is one line; a longer one ("Converting
   for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
-  others would be, and never runs over My List or Rate.
+  others would be, and never runs over My List or Rate. "Removed from
+  iPad" is **Removed** there and on any phone, since cut it would hide
+  where from; the control's name says it whole, and so does its menu's row.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which
@@ -2827,14 +2831,18 @@ Downloads**, its states by `?dl=…`).
     this device is chosen, with a `tint` **Suggested** pill; the chosen
     row is `tint-soft` with a check.
   - **Original** heads the list where the copy's video can be copied as
-    it is (H.264, SDR, one file, and no picture subtitle chosen, which
-    would be burned in): "Original · 1080p", the copy's picture in the
+    it is and the device chosen in **For** plays it (H.264, or HEVC on a
+    device that says it plays it; SDR, one file, and no picture subtitle
+    chosen, which would be burned in): "Original · 1080p", the copy's picture in the
     words people use, its size from the copy's own bitrate, often well
     above 1080p's. It's ready in a minute or two, as only the audio is
     converted. Never suggested, never chosen for the person. Choosing a
     picture subtitle takes it out of the list, and back once another is
-    chosen (in the mockup, Español is pictures); a copy whose video can't
-    be copied (`?copy=hevc`) has none. A download made so says
+    chosen (in the mockup, Español is pictures). A film in HEVC
+    (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
+    iPad: changing For adds or takes it out, a size picked that's gone giving way
+    to the suggested one, and Download waits while a device's sizes are
+    fetched. A copy whose video can't be copied (`?copy=hdr`) has none. A download made so says
     "Original" wherever its size is said ("Downloaded · Original ·
     9.6 GB"; `?dl=original` shows one converting).
   - **For**: only the devices this profile may download to. A select,
@@ -2937,6 +2945,7 @@ Downloads**, its states by `?dl=…`).
     "Remove Tenet from this device", "Remove Tenet from Mac · Bosh app
     (opened 3 weeks ago)", "Cancel Tenet for iPhone · Bosh app", "Clear
     Tenet for iPad · Bosh app", "Try again: Tenet for iPad · Bosh app".
+    On phones Try again goes under the reason, × staying at the row's end.
   - **Removing another device's copy asks first**, the menu closing for
     the dialog: "Remove Tenet from iPad · Bosh app?" (an episode as "Slow
     Horses S5 E1"), "The file on iPad goes the next time Bosh opens there.
@@ -2982,7 +2991,14 @@ Downloads**, its states by `?dl=…`).
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"
   `muted` beside it; for this device, the trash can at the row's end
-  ("Remove season 5 from this device", asked first). A device where every
+  ("Remove season 5 from this device", asked first). Another device's row
+  has the same at its end: × for what's on its way there ("Cancel the 2
+  episodes coming to iPad · Bosh app"), at once, then the trash can for
+  what's there ("Remove season 5 from iPad · Bosh app"), which asks first:
+  "The 3 files on iPad go the next time Bosh opens there. They can be
+  downloaded again while Bosh is reachable. The 2 still on their way
+  aren’t canceled.", Cancel and a filled danger **Remove 3 downloads**.
+  Neither does anything while a switch of profile is asked for. A device where every
   one asked for failed has a row too: "2 failed" in `danger` behind the
   alert icon, no bar, and at the row's end **Try again**, for each of them, and ×, as a
   title's failed one has (`?dl=season-failed`); Download the other 4, for
@@ -3111,7 +3127,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   and ×; another
   profile's, in Everyone, × alone, as asking again is its own. On Other
   devices, **Try again** stays in the row while the profile can still
-  send to that device. It keeps the destination and quality. Refused,
+  send to that device. On phones it goes under the reason, from where the
+  words start, as Recorded's actions do, so a long reason has the row's
+  width; × keeps its column (`?dl=failed`). It keeps the destination and quality. Refused,
   the server's reason takes the failure's place in the row, drawn the
   same (`?dl=refused`).
 - **Remove downloads once watched**: a switch in the storage panel,
@@ -3214,6 +3232,13 @@ or iPad), so each device's line says so.
   in, short of room, ready, converting, queued, cleared), then what's on
   it, then failed. A device with none says "No downloads." There's no
   "Any of your devices" group: a download is always for one device.
+- **An older device of a name another has** (`?twins=old`): under its
+  line, for a profile that manages, one `ink-soft` line, "Another iPhone
+  opened Bosh 2 hours ago. If this one isn’t used any more, remove it.",
+  and **Remove** (secondary, small; named "Remove iPhone · Bosh app
+  (opened last month)"), which opens the question its ⋯ menu does. Only
+  where Bosh hasn't opened there for 30 days, another of the name opened within
+  7, and nobody named either ([web.md](specs/web.md#offline-downloads)).
 - **A row** is the page's row, with the device left out of its words, as
   the heading says it: "Queued on the server", "Converting 42% · about
   12 min" and "Downloading 35%" with the thin bar,
@@ -3321,6 +3346,17 @@ the same space in it and saves nothing. Out of range, the field's error:
 "Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
 (quiet) follows. The area's line becomes "How media plays on each
 device, and what's converted for it."
+
+**When a disk is low** (`index.html#settings/playback`): **Low disk
+space**, after Downloads, saving on its own. The line "When a disk has
+less free than the smaller of these, administrators are told and new
+downloads wait.", then two fields side by side (stacked on phones), 16rem
+each: **Free space, in GB** and **Share of the disk, in %**, 5 and 5
+until changed. The hint: "On a large disk, the free space is usually the
+smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk
+smaller than 20 GB, and a disk is always low by then." Each saves as it's
+left. Out of range, its error: "Enter from 1 to 1,000 GB.", "Enter from 1 to 50%." Changed, **Use
+the defaults, 5 GB and 5%** (quiet) follows.
 
 **Nudges** (web push): a browser can't download in the background
 everywhere (an iPhone never does), so the server nudges the device that
@@ -4292,7 +4328,10 @@ signs in by itself whether two-step is on or not.
   on `well` too (`/locked`); after 100 wrong
   in a row, only a recovery code, "Codes from your app stopped working
   after too many wrong ones, so enter a recovery code." (`/stopped`); no
-  passkey used (`/pk-cancel`). **Back to sign in** under each.
+  passkey used (`/pk-cancel`); a passkey the server couldn't check, a
+  `problem` notice, "Your passkey couldn't be checked. Try again, or sign
+  in another way." over why (`/pk-unchecked`). What was said of a passkey
+  goes once a code is sent. **Back to sign in** under each.
 - **After a recovery code** (`#two-step/used`): "Signed in with a
   recovery code", "You have 7 left, and each works once.", Continue.
   After the app stopped (`/used/stopped`), the panel says what that
@@ -4356,6 +4395,9 @@ signs in by itself whether two-step is on or not.
   second step where two-step is on: the app's code ("A recovery code
   works too.") with a quiet **Use a passkey instead**, or, with passkeys
   only or the app stopped, **Use a passkey** over a recovery code field.
+  Too many wrong codes: the notice says how long to wait and the button
+  waits with it, but a passkey still works. Cancel closes the browser's
+  passkey window too, and nothing is changed.
 - **Confirming for administration** ([Confirming before what can't be
   undone](#confirming-before-what-cant-be-undone)): the code field takes
   the one-time code's shape; an account with passkeys gets **Use a
@@ -4830,7 +4872,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   ("Last ran 8:31 PM: matched 2 episodes of The X-Files"; with some that
   failed, "read 40 files, but 2 failed"; with none done, only what
   failed: "2 videos couldn't be made", never "nothing new", in the same
-  words as Past runs, but for a night of seek previews, one row there) | its
+  words as Past runs, but for a night of seek previews, one row there, and
+  "it failed" where the failures' line says what did and why) | its
   **actions**, at the right. More than two actions (seek previews waiting
   for quiet hours have four) go on a line of their own under the rest,
   across the last three columns and still at the right, as failures do
@@ -4892,7 +4935,9 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     nights, and **Transcoder settings** (to Settings → Playback).
     Coming up says seek previews need the transcoder first.
   - *Failures*: an up-to-date kind's state says it ("Up to date, but for
-    1 file"), and it sits under Needs attention; then a `caution-soft`
+    1 file"), named everywhere as what the kind counts (seek previews'
+    videos, scans' folders, reading's files, identifying's titles,
+    artwork's pictures), and it sits under Needs attention; then a `caution-soft`
     line under the row, across its last three columns, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
     and **See which** (Past runs, the kind and Failed chosen). Never
@@ -4906,6 +4951,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     are counted with why, `ink` `text-sm` at the box's foot: "2 couldn't
     be tried: their folders are offline." With none tried, Try them again
     stays, focus on it.
+  - *Its last run failed*: a `danger` alert before the kind's name, and the
+    same `caution-soft` line, saying what failed and why, once. A backup or
+    a guide is one thing, so one that couldn't be made or read says so here
+    ("The guide couldn't be read"), never as a count.
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
@@ -5178,7 +5227,7 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   On phones and in short windows the head and these controls fold into
   one toolbar ([On phones and short windows](#live-tv), below).
 - **Channel logos** sit in one plate, the same shape everywhere: 8:5,
-  `radius-xs`, a 1px `line` inner edge. The provider's picture is fitted
+  `radius-xs` at every size, a 1px `line` inner edge. The provider's picture is fitted
   **whole** (contained, never cropped), inset by 7% of the plate's width
   (2px at least), so a wide wordmark, a tall crest and an emblem over its
   name all show whole. The picture is placed in the plate's box with
@@ -5236,12 +5285,20 @@ ways inside itself, up to the window's height less the head.
   so a half hour keeps its words; New and Live
   as outline tags at the right. On now: `tint-soft` (`tint` in dark mode, where
   `tint-soft` reads weaker than the cells after it), the title in
-  `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
+  `primary-strong`, and a 3px `accent` progress bar along its foot; pointed
+  at in dark mode, its small words go from `muted` to `ink-soft`, since the
+  fill gets lighter. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   keeps its words (title, time line and tags) beside the channels, at the
   width they had, until 72px of the cell is left, when they leave with it;
   words carried past the cell's end fade out over its last 24px (32px on
   a TV) rather than stop hard; words at rest keep clear of the fade.
+  A name written right to left (by its first letter) starts at the cell's
+  left like the rest, but ends in "…" at its own end, the left, with its
+  marks at its right; on more than one line, on a phone, the lines begin
+  at the right. Scrolled, it goes under the channels from its end and its
+  beginning stays until the cell's end or its tags, which stay put, reach
+  it. Channels' names and the cards' are cut at their own end too.
   The fade is no wider than the words can go (the cell less those 72px),
   so a quarter of an hour gives its name nearly all its room. Its
   picture scrolls away under the channels. A conflict: a 1px `caution`
@@ -5265,7 +5322,10 @@ ways inside itself, up to the window's height less the head.
   left edge is a program like any other: once it's under 56px it has no
   words.
 - **The recording mark**: a `record` dot before the title, with the word
-  in the program's detail.
+  in the program's detail. It and the cast icon keep to the title's first
+  word: one that doesn't fit beside them ends in "…" there, so a mark never
+  has a line to itself. A phone's narrow cell has room for one mark, the
+  dot; the channel's cell has the cast icon.
 - **No guide** is a hatch of `sunken` stripes with "No guide" across the
   row; where a guide runs out, "The guide ends here" from that point. The
   hatch means "nothing to show", never decoration.
@@ -5477,7 +5537,9 @@ Family".
     "Only they, or an administrator, can end it"), **Take over** where the
     rules allow, a line on what taking over does ("Taking over stops
     Alex's picture, and tells them why"), and Choose another channel, Try
-    again.
+    again. Someone whose channel is still starting has no picture yet:
+    "Alex · Kitchen TV, starting the channel", and "Taking over stops
+    Alex's channel, and tells them why".
   - **Taken over**: "Simon took over this connection", what they're
     watching and why it matters ("Northwind IPTV plays only 2 channels at
     once. Channels from your HDHomeRun still play."), with Watch another

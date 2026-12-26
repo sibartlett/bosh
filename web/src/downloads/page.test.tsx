@@ -367,6 +367,74 @@ test("removing a device leaves focus on the page's heading, its ⋯ gone with it
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
 });
 
+/** Other devices with two iPhones, one last opened `old` days ago, the other `lately`. */
+const twoPhones = (
+  who: typeof alexMe,
+  old: number,
+  lately: number,
+  more: object = {},
+  routes: Record<string, Route> = {},
+) =>
+  signedIn(who, {
+    ...routes,
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: {
+        devices: [
+          device(IPHONE, "iPhone · Bosh app", Date.now() - lately * DAY, []),
+          device(OLD_IPHONE, "iPhone · Bosh app", Date.now() - old * DAY, []),
+          device(IPAD, "iPad · Bosh app", Date.now() - 40 * DAY, []),
+        ].map((d) => ({ ...d, ...(d.id === OLD_IPHONE && more) })),
+        may_send: true,
+        may_manage: who === alexMe,
+        chosen: [],
+      },
+    }),
+    [`DELETE /api/v1/devices/${OLD_IPHONE}`]: () => ({ status: 204 }),
+  });
+
+test("an iPhone unopened for a month beside another in use is suggested for removal, which asks as its menu does", async () => {
+  const sent = twoPhones(alexMe, 35, 2);
+  start("/downloads");
+  const line = await screen.findByText(
+    "Another iPhone opened Bosh 2 days ago. If this one isn’t used any more, remove it.",
+  );
+  // On the older one alone; the iPad, as long unopened, has no other.
+  const old = line.closest("section")!;
+  expect(within(old).getByRole("heading", { name: /opened last month/ })).toBeTruthy();
+  expect(screen.getAllByText(/^Another /)).toHaveLength(1);
+  await userEvent.click(within(old).getByRole("button", { name: /^Remove iPhone/ }));
+  const dialog = await screen.findByRole("dialog", { name: /^Remove iPhone · Bosh app/ });
+  const removed = () => sent.some((s) => s.route === `DELETE /api/v1/devices/${OLD_IPHONE}`);
+  expect(removed()).toBe(false);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove device" }));
+  await waitFor(() => expect(removed()).toBe(true));
+});
+
+test("it's suggested with nothing downloaded on any of them", async () => {
+  twoPhones(
+    alexMe,
+    35,
+    2,
+    {},
+    { "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [], others: [] } }) },
+  );
+  start("/downloads");
+  expect(await screen.findByText(/^Another iPhone opened Bosh/)).toBeTruthy();
+});
+
+test.each([
+  ["unopened for less than a month", alexMe, 29, 2, {}],
+  ["beside one not opened this week", alexMe, 35, 8, {}],
+  ["with a name someone gave it", alexMe, 35, 2, { own_name: "iPhone · Safari" }],
+  ["to a profile that doesn't manage devices", rileyMe, 35, 2, {}],
+])("no iPhone is suggested for removal %s", async (_, who, old, lately, more) => {
+  twoPhones(who, old, lately, more);
+  start("/downloads");
+  await screen.findAllByRole("heading", { name: /^iPhone/ });
+  expect(screen.queryByText(/^Another /)).toBeNull();
+});
+
 test("a profile that doesn't manage has no Rename, Remove or Everyone", async () => {
   signedIn(rileyMe);
   start("/downloads");

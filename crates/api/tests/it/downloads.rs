@@ -14,6 +14,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod low_disk;
+mod original;
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -692,6 +695,12 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(s.report("alex", ALEXS_TABLET, &alexs_download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(files_in(&s.conversions).len(), 2, "kept: {:?}", files_in(&s.conversions));
 
+    // There already, it isn't canceled as one still on its way.
+    let coming = format!("/api/v1/conversions/{sams_download}?coming=true");
+    assert_eq!(s.send("sam", Method::DELETE, &coming, None, None).await.status(), StatusCode::CONFLICT);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &sams_download), "on_device");
+    assert_eq!(list["downloads"][0]["removing"], false);
     // Removed on Sam's phone by the person: it goes.
     assert_eq!(s.report("sam", SAMS_PHONE, &sams_download, "removed").await, StatusCode::NO_CONTENT);
     assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());
@@ -895,6 +904,9 @@ async fn a_download_from_before_what_was_asked_was_kept_is_asked_for_again_as_it
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     // With nothing kept of what it was asked with, as the update leaves it.
     let (_, old) = download_left(&s, 1, "540p", "failed").await;
+    let coming = format!("/api/v1/conversions/{old}?coming=true");
+    let stays = s.send("sam", Method::DELETE, &coming, None, None).await;
+    assert_eq!(stays.status(), StatusCode::CONFLICT, "no longer on its way");
     let answer = again(&s, "sam", &old.to_string(), SAMS_PHONE).await;
     assert_eq!(answer.status(), StatusCode::CREATED);
     let made = json(answer).await["downloads"][0].clone();

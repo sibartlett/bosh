@@ -9,8 +9,13 @@ import { lettersIn } from "../initial";
 /** The characters a name in a sentence shows, the "…" among them. */
 export const NAME_SHOWS = 40;
 
-/** Hebrew, Arabic and the other scripts written right to left. */
-const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+/** Hebrew, Arabic and the other scripts written right to left, and the unseen mark that says so. */
+const RIGHT_TO_LEFT = /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+const FIRST_LETTER = /[\p{L}\u200e\u200f\u061c]/u;
+
+/** The way a name is written, by its first letter, as `dir="auto"` says it: for where the styles must know too. */
+export const directionOf = (name: string) => (RIGHT_TO_LEFT.test(FIRST_LETTER.exec(name)?.[0] ?? "") ? "rtl" : "ltr");
 
 /** What a word is made of, in a pattern. */
 const LETTER = "[\\p{L}\\p{M}\\p{N}]";

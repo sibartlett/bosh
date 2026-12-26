@@ -5,7 +5,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
 import { broken, describedAs, focused, held, press, refused, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, framesAtOnce, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
+import { at, framesAtOnce, settled, start, twoTabs } from "../testing";
+import {
+  accountServer,
+  authenticator,
+  challenge,
+  ELSEWHERE,
+  macBook,
+  makingOptions,
+  meWith,
+  sentTo,
+  signInServer,
+  usedAnswer,
+} from "./testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -14,109 +26,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "credentials");
 });
-
-const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
-const SIMON = "p0000000-0000-4000-8000-000000000001";
-const HERE = { address: "http://localhost:3000", name: "localhost", here: true };
-const ELSEWHERE = { address: "https://bosh.example.com", name: "bosh.example.com", here: false };
-
-const bytes = (text: string) => new TextEncoder().encode(text).buffer;
-const signedOut: ReturnType<Handler> = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
-const meWith = (more: Record<string, unknown> = {}) => ({
-  account: {
-    id: ACCOUNT,
-    name: "simon",
-    password_change_needed: false,
-    second_step: false,
-    two_step: false,
-    passkeys: false,
-    recovery_codes_due: false,
-    two_step_offer: false,
-    two_step_setup_needed: false,
-    ...more,
-  },
-  profile: { id: SIMON, name: "Simon", role: "owner", main: true },
-});
-const options = (passkeys: unknown) => ({
-  status: 200,
-  body: { password: true, owner_password: false, home: true, passkeys },
-});
-
-/**
- * The browser's passkeys, stood in for: making one answers `made`'s
- * credential, using one `used`'s, or what `refuse` throws.
- */
-function authenticator(refuse?: () => Error | null) {
-  vi.stubGlobal("isSecureContext", true);
-  vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
-  const credentials = {
-    create: vi.fn(async () => {
-      const refused = refuse?.();
-      if (refused) throw refused;
-      return {
-        id: "k1",
-        rawId: bytes("k1"),
-        type: "public-key",
-        response: {
-          attestationObject: bytes("attested"),
-          clientDataJSON: bytes("{}"),
-          getTransports: () => ["internal"],
-        },
-        getClientExtensionResults: () => ({}),
-      };
-    }),
-    get: vi.fn(async () => {
-      const refused = refuse?.();
-      if (refused) throw refused;
-      return {
-        id: "k1",
-        rawId: bytes("k1"),
-        type: "public-key",
-        response: {
-          authenticatorData: bytes("data"),
-          clientDataJSON: bytes("{}"),
-          signature: bytes("signed"),
-          userHandle: bytes("simon"),
-        },
-        getClientExtensionResults: () => ({}),
-      };
-    }),
-  };
-  Object.defineProperty(navigator, "credentials", { value: credentials, configurable: true });
-  return credentials;
-}
-
-/** What the browser answered, as the server is sent it: binary fields as base64url. */
-const usedAnswer = {
-  id: "k1",
-  rawId: "azE",
-  type: "public-key",
-  response: { authenticatorData: "ZGF0YQ", clientDataJSON: "e30", signature: "c2lnbmVk", userHandle: "c2ltb24" },
-};
-const challenge = { publicKey: { challenge: "AAAA", rpId: "localhost", allowCredentials: [] } };
-
-/** Signed out, at the sign-in page, with `more`; signed in once a sign-in answers. */
-function signInServer(more: Record<string, Handler> = {}, passkeys: unknown = HERE) {
-  let inNow = false;
-  const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => (inNow ? { status: 200, body: meWith() } : signedOut),
-    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
-    "GET /api/v1/auth/sign-in-options": () => options(passkeys),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
-    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
-    "POST /api/v1/auth/passkey/challenge": () => ({ status: 200, body: { id: "c1", options: challenge } }),
-    "POST /api/v1/auth/passkey": () => {
-      inNow = true;
-      return { status: 200, body: meWith() };
-    },
-    ...more,
-  });
-  return sent;
-}
-
-const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
 
 test("a passkey signs in by itself from the sign-in page's button, as both steps", async () => {
   const browser = authenticator();
@@ -181,48 +90,6 @@ test("with passkeys only, the second step is the passkey, and a recovery code is
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/auth/two-step")).toHaveLength(1));
   expect(sentTo(sent, "POST /api/v1/auth/two-step")[0]?.body).toMatchObject({ passkey: usedAnswer });
 });
-
-/** Signed in at Account → Sign-in, with `two` for two-step, `keys` the account's passkeys, and `more`. */
-function accountServer(
-  two: Record<string, unknown>,
-  keys: unknown[],
-  more: Record<string, Route> = {},
-  who = meWith({ passkeys: keys.length > 0 }),
-) {
-  return serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: who }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
-    "GET /api/v1/account/sign-in": () => ({ status: 200, body: { password: true, links: [] } }),
-    "GET /api/v1/auth/sign-in-options": () => options(HERE),
-    "GET /api/v1/account/two-step": () => ({
-      status: 200,
-      body: { on: false, required: false, stopped: false, recovery_codes_left: 0, recovery_codes_due: false, ...two },
-    }),
-    "GET /api/v1/account/passkeys": () => ({
-      status: 200,
-      body: { passkeys: keys, at_most: 10, address: HERE.address, name: HERE.name },
-    }),
-    ...more,
-  });
-}
-
-/** What a passkey is made from. */
-const makingOptions = () => ({
-  status: 200,
-  body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-});
-
-const macBook = {
-  id: "pk1",
-  name: "MacBook",
-  added: "2026-10-02T09:20:00Z",
-  last_used: null,
-  made_at: "localhost",
-  works: true,
-  here: false,
-};
 
 test("Account → Sign-in: adding a passkey takes the password, then the browser makes it, then it's named", async () => {
   const browser = authenticator();
@@ -495,7 +362,7 @@ describe("a passkey's name that's missing or refused takes focus, read with what
 });
 
 describe("the password before a passkey takes focus when it's missing or refused, whenever a frame comes", () => {
-  /** Asked for, then refused; and left alone once the person has moved to Cancel. */
+  /** Asked for, then refused; and left alone once the person has moved on, to Show. */
   async function asked(send: string, it: ReturnType<typeof held>, client: QueryClient) {
     const field = await screen.findByLabelText("Your password");
     framesAtOnce();
@@ -510,12 +377,12 @@ describe("the password before a passkey takes focus when it's missing or refused
     expect(describedAs()).toMatch(/That isn't your password\./);
     await press(send);
     await it.sent();
-    const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" });
-    act(() => cancel.focus());
+    const show = within(screen.getByRole("dialog")).getByRole("button", { name: /show/i });
+    act(() => show.focus());
     await it.answer(wrongPassword);
     await settled(client);
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(focused()).toBe(cancel);
+    expect(focused()).toBe(show);
   }
 
   test("adding one", async () => {

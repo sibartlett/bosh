@@ -44,15 +44,23 @@ export function Card(props: {
 export function busyWho(busy: Busy): string {
   if (busy.recording) return t("live:busy.recording");
   const named = busy.viewers.filter((v) => v.name);
-  const small = busy.viewers.some((v) => v.small);
+  const said = (who: string, small: boolean, starting: boolean) => {
+    const shown = small ? t("live:busy.small", { who }) : who;
+    return starting ? t("live:busy.starting", { who: shown }) : shown;
+  };
   if (named.length === 0) {
     const who = busy.people > 1 ? t("live:busy.people", { count: busy.people }) : t("live:busy.someone");
-    return small ? t("live:busy.small", { who }) : who;
+    const starting = busy.viewers.length > 0 && busy.viewers.every((v) => v.starting);
+    return said(
+      who,
+      busy.viewers.some((v) => v.small),
+      starting,
+    );
   }
   return andList(
     named.map((v) => {
       const where = v.device ? t("live:busy.on", { name: v.name ?? "", device: v.device }) : (v.name ?? "");
-      return v.small ? t("live:busy.small", { who: where }) : where;
+      return said(where, v.small, v.starting);
     }),
   );
 }
@@ -77,6 +85,10 @@ export function BusyCard(props: {
   const providers = [...new Set(props.connections.map((c) => c.provider))];
   const takeable = props.connections.find((c) => c.can_take_over && !c.yours);
   const names = takeable ? takeable.viewers.map((v) => v.name).filter((n): n is string => !!n) : [];
+  const target = takeable ?? props.connections.find((c) => c.can_take_over);
+  const whose = !takeable ? "Yours" : names.length > 0 ? "Named" : "Someone";
+  // A channel still starting has no picture to stop.
+  const still = target?.viewers.some((v) => v.starting) ? "Starting" : "";
   return (
     <Card
       icon="alert"
@@ -141,24 +153,12 @@ export function BusyCard(props: {
       )}
       {props.device ? (
         <p className="lv-noconn-note">
-          {!props.connections.some((c) => c.can_take_over)
-            ? t("cast.busyKeeps", { device: props.device })
-            : takeable
-              ? names.length > 0
-                ? t("cast.busyNote", { name: props.name, device: props.device, names: andList(names) })
-                : t("cast.busyNoteSomeone", { name: props.name, device: props.device })
-              : t("cast.busyNoteYours", { name: props.name, device: props.device })}
+          {target
+            ? t(`cast.busyNote${whose}${still}`, { name: props.name, device: props.device, names: andList(names) })
+            : t("cast.busyKeeps", { device: props.device })}
         </p>
       ) : (
-        props.connections.some((c) => c.can_take_over) && (
-          <p className="lv-noconn-note">
-            {takeable
-              ? names.length > 0
-                ? t("busy.takeNote", { names: andList(names) })
-                : t("busy.takeNoteSomeone")
-              : t("busy.takeNoteYours")}
-          </p>
-        )
+        target && <p className="lv-noconn-note">{t(`busy.takeNote${whose}${still}`, { names: andList(names) })}</p>
       )}
       <div className="p-card-actions">
         <button type="button" className="p-action p-first" onClick={props.onChoose}>

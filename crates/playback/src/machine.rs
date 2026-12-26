@@ -857,24 +857,44 @@ pub fn free_space(path: &Path) -> Option<u64> {
     free_and_total(path).map(|(free, _)| free)
 }
 
-/// A disk is low below this much free, or 5 % of it where that's less
-/// (ops.md#disk-space): administrators are warned, and new converted
-/// downloads wait.
-const LOW_BYTES: u64 = 5 * 1000 * 1000 * 1000;
-/// Below this much free (or the first threshold, where that's less),
-/// converted downloads under way stop (ops.md#disk-space).
-const NEARLY_FULL_BYTES: u64 = 1000 * 1000 * 1000;
+/// Below this much free, or [`STOPS_PERCENT`] of the disk where that's
+/// less, converted downloads under way stop (ops.md#disk-space). Fixed: a
+/// setting that let them go on would let them fill the disk the database
+/// is on.
+const STOPS_BYTES: u64 = 1000 * 1000 * 1000;
+const STOPS_PERCENT: u32 = 5;
 
-/// Whether a disk of `total` bytes with `free` left is below its first
-/// threshold ([`LOW_BYTES`], or 5 % of it where that's less).
-pub fn low(free: u64, total: u64) -> bool {
-    total > 0 && free < LOW_BYTES.min(total / 20)
+/// When a disk is low (ops.md#disk-space): administrators are warned, and
+/// new converted downloads wait. As [`crate::Settings::low_disk`] has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LowDisk {
+    /// With less than this free…
+    pub bytes: u64,
+    /// …or than this share of the disk, in percent, where that's less.
+    pub percent: u32,
 }
 
-/// Whether a disk of `total` bytes with `free` left is below its second
-/// threshold: [`NEARLY_FULL_BYTES`], never above the first.
+impl LowDisk {
+    /// Whether a disk of `total` bytes with `free` left is low: at the
+    /// latest once it's [`nearly_full`], however little is set.
+    pub fn is(self, free: u64, total: u64) -> bool {
+        total > 0 && free < self.bytes.min(share(total, self.percent)).max(stops_below(total))
+    }
+}
+
+/// Whether a disk of `total` bytes with `free` left is so full that
+/// converted downloads under way stop.
 pub fn nearly_full(free: u64, total: u64) -> bool {
-    total > 0 && free < NEARLY_FULL_BYTES.min(LOW_BYTES.min(total / 20))
+    total > 0 && free < stops_below(total)
+}
+
+fn stops_below(total: u64) -> u64 {
+    STOPS_BYTES.min(share(total, STOPS_PERCENT))
+}
+
+/// `percent` of `total`.
+fn share(total: u64, percent: u32) -> u64 {
+    u64::try_from(u128::from(total) * u128::from(percent) / 100).unwrap_or(u64::MAX)
 }
 
 /// The space free on the disk `path` is on, and its size, in bytes;
@@ -992,6 +1012,39 @@ fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GB: u64 = 1_000_000_000;
+
+    #[test]
+    fn a_disk_is_low_below_the_size_or_the_share_set_whichever_is_less() {
+        let unset = crate::Settings::default().low_disk();
+        // As it was before it could be set: 5 GB, or 5 % of a disk under 100 GB.
+        assert!(unset.is(5 * GB - 1, 1_000 * GB) && !unset.is(5 * GB, 1_000 * GB));
+        assert!(unset.is(2 * GB - 1, 40 * GB) && !unset.is(2 * GB, 40 * GB));
+        assert!(!unset.is(0, 0), "a disk of no size said");
+        let set = LowDisk { bytes: 100 * GB, percent: 10 };
+        assert!(set.is(100 * GB - 1, 4_000 * GB) && !set.is(100 * GB, 4_000 * GB));
+        assert!(set.is(50 * GB - 1, 500 * GB) && !set.is(50 * GB, 500 * GB));
+        // Of a disk larger than any, not past what a number holds.
+        assert!(!LowDisk { bytes: u64::MAX, percent: 50 }.is(u64::MAX / 2, u64::MAX));
+    }
+
+    #[test]
+    fn a_disk_is_low_no_later_than_downloads_stop_however_little_is_set() {
+        let least = LowDisk { bytes: GB, percent: 1 };
+        // 1 % of 50 GB is half of the 1 GB where they stop.
+        assert!(least.is(GB - 1, 50 * GB) && !least.is(GB, 50 * GB));
+        // A tiny disk, of 4 GB: 1 % is 40 MB, and they stop at 200 MB.
+        assert!(least.is(GB / 5 - 1, 4 * GB) && !least.is(GB / 5, 4 * GB));
+        for total in [0, 1, 19, GB, 4 * GB, 20 * GB, 50 * GB, 8_000 * GB] {
+            for free in [0, 1, GB / 5 - 1, GB / 5, GB - 1, GB, total] {
+                assert!(!nearly_full(free, total) || least.is(free, total), "{free} of {total}");
+            }
+        }
+        // Where they stop hasn't moved: 1 GB, or 5 % of a disk under 20 GB.
+        assert!(nearly_full(GB - 1, 8_000 * GB) && !nearly_full(GB, 8_000 * GB));
+        assert!(nearly_full(GB / 5 - 1, 4 * GB) && !nearly_full(GB / 5, 4 * GB));
+    }
 
     #[cfg(unix)]
     #[test]

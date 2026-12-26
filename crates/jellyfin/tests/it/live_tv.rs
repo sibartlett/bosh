@@ -22,6 +22,7 @@ use crate::swiftfin::hiding;
 use std::fmt::Write as _;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -144,6 +145,8 @@ struct Server {
     tuning: Tuning,
     provider: Uuid,
     limits: limits::ProfileLimits,
+    /// While set, a feed asked for doesn't answer: its channel is starting.
+    held: Arc<AtomicBool>,
 }
 
 /// What a profile sees of Live TV, by its limits, as the server reads it.
@@ -164,11 +167,23 @@ impl Allowed for LiveAllowed {
 async fn server() -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
+    let held = Arc::new(AtomicBool::new(false));
     let feeds = Router::new()
         .route("/list.m3u", get(playlist))
         .route("/guide.xml", get(guide))
         .route("/logo.png", get(logo))
-        .route("/s/{name}", get(feed))
+        .route(
+            "/s/{name}",
+            get({
+                let held = held.clone();
+                async move |name| {
+                    while held.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    feed(name).await
+                }
+            }),
+        )
         .with_state(base.clone());
     tokio::spawn(async move { axum::serve(listener, feeds).await });
 
@@ -239,7 +254,7 @@ async fn server() -> Server {
         let router = router.clone();
         async move { axum::serve(listener, router).await }
     });
-    Server { _dir: dir, router, address, db, live, tuning, provider: info.id, limits: profile_limits }
+    Server { _dir: dir, router, address, db, live, tuning, provider: info.id, limits: profile_limits, held }
 }
 
 async fn json_of(response: Response) -> Value {
@@ -248,6 +263,14 @@ async fn json_of(response: Response) -> Value {
 }
 
 impl Server {
+    /// Waits until `channel` holds a connection, or (`holds` false) lets it
+    /// go.
+    async fn until_held(&self, channel: &str, holds: bool) {
+        while self.tuning.in_use(self.provider).iter().any(|c| c.channel.as_deref() == Some(channel)) != holds {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Watches `channel` in the web client as `user`, an administrator
     /// there, by taking over the one connection.
     async fn take_over(&self, user: &str, channel: &str) {
@@ -946,6 +969,29 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
     assert_eq!(said["Data"]["Arguments"]["Text"], "Bedtime", "{said}");
     let stop = next(&mut socket).await;
     assert_eq!(stop["Data"]["Command"], "Stop", "{stop}");
+    let _ = socket.close(None).await;
+}
+
+#[tokio::test]
+async fn an_app_whose_channel_is_taken_over_as_it_starts_is_told_who() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &token).await;
+    let mut socket = socket(&s, &token).await;
+    let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
+    s.held.store(true, Ordering::SeqCst);
+    let taking = async {
+        s.until_held("BBC One", true).await;
+        tokio::join!(s.take_over(&user, &sports), async {
+            // The start is over before the feeds answer again.
+            s.until_held("BBC One", false).await;
+            s.held.store(false, Ordering::SeqCst);
+        });
+    };
+    let (info, ()) = tokio::join!(s.play(SWIFTFIN, &token, &user, &bbc), taking);
+    assert_eq!(info["ErrorCode"], "NoCompatibleStream", "{info}");
+    let said = next(&mut socket).await;
+    assert_eq!(said["Data"]["Arguments"]["Text"], "Sam took over this connection to watch Sky Sports.", "{said}");
     let _ = socket.close(None).await;
 }
 
