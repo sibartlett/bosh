@@ -2208,8 +2208,9 @@ async fn a_press_the_other_way_goes_back_from_the_channel_still_tried() {
     s.save_sam().await;
     s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
     let bravo = s.channel("Bravo").await;
-    let (tv, _sent, _say) = s.device().await;
-    s.cast(&sam(), &tv, bravo).await.unwrap();
+    let (tv, mut sent, _say) = s.device().await;
+    let plays = s.cast(&sam(), &tv, bravo).await.unwrap().session;
+    next(&mut sent, "LOAD").await;
     s.feeds.held.lock().unwrap().insert("Charlie".into());
     let (first, second) = tokio::join!(presses(&s, &tv, Command::Next), async {
         s.opens_become("Charlie", 1).await;
@@ -2217,8 +2218,47 @@ async fn a_press_the_other_way_goes_back_from_the_channel_still_tried() {
     });
     assert!(first.is_err());
     second.unwrap();
-    assert_eq!(on_air(&s, &tv), "Bravo");
+    // It plays on, as it did.
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(plays));
     s.opens_become("Charlie", 0).await;
+    never_sent(&mut sent, "LOAD");
+}
+
+#[tokio::test]
+async fn at_the_streams_limit_a_film_whose_session_starts_as_a_later_channel_is_tuned_is_not_counted() {
+    // Still loading as the channel comes, and playing by then.
+    for loads in [false, true] {
+        let (film, s, seven) = setup_with_a_film().await;
+        film.streams_at_most(1).await;
+        film.playback.set_other_streams(Arc::new(s.tuning.clone()));
+        s.tuning.set_plays(Arc::new(film.playback.clone()));
+        let (tv, _sent, _say, knobs) = s.device_and_knobs().await;
+        knobs.silent.store(!loads, Ordering::SeqCst);
+        s.feeds.held.lock().unwrap().insert("Seven".into());
+        let sam = ChannelCaster { admin: false, ..sam() };
+        let until = async |so: &dyn Fn() -> bool| {
+            while !so() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        // Its setup API is still asked: it has no session yet.
+        let (_, second) = tokio::join!(s.casting.cast(SAM, film.cast(&tv)), async {
+            until(&|| s.casting.state().pending.contains_key(&tv.key())).await;
+            let (second, ()) = tokio::join!(s.cast(&sam, &tv, seven), async {
+                s.opens_become("Seven", 1).await;
+                until(&|| !film.playback.live().is_empty()).await;
+                if loads {
+                    until(&|| !s.casting.sessions(SAM.account).is_empty()).await;
+                }
+                knobs.silent.store(false, Ordering::SeqCst);
+                s.feeds.held.lock().unwrap().clear();
+            });
+            second
+        });
+        assert_eq!(s.tuning.sessions_of(SAM.profile), [second.unwrap().session]);
+        film.casts_become(1).await;
+        assert!(film.playback.live().is_empty());
+    }
 }
 
 #[tokio::test]

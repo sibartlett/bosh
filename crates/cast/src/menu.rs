@@ -24,7 +24,7 @@ use targets::{
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::casts::{Cast, Control, Noted, overtake};
+use crate::casts::{Cast, Control, Noted};
 use crate::devices::{Found, Protocol};
 use crate::player::State as PlayerState;
 use crate::{CastError, Caster, Casting, Inner, KNOWN_AT_MOST, State};
@@ -366,13 +366,8 @@ impl Casting {
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
         let asked = Noted::title(self, &key, caster.profile, None);
         tokio::spawn(async move {
-            let cast = match casting.plays_on(caster, &cast).await {
-                // A channel still tuned there would take its place.
-                Ok(true) => {
-                    overtake(&casting.state(), &at, caster.profile, asked.id);
-                    tokio::spawn(casting.take_connections(&at, caster.profile, &asked));
-                    Ok(())
-                }
+            let cast = match casting.plays_on(caster, &cast, &asked).await {
+                Ok(true) => Ok(()),
                 Ok(false) => casting.cast_noted(caster, cast, asked).await.map(|_| ()),
                 Err(err) => Err(err),
             };

@@ -371,7 +371,10 @@ impl Casting {
         // Kept until how it went is, which a press meanwhile would miss.
         let asked = Arc::new(asked);
         let on = self.channel_on(key, profile).map(|(_, on)| on.id);
-        let mut counts_from = from.or(on).ok_or(CastError::NotFound)?;
+        let Some(mut counts_from) = from.or(on) else {
+            // It may be Stop that ended it, and this with it.
+            return Err(if asked.given_up.is_cancelled() { CastError::Stopped } else { CastError::NotFound }.into());
+        };
         let mut tried = None;
         let stepped: Result<ChannelStarted, ChannelError> = async {
             let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
@@ -393,9 +396,13 @@ impl Casting {
             asked.comes_to(next);
             // Past those it couldn't play, round to the one it plays: that plays on.
             if from.is_some()
-                && let Some((session, channel)) = self.stays_on(key, who.caster.profile, next, &asked)
+                && let Some((session, channel)) = self.stays_on(key, profile, next, &asked)
             {
-                return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
+                self.take_connections(key, profile, &asked).await;
+                // Unless its connection went to the one before this.
+                if !self.viewer_ended(session) {
+                    return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
+                }
             }
             let cast = ChannelCast {
                 id: asked.named,
@@ -489,18 +496,14 @@ impl Casting {
                 let on = live.device.key();
                 on != key && live.channel.as_ref().is_some_and(|c| c.id == row.id || cast.moves_from.contains(&on))
             };
-            let starting = |keys| Self::starting_on(&state, keys, caster.profile, asked.id);
-            let starting_there = starting(&cast.moves_from).filter(|(.., channel)| *channel);
+            let starting_there =
+                Self::starting_on(&state, &cast.moves_from, caster.profile, asked.id).filter(|(.., channel)| *channel);
             (
-                mine.clone()
-                    .filter(|(_, live)| moves(live))
+                mine.filter(|(_, live)| moves(live))
                     .map(|(s, live)| (*s, live.device.key()))
                     .chain(starting_there.map(|(s, on, _)| (s, on.to_owned())))
                     .collect(),
-                mine.filter(|(_, live)| live.device.key() == key)
-                    .map(|(s, _)| *s)
-                    .chain(starting(std::slice::from_ref(&key)).map(|(s, ..)| s))
-                    .collect(),
+                Self::own_on(&state, &key, caster.profile, asked.id).collect(),
             )
         };
         let counted = |s: &Uuid| Some(*s) != replaces && !on_device.contains(s);
@@ -540,7 +543,7 @@ impl Casting {
             cast_by: Some(caster.profile),
             sign_in: None,
         };
-        let watch = Watch {
+        let mut watch = Watch {
             viewer: Viewer {
                 account: caster.account,
                 profile: caster.profile,
@@ -584,7 +587,22 @@ impl Casting {
         if asked.ours.is_cancelled() {
             return Err(CastError::Superseded.into());
         }
-        let watching = match tuning.watch(watch).await {
+        let watched = loop {
+            match tuning.watch(watch.clone()).await {
+                // Unless a film it takes the place of started its session since.
+                Err(TuneError::StreamsLimit(holding)) => {
+                    let own = Self::own_on(&self.state(), &key, caster.profile, asked.id)
+                        .filter(|s| holding.contains(s))
+                        .collect::<Vec<_>>();
+                    if own.is_empty() {
+                        break Err(TuneError::StreamsLimit(holding));
+                    }
+                    watch.uncounted.extend(own);
+                }
+                watched => break watched,
+            }
+        };
+        let watching = match watched {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
             Err(TuneError::Offline) => {
@@ -638,6 +656,7 @@ impl Casting {
             menu::changed(&state, &key);
             id
         };
+        tokio::spawn(self.take_connections(&key, caster.profile, asked));
         let media = Media {
             url: format!("{base}/api/v1/live/streams/{}/index.m3u8", watching.key),
             content_type: "application/x-mpegurl".into(),
@@ -686,8 +705,11 @@ impl Casting {
             // device answered, even.
             let ended = if off {
                 Some(CastError::Failed("casting.failed.turnedOff"))
+            } else if asked.given_up.is_cancelled() {
+                Some(CastError::Stopped)
             } else {
-                asked.given_up.is_cancelled().then_some(CastError::Stopped)
+                // It gave way as the device answered.
+                (loaded.is_ok() && ours.is_cancelled()).then_some(CastError::Superseded)
             };
             given_up = ended.is_some();
             if loaded.is_err() && !given_up && launched.lock().unwrap_or_else(PoisonError::into_inner).sent() {

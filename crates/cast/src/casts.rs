@@ -462,7 +462,9 @@ impl Casting {
     /// The channel `channel` of `profile`'s, where the device of `key` plays
     /// it and goes on to, for the step `asked` that came round to it: its
     /// session. `None` where the step was given up, the channel stops, or
-    /// something else is about to play there, asked for before it too.
+    /// something else is about to play there, asked for before it too: but a
+    /// channel it goes on from, which gives way, where it hasn't reached the
+    /// device.
     pub(crate) fn stays_on(
         &self,
         key: &str,
@@ -471,20 +473,23 @@ impl Casting {
         asked: &Noted,
     ) -> Option<(Uuid, crate::channels::OnChannel)> {
         let state = self.state();
-        let other = state.asked_for.iter().any(|(id, a)| *id != asked.id && a.key == key);
-        if other || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
+        let gives_way = |id: u64, a: &AskedFor| asked.goes_on && id < asked.id && a.profile == profile && a.channel;
+        let other = |(id, a): (&u64, &AskedFor)| *id != asked.id && a.key == key && !gives_way(*id, a);
+        if state.asked_for.iter().any(other) || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
             return None;
         }
-        state.sessions.iter().find_map(|(session, live)| {
+        let on = state.sessions.iter().find_map(|(session, live)| {
             let on = live.channel.as_ref().filter(|on| on.id == channel)?;
             let stays = live.device.key() == key && live.caster.profile == profile && !live.stop.is_cancelled();
             (stays && !self.viewer_ended(*session)).then(|| (*session, on.clone()))
-        })
+        })?;
+        overtake(&state, key, profile, asked.id);
+        Some(on)
     }
 
     /// Whether Live TV has ended the viewer of `session`, which its cast may
     /// not have heard yet.
-    fn viewer_ended(&self, session: Uuid) -> bool {
+    pub(crate) fn viewer_ended(&self, session: Uuid) -> bool {
         self.inner.tuning.get().is_some_and(|tuning| tuning.ended_why(session).is_some())
     }
 
@@ -499,6 +504,18 @@ impl Casting {
     ) -> impl Iterator<Item = (Uuid, &'a str, bool)> + 'a {
         let before = state.asked_for.iter().filter(move |(id, a)| **id < asked && a.profile == profile);
         before.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.as_str(), a.channel)))
+    }
+
+    /// The sessions of `profile`'s that a cast numbered `asked` takes the place
+    /// of on the device of `key`, playing there or still starting.
+    pub(crate) fn own_on<'a>(
+        state: &'a State,
+        key: &'a str,
+        profile: Uuid,
+        asked: u64,
+    ) -> impl Iterator<Item = Uuid> + 'a {
+        let playing = state.sessions.iter().filter(move |(_, l)| l.caster.profile == profile && l.device.key() == key);
+        playing.map(|(session, _)| *session).chain(earlier(state, key, profile, asked).filter_map(|(_, a)| a.session))
     }
 
     /// The channels `profile` asked for on the device of `key` before `asked`,
@@ -756,7 +773,8 @@ impl Casting {
                 state.starting.remove(&key);
             }
             off = state.casting != Some(true) || state.turned_off != turned_off;
-            given_up = off || asked.given_up.is_cancelled();
+            // Or it gave way as the device answered: it's to be stopped too.
+            given_up = off || asked.given_up.is_cancelled() || tried.is_ok() && ours.is_cancelled();
             match tried {
                 Ok(loaded) if given_up => {
                     stopping = Some(loaded.player);
@@ -863,8 +881,8 @@ impl Casting {
     /// or not, and only what follows it changes (playback.md#the-queue), as
     /// the web client's player has it. A place, a copy or tracks chosen, and
     /// something else starting there, which takes the device next, want a
-    /// cast of its own.
-    pub(crate) async fn plays_on(&self, caster: Caster, cast: &Cast) -> Result<bool, CastError> {
+    /// cast of its own. As `asked`, a channel still tuned there gives way to it.
+    pub(crate) async fn plays_on(&self, caster: Caster, cast: &Cast, asked: &Noted) -> Result<bool, CastError> {
         // Shuffle's start, 0, is where its first title begins, not a place chosen.
         let chosen = cast.start_ms.is_some_and(|at| at > 0)
             || cast.copy.is_some()
@@ -889,7 +907,20 @@ impl Casting {
         // Asked whatever it last said, as it may have been paused since.
         // Every place free again, it was read: not left as the cast ended,
         // which is then cast again.
-        Ok(commands.send(Control::Play).await.is_ok() && commands.reserve_many(commands.max_capacity()).await.is_ok())
+        if commands.send(Control::Play).await.is_err() || commands.reserve_many(commands.max_capacity()).await.is_err()
+        {
+            return Ok(false);
+        }
+        {
+            let state = self.state();
+            // A channel reached the device meanwhile, in its place.
+            if state.pending.contains_key(&cast.device) || !state.sessions.contains_key(&session) {
+                return Ok(false);
+            }
+            overtake(&state, &cast.device, caster.profile, asked.id);
+        }
+        tokio::spawn(self.take_connections(&cast.device, caster.profile, asked));
+        Ok(true)
     }
 
     /// The household's profiles that may see `work`: the caster, who was
@@ -1151,7 +1182,12 @@ pub(crate) fn overtake(state: &State, key: &str, profile: Uuid, asked: u64) {
 
 /// What `profile` asked for on the device of `key` before the cast `asked`,
 /// and hasn't played or failed yet, with its number.
-fn earlier<'a>(state: &'a State, key: &str, profile: Uuid, asked: u64) -> impl Iterator<Item = (u64, &'a AskedFor)> {
+fn earlier<'a>(
+    state: &'a State,
+    key: &'a str,
+    profile: Uuid,
+    asked: u64,
+) -> impl Iterator<Item = (u64, &'a AskedFor)> + 'a {
     let before = state.asked_for.iter().filter(move |(id, a)| **id < asked && a.profile == profile && a.key == key);
     before.map(|(id, a)| (*id, a))
 }
