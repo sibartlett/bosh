@@ -598,8 +598,8 @@ const ENDED: u8 = 4;
 /// What a stop found.
 enum Stopped {
     /// Canceled, and what's left to do. `by_task`: its task, which was
-    /// there, drops its file and says so.
-    Canceled { canceled: Canceled, by_task: bool },
+    /// there, drops its file and says so. `rule`: the one that went with it.
+    Canceled { canceled: Canceled, by_task: bool, rule: Option<Box<Rule>> },
     /// Its state is another by now: it's to be read again.
     Changed,
     /// It had ended, and stays.
@@ -1233,7 +1233,7 @@ impl Recordings {
     /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let _removing = Removing::new(&self.0.removing, id);
-        self.remove_now(asker, id, true).await
+        self.remove_now(asker, id, true).await.map(drop)
     }
 
     /// Stops or skips a recording `asker` sees: one scheduled is taken off
@@ -1242,19 +1242,20 @@ impl Recordings {
     /// goes too, in the same write, as [`Recordings::remove_rule`] removes
     /// it. One that has ended is refused ([`RECORDING_ENDED`]) and stays
     /// whole, with its rule, whenever it ended: whoever stops it saw it
-    /// recording. One stopped already stays so.
-    pub async fn stop_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+    /// recording. One stopped already stays so. Answers the rule that went,
+    /// so it can be made again.
+    pub async fn stop_recording(&self, asker: &Asker, id: Uuid) -> Result<Option<Rule>, LiveError> {
         let _removing = Removing::new(&self.0.removing, id);
         self.remove_now(asker, id, false).await
     }
 
     /// `ended`: one that has ended goes too, rather than being refused.
-    async fn remove_now(&self, asker: &Asker, id: Uuid, ended: bool) -> Result<(), LiveError> {
+    async fn remove_now(&self, asker: &Asker, id: Uuid, ended: bool) -> Result<Option<Rule>, LiveError> {
         let view = self.recording(asker, id).await?;
         let inner = &self.0;
         if !ended {
             match view.state {
-                RecordingState::Canceled => return Ok(()),
+                RecordingState::Canceled => return Ok(None),
                 RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording
                     if view.stop > inner.live.now() => {}
                 _ => return Err(invalid("id", RECORDING_ENDED)),
@@ -1262,8 +1263,8 @@ impl Recordings {
         }
         match view.state {
             RecordingState::Scheduled | RecordingState::Conflict => {
-                let want = match inner.cancel_waiting(id, ended).await? {
-                    Stopped::Canceled { canceled, .. } => canceled.want,
+                let (want, rule) = match inner.cancel_waiting(asker, id, ended).await? {
+                    Stopped::Canceled { canceled, rule, .. } => (canceled.want, rule),
                     // It started meanwhile: then it's stopped as one under
                     // way.
                     Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
@@ -1274,10 +1275,11 @@ impl Recordings {
                 }
                 inner.changed(id, view.profile, RecordingState::Canceled);
                 self.schedule_or_soon("a recording was skipped").await;
+                Ok(rule.map(|rule| *rule))
             }
             RecordingState::Recording => {
-                let (canceled, by_task) = match inner.stop_under_way(id, ended).await? {
-                    Stopped::Canceled { canceled, by_task } => (canceled, by_task),
+                let (canceled, by_task, rule) = match inner.stop_under_way(asker, id, ended).await? {
+                    Stopped::Canceled { canceled, by_task, rule } => (canceled, by_task, rule),
                     // It ended first, or another stopped it.
                     Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
                     Stopped::Ended => return Err(invalid("id", RECORDING_ENDED)),
@@ -1294,13 +1296,14 @@ impl Recordings {
                     inner.changed(id, view.profile, RecordingState::Canceled);
                     self.reschedule_soon();
                 }
+                Ok(rule.map(|rule| *rule))
             }
             _ => {
                 let _deleting = Removing::new(&inner.deleting, id);
                 inner.delete_recorded(id).await?;
+                Ok(None)
             }
         }
-        Ok(())
     }
 
     /// Undoes a skip or a stop: a recording `asker` sees, taken off the
@@ -1598,11 +1601,11 @@ impl Inner {
     /// one step, so its end comes before both or after. One that has ended,
     /// by the clock or by its task ([`ENDED`]), is left as it is unless
     /// `ended`.
-    async fn stop_under_way(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
+    async fn stop_under_way(&self, asker: &Asker, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
         let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
         let Some(canceled) = self.write_cancel(&mut tx, id, ended).await? else { return Ok(Stopped::Changed) };
-        let wants = self.write_one_off_gone(&mut tx, one_off.as_ref(), id).await?;
+        let (rule, wants) = self.write_one_off_gone(&mut tx, asker, one_off.as_ref(), id).await?;
         // Read while this holds the one writer, so a tick taking it up after
         // a restart is either seen here, or finds it canceled.
         let stop = self.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
@@ -1621,7 +1624,7 @@ impl Inner {
         tx.commit().await?;
         drop(one_off);
         self.rule_gone(wants).await;
-        Ok(Stopped::Canceled { canceled, by_task })
+        Ok(Stopped::Canceled { canceled, by_task, rule })
     }
 
     /// Cancels a recording under way, or one already canceled; `None` when
@@ -1658,7 +1661,7 @@ impl Inner {
     /// Cancels a recording still waiting to start, or sharing another under
     /// way. One whose time is over, or that shares one that has ended, is
     /// left as it is unless `ended`.
-    async fn cancel_waiting(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
+    async fn cancel_waiting(&self, asker: &Asker, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
         let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
         let now = self.live.now();
@@ -1683,11 +1686,11 @@ impl Inner {
             // The cancel isn't kept: it's recorded with the other.
             return Ok(Stopped::Ended);
         }
-        let wants = self.write_one_off_gone(&mut tx, one_off.as_ref(), id).await?;
+        let (rule, wants) = self.write_one_off_gone(&mut tx, asker, one_off.as_ref(), id).await?;
         tx.commit().await?;
         drop(one_off);
         self.rule_gone(wants).await;
-        Ok(Stopped::Canceled { canceled: Canceled { want: canceled.want, path: None }, by_task: false })
+        Ok(Stopped::Canceled { canceled: Canceled { want: canceled.want, path: None }, by_task: false, rule })
     }
 
     /// The rule that goes with a stop of recording `id`, as it records
@@ -1708,17 +1711,18 @@ impl Inner {
     }
 
     /// Writes `one_off` gone with the stop of recording `stopped`, as
-    /// [`Inner::write_rule_gone`] does; none where the stop takes no rule.
+    /// [`Inner::write_rule_gone`] does, and answers it with what's left to
+    /// drop; none where the stop takes no rule.
     async fn write_one_off_gone(
         &self,
         tx: &mut sqlx::SqliteConnection,
+        asker: &Asker,
         one_off: Option<&OneOff<'_>>,
         stopped: Uuid,
-    ) -> Result<Option<Vec<Uuid>>, LiveError> {
-        match one_off {
-            Some(one_off) => self.write_rule_gone(tx, one_off.rule, Some(stopped)).await.map(Some),
-            None => Ok(None),
-        }
+    ) -> Result<(Option<Box<Rule>>, Option<Vec<Uuid>>), LiveError> {
+        let Some(one_off) = one_off else { return Ok((None, None)) };
+        let rule = Recordings::rules_in(&mut *tx, asker, Some(one_off.rule)).await?.pop();
+        Ok((rule.map(Box::new), Some(self.write_rule_gone(tx, one_off.rule, Some(stopped)).await?)))
     }
 
     /// Writes a rule gone, with what it scheduled; what it recorded, and

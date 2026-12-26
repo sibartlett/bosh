@@ -2078,7 +2078,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - A series rule skips episodes already in the library; a new-only rule
     takes the guide's New mark.
   - Coming up's Don't record, Skip this one and Stop say so at its top
-    with Undo: a one-off's rule is made again; a series' airing is put
+    with Undo: a one-off's rule, which the stop's answer has, is made
+    again; a series' airing is put
     back (`POST /live/recordings/{id}/restore`), and a stopped one records
     the rest. Undo waits a few seconds for a stop to finish. When what it
     put back will be missed, it says so, as a caution.

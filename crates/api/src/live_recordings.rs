@@ -341,7 +341,7 @@ pub(crate) struct Removal {
     delete, path = "/live/recordings/{id}", operation_id = "remove_recording", tag = "live",
     params(("id" = Uuid, Path, description = "The recording's id"), Removal),
     responses(
-        (status = 204, description = "Stopped, skipped or deleted"),
+        (status = 200, description = "Stopped, skipped or deleted", body = StoppedRecording),
         (status = 400, description = "`ended` can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile doesn't record", body = ApiError),
@@ -362,10 +362,20 @@ pub(crate) async fn remove_recording(
     let Ok(Query(removal)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
-    if removal.ended == Some(true) {
-        return done(recordings.remove_recording(&asker, id).await);
-    }
-    done(recordings.stop_recording(&asker, id).await)
+    let rule = if removal.ended == Some(true) {
+        recordings.remove_recording(&asker, id).await.map(|()| None)
+    } else {
+        recordings.stop_recording(&asker, id).await
+    };
+    answer(rule.map(|rule| StoppedRecording { rule }))
+}
+
+/// What stopping a recording answers.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct StoppedRecording {
+    /// The rule that went with it, to be made again with `add_recording_rule`; null where none
+    /// did.
+    rule: Option<Rule>,
 }
 
 /// What putting a recording back answers.

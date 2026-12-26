@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::connections::{Holder, InUse};
 use super::feeds::FeedRow;
+use super::starting::Own;
 use super::tuner::Tuner;
 use super::{Inner, KnownLimit, State, Tuning};
 use crate::{ConnectionHolder, ConnectionUse};
@@ -190,11 +191,11 @@ impl Inner {
         known.limit
     }
 
-    /// The tuners holding a provider's connections, and who holds each,
-    /// with the session `replaced` not counted as watching: a viewer
-    /// changing channel lets its own connection go.
-    pub(super) fn in_use_but(&self, provider: Uuid, replaced: Option<Uuid>) -> Holding {
-        holding(&self.state(), provider, None, replaced)
+    /// The tuners holding a provider's connections, and who holds each, but
+    /// for what is `own`: a viewer changing channel lets its own connection
+    /// go.
+    pub(super) fn in_use_but(&self, provider: Uuid, own: Option<&Own>) -> Holding {
+        holding(&self.state(), provider, None, own)
     }
 
     /// What the rules see of a provider's connections: its tuners', and the
@@ -217,21 +218,26 @@ impl Inner {
 }
 
 /// The tuners holding a provider's connections, and who holds each: but
-/// the tuner `except`, and with the session `replaced` not counted as
-/// watching.
-pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, replaced: Option<Uuid>) -> Holding {
-    state
+/// the tuner `except`, and with what is `own` not counted as watching. The
+/// first idle one is let go, so those no one is on come first, and one whose
+/// channel plays on the device last: it goes on should the next not play.
+pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, own: Option<&Own>) -> Holding {
+    let mut holding: Holding = state
         .tuners
         .values()
         .filter(|t| Some(t.id) != except && t.holds(provider))
         .map(|t| {
             let recording = state.records(t.id);
-            let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
-                || state.joiners(t.id).next().is_some();
+            let watched = state.sessions.values().any(|s| s.tuner.id == t.id && !own.is_some_and(|own| own.watches(s)))
+                || state.starting(t.id).any(|j| !own.is_some_and(|own| own.starts(j)));
             let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
             (t.clone(), InUse { holder, idle: !recording && !watched })
         })
-        .collect()
+        .collect();
+    holding.sort_by_key(|(t, _)| {
+        (state.sessions.values().any(|s| s.tuner.id == t.id), state.starting(t.id).next().is_some())
+    });
+    holding
 }
 
 /// What the rules see of a provider's connections: its tuners', and the one
@@ -319,7 +325,7 @@ mod tests {
                 feed: 1,
                 provider: Arc::new(Idle(live_api::LiveCapabilities::default())),
                 provider_name: String::new(),
-                tried: vec![1],
+                left: std::collections::BTreeMap::new(),
                 connected: false,
                 failing_over: false,
                 offline: false,
@@ -327,12 +333,15 @@ mod tests {
                 error: None,
                 bytes_in: 0,
                 last_byte: Duration::ZERO,
+                last_played: Duration::ZERO,
                 last_activity: Duration::ZERO,
                 rate: (Duration::ZERO, 0, 0),
                 switch_to: Some(1),
                 leaving: Some(old),
                 picture: None,
                 moves: 0,
+                not_there: false,
+                waited_out: false,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),

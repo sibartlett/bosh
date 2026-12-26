@@ -309,10 +309,8 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
 
     // Skipped, then put back: only by whoever may see it, and only once.
     let restore = format!("/api/v1/live/recordings/{recording}/restore");
-    assert_eq!(
-        s.json("sam", Method::DELETE, &format!("/api/v1/live/recordings/{recording}"), None).await.0,
-        StatusCode::NO_CONTENT
-    );
+    let skipped = s.json("sam", Method::DELETE, &format!("/api/v1/live/recordings/{recording}"), None).await;
+    assert_eq!(skipped, (StatusCode::OK, json!({ "rule": null })), "the series' stays");
     let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
     assert_eq!(schedule["items"], json!([]), "{schedule}");
     assert_eq!(s.json("kim", Method::POST, &restore, None).await.0, StatusCode::NOT_FOUND);
@@ -379,9 +377,10 @@ async fn stopping_a_one_programs_recording_takes_its_rule_in_the_same_request() 
     assert_eq!(status, StatusCode::CREATED, "{rule}");
     let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
     let stop = format!("/api/v1/live/recordings/{}", schedule["items"][0]["id"].as_str().unwrap());
-    // Sent again, it's stopped already.
-    for _ in 0..2 {
-        assert_eq!(s.json("sam", Method::DELETE, &stop, None).await.0, StatusCode::NO_CONTENT);
+    // Sent again, it's stopped already: its rule went the first time.
+    for went in [rule["id"].clone(), Value::Null] {
+        let (status, stopped) = s.json("sam", Method::DELETE, &stop, None).await;
+        assert_eq!((status, &stopped["rule"]["id"]), (StatusCode::OK, &went), "{stopped}");
         let (_, rules) = s.json("sam", Method::GET, "/api/v1/live/rules", None).await;
         assert_eq!(rules["items"], json!([]), "{rules}");
         let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
@@ -412,7 +411,8 @@ async fn one_that_has_ended_is_deleted_only_when_thats_asked() {
 
         let delete = format!("{uri}?ended=true");
         assert_eq!(s.json("kim", Method::DELETE, &delete, None).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(s.json("sam", Method::DELETE, &delete, None).await.0, StatusCode::NO_CONTENT);
+        let deleted = s.json("sam", Method::DELETE, &delete, None).await;
+        assert_eq!(deleted, (StatusCode::OK, json!({ "rule": null })));
         assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
     }
 }

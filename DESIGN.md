@@ -5424,7 +5424,13 @@ library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
-to. The foot stays in view while the choices scroll, and on a TV the
+to. A rule whose library was removed
+(`#live/rule/r-silo/state-library-removed`) has none chosen, "Choose a
+library", under a `trouble` notice: "The library this rule used was removed.
+It records nothing until you choose another." Saving anything else without
+one puts "Choose a library." under the field and focus on it. One whose
+library the person doesn't see has none chosen either, but keeps it unless
+another is. The foot stays in view while the choices scroll, and on a TV the
 head too, as in every dialog: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on

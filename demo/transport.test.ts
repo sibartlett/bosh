@@ -109,7 +109,7 @@ test("a recording that has ended is deleted only when that's asked, as on a serv
   expect(refused.status).toBe(422);
   expect((await refused.json()).details.reason).toBe("recording_ended");
   expect(await listed()).toContainEqual(recorded);
-  expect((await fetch(url(`/live/recordings/${recorded.id}?ended=true`), { method: "DELETE" })).status).toBe(204);
+  expect((await fetch(url(`/live/recordings/${recorded.id}?ended=true`), { method: "DELETE" })).status).toBe(200);
   expect((await listed()).map((r: { id: string }) => r.id)).not.toContain(recorded.id);
 });
 
@@ -156,7 +156,7 @@ test("a skipped airing recorded again is listed once, and undoing the skip keeps
     fetch(url(path), { method, body: body && JSON.stringify(body) });
   const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
   const [airing] = await schedule();
-  expect((await send(`/live/recordings/${airing.id}`, "DELETE")).status).toBe(204);
+  expect((await send(`/live/recordings/${airing.id}`, "DELETE")).status).toBe(200);
   const rule = { kind: "program", channel: airing.channel, start: airing.program_start, library: "shows" };
   const once = await (await send("/live/rules", "POST", rule)).json();
   expect(once.kind).toBe("program");

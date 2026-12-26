@@ -74,8 +74,13 @@ pub(crate) struct TunerState {
     pub feed: usize,
     pub provider: Arc<dyn LiveProvider>,
     pub provider_name: String,
-    /// Feeds tried since it started, by place.
-    pub tried: Vec<usize>,
+    /// Feeds left for another since it started, by place, and when. One is
+    /// moved to again only where another still played a
+    /// [`Timings::retry_every`](super::Timings) after, so feeds that don't
+    /// last can't take turns without end.
+    pub left: BTreeMap<usize, Duration>,
+    /// When a feed last played: something of it came.
+    pub last_played: Duration,
     pub connected: bool,
     pub failing_over: bool,
     /// Every feed failed: it ended.
@@ -104,6 +109,12 @@ pub(crate) struct TunerState {
     /// How often it moved to another feed: a picture read before a move
     /// isn't kept after it.
     pub moves: u64,
+    /// None of its feeds plays, and it waits for those that weren't there
+    /// ([`Missing`]), or asks for one again.
+    pub not_there: bool,
+    /// A viewer waited for its first bytes as long as one does, and heard
+    /// that it's not there.
+    pub waited_out: bool,
 }
 
 impl TunerState {
@@ -312,6 +323,7 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             writer.new_stream();
             progress = Progress::default();
             missing = Missing::default();
+            tuner.state().not_there = false;
         }
         let feed = tuner.feeds[index].clone();
         let (before, came) = (tuner.state().bytes_in, progress.place.came());
@@ -366,7 +378,7 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
                     state.connected = false;
                     state.error = Some(why.clone());
                 }
-                if progress.failures < timings.attempts {
+                if progress.failures < timings.attempts && !given_up_on(&inner, &tuner) {
                     let wait = timings.backoff * (1 << progress.failures.min(4));
                     tokio::select! {
                         () = tokio::time::sleep(wait) => {}
@@ -389,6 +401,7 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             state.connected = false;
             state.failing_over = true;
             state.error = why;
+            state.left.insert(index, inner.now());
         }
         inner.tuner_changed(&tuner);
         let mut moved = inner.next_feed(&tuner).await;
@@ -405,14 +418,20 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
                 tuner.state().failing_over = false;
                 inner.tuner_changed(&tuner);
             }
+            tuner.state().not_there = true;
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 _ = stop.changed() => break 'pull,
             }
+            // A viewer's wait ends the asking, however slow its provider is
+            // to answer, unless another waits for it by now.
+            if given_up_on(&inner, &tuner) {
+                break;
+            }
             if same || tuner.state().feed != index {
                 continue 'pull;
             }
-            tuner.state().tried.retain(|tried| !missing.feeds.contains_key(tried));
+            tuner.state().left.retain(|feed, _| !missing.feeds.contains_key(feed));
             moved = inner.next_feed(&tuner).await;
             if moved.is_none() {
                 missing.feeds.values_mut().for_each(|known| known.unknown = true);
@@ -422,7 +441,11 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             // `next_feed` moved the tuner to it.
             Some(()) => {
                 tracing::info!(channel = %tuner.channel.id, "a live channel moves to another feed");
-                on = tuner.state().feed;
+                {
+                    let mut state = tuner.state();
+                    on = state.feed;
+                    state.not_there = missing.feeds.contains_key(&on);
+                }
                 writer.new_stream();
                 progress = Progress::default();
             }
@@ -445,6 +468,15 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
     tuner.done.send_replace(true);
     inner.tuner_ended(&tuner);
     inner.take_away(&tuner).await;
+}
+
+/// Whether nothing came as long as a viewer waited, and no one waits since.
+fn given_up_on(inner: &Inner, tuner: &Tuner) -> bool {
+    let waited_out = {
+        let state = tuner.state();
+        state.waited_out && state.bytes_in == 0
+    };
+    waited_out && !inner.state().is_wanted(tuner.id)
 }
 
 /// Whether the tuner was moved to another feed than the one read, by its
@@ -513,6 +545,7 @@ async fn attempt(
                     let mut state = tuner.state();
                     state.bytes_in += bytes.len() as u64;
                     state.last_byte = inner.now();
+                    state.last_played = state.last_byte;
                     state.connected = true;
                     state.failing_over = false;
                     state.error = None;

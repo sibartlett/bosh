@@ -414,7 +414,7 @@ test("Stop recording? stays as the program ends with none after it, and stops th
   const { server, sent, ask, again } = await stopOverLive({
     "DELETE /api/v1/live/recordings/rec1": () => {
       server.schedule = [];
-      return { status: 204 };
+      return { status: 200, body: { rule: newsRule } };
     },
   });
   const question = await ask();
