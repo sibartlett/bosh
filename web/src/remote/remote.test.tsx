@@ -2,10 +2,15 @@
 // announcing itself as a player, obeying a remote's commands and reporting
 // what plays; the casting and remote control menu, its now-playing panel,
 // and Play going where it says.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
+import type { WorkInfo } from "../api";
+import { EpisodeCard } from "../shows/cards";
+import type { components } from "../schema";
 import {
   at,
   DROPPED,
@@ -20,7 +25,7 @@ import {
   type Handler,
 } from "../testing";
 import { Icon } from "../ui";
-import { browserCodes, wordedName } from "./socket";
+import { browserCodes, chooseTarget, wordedName, type Target } from "./socket";
 
 vi.mock("hls.js", () => ({
   default: class {
@@ -430,6 +435,9 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   });
   expect((await within(menu).findByRole("alert")).textContent).toBe("That player went away.");
   await user.keyboard("{Escape}");
+  // Nothing plays there.
+  const idle = { ...laptop, state: { playing: "idle" } };
+  socket.say({ type: "target", target: idle });
 
   // Play on the work's page goes there, with what the page chose.
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
@@ -458,7 +466,7 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   expect(at.current).toBe("/works/w1");
 
   // Back on the same device, with a new id: it's the one chosen again.
-  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2" } });
+  socket.say({ type: "target", target: { ...idle, id: "t-laptop-2" } });
   await vi.waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" }),
@@ -473,7 +481,7 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
     target: { ...laptop, id: "t-a-tab", name: "A tab", reachable: false, state: { playing: "idle" } },
   });
   socket.say({ type: "target_gone", id: "t-laptop-2" });
-  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-3" } });
+  socket.say({ type: "target", target: { ...idle, id: "t-laptop-3" } });
   await user.click(await screen.findByRole("button", { name: "Play on Firefox on Linux" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-3" });
   socket.say({ type: "target_gone", id: "t-a-tab" });
@@ -527,6 +535,113 @@ test.each([
   await settled(client);
   expect(within(menu).queryByRole("alert")).toBeNull();
   expect(screen.queryAllByText(DROPPED)).toHaveLength(dropped);
+});
+
+/** What's under the actions of the page: where its title plays. */
+const lines = () => [...document.querySelectorAll(".cast-line span")].map((line) => line.textContent);
+const answer = (socket: FakeSocket, id: unknown) => act(() => socket.say({ type: "done", id: id as number }));
+
+test("a card's Play sent to a device goes on saying so once it plays, as nothing else there does", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/works/w1");
+  const kitchen = { ...laptop, id: "t-kitchen", name: "Kitchen TV", kind: "google_cast", device: undefined };
+  const socket = await connected(sockets, [{ ...kitchen, state: { playing: "idle" } }]);
+  act(() => chooseTarget(kitchen as unknown as Target));
+  const show = {
+    show: "s1",
+    show_title: "Lost",
+    season: 1,
+    number: 2,
+    next: false,
+  } as unknown as components["schemas"]["EpisodeCard"];
+  const work = { id: "e1", title: "Pilot", available: true } as unknown as WorkInfo;
+  const card = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <EpisodeCard work={work} show={show} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(within(card.container).getByRole("button", { name: /Lost/ }));
+  answer(socket, commands(socket).at(-1)!.id);
+  const said = await within(card.container).findByText(/^Playing .* on Kitchen TV\.$/);
+  act(() => socket.say({ type: "target", target: { ...kitchen, state: { playing: "playing", work: "e1" } } }));
+  expect(said.className).not.toContain("sr-only");
+});
+
+test("while the device Play goes to plays a title, Play on its page is its pause, with Stop under it", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  const user = userEvent.setup();
+  start("/works/w1");
+  const kitchen = { ...laptop, id: "t-kitchen", name: "Kitchen TV", kind: "google_cast", device: undefined };
+  const doing = (playing: string, work = "w1") => ({ ...kitchen, state: { playing, work, title: "Heat" } });
+  const idle = { ...kitchen, state: { playing: "idle" } };
+  const socket = await connected(sockets, [idle]);
+  act(() => chooseTarget(kitchen as unknown as Target));
+  // It starts it, as ever, and says so until it plays.
+  await user.click(await screen.findByRole("button", { name: "Play on Kitchen TV" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "play", work: "w1" } });
+  act(() => socket.say({ type: "target", target: doing("starting") }));
+  expect(screen.getByRole("button", { name: "Play on Kitchen TV" })).toBeTruthy();
+  answer(socket, commands(socket).at(-1)!.id);
+  expect((await screen.findByText("Playing Heat on Kitchen TV.")).className).not.toContain("sr-only");
+  expect(lines()).toEqual([]);
+
+  // Never a restart: it's paused, and goes on.
+  act(() => socket.say({ type: "target", target: doing("playing") }));
+  expect(lines()).toEqual(["Playing on Kitchen TV"]);
+  expect(screen.getByText("Playing Heat on Kitchen TV.").className).toContain("sr-only");
+  await user.click(screen.getByRole("button", { name: "Pause on Kitchen TV" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "pause" } });
+  act(() => socket.say({ type: "target", target: doing("paused") }));
+  answer(socket, commands(socket).at(-1)!.id);
+  expect(await screen.findByText("Paused Heat on Kitchen TV.")).toBeTruthy();
+  expect(lines()).toEqual(["Paused on Kitchen TV"]);
+  await user.click(screen.getByRole("button", { name: "Continue on Kitchen TV" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "resume" } });
+  // Refused, it says why.
+  const { id } = commands(socket).at(-1)!;
+  act(() => socket.say({ type: "error", id: id as number, code: "unavailable", message: "It's busy." }));
+  expect((await screen.findByText("It's busy.")).className).not.toContain("sr-only");
+
+  // The ▾ still starts it again.
+  await user.click(screen.getByRole("button", { name: "More ways to play" }));
+  await user.click(screen.getByRole("button", { name: /From the start/ }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "play", start_ms: 0 } });
+  answer(socket, commands(socket).at(-1)!.id);
+
+  // Stop, whose button goes, leaves focus on Play.
+  await user.click(screen.getByRole("button", { name: "Stop on Kitchen TV" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  act(() => socket.say({ type: "target", target: idle }));
+  answer(socket, commands(socket).at(-1)!.id);
+  expect(await screen.findByText("Stopped on Kitchen TV.")).toBeTruthy();
+  expect(lines()).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Play on Kitchen TV" }));
+  expect(screen.queryByText("Playing Heat on Kitchen TV.")).toBeNull();
+
+  // Another title there leaves Play as it is.
+  act(() => socket.say({ type: "target", target: doing("playing", "w2") }));
+  expect(screen.getByRole("button", { name: "Play on Kitchen TV" })).toBeTruthy();
+  expect(lines()).toEqual([]);
+});
+
+test("a title's page says each device it plays on, with Stop, while Play goes to this browser", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/works/w1");
+  const den = { ...laptop, id: "t-den", name: "Den TV", kind: "airplay", state: { playing: "playing", work: "w1" } };
+  const socket = await connected(sockets, [laptop, den]);
+  expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+  expect(lines()).toEqual(["Playing on Den TV", "Paused on Firefox on Linux"]);
+  await userEvent.click(screen.getByRole("button", { name: "Stop on Firefox on Linux" }));
+  expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop", command: { type: "stop" } });
+  // Nothing plays there any more: stopped all the same.
+  const { id } = commands(socket).at(-1)!;
+  act(() => socket.say({ type: "error", id: id as number, code: "conflict", message: "Nothing plays there now." }));
+  expect(await screen.findByText("Stopped on Firefox on Linux.")).toBeTruthy();
 });
 
 test("without the server, the menu has this browser alone", async () => {
@@ -651,6 +766,25 @@ test("a remote's Play from a list plays here from that list, so the queue follow
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", from }),
+  );
+});
+
+// Moved here from another player, its queue comes with it (#482).
+test("a title moved here from another player asks for its queue too", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  const command = { type: "play", work: "w1", title: "Heat", start_ms: 60_000, queue_from: "s-there" };
+  socket.say({ type: "command", id: 1, command });
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({
+      work: "w1",
+      start_ms: 60_000,
+      queue_from: "s-there",
+    }),
   );
 });
 

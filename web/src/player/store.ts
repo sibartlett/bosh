@@ -30,6 +30,8 @@ export interface Opened {
    * the queue carries on with: its kind, id, and this title's place in it.
    */
   from?: { kind: "show" | "playlist" | "collection" | "box_set"; id: string; at?: number };
+  /** Moved here from another player: the session there, whose queue comes with it. */
+  queue_from?: string;
   /** Titles to put in Up next once it plays, in order: a list shuffled. */
   then?: string[];
   /**

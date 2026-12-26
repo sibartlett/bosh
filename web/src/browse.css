@@ -519,6 +519,12 @@ html:is(.tv, [data-pad-focus]) :is(.split-play .action, .lv-split > .lv-btn):foc
   border-block: 5px solid transparent;
   border-left: 8px solid currentColor;
 }
+.play-mark.is-pause {
+  width: 9px;
+  height: 11px;
+  border: 0;
+  border-inline: 3px solid currentColor;
+}
 /* Over a picture (an episode's still, a download's): a round button, shown as what it's in says, which sets
    --mark-size and --mark-triangle where it's smaller. */
 .play-mark.is-round {

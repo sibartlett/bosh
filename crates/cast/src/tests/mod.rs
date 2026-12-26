@@ -4,6 +4,7 @@
 
 mod cast_device;
 mod channels;
+mod giving_up;
 mod moving_off;
 mod transcoder;
 
@@ -239,6 +240,7 @@ impl Setup {
 
     fn cast(&self, device: &Found) -> Cast {
         Cast {
+            id: None,
             device: device.key(),
             work: self.work,
             start_ms: None,
@@ -877,6 +879,7 @@ async fn an_airplay_cast_takes_no_volume() {
         crate::casts::Live {
             caster: SAM,
             asked: 0,
+            named: None,
             device: airplay("127.0.0.1:7000".parse().unwrap()),
             work: s.work,
             title: "Heat".into(),
@@ -1738,6 +1741,38 @@ async fn a_film_sent_by_a_remote_that_left_and_then_stopped_is_no_problem_of_the
     closed(&mut sent).await;
     nothing_left(&s).await;
     assert_eq!(s.casting.target_state(&tv.key(), Some(SAM.profile)).problem, None);
+}
+
+#[tokio::test]
+async fn why_a_film_didnt_play_is_the_reason_alone_to_who_sent_it_and_said_whole_under_the_device() {
+    let s = setup_within("Heat (1995).mkv", here(), 9, Duration::from_secs(4)).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    // Whoever sent it says first that it can't play there.
+    knobs.refuse.store(1, Ordering::SeqCst);
+    match sends(&s.casting, &tv, SAM, play(s.work)).await {
+        Err(TargetError::Said(Refusal::Failed, why)) => {
+            assert_eq!(why.to_string(), "The device refused it or lost it.");
+        }
+        got => panic!("it's refused: {got:?}"),
+    }
+    knobs.silent.store(true, Ordering::SeqCst);
+    tokio::select! {
+        _ = sends(&s.casting, &tv, SAM, play(s.work)) => panic!("the device never answers"),
+        () = async { for _ in 0..2 { next(&mut sent, "LOAD").await; } } => {}
+    }
+    s.none_starting().await;
+    let problem = async {
+        loop {
+            if let Some(problem) = s.casting.target_state(&tv.key(), None).problem {
+                return problem;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let problem = tokio::time::timeout(Duration::from_secs(10), problem).await.expect("said under the device");
+    assert_eq!(problem.to_string(), "It didn't play. The device refused it or lost it.");
 }
 
 #[tokio::test]

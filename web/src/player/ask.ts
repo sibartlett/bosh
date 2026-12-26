@@ -27,6 +27,8 @@ export interface Ask {
   autoplayed?: boolean;
   /** Played from a playlist, a collection or a show: the queue carries on with it. */
   from?: NonNullable<Opened["from"]>;
+  /** The session of another player whose queue it takes, as it moved here. */
+  queue_from?: string;
 }
 
 /** Whether the page that opened the player chose where to start: else the player asks. */
@@ -47,6 +49,7 @@ export function firstAsk(opened: Opened | null): Ask {
   if (typeof opened.entry === "string") ask.entry = opened.entry;
   if (opened.autoplayed === true) ask.autoplayed = true;
   if (opened.from && typeof opened.from.id === "string") ask.from = opened.from;
+  if (typeof opened.queue_from === "string") ask.queue_from = opened.queue_from;
   return ask;
 }
 
@@ -75,6 +78,7 @@ export function play(work: string, ask: Ask, refused: Refused): Promise<Decision
               },
             }
           : {}),
+        ...(ask.queue_from ? { queue_from: ask.queue_from } : {}),
         // Left out, the subtitles chosen before; null, none.
         ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
       },

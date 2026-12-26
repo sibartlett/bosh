@@ -5,10 +5,19 @@
 // live player is its remote. Small and free of the player's code, so the
 // guide, the cast menu and the event stream can use it.
 import { useEffect, useSyncExternalStore } from "react";
-import { api, streamsEvents } from "../api";
+import { api, call, streamsEvents } from "../api";
 import { profileTakenUp, streamFor } from "../askedAs";
 import { i18n } from "../i18n";
-import { notePlay, playsOn, Refused, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
+import {
+  answerWithin,
+  notePlay,
+  playsOn,
+  Refused,
+  sendCommand,
+  useRemote,
+  type Remote,
+  type Target,
+} from "../remote/socket";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */
@@ -77,7 +86,7 @@ export type Cast =
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
   /** No feed of `channel`'s plays. `stopped`: the device's own channel had to stop to make way for it. */
   | { kind: "offline"; channel: CastChannel; stopped: boolean }
-  | { kind: "pairing"; device: string }
+  | { kind: "pairing"; device: string; message: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
   /** `channel`: which, where the server came to one the device didn't play. */
@@ -109,7 +118,8 @@ function answered(
   const channel = named && typeof named === "object" ? named : null;
   if (failure?.code === "no_connection_free")
     return { kind: "busy", connections: failure.details?.connections ?? [], channel };
-  if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
+  if (failure?.code === "pairing_needed")
+    return { kind: "pairing", device: failure.details?.device?.name ?? "", message: failure.message ?? "" };
   if (response.status === 503 && failure?.details?.reason === "offline" && channel)
     return { kind: "offline", channel, stopped: !!failure.details.stopped };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
@@ -134,12 +144,13 @@ function thrown(failed: unknown): Cast {
  * Casts `channel` to `device`: taking over a connection in the same step,
  * or in place of this browser's own live session (`replaces`), whose tuner
  * the device then joins. Moving from other devices (`movesFrom`), the
- * server stops it there once it plays here. Answers once it plays.
+ * server stops it there once it plays here. `id` names it, for
+ * `giveUpCast`. Answers once it plays.
  */
 export async function castChannel(
   device: string,
   channel: string,
-  options: { takeOver?: string | null; replaces?: string | null; movesFrom?: readonly string[] } = {},
+  options: { id?: string; takeOver?: string | null; replaces?: string | null; movesFrom?: readonly string[] } = {},
 ): Promise<Cast> {
   notePlay(device);
   try {
@@ -147,6 +158,7 @@ export async function castChannel(
       body: {
         device,
         channel,
+        ...(options.id ? { id: options.id } : {}),
         ...(options.takeOver ? { take_over: options.takeOver } : {}),
         ...(options.replaces ? { replaces: options.replaces } : {}),
         ...(options.movesFrom?.length ? { moves_from: [...options.movesFrom] } : {}),
@@ -164,20 +176,30 @@ export async function castChannel(
  */
 export const DROPPED_WITHIN_MS = 1000;
 
+/** Whether a refused change of channel reached the device, which may have just dropped its own for it. */
+export const mayHaveDropped = ({ status }: { status: number }) => status === 503 || status === 410;
+
 /**
  * Channel up (`next`) or down (`previous`) on `device`: the server's, round
  * at the ends. From the channel it plays, or from the channel `from` in its
- * place: one off air, which the device needn't have played.
+ * place: one off air, which the device needn't have played. `id` names the
+ * change, for `giveUpCast`.
  */
 export async function stepChannel(
   device: string,
   direction: "next" | "previous",
-  options: { from?: string | null; takeOver?: string | null } = {},
+  options: { id?: string; from?: string | null; takeOver?: string | null } = {},
 ): Promise<Cast> {
-  const { from, takeOver } = options;
+  const { id, from, takeOver } = options;
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel/step", {
-      body: { device, direction, ...(from ? { from } : {}), ...(takeOver ? { take_over: takeOver } : {}) },
+      body: {
+        device,
+        direction,
+        ...(id ? { id } : {}),
+        ...(from ? { from } : {}),
+        ...(takeOver ? { take_over: takeOver } : {}),
+      },
     });
     return answered(data, error, response);
   } catch (failed) {
@@ -188,6 +210,22 @@ export async function stepChannel(
 /** Stops the channel on `device`, freeing its connection. Fails, saying why, while it may still play. */
 export function stopOn(device: string): Promise<void> {
   return sendCommand(device, { type: "stop" });
+}
+
+/**
+ * Gives up the cast asked for as `id`, a title or a channel, wherever it got:
+ * also one the server hasn't heard of yet, which a Stop of its device could
+ * come before, and stop what played there.
+ */
+export async function giveUpCast(id: string): Promise<void> {
+  await call(
+    api.DELETE("/api/v1/cast/{id}", {
+      params: { path: { id } },
+      // Heard as the page goes, too.
+      keepalive: true,
+      signal: AbortSignal.timeout(answerWithin),
+    }),
+  );
 }
 
 /** Whether a Stop failed as there was nothing left to stop: nothing plays there, or the device is gone. */

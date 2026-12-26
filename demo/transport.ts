@@ -538,12 +538,14 @@ export function createTransport(
       const body = (await request.json()) as Schema["CastBody"];
       if (!data.filmById(body.work)) return missing();
       const started = await channelCasting?.cast(body);
+      if (started) channelCasting?.name(body.id, started.session);
       return started ? json(started) : missing();
     }
     if (method === "POST" && path === "/api/v1/cast/channel") {
       const body = (await request.json()) as Schema["CastChannelBody"];
       const started = channelCasting?.start(body.device, body.channel, body.moves_from);
       if (!started) return missing();
+      channelCasting?.name(body.id, started.session);
       if (body.replaces) live.release(body.replaces);
       live.watched(started.channel.id);
       return json(started);
@@ -553,8 +555,13 @@ export function createTransport(
       if (body.direction !== "next" && body.direction !== "previous") return badRequest("Say next or previous.");
       const started = channelCasting?.step(body.device, body.direction, body.from);
       if (!started) return missing();
+      channelCasting?.name(body.id, started.session);
       live.watched(started.channel.id);
       return json(started);
+    }
+    if (method === "DELETE" && path.startsWith("/api/v1/cast/")) {
+      await channelCasting?.giveUp(path.slice("/api/v1/cast/".length));
+      return noContent();
     }
     if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/limits$/.test(path)) {
       const body = await readObject(request);

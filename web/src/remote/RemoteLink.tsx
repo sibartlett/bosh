@@ -71,6 +71,8 @@ export function RemoteLink() {
                 },
               }
             : {}),
+          // Moved here from another player: its queue comes with it.
+          ...(command.queue_from ? { queue_from: command.queue_from } : {}),
           // A list shuffled, or in another order: the rest go in Up next, in
           // place of the list's before, though none follow.
           ...(command.then ? { then: command.then } : {}),

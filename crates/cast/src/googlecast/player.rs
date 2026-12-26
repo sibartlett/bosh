@@ -50,12 +50,13 @@ impl Player {
         media: &Media,
         launched: &Mutex<Launched>,
     ) -> Result<(Player, mpsc::Receiver<Event>), Failure> {
-        let got = |to: Launched| std::mem::replace(&mut *launched.lock().unwrap_or_else(PoisonError::into_inner), to);
+        let got = |to: Launched| *launched.lock().unwrap_or_else(PoisonError::into_inner) = to;
         if !connection.open(PLATFORM).await {
             return Err(Failure::Lost);
         }
         // As an earlier try of the cast's may have left it.
-        let before = got(Launched::Asked);
+        let before = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        got(Launched::Asked { sent: before.sent() });
         let launch = connection
             .request(PLATFORM, NS_RECEIVER, json!({"type": "LAUNCH", "appId": DEFAULT_MEDIA_RECEIVER}))
             .await
@@ -249,7 +250,7 @@ pub async fn answers(address: SocketAddr) -> bool {
 pub async fn close(address: SocketAddr, launched: &Launched, beside: bool, still: impl Fn() -> bool) {
     let (loaded, within) = match launched {
         Launched::No | Launched::Own => return,
-        Launched::Asked => (None, LAUNCH_WITHIN + CLOSE_WITHIN),
+        Launched::Asked { .. } => (None, LAUNCH_WITHIN + CLOSE_WITHIN),
         Launched::Loaded(session) => (Some(session), CLOSE_WITHIN),
     };
     let closing = async {

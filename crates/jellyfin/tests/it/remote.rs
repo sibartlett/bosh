@@ -943,6 +943,60 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
     until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
 }
 
+/// What plays in the web client moved to an app takes its queue with it, in
+/// the app's own: Up next, then the list's titles after it. The browser has
+/// none of it left to carry on (#482).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_moved_to_an_app_takes_its_queue() {
+    let s = server().await;
+    let (token, mut moonfin, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    target(&mut web, &id).await;
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let browser = Uuid::from_u128(9);
+    let left = async || {
+        let session = s.plays(browser).await;
+        let queue = format!("/api/v1/playback/{session}/queue");
+        let added = s.send(Method::POST, &queue, Some(json!({ "works": [s.work, s.work], "at": "last" })), &headers);
+        assert_eq!(added.await.status(), StatusCode::OK);
+        let stopped = json!({ "position_ms": 60_000, "state": "stopped" });
+        s.send(Method::POST, &format!("/api/v1/playback/{session}/report"), Some(stopped), &headers).await;
+        session
+    };
+    let next_there = async || {
+        let session = s.plays(browser).await;
+        let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
+        queue["next"].as_array().unwrap().len()
+    };
+    let play = |n: u64, target: &str, from: &str| {
+        let command = json!({ "type": "play", "work": s.work, "start_ms": 60_000, "queue_from": from });
+        json!({ "type": "command", "id": n, "target": target, "command": command })
+    };
+
+    let session = left().await;
+    // Not sent, it stays with the browser.
+    say(&mut web, play(1, &Uuid::from_u128(404).to_string(), &session)).await;
+    until(&mut web, |m| m["type"] == "error" && m["id"] == 1).await;
+    assert_eq!(next_there().await, 2);
+
+    // Sent, it's the browser's until the app plays it, or its cast receiver does. What it played before is no word of that.
+    let receiver = r#"MediaBrowser Client="Chromecast", Device="Living Room TV", DeviceId="cast-1", Version="3.0.0""#;
+    let began = [(2, 4, None), (3, 6, Some((MOONFIN, "/Playing/Progress"))), (4, 8, Some((MOONFIN, "/Playing")))];
+    for (n, titles, began) in began.into_iter().chain([(5, 2, Some((receiver, "/Playing")))]) {
+        let session = left().await;
+        say(&mut web, play(n, &id, &session)).await;
+        let sent = next_of(&mut moonfin, "Play").await;
+        assert_eq!(sent["Data"]["ItemIds"], json!(vec![s.id(); 1 + titles]), "{sent}");
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+        let plays = began.is_some_and(|(_, report)| report == "/Playing");
+        if let Some((by, said)) = began {
+            let report = json!({ "ItemId": s.id(), "MediaSourceId": s.id(), "PositionTicks": 0, "IsPaused": false });
+            s.app(by, &token, Method::POST, &format!("/Sessions{said}"), Some(report)).await;
+        }
+        assert_eq!(next_there().await, if plays { 0 } else { titles }, "gone from the browser once the app plays");
+    }
+}
+
 #[tokio::test]
 async fn an_app_stays_a_target_through_what_it_says_again() {
     let s = server().await;

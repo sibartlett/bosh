@@ -172,13 +172,21 @@ home video, track, album, artist, playlist, show or season), or a channel:
   also where it opens only after Stop. Another profile's cast, starting or
   playing there, is left alone: where one starts as this one stops, the
   player they may share stays open for it.
+- A caller may name its cast, with an `id` of its own making, and give up that
+  one alone (`DELETE /cast/{id}`): a Stop says only which device, so one that
+  gets there before the cast it's for would stop what played there. A cast
+  given up first is refused when it comes (within 5 minutes), one starting
+  goes as by Stop, and one that plays stops. What else plays or starts on the
+  device is left alone, the profile's own too, but for a channel's: the one
+  it's to take the place of stops with it.
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;
 `not_castable` (422) for what the target doesn't play; `pairing_needed`
 (409) for an AirPlay device that wants a PIN; `cast_unreachable` (503) when
 the server listens on no address the device can reach ([Network](#network));
-`cast_failed` (503), whose message says why the device didn't play it.
+`cast_failed` (503), whose message is the reason alone, for the client to
+say after its own "Can't play on Kitchen TV:".
 
 ## What each device plays
 
@@ -292,9 +300,12 @@ A cast is a playback session like any other
   before in the profile's channel list, in its order
   ([live.md](live.md#group-order)), round at the ends, cast as a
   new channel. The old viewer ends as the new one starts, freeing its
-  connection. From the card of a channel that's off air they count from
-  that channel, so each press goes one further, past a run of them. One
-  press tries one channel.
+  connection. After a channel the device couldn't play (off air, refused, no
+  connection free) they count from that one, so each press goes one further,
+  past a run of them: from its card in the web client's remote, and for
+  presses the same way in the remote and the cast menu's row, where the old
+  channel plays on. One press tries one channel. Round to the one that plays,
+  it plays on.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one
@@ -393,7 +404,8 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
 - Channels cast to Google Cast and AirPlay devices only: the account's own
   Bosh players aren't offered one yet, so Watch plays here when Play goes
   to one, or to a Jellyfin app, and the player says so once, until Play is
-  sent somewhere else or the page is loaded again.
+  sent somewhere else or the page is loaded again: as the channel starts, or
+  at once where Play is sent there while one plays here.
 
 ## Copies on other servers
 

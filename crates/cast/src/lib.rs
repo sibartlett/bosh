@@ -360,6 +360,8 @@ pub(crate) struct State {
     /// Casts asked for that don't play yet, by a number of their own: Stop
     /// gives them up ([`Casting::stop_asked`]).
     asked_for: HashMap<u64, casts::AskedFor>,
+    /// Casts given up before they were heard of, oldest first.
+    given_up: Vec<casts::GivenUp>,
     /// Channel casts changing channel on their device, by their session:
     /// the change, until the cast's follower has read how it came out.
     changing: HashMap<Uuid, channels::Change>,

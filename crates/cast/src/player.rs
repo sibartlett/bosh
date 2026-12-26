@@ -178,7 +178,10 @@ pub enum Launched {
     No,
     /// It asked for Google's player and loaded nothing into it yet. It may be
     /// opening still, or be one that runs already, which the launch joins.
-    Asked,
+    Asked {
+        /// An earlier try's stream was sent, and refused.
+        sent: bool,
+    },
     /// Its stream was sent to this session of Google's player.
     Loaded(String),
     /// Its stream was sent to an AirPlay session of its own, which ends with
@@ -190,7 +193,7 @@ impl Launched {
     /// Whether its stream reached the device, which may have ended what
     /// played there.
     pub fn sent(&self) -> bool {
-        matches!(self, Self::Loaded(_) | Self::Own)
+        matches!(self, Self::Loaded(_) | Self::Own | Self::Asked { sent: true })
     }
 }
 

@@ -6,7 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Failure } from "../api";
-import { castsChannels, nothingToStop, stopOn } from "../live/cast";
+import { castsChannels, giveUpCast, nothingToStop, stopOn } from "../live/cast";
+import { newUuid } from "../profile";
 import { asSaid, sentence, worded, type Sentence } from "../i18n";
 import {
   chooseTarget,
@@ -20,16 +21,12 @@ import {
   type Remote,
   type Target,
 } from "../remote/socket";
-import { lookForDevices, ordered } from "../shell/DeviceMenu";
+import { ordered, useDevicesLookedFor } from "../shell/DeviceMenu";
 import { refreshWatchState } from "../watchState";
 import { MovingCard } from "./cards";
 import { PairingCard } from "./CastPanel";
 import type { Handle } from "./media";
 
-/** How often the server is asked to look for devices while the controls show: it forgets one not seen for 5 minutes. */
-const LOOK_EVERY_MS = 60_000;
-/** When it was last asked, by any title's player. */
-let lookedAt = -LOOK_EVERY_MS;
 /** How long the small player says why a device didn't take it. */
 const SAID_FOR_MS = 10_000;
 /** A cast given up is waited for this long: the server answers it soon after its Stop, once the device let go. */
@@ -55,8 +52,8 @@ export function titleDevices(remote: Remote): Target[] {
   return ordered(remote.targets.filter(takesTitles), playsOn(remote)?.id ?? null).first;
 }
 
-/** Plays `what` on `to`: settles once it plays there (a player: once it takes it). */
-async function playThere(to: Target, work: string, title: string | null, what: Moves) {
+/** Plays `what` on `to`, as the cast `id` where the server casts to it: settles once it plays there (a player: once it takes it). */
+async function playThere(to: Target, id: string | undefined, work: string, title: string | null, what: Moves) {
   const asked = {
     work,
     start_ms: what.at,
@@ -66,9 +63,9 @@ async function playThere(to: Target, work: string, title: string | null, what: M
     queue_from: what.session,
   };
   // The server casts to these, and answers once it knows; the remote's Play says only that it has begun.
-  if (castsChannels(to)) {
+  if (id) {
     notePlay(to.id);
-    await call(api.POST("/api/v1/cast", { body: { device: to.id, ...asked } }));
+    await call(api.POST("/api/v1/cast", { body: { id, device: to.id, ...asked } }));
   } else await sendCommand(to.id, { type: "play", ...(title ? { title } : {}), ...asked });
 }
 
@@ -79,6 +76,8 @@ interface Move {
   played: boolean;
   /** The device wants a PIN first. */
   pairing?: boolean;
+  /** What its cast is called, to give up that one alone: a player has none. */
+  cast?: string;
   /** Which time its device was asked to play something (`notePlay`), once it was. */
   turn?: number;
   /** What came of that: no word at all may mean it plays there yet. */
@@ -163,21 +162,7 @@ export function useMoving(props: {
     if (shownMove) handle?.video.pause();
   }, [shownMove, handle]);
 
-  const { shown } = props;
-  useEffect(() => {
-    if (!shown) return;
-    let again: ReturnType<typeof setTimeout>;
-    const look = () => {
-      const due = lookedAt + LOOK_EVERY_MS - performance.now();
-      if (due <= 0) {
-        lookedAt = performance.now();
-        lookForDevices();
-      }
-      again = setTimeout(look, due <= 0 ? LOOK_EVERY_MS : due);
-    };
-    look();
-    return () => clearTimeout(again);
-  }, [shown]);
+  useDevicesLookedFor(props.shown);
 
   /** Says what went wrong: in the small player, in its line and to a screen reader. */
   const tell = (said: Sentence) => {
@@ -187,28 +172,28 @@ export function useMoving(props: {
   };
 
   /**
-   * Stops what `given` began on its device, and nothing asked of it since.
-   * One that waits for a PIN, or its turn, began nothing. The Stop may be
-   * heard before the cast, or before a player has opened, or not get
-   * through: it's said again. `quiet`: a failure isn't said.
+   * Stops what `given` began on its device, and nothing asked of it since or
+   * playing there before. One that waits for a PIN, or its turn, began
+   * nothing. The server gives up a cast by its name, whichever it hears
+   * first. A player's Stop may be heard before it has opened, and either may
+   * not get through: it's said again. `quiet`: a failure isn't said.
    */
   const stopThere = (given: Move, quiet = false) => {
     if (given.pairing || !given.turn) return;
     const { id } = given.to;
+    const { cast } = given;
     const stop = async () => {
       for (let left = STOPS; left > 0; left--) {
-        if (given.stopped || given.came === "refused" || lastPlay(id) !== given.turn) return;
+        if (given.stopped || given.came === "refused" || (!cast && lastPlay(id) !== given.turn)) return;
         const { came } = given;
         try {
-          await stopOn(id);
-          // One that hadn't been heard of may play there yet: its answer says.
-          given.stopped = !!came;
+          await (cast ? giveUpCast(cast) : stopOn(id));
+          // A player that hadn't heard of it may play it yet: its answer says.
+          given.stopped = !!cast || !!came;
           return;
         } catch (why) {
-          const nothing = nothingToStop(why as Error);
-          // A device that said it plays, and doesn't, was stopped by someone.
-          if (nothing && came === "plays" && castsChannels(given.to)) return;
-          if (!nothing && !quiet) return tell(asSaid((why as Error).message));
+          const again = cast ? !(why as Partial<Failure>).code && left > 1 : nothingToStop(why as Error);
+          if (!again && !quiet) return tell(asSaid((why as Error).message));
         }
         await new Promise((resolve) => setTimeout(resolve, STOP_AGAIN_MS));
       }
@@ -314,7 +299,8 @@ export function useMoving(props: {
     // profile's limit has room for one, this one's has ended by then.
     if (move.current === given && !castsChannels(given.to)) await endHere(given.what);
     if (move.current !== given) return;
-    const asking = playThere(given.to, work, title, given.what);
+    given.cast = castsChannels(given.to) ? newUuid() : undefined;
+    const asking = playThere(given.to, given.cast, work, title, given.what);
     given.turn = lastPlay(given.to.id);
     const answer = asking.then(
       () => null,

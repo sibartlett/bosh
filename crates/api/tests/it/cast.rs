@@ -177,10 +177,11 @@ async fn home_accounts_profiles_see_devices_and_others_dont() {
 }
 
 /// Every route casting has.
-fn cast_routes() -> [(Method, &'static str, Option<Value>); 6] {
+fn cast_routes() -> [(Method, &'static str, Option<Value>); 7] {
     [
         (Method::GET, "/api/v1/cast/devices", None),
         (Method::POST, "/api/v1/cast", Some(a_cast())),
+        (Method::DELETE, "/api/v1/cast/01980000-0000-7000-8000-000000000001", None),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pin", None),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pairing", Some(json!({ "pin": "1234" }))),
         (Method::POST, "/api/v1/cast/channel", Some(a_channel_cast())),
@@ -202,6 +203,22 @@ async fn a_channel_casts_only_where_the_server_has_live_tv() {
     let step = json!({ "device": "cast:tv", "direction": "next" });
     let (status, body) = child.send(Method::POST, "/api/v1/cast/channel/step", Some(step)).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+}
+
+#[tokio::test]
+async fn a_cast_given_up_first_never_starts() {
+    let child = server(Some(CHILD), true).await;
+    let id = Uuid::from_u128(77);
+    let given_up = format!("/api/v1/cast/{id}");
+    assert_eq!(child.send(Method::DELETE, &given_up, None).await.0, StatusCode::NO_CONTENT);
+    let named = json!({ "id": id, "device": "cast:tv", "work": Uuid::from_u128(9) });
+    let (status, body) = child.send(Method::POST, "/api/v1/cast", Some(named)).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("cast_failed")), "{body}");
+    assert_eq!(body["details"]["reason"], "stopped");
+    // Another goes as far as it did.
+    let (_, body) = child.send(Method::POST, "/api/v1/cast", Some(a_cast())).await;
+    assert_eq!(body["code"], "cast_unreachable");
+    assert_eq!(child.send(Method::DELETE, "/api/v1/cast/tv", None).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

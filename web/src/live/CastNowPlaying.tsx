@@ -3,17 +3,18 @@
 // no pause), the program with its time left and a thin bar; then Remote,
 // where a film's queue line goes, with channel up, channel down and Stop.
 // A channel that can't start leaves the device on the one it plays, said
-// in a note with the way to who holds the connections. A cast that
+// in a note with the way to who holds the connections; the next press goes on
+// past it. A cast that
 // stopped keeps a row, saying why, until it's dismissed or plays again.
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { sendCommand, type Target } from "../remote/socket";
 import { Icon, NamesLine } from "../ui";
-import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
+import { dismissCastStop, DROPPED_WITHIN_MS, mayHaveDropped, stepChannel, type CastStopped } from "./cast";
 import { ChannelLogo } from "./logo";
-import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, progressAt } from "./player/data";
+import { channelQuery, minutesLeft, nowAndNext, progressAt, useSteps } from "./player/data";
 import { channelLabel } from "./watch";
 import { timeOfDay } from "../format";
 import "./castMenu.css";
@@ -63,18 +64,24 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   const now = nowAndNext(guide.data?.programs ?? [], Date.now());
   const logo = guide.data?.channel.logo ?? false;
   // Where channel up and down go, said on their buttons.
-  const neighbors = useQuery({
-    ...neighborsQuery(channel.id, guide.data?.channel.number ?? channel.number ?? null),
-    retry: false,
-  });
-  const up = neighbors.data?.up;
-  const down = neighbors.data?.down;
+  const steps = useSteps(channel.id, guide.data?.channel.number ?? channel.number ?? null);
+  const { up, down } = steps;
   const [note, setNote] = useState<{ text: string; who: string | null } | null>(null);
   const left = now.now ? minutesLeft(now.now, Date.now()) : 0;
   const share = now.now ? progressAt(now.now, Date.now()) : 0;
+  /** The last press, counted: an answer to one before it is nobody's. */
+  const pressed = useRef(0);
+  /** A refusal still to be said, once the device is known to play its channel on. */
+  const refusal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(refusal.current), [channel.id]);
   const step = (direction: "next" | "previous") => {
     setNote(null);
-    void stepChannel(target.id, direction).then((answer) => {
+    clearTimeout(refusal.current);
+    const press = ++pressed.current;
+    void stepChannel(target.id, direction, { from: steps.from(direction) }).then((answer) => {
+      if (press !== pressed.current) return;
+      if (answer.kind === "playing") steps.refused(direction, null);
+      else if ("channel" in answer && answer.channel) steps.refused(direction, answer.channel);
       switch (answer.kind) {
         case "playing":
           props.say(t("devices.channel.said", { channel: channelLabel(answer.channel), name: target.name }));
@@ -92,19 +99,21 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           });
           return;
         case "offline":
+          // Its own channel stopped for that one, whose row says why.
+          if (answer.stopped) return;
           setNote({ text: t("devices.channel.offAir", { name: target.name, was: channel.name }), who: null });
           return;
         case "pairing":
-        case "failed":
-          setNote({
-            text: t("devices.channel.failed", {
-              name: target.name,
-              was: channel.name,
-              why: answer.kind === "failed" ? answer.message : "",
-            }),
-            who: null,
+        case "failed": {
+          const text = t("devices.channel.failed", {
+            name: target.name,
+            was: channel.name,
+            why: answer.message,
           });
+          if (answer.kind === "pairing" || !mayHaveDropped(answer)) setNote({ text, who: null });
+          else refusal.current = setTimeout(() => setNote({ text, who: null }), DROPPED_WITHIN_MS);
           return;
+        }
         case "stopped":
           // Asked for, and Stop says so itself.
           return;
@@ -112,6 +121,7 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
     });
   };
   const stop = () => {
+    clearTimeout(refusal.current);
     sendCommand(target.id, { type: "stop" }).then(
       () => props.say(t("devices.channel.saidStopped", { channel: channel.name, name: target.name })),
       (failed: Error) => setNote({ text: failed.message, who: null }),

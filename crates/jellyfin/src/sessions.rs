@@ -46,6 +46,9 @@ use crate::ids::{hex, parse};
 use crate::items::{TICKS_PER_MS, tag};
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
+mod moving;
+use moving::following;
+
 /// Apps whose capabilities are kept at most; past that, those of apps
 /// without a socket open longest unseen are forgotten.
 const APPS_AT_MOST: usize = 4096;
@@ -361,6 +364,8 @@ pub(crate) struct AppTarget {
     /// stopped or replaced came late, and isn't taken.
     plays: Mutex<Plays>,
     outbox: Mutex<Option<Outbox>>,
+    /// The queue it was sent last, until it plays the title it went with.
+    moving: Mutex<Option<playback::Moving>>,
     /// What it said it can do, while it's linked to its socket.
     capabilities: Mutex<Capabilities>,
     /// The API, for what a command needs (the title's ids and resume point).
@@ -510,6 +515,7 @@ impl AppTarget {
             now: Mutex::new(None),
             plays: Mutex::new(Plays::default()),
             outbox: Mutex::new(None),
+            moving: Mutex::new(None),
             capabilities: Mutex::new(Capabilities::default()),
             inner: Arc::downgrade(inner),
         }
@@ -765,8 +771,14 @@ impl targets::Target for AppTarget {
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
-            let messages = command_messages(&Jellyfin { inner }, self, command, from).await?;
-            self.pass(messages)
+            let play = matches!(command, Command::Play { .. });
+            let (then, moving) = following(&inner, self, &command).await;
+            let messages = command_messages(&Jellyfin { inner }, self, command, then, from).await?;
+            // Noted first: it may start at once.
+            if play {
+                self.sending(moving);
+            }
+            self.pass(messages).inspect_err(|_| self.sending(None))
         })
     }
 }
@@ -803,6 +815,7 @@ async fn command_messages(
     jellyfin: &Jellyfin,
     app: &AppTarget,
     command: Command,
+    then: Vec<Uuid>,
     from: Who,
 ) -> Result<Vec<String>, TargetError> {
     let inner = &jellyfin.inner;
@@ -816,13 +829,9 @@ async fn command_messages(
         }
     };
     let messages = match command {
-        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, then, .. } => {
+        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, .. } => {
             // An app keeps its own queue: it's sent what would go in Up
             // next here, a whole show as its next episode.
-            let then = match then {
-                Some(then) if !then.is_empty() => titles_after(jellyfin, app, &then).await,
-                _ => Vec::new(),
-            };
             let play =
                 Play { work, start_ms, copy, audio, subtitles, by, then, from: played_from, command: PlayCommand::Now };
             vec![play_message(jellyfin, app, play).await?]
@@ -863,18 +872,6 @@ async fn command_messages(
         return Err(TargetError::NotSupported(needs));
     }
     Ok(messages)
-}
-
-/// `works` as `app`'s own queue takes them, within its profile's limits;
-/// none where they can't be: the title they follow plays all the same.
-async fn titles_after(jellyfin: &Jellyfin, app: &AppTarget, works: &[Uuid]) -> Vec<Uuid> {
-    let inner = &jellyfin.inner;
-    let profile = app.who.profile;
-    let Ok(limits) = inner.seer.effective(profile, app.admin.load(Ordering::Relaxed)).await else { return Vec::new() };
-    inner.playback.queue_titles(profile, limits.access, works).await.unwrap_or_else(|err| {
-        tracing::debug!("titles after the one played aren't sent to a Jellyfin app: {err}");
-        Vec::new()
-    })
 }
 
 fn index(index: i64) -> serde_json::Map<String, Value> {
@@ -1134,18 +1131,18 @@ impl Jellyfin {
         order: Option<u64>,
         reported: AppReported,
     ) {
+        let Some(target) = self.apps().target(caller.token.id) else { return };
+        if let AppReported::Started(report) = &reported {
+            target.began(&self.inner.playback, report.work);
+        }
         if caller.receiver {
             // A sign-in's device plays one thing at a time: what the app
             // played there is over, whether or not it says so.
-            if matches!(reported, AppReported::Started(_))
-                && let Some(target) = self.apps().target(caller.token.id)
-                && target.handed_over()
-            {
+            if matches!(reported, AppReported::Started(_)) && target.handed_over() {
                 self.targets().changed(target.id);
             }
             return;
         }
-        let Some(target) = self.apps().target(caller.token.id) else { return };
         // A start is noted though what it plays can't be read: what it
         // replaced is over all the same.
         let in_order = match &reported {

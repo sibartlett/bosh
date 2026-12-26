@@ -142,6 +142,7 @@ impl Target for CastTarget {
                         at: f.at.and_then(|at| usize::try_from(at).ok()),
                     });
                     let cast = Cast {
+                        id: None,
                         device: self.key.clone(),
                         work,
                         start_ms,
@@ -194,24 +195,29 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
     }
 }
 
-/// A cast's failure, for people.
+/// Why a cast failed, for people. Whoever sent it is told that it can't play
+/// there, and then this.
 pub fn said(err: &CastError) -> Text {
     match err {
         CastError::NotFound => Text::new("casting.said.notFound"),
         CastError::NotCastable => Text::new("casting.notCastable"),
         CastError::PairingNeeded { .. } => Text::new("casting.said.pairingNeeded"),
         CastError::Unreachable => Text::new("casting.said.unreachable"),
-        CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
-        CastError::Superseded => {
-            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.replaced"))
-        }
-        CastError::Stopped => {
-            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.stopped"))
-        }
+        CastError::Failed(why) => Text::new(why),
+        CastError::Superseded => Text::new("casting.failed.replaced"),
+        CastError::Stopped => Text::new("casting.failed.stopped"),
         CastError::TooMany(_) => Text::new("casting.tooManyTries"),
         CastError::KeepsVolume => Text::new("casting.keepsVolume"),
         CastError::WrongPin | CastError::Invalid(_) => Text::new("casting.said.tryAgain"),
         CastError::Store(_) => Text::new("casting.unreadable"),
+    }
+}
+
+/// [`said`], where nothing before it says that it didn't play.
+fn said_alone(err: &CastError) -> Text {
+    match err {
+        CastError::Failed(_) => Text::new("casting.said.didntPlay").with_words("why", said(err)),
+        err => said(err),
     }
 }
 
@@ -300,10 +306,12 @@ impl Casting {
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
-        match self.step_channel(who, key, forward, None, None).await {
+        let didnt_play = |why| TargetError::Said(Refusal::Failed, said_alone(&CastError::Failed(why)));
+        match self.step_channel(who, key, forward, None, None, None).await {
             Ok(_) => Ok(()),
+            Err(crate::ChannelError::Cast(CastError::Failed(why))) => Err(didnt_play(why)),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
-            Err(crate::ChannelError::DidntPlay { why, .. }) => Err(target_error(CastError::Failed(why))),
+            Err(crate::ChannelError::DidntPlay { why, .. }) => Err(didnt_play(why)),
             Err(crate::ChannelError::NoConnectionFree { channel, .. }) => Err(TargetError::Said(
                 Refusal::NotNow,
                 Text::new("casting.said.noConnectionFor").with("channel", channel.name),
@@ -314,12 +322,12 @@ impl Casting {
             Err(crate::ChannelError::Tune(err)) => {
                 // Its connection went to another channel as it started: why.
                 let why = if let live::tuning::TuneError::Ended(reason) = &err { reason.words() } else { None };
-                let why = why.unwrap_or_else(|| said(&CastError::Failed("casting.failed.didntPlay")));
-                Err(TargetError::Said(Refusal::Failed, why))
+                Err(why.map_or_else(
+                    || didnt_play("casting.failed.didntPlay"),
+                    |why| TargetError::Said(Refusal::Failed, why),
+                ))
             }
-            Err(crate::ChannelError::OffAir { .. }) => {
-                Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
-            }
+            Err(crate::ChannelError::OffAir { .. }) => Err(didnt_play("casting.failed.didntPlay")),
         }
     }
 
@@ -349,7 +357,7 @@ impl Casting {
         // giving up on the answer.
         let teller = Arc::new(std::sync::Mutex::new(Some(tell)));
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
-        let asked = Noted::title(self, &key, caster.profile);
+        let asked = Noted::title(self, &key, caster.profile, None);
         tokio::spawn(async move {
             let cast = match casting.plays_on(caster, &cast).await {
                 Ok(true) => Ok(()),
@@ -392,7 +400,7 @@ impl Casting {
         }
         let mut state = self.state();
         if state.problems.len() < KNOWN_AT_MOST || state.problems.contains_key(key) {
-            state.problems.insert(key.to_owned(), said(err));
+            state.problems.insert(key.to_owned(), said_alone(err));
             changed(&state, key);
         }
     }

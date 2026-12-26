@@ -113,10 +113,33 @@ export function ordered(
 }
 
 /** Has the server look for cast devices, as the menu opens, and while a player offers them: it looks when its last look is over 30 seconds old. */
-export function lookForDevices() {
+function lookForDevices() {
   // Only the household's accounts cast; for others it's refused, and
   // nothing changes.
   void api.GET("/api/v1/cast/devices").catch(() => undefined);
+}
+
+/** How often the server is asked to look while a player's controls show: it forgets a device not seen for 5 minutes. */
+const LOOK_EVERY_MS = 60_000;
+/** When it was last asked, by any player. */
+let lookedAt = -LOOK_EVERY_MS;
+
+/** Has the server look for cast devices while a player's controls, and so its cast button, are `shown`. */
+export function useDevicesLookedFor(shown: boolean) {
+  useEffect(() => {
+    if (!shown) return;
+    let again: ReturnType<typeof setTimeout>;
+    const look = () => {
+      const due = lookedAt + LOOK_EVERY_MS - performance.now();
+      if (due <= 0) {
+        lookedAt = performance.now();
+        lookForDevices();
+      }
+      again = setTimeout(look, due <= 0 ? LOOK_EVERY_MS : due);
+    };
+    look();
+    return () => clearTimeout(again);
+  }, [shown]);
 }
 
 /** The window event that opens the cast menu: Change, in a channel's Watch ▾. */
