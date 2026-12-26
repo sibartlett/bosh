@@ -24,6 +24,7 @@ import {
   start,
   type FakeSocket,
   type Handler,
+  noFacts,
 } from "../testing";
 import { Icon } from "../ui";
 import { browserCodes, chooseTarget, wordedName, type Target } from "./socket";
@@ -74,11 +75,12 @@ const heat = {
       height: 1080,
       dynamic_range: "sdr",
       audio: 1,
-      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true }],
+      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true, label_marks: [] }],
       subtitle_tracks: [],
       subtitles: null,
     },
   ],
+  ...noFacts,
 };
 
 const decision = {

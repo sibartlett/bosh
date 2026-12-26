@@ -604,16 +604,6 @@ pub(crate) struct LibraryChangeRequest {
     country: Option<Option<String>>,
     /// Which kinds of background work it gets, each changed on its own.
     background: Option<BackgroundChangeRequest>,
-    /// Gone: box sets aren't collections, and every movie library has
-    /// them (catalog.md#box-sets). Sending it is `400`, naming it.
-    #[serde(default, deserialize_with = "sent")]
-    #[schema(ignore)]
-    make_collections_from_tmdb: Option<serde_json::Value>,
-}
-
-/// A field that's there at all, null or not.
-fn sent<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error> {
-    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// Whether a library of `kind` can have seek previews: videos only.
@@ -665,9 +655,6 @@ pub(crate) async fn change(
         strm: background.strm,
     };
     // Checked before anything's written, so a refusal changes nothing.
-    if request.make_collections_from_tmdb.is_some() {
-        return ApiError::bad_field("make_collections_from_tmdb", "libraries.boxSetsAlways").into_response();
-    }
     if background.previews == Some(true) {
         match state.catalog.library(id).await {
             Ok(Some(detail)) if !can_have_previews(&detail.library.kind) => {

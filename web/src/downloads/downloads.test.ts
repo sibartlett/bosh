@@ -32,7 +32,7 @@ const {
   useHere,
 } = await import("./collector");
 const { burnsIn, estimate, forHere, likeMade, seen, sizesFor, sizeWords, spokenAs, suggest } = await import("./data");
-const { alsoKept, locked } = await import("./kept");
+const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
 const { lastHere, noteLastHere } = await import("./device");
 const { deviceId } = await import("../profile");
@@ -803,7 +803,7 @@ describe("checking in", () => {
       signedInHere(me);
       await vi.waitFor(() => expect(lastHere()?.account).toBe("a1"));
       // The other tab's: signed in, a download kept, and gone.
-      noteLastHere({ account: "a2", profile: "p2", owner: null, signedIn: true });
+      noteLastHere({ account: "a2", profile: "p2", owner: null });
       store.kept.set("d2", kept({ id: "d2", account: "a2", profile: "p2" }));
       signedInHere(me);
       await vi.waitFor(() => expect(store.kept.size).toBe(0));
@@ -916,21 +916,5 @@ describe("checking in", () => {
     await checkIn();
     stop();
     expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(false);
-  });
-});
-
-describe("a kept episode's row", () => {
-  const show = { id: "s", title: "Severance", season: 1, number: 1 };
-
-  it("has the numbers of the others in its file", () => {
-    expect(alsoKept({ ...show, also_numbers: [3] })).toEqual([3]);
-    expect(alsoKept({ ...show, also_numbers: [], last_number: 3 })).toEqual([]);
-    expect(alsoKept(show)).toEqual([]);
-  });
-
-  it("has them in one kept with only the last of them", () => {
-    expect(alsoKept({ ...show, last_number: 2 })).toEqual([2]);
-    expect(alsoKept({ ...show, last_number: 3 })).toEqual([2, 3]);
-    expect(alsoKept({ ...show, last_number: null })).toEqual([]);
   });
 });

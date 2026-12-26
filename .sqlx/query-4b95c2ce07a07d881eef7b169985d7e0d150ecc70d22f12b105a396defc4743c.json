@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT i.id AS \"id: Uuid\", i.number AS \"number!\", i.recipient, i.delivery, i.note, i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.created, i.expires, i.used, i.used_by, i.account_id AS \"account: Uuid\", i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by\n               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC",
+  "query": "SELECT i.id AS \"id: Uuid\", i.number, i.recipient, i.delivery, i.note, i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.created, i.expires, i.used, i.used_by, i.account_id AS \"account: Uuid\", i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by\n               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "number!",
+        "name": "number",
         "ordinal": 1,
         "type_info": "Integer",
         "origin": {
@@ -174,7 +174,7 @@
     },
     "nullable": [
       false,
-      true,
+      false,
       true,
       true,
       false,
@@ -190,5 +190,5 @@
       true
     ]
   },
-  "hash": "83ca3047b0386724ae6e1d40d12201e2b00731f47dd102654aac2e1d87f3644d"
+  "hash": "4b95c2ce07a07d881eef7b169985d7e0d150ecc70d22f12b105a396defc4743c"
 }

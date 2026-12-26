@@ -58,7 +58,6 @@ impl Prior {
 
 /// What's still to be looked for of a title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Pending {
     /// Episodes to monitor once the service lists them.
     pub episodes: Vec<(u32, u32)>,
@@ -66,12 +65,9 @@ pub struct Pending {
 }
 
 impl Pending {
-    /// Kept as the episodes alone before a rescan could be waited for.
+    /// None that can't be read.
     fn from_json(text: &str) -> Self {
-        match serde_json::from_str(text) {
-            Ok(episodes) => Self { episodes, rescan: None },
-            Err(_) => serde_json::from_str(text).unwrap_or_default(),
-        }
+        serde_json::from_str(text).unwrap_or_default()
     }
 }
 
@@ -225,10 +221,8 @@ mod tests {
     }
 
     #[test]
-    fn whats_to_be_looked_for_is_read_as_it_was_kept_before() {
+    fn whats_to_be_looked_for_is_read_as_it_was_kept() {
         let episodes = vec![(1, 2), (2, 1)];
-        let before = Pending::from_json("[[1,2],[2,1]]");
-        assert_eq!(before, Pending { episodes: episodes.clone(), rescan: None });
         let rescan = Some(Rescan::new(7, 9, [(2, 1)].into(), &[Part::Seasons(vec![2])]));
         let both = Pending { episodes, rescan };
         assert_eq!(Pending::from_json(&json!(both).to_string()), both);

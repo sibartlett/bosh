@@ -16,10 +16,10 @@ export const ratingSystems: Schema["RatingSystems"] = {
     {
       country: "US",
       ratings: [
-        { rating: "G", age: 0 },
-        { rating: "PG", age: 10 },
-        { rating: "PG-13", age: 13 },
-        { rating: "R", age: 17 },
+        { rating: "G", age: 0, meaning: "Suitable for all" },
+        { rating: "PG", age: 10, meaning: "Suitable for 10 and over" },
+        { rating: "PG-13", age: 13, meaning: "Suitable for 13 and over" },
+        { rating: "R", age: 17, meaning: "Suitable for 17 and over" },
       ],
     },
   ],

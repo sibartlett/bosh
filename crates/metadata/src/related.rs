@@ -1,9 +1,9 @@
 //! Related works (catalog.md#more-like-this): the titles a provider relates
 //! a movie or show to come with the work when it's matched or refreshed
 //! (TMDB's `recommendations` and `similar`, appended to the call already
-//! made). Works matched before they were kept are asked for them on their
-//! own, a call each, by the matching job's runs, as credits were
-//! ([`relate_in`]): matching runs every few hours, where a refresh runs only
+//! made). Works whose answer left them out are asked for them on their own,
+//! a call each, by the matching job's runs ([`relate_in`]): matching runs
+//! every few hours, where a refresh runs only
 //! when a library's language or country changes.
 
 use catalog::{Catalog, WithoutRelated};
@@ -22,7 +22,7 @@ pub(crate) fn of(related: Option<&metadata_api::Related>) -> Option<catalog::Rel
 }
 
 /// Asks the provider for the related lists of the movies and shows in
-/// `library` matched before they were kept, and writes them: one it has
+/// `library` that lack them ([`Catalog::works_without_related`]), and writes them: one it has
 /// nothing for, or whose answer can't be read, is written with none, so
 /// it isn't asked again. They only rank what's like a work, so a failure
 /// (the provider down) ends this library's backfill without failing the

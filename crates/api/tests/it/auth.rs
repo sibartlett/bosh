@@ -285,7 +285,8 @@ async fn setups_progress_is_kept_on_the_server() {
     assert_eq!(fresh["finished"], false);
     assert!(fresh["docker"].is_boolean());
 
-    let sent = json!({ "at": "playback", "done": ["libraries", "server"], "skipped": ["server", "playback"], "finished": false });
+    let changed = ["server", "libraries", "playback"];
+    let sent = json!({ "at": "playback", "changed": changed, "done": ["libraries", "server"], "skipped": ["server", "playback"], "finished": false });
     let kept = send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(sent)).await;
     assert_eq!(kept.status(), StatusCode::OK);
     let kept = json(kept).await;
@@ -294,7 +295,7 @@ async fn setups_progress_is_kept_on_the_server() {
     let read = json(send(&api, Method::GET, "/api/v1/server/setup", Some(&cookie), None).await).await;
     assert_eq!(read, kept);
 
-    let wrong = json!({ "at": "playback", "done": ["nowhere"], "skipped": [], "finished": true });
+    let wrong = json!({ "at": "playback", "changed": [], "done": ["nowhere"], "skipped": [], "finished": true });
     let wrong = send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(wrong)).await;
     assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(json(wrong).await["details"]["fields"]["done"].is_string());
@@ -329,13 +330,15 @@ async fn two_setup_pages_keep_each_others_steps() {
 async fn setup_once_finished_stays_finished() {
     let (_dir, api, accounts) = api().await;
     let cookie = set_up(&api, &accounts).await;
-    let finished = json!({ "at": "playback", "done": ["server"], "skipped": [], "finished": true });
+    let finished =
+        json!({ "at": "playback", "changed": ["server"], "done": ["server"], "skipped": [], "finished": true });
     assert_eq!(
         send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(finished)).await.status(),
         StatusCode::OK
     );
     // A page that didn't know.
-    let stale = json!({ "at": "libraries", "done": [], "skipped": ["libraries"], "finished": false });
+    let stale =
+        json!({ "at": "libraries", "changed": ["libraries"], "done": [], "skipped": ["libraries"], "finished": false });
     let kept = json(send(&api, Method::PUT, "/api/v1/server/setup", Some(&cookie), Some(stale)).await).await;
     assert_eq!(kept["finished"], true);
     assert_eq!(kept["at"], "playback");

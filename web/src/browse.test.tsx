@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "./ahead";
 import { reopenAfter, reopenAtMost } from "./shell";
-import { at, events, me, serve, settled, start, type Route } from "./testing";
+import { at, events, me, serve, settled, start, type Route, noFacts } from "./testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
@@ -996,6 +996,7 @@ test("a library is a grid of its posters, a page at a time, and an administrator
   expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/scan")).toBe(true);
 });
 
+const subrip = { codec: "subrip", title: null, default: false, hearing_impaired: false, picture: false };
 const heatDetail = {
   id: "w1",
   kind: "movie",
@@ -1021,33 +1022,12 @@ const heatDetail = {
       audio: 1,
       subtitles: 3,
       audio_tracks: [
-        { id: 1, codec: "eac3", language: "en", title: null, channels: 6, default: true },
-        { id: 2, codec: "aac", language: "en", title: "Commentary", channels: 2, default: false },
+        { id: 1, codec: "eac3", language: "en", title: null, channels: 6, default: true, label_marks: [] },
+        { id: 2, codec: "aac", language: "en", title: "Commentary", channels: 2, default: false, label_marks: [] },
       ],
       subtitle_tracks: [
-        {
-          id: 3,
-          codec: "subrip",
-          language: "en",
-          title: null,
-          forced: true,
-          default: false,
-          hearing_impaired: false,
-          picture: false,
-          external: false,
-          label_marks: ["forced"],
-        },
-        {
-          id: 4,
-          codec: "subrip",
-          language: "fr",
-          title: null,
-          forced: false,
-          default: false,
-          hearing_impaired: false,
-          picture: false,
-          external: true,
-        },
+        { ...subrip, id: 3, language: "en", forced: true, external: false, label_marks: ["forced"] },
+        { ...subrip, id: 4, language: "fr", forced: false, external: true, label_marks: [] },
       ],
     },
     {
@@ -1061,6 +1041,7 @@ const heatDetail = {
       subtitles: null,
     },
   ],
+  ...noFacts,
 };
 
 test("a work's page says how it will play, and plays it as chosen", async () => {
@@ -1279,7 +1260,9 @@ test("an administrator sees each copy's HDR and audio, its size and its folder",
     {
       ...heatDetail.copies[1],
       audio: 7,
-      audio_tracks: [{ id: 7, codec: "truehd", language: "en", title: null, channels: 8, default: true }],
+      audio_tracks: [
+        { id: 7, codec: "truehd", language: "en", title: null, channels: 8, default: true, label_marks: [] },
+      ],
       files: [file("/media/Movies 4K/Heat (1995)/Heat.mkv", 19_600_000_000, false)],
     },
   ];
@@ -2362,7 +2345,7 @@ test("a work's page stays shown when asking again fails", async () => {
     "GET /api/v1/works/w1": () =>
       fail
         ? { status: 500, body: { code: "internal", message: "Broke." } }
-        : { status: 200, body: { ...heat, library: movies, copies: [] } },
+        : { status: 200, body: { ...heat, library: movies, ...noFacts, copies: [] } },
   });
   const { client } = start("/works/w1");
   expect(await screen.findByRole("heading", { level: 1, name: "Heat" })).toBeTruthy();

@@ -2386,8 +2386,8 @@ impl Plan {
     }
 
     /// Whether HDR10's static metadata is read from the first frames of
-    /// `media`'s video for this plan's tone mapper, `media` being from before
-    /// probes read all of it: whether there is any, for the GPUs' tone
+    /// `media`'s video for this plan's tone mapper, where the media info doesn't
+    /// say all of it: whether there is any, for the GPUs' tone
     /// mappers told a peak where there is none ([`VideoOut::unknown_peak`]),
     /// and the peak it gives for [`tonemapx`], which reads none itself.
     pub fn wants_hdr10_metadata(&self, media: &MediaInfo) -> bool {
@@ -9030,8 +9030,8 @@ mod tests {
         assert!(args_string(&plan, 0, 2).contains(&tonemapx(None, false, true)));
     }
 
-    /// Media info from before probes read HDR10's peak, or its metadata, has
-    /// the first frames read again only for a tone mapper told either.
+    /// Media info that doesn't say HDR10's peak, or its metadata, has the
+    /// first frames read again only for a tone mapper told either.
     #[test]
     fn hdr10_metadata_is_wanted_only_where_a_tone_mapper_is_told_it() {
         let cpu = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]));

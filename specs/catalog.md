@@ -23,9 +23,7 @@ chosen as a work's `local` artwork over providers'. Of
 [people](#people): a movie's cast (at most 50, in order) and crew
 (directors, writers, producers and composers, at most 30) from its
 provider, kept as people unique by their provider's id, replaced on each
-refresh and fetched for works matched before credits were (in the
-language the work's text is in, so one also in a library of another
-language keeps it); each person's
+refresh; each person's
 photo fetched into the blob store as works' pictures are, and their
 biography, dates and birthplace fetched the first time their page is
 opened; their works a profile can see, and people found by name for
@@ -238,7 +236,7 @@ A file is a media file in a location, as a `Source` reported it:
 | `source_file` | The source's own id where it has one (a source server's file id) |
 | `size`, `modified`, `version` | As the source reports them |
 | `fingerprint` | Size plus a checksum of its first and last 64 KiB (the OpenSubtitles hash); none for a `.strm` file |
-| `probe` | The transcoder's probe result, whole, as JSON, with what a job read of the file's video since, which only Rockchip's encoder needs (its pixels' shape, whether a turned picture is mirrored: [TRANSCODER.md](../docs/TRANSCODER.md#rockchip)) |
+| `probe` | The transcoder's probe result, whole, as JSON |
 | `media` | What listings filter and sort on, from the probe: duration, container, video codec, width, height, HDR format, Dolby Vision profile, audio codecs, channels and languages, subtitle languages, bitrate |
 | `sidecars` | NFOs, artwork and subtitles next to it |
 | `address` | For a `.strm` file: the address it holds and its headers, kept as a secret, and whether it answers ranges (learned at the first play) ([scanning.md](scanning.md#strm-files)) |
@@ -303,10 +301,7 @@ people already use for Plex and Jellyfin:
   spaces and punctuation, so "Director's Cut" and "directors cut" are one
   edition, and with an accent and its letter as one character, so an
   edition a Mac names with "e" and its accent apart is one with the same
-  edition written "é". Keys written before accents were compared so are
-  written again at start: a place made in a copy whose key changed moves
-  with it, and a place whose copy has gone, or a chosen edition, moves
-  when no copy has the old key any more and it became one key alone. A
+  edition written "é". A
   copy a scan finds under another edition (its file renamed from
   Director's Cut to Final Cut) takes the places made in it along.
 - **The same work elsewhere**: files matched to the same external id, in
@@ -534,7 +529,7 @@ for profiles that use another system.
   show rated in the library's country stays so if the provider stops
   rating it there. Between two other countries it takes the pick, even one
   for a lower age: the old rating was lowered or isn't given any more. A rating always replaces "NR", and "NR" never replaces
-  a rating. A rating kept without a country (from before they stood in)
+  a rating. A rating kept without a country
   counts as the library's country's. A rematch takes what the rule picks.
 - A rating the owner types has no country, so it's read as the server's
   country's ([accounts.md](accounts.md#age-limits)), unless it's the
@@ -648,8 +643,7 @@ the administrator turns it off.
   when it's kept: the average relative luminance of what shows, each
   pixel weighted by its alpha, light from 3:1 contrast against
   `night` (0.134) up, as it sits on `night` in every theme. A provider's
-  is read as it's fetched; the others (beside the files, an owner's,
-  those kept before tones were) by the next artwork run, from their
+  is read as it's fetched; the others (beside the files, an owner's) by the next artwork run, from their
   copies in `blobs/`, never fetched again for it (one whose copy is gone is
   reported missing, and fetched or read again); one at a time, on the
   processor pool pictures are made on. One that can't be read
@@ -669,8 +663,7 @@ the administrator turns it off.
   one fetched for the owner to see isn't chosen for being light. Pages
   showing a work are told when a tone read changes its logo, and when a
   logo that won't come makes way for one already here. The owner's choice and
-  a logo beside the files win whatever their tone. Logos kept before
-  tiers were keep their order until the work's next refresh.
+  a logo beside the files win whatever their tone.
 - **No logo, by choice.** An owner may choose to show no logo (Choose
   artwork's **No logo**): the title shows as text, and no logo is
   fetched, nor chosen by a refresh or local artwork, until the choice
@@ -921,8 +914,7 @@ times watched and last watched, and the Jellyfin-compatible API's
   Both are checks: a run that changed nothing isn't kept as a run, and
   one that did is in Activity → Tasks' History as "Counting what's been
   watched". A daily pass that's stopped goes on, next time, after the
-  last show it finished. A database from before has none until it first
-  runs, a minute after start; meanwhile every show is worked out as it's
+  last show it finished. A show with none kept is worked out as it's
   read.
 - Built: `catalog::watch_state` (the rule's query, `WATCH_SQL`, which
   every query that reads it has, a test holding them alike), the job, and
@@ -980,11 +972,10 @@ places, show orders, Next up or Continue Watching is checked against it.
   not yet named, until a tool's token first changes it and takes it over.
 - **Box sets** aren't collections ([Box sets](#box-sets)): no work's
   collections, the Collections tab or a row lists one.
-- **No categories**: a library's collections were once grouped in
-  categories (Highlights and the administrators' own). Now that box sets
-  are their own thing, what's left is what people made, and a shelf per
-  group wasn't worth what it cost; the migration that drops them converts
-  nothing, and a pin to a row is how one is highlighted.
+- **No categories**: a library's collections aren't grouped (Highlights
+  and groups of the administrators' own were tried). With box sets a thing
+  of their own, what's left is what people made, and a shelf per group
+  isn't worth what it costs; a pin to a row is how one is highlighted.
 - Built: the tables (`collections`,
   `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
@@ -1454,24 +1445,6 @@ A box set shows to a profile only through the films it may see
   `/api/v1/box-sets/{id}`, `/api/v1/works/{id}/box-set`, and `PATCH
   /api/v1/box-sets/{id}` for administrators.
 
-### From collections to box sets
-
-Box sets used to be collections each movie library made, unless its "Make collections from TMDB" was off. The migration
-that makes `box_sets` keeps nothing of them:
-
-- builds the box sets from `work_box_sets`, and fetches their parts and
-  pictures at the next refresh (until then, a box set lists the films the
-  server has);
-- removes each collection the server made for a box set, with its row
-  pins and the poster chosen for it. None becomes
-  an ordinary collection; a row pinned to one goes with it;
-- drops the `collections.tmdb` library setting ("Make collections from
-  TMDB"). Box sets aren't collections now, so a tool's collections of the
-  same films are collections like any other, beside the box set.
-
-The migration runs once, at the first start of the version that has box
-sets, inside the start's other migrations; it's in the release notes.
-
 ## Home and rows
 
 Home and each library's home are lists of rows the server composes
@@ -1576,13 +1549,9 @@ make again):
 | Top Unwatched | Top Rated, unwatched by the viewer | Home (from RQ9) |
 
 Top Unwatched starts on Home after Recently Added (decided by the
-owner, RQ9; built in RQ10): a new library's is put there, and a server
-from before gets each movie and show library's put there once, after
-its Recently Added (last, where an administrator took that Recently
-Added off Home), unless an administrator has already placed it. A
+owner, RQ9; built in RQ10): a new library's is put there. A
 built-in goes on Home only while Home has room (50 rows, as an
-administrator's pins); with too little, the libraries whose Recently
-Added is higher on Home get theirs. Administrators move or remove it as
+administrator's pins). Administrators move or remove it as
 any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
@@ -1755,7 +1724,7 @@ query on the indexes credits and genres already have.
   matching and refreshing make already (a page of 20 each), and are kept
   as TMDB's ids in its order, not as works: a title added to the library
   later takes its place once it's matched, without asking TMDB again. A
-  work matched before they were kept is asked for them on its own
+  work whose answer left them out is asked for them on its own
   ([scanning.md](scanning.md#providers)).
 - **TMDB's ahead of the score**: its recommendations come from what
   people watched, which nothing in the catalog shows. The score fills
@@ -2078,7 +2047,7 @@ again.
   migration, and reviewed against Pley's 66 migrations as a list of what a
   media server ends up needing:
   the catalog's tables in the
-  [baseline](../crates/db/migrations/20270500000000_baseline.sql), whose
+  [baseline](../crates/db/migrations/20270700000000_baseline.sql), whose
   comments give the conventions every part's tables follow. From
   that review it also keeps:
   - each file's prober version, so a better prober reads again what an
@@ -2087,8 +2056,7 @@ again.
     different cuts;
   - the age a content rating is for, worked out once and inherited by a
     show's episodes, so age limits filter on a number;
-  - when each work's metadata and credits were last fetched, for the
-    refresh schedule;
+  - when each work's metadata was last fetched, for the refresh schedule;
   - pairs the owner keeps apart, so a split survives matching alike;
   - a collection's position as a fraction, so a book sits at 2.5 in its
     series.

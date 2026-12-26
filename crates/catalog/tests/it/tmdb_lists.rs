@@ -177,8 +177,9 @@ impl Fixture {
     async fn requested(&self, work: Uuid, made: i64) {
         let id = Uuid::from_u128(work.as_u128() + 1_000_000);
         self.exec(
-            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
-             VALUES (?1, ?2, ?3, ?4, ?4, 'all', ?5, 1)",
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq,
+                                   title_id)
+             VALUES (?1, ?2, ?3, ?4, ?4, 'all', ?5, 1, 1)",
             &[Id(&id), Id(&ALEX), Id(&work), Id(&LIBRARY), Int(made)],
         )
         .await;

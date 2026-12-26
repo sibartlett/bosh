@@ -604,9 +604,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   empty](catalog.md#smart-rules): a later move makes it smart once neither
   uses it. A smart Plex collection or playlist whose filter names a
   collection that's smart here comes as Plex lists it.
-  A move records when it last changed such
-  a collection; for one from a move before that was kept, unchanged means
-  made during that move and changed no later than its end.
+  A move records when it last changed such a collection.
   A smart playlist an earlier move brought as Plex listed it is made smart
   in the same way, unless its person changed it since (its name or its
   titles).
@@ -738,7 +736,7 @@ anything away:
 ## The API
 
 The web client sends a random UUID in `X-Bosh-Plex-Tab` on these calls.
-The sign-in and plan belong to that administrator and tab. Older clients
+The sign-in and plan belong to that administrator and tab. Calls
 without the header share a plan per administrator. The server keeps up to
 32 plans in memory, dropping those idle for an hour on the next request,
 and past 32, those of tabs that never signed in first.

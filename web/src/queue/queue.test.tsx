@@ -20,6 +20,7 @@ import {
   start,
   type FakeSocket,
   type Handler,
+  noFacts,
 } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
@@ -86,11 +87,12 @@ const heat = {
       height: 1080,
       dynamic_range: "sdr",
       audio: 1,
-      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true }],
+      audio_tracks: [{ id: 1, codec: "aac", language: "eng", channels: 2, default: true, label_marks: [] }],
       subtitle_tracks: [],
       subtitles: null,
     },
   ],
+  ...noFacts,
 };
 const tenet = { ...heat, id: "w9", title: "Tenet", year: 2020 };
 

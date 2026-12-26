@@ -1349,8 +1349,8 @@ pub const LOGOS_TRIED: i64 = 3;
 /// had, makes way for the next. Those past the
 /// first few are held back whatever their tone (one fetched for the owner
 /// to see doesn't change what's chosen). When every one tried is dark,
-/// the provider's first is the best again. Logos kept before tiers were
-/// (no `listed`) keep their rank.
+/// the provider's first is the best again. Those no longer listed (no
+/// `listed`) keep their rank.
 pub(crate) async fn rank_logos(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
@@ -1420,7 +1420,7 @@ pub(crate) async fn apply(
         _ => Map::new(),
     };
     // The provider's rating kept for an owner's rating, when one is kept,
-    // with its country (none for one kept before its country was).
+    // with its country, if it has one.
     let kept_rating = match replaced.get("content_rating") {
         Some(Value::Object(entry)) => entry
             .get("value")
@@ -1642,11 +1642,7 @@ pub(crate) async fn apply(
         write_provider_artwork(tx, context, work, &found.artwork, replace, now).await?;
     }
     if !locked && (!found.credits.is_empty() || replace) {
-        write_credits(tx, context, work, provider, &language, &found.credits, seq, now).await?;
-    } else {
-        // Asked for: a provider without credits for it isn't asked again
-        // until it's refreshed.
-        sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut **tx).await?;
+        write_credits(tx, context, work, provider, &language, &found.credits, seq).await?;
     }
     if kind == "movie" && !locked {
         crate::box_sets::write_box_set(tx, context, work, provider, found.box_set.as_ref()).await?;

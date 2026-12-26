@@ -2126,34 +2126,6 @@ async fn a_playlist_made_before_a_halt_is_kept_though_titles_went() {
     assert_eq!(asked, 1, "Plex isn't asked for its titles again");
 }
 
-/// One an earlier version left half made as the move halted, noted so, is
-/// found by its title and given the rest.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_playlist_an_earlier_version_left_half_made_is_filled() {
-    let fake = FakePlex::start().await;
-    let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
-    fake.add_playlist(FakePlaylist {
-        person: "1".into(),
-        rating_key: "602".into(),
-        title: "Films".into(),
-        kind: "video".into(),
-        content: None,
-        items: ["112", "101", "113", "111"].map(str::to_owned).to_vec(),
-    });
-    s.halted_with_made(&fake, "playlists").await;
-    s.execute(
-        "DELETE FROM playlist_entries WHERE position > 2;
-         UPDATE moving_in_brought SET target = NULL,
-             value = json_set(value, '$.done', json('false'), '$.outcome.playlist', NULL)
-         WHERE plex_key = '1:602';",
-    )
-    .await;
-    let care = s.care().await;
-    assert_eq!(s.playlist(s.profile, "Films").await.1, [up, arrival, alien, heat]);
-    let films = care.playlists.iter().find(|p| p.plex_key == "602").unwrap();
-    assert_eq!((films.how, films.works, films.not_found), (moving_in::BroughtAs::FoundAgain, 4, 0));
-}
-
 impl Server {
     /// Lets Plex's held answer go, and runs `sql` once the move has done all
     /// it does before it next writes, and can only wait.
@@ -3411,15 +3383,14 @@ async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
         ..StartRequest::default()
     };
     s.moving_in.start(s.account, s.profile, request).await.unwrap();
-    let first = s.until(MoveStateName::Finished).await.run.unwrap().id;
+    s.until(MoveStateName::Finished).await;
     let films = s.library_named("Films").await;
     let science = s.collections(films).await.into_iter().find(|c| c.title == "Science fiction").unwrap();
     let listed = s.collections(films).await.into_iter().find(|c| c.title == "The T films").unwrap();
 
     // As an earlier move that couldn't translate Science fiction's filter
     // left it: ordinary, holding what Plex listed, recorded as brought so
-    // by a move from before moves kept when they last changed it; and on
-    // Home, pinned.
+    // and when it last changed; and on Home, pinned.
     let change = catalog::CollectionChange {
         rule: Some(None),
         by: Some((s.profile, catalog::Access::everything())),
@@ -3429,21 +3400,15 @@ async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
     s.catalog.set_rows(catalog::RowPlace::Home, &[science.id]).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
-        "UPDATE moving_in_brought SET value = json_remove(json_set(value, '$.outcome.how', 'as_listed'), '$.unedited')
+        "UPDATE moving_in_brought SET value = json_set(value, '$.outcome.how', 'as_listed', '$.unedited', ?1)
          WHERE kind = 'collection' AND plex_key = '502'",
     )
+    .bind(1_795_000_000_000_i64)
     .execute(&mut *tx)
     .await
     .unwrap();
-    // Made during the first move, which ended after.
     sqlx::query("UPDATE collections SET created = ?2, updated = ?2 WHERE id = ?1")
         .bind(science.id)
-        .bind(1_795_000_000_000_i64)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE moving_in_runs SET started = ?2 - 1, ended = ?2 + 1 WHERE id = ?1")
-        .bind(first)
         .bind(1_795_000_000_000_i64)
         .execute(&mut *tx)
         .await

@@ -295,23 +295,6 @@ impl Catalog {
         Ok(behind)
     }
 
-    /// Puts `now` in place of `file`'s probe, which a transcoder's job read
-    /// more of since (catalog.md#files), only where it's still
-    /// `was`: a newer probe stands. Its summary and tracks don't change.
-    /// Whether it was put.
-    pub async fn probe_learned(&self, file: Uuid, was: &str, now: &str) -> Result<bool, CatalogError> {
-        if now.len() > PROBE_AT_MOST {
-            return Err(CatalogError::Invalid { field: "probe", why: "catalog.invalid.tooLong" });
-        }
-        let mut tx = self.db.write().await?;
-        let changed = sqlx::query!("UPDATE files SET probe = ?3 WHERE id = ?1 AND probe = ?2", file, was, now)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
-        Ok(changed > 0)
-    }
-
     /// Keeps a file's probe, its summary and tracks, and its copies'
     /// durations. `false`, writing nothing, when the file changed or went
     /// since it was read for probing, or already has a probe at least as

@@ -5,7 +5,7 @@ import { pages } from "../ahead";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { keptDownload } from "../downloads/testing";
 import { noteListening, streaming, video } from "../player/testing";
-import { at, me, serve, settled, start, type Route } from "../testing";
+import { at, me, serve, settled, start, type Route, noFacts } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
@@ -46,6 +46,7 @@ const showWork = {
   ids: [{ provider: "tmdb", value: "95480" }],
   credits: [],
   copies: [],
+  ...noFacts,
 };
 
 const season = (
@@ -92,7 +93,6 @@ const show = {
   ],
   episodes: 3,
   watched_episodes: 1,
-  formats: { pictures: [], audio: [], audio_description: false },
   next: {
     id: "e2",
     season: 1,
@@ -102,6 +102,7 @@ const show = {
     duration_ms: 3_540_000,
     resume: { position_ms: 600_000, duration_ms: 3_540_000 },
   },
+  ...noFacts,
 };
 
 const episode = (id: string, number: number, title: string, more: Record<string, unknown> = {}) => ({
@@ -334,7 +335,9 @@ test("a show's details: its tagline, first aired, status, network and score, the
             width: 1920,
             height: 1080,
             dynamic_range: "sdr",
-            audio_tracks: [{ id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true }],
+            audio_tracks: [
+              { id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true, label_marks: [] },
+            ],
             subtitle_tracks: [],
           },
         ],

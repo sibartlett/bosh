@@ -76,11 +76,10 @@ export type TrackMark = components["schemas"]["TrackMark"];
  * reads titles, so a mark isn't said twice.
  */
 export function markWords(
-  track: { label_marks?: readonly TrackMark[] },
+  track: { label_marks: readonly TrackMark[] },
   words: Partial<Record<TrackMark, string>>,
 ): string[] {
-  // A page kept from an older server has none.
-  return (track.label_marks ?? []).flatMap((mark) => words[mark] ?? []);
+  return track.label_marks.flatMap((mark) => words[mark] ?? []);
 }
 
 /**
@@ -94,7 +93,7 @@ export function audioLabel(
     language?: string | null;
     title?: string | null;
     channels?: number | null;
-    label_marks?: readonly TrackMark[];
+    label_marks: readonly TrackMark[];
   },
   { original = true }: { original?: boolean } = {},
 ): string {

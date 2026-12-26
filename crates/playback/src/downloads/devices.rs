@@ -400,7 +400,7 @@ impl Downloads {
         drop(settled);
         match found {
             Some(row) if row.app => return Ok(None),
-            // One named before it was recorded takes its own name now.
+            // One kept without a name takes its own now.
             Some(row) if !row.name.is_empty() || own.is_empty() => {
                 return Ok(Some(Connected {
                     naming: Naming { chosen: row.chosen, version: row.version },

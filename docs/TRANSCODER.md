@@ -257,7 +257,7 @@ a flag:
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
 | `trickplay_runs` | how many seek-preview sets it makes at once |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip); nor for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; not for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
 
 ### Media
 
@@ -596,10 +596,7 @@ as far as it goes.
 
 `POST /v1/jobs` takes a `JobRequest` and returns `201` with `JobCreated {id,
 duration_ms, segment_seconds, segment_count, video, audio, warnings,
-variants, segment_format, learned}`. `learned` lists what the job read of
-its file's video that the media info it was given didn't say: each
-stream's `index`, `sample_aspect_ratio` and `mirrored` ([Rockchip's pixel
-shape](#rockchip)), which the server keeps with the file's probe. See
+variants, segment_format}`. See
 [How HLS jobs work](#how-hls-jobs-work).
 
 `JobRequest`:
@@ -690,9 +687,7 @@ download for a device that can't play the original (sound it doesn't decode,
 a picture too big for it), in Matroska or MP4.
 
 - `POST /v1/conversions` returns `ConversionStatus {id, state, progress,
-  duration_ms, size?, error?, unread?, video?, audio?, learned?}`. As for a job,
-  `learned` lists what the conversion read for the file's probe. It can
-  first appear on a later status check. The id comes from the input
+  duration_ms, size?, error?, unread?, video?, audio?}`. The id comes from the input
   (path, size, modification time) and the request's video, audio and
   subtitle parts, so asking again finds the same conversion (or its file); a
   failed one starts again.
@@ -1422,18 +1417,13 @@ the start-up test.
   and the stream's display matrix is set aside
   (`-display_rotation:<index> 0`), so FFmpeg neither turns the frames
   again nor tells players to. Not where the matrix mirrors the picture as
-  well (`MediaStream.mirrored`, which media info from before it was read
-  gets from the file, as the pixel shape below), whose mirroring only
+  well (`MediaStream.mirrored`), whose mirroring only
   FFmpeg's turning follows. Elsewhere turned video is decoded on the CPU,
   which turns it ([Turned pictures](#turned-pictures)). RGA's limits apply
   to the frames as decoded, before they turn. A process whose RGA turning
   fails before it made anything (FFmpeg names `vpp_rkrga`) is taken for
   MPP's decoder failing, a guess as a crash is: the CPU decodes and turns
-  for the next one. Whether the picture is mirrored is read again from the
-  file for a job that converts it on such a board where RGA could turn it
-  (a quarter or a half, a codec MPP brings to memory), a software encoder
-  standing in included; for a conversion, for any turned picture on such
-  a board.
+  for the next one.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits, 8-bit ones included
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
@@ -1461,17 +1451,6 @@ the start-up test.
   line for a new job names the source's HDR, its decoder and the warnings.
 - **Pixel shape.** MPP writes no sample aspect ratio, so `h264_metadata` or
   `hevc_metadata` writes the source's (`MediaStream.sample_aspect_ratio`).
-  Video under 1920 pixels wide whose media info says none is probed
-  again, for a job MPP encodes (or a lower rendition of one) where the
-  output codec's metadata filter passed its start-up test or RGA turns
-  pictures (not one copied or encoded in software); so is a turned
-  picture whose media info doesn't say whether it is mirrored. Not a
-  stream marked `rockchip_details`: a probe reads both and marks its video
-  streams so. Jobs report what they read in `JobCreated.learned` and
-  conversions in `ConversionStatus.learned`. This is what
-  the server keeps with the file's probe, marked, so the file isn't read
-  again for it, after a restart included. `probe_version` stays as it is,
-  so the server's stored probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
   saying it was decoding the video that failed (any error from the video's
   decoder, told by FFmpeg's log context, `[vist#0:0/…] [dec:…]`, from 7.0
@@ -1593,7 +1572,6 @@ the start-up test.
   bits, as is HEVC otherwise. The server's playback decisions, the depth
   the Jellyfin-compatible API gives, HLS's name for HEVC and the probe's
   rule that untagged 10-bit BT.2020 is HDR10 all start from this depth.
-  A file probed before keeps its stored range until it is probed again.
   A Rockchip job whose HDR goes by a key RGA's 10-bit test doesn't run
   for (8-bit or 4:2:2 HEVC, H.264, VP9) says the test runs for `hevc10`
   and `av1` alone.
@@ -2377,7 +2355,7 @@ decodes its first frames' side data and records:
 
 These are absent when the frames can't be read, and for other streams. The
 job's video plan repeats `dv_el` and `hdr10plus`. A job whose caller sent
-media info from before `hdr10_metadata` was read has its first frames read
+media info that doesn't say `hdr10_metadata` has its first frames read
 when it is made, where Quick Sync's tone mapping or OpenCL's HDR10 route
 passed its start-up test, or where its plan tone maps with OpenCL or on
 NVIDIA's GPU (which take 1000 cd/m² for HDR10 that says nothing of its

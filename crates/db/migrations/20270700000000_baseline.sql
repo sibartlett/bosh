@@ -1,7 +1,8 @@
 -- The schema a new database starts from: every part's tables, indexes,
 -- triggers and views, and the rows a new database needs. Made on
--- 2026-12-11 from the schema the migrations before it built, which it
--- replaced (nothing had been released); later migrations build on it.
+-- 2026-12-26, just before the first release, from the schema the
+-- migrations before it built, which it replaced; later migrations build
+-- on it, and it never changes.
 --
 -- Conventions, for this and every later migration:
 --
@@ -49,7 +50,7 @@ CREATE TABLE libraries (
     language          TEXT NOT NULL,
     country           TEXT NOT NULL,
     -- Everything else that's only read whole: providers, seek previews and
-    -- markers on or off, `.strm` rules, TMDB collections on or off,
+    -- markers on or off, `.strm` rules,
     -- automation's import target (catalog.md#libraries).
     settings          TEXT NOT NULL DEFAULT '{}',
     -- Where a library with no collections (music, audiobooks) puts its
@@ -103,10 +104,36 @@ CREATE TABLE locations (
     -- which have just become unreadable and records them as failures
     -- (scanning.md#scans). NULL until a scan has read the location.
     unreadable TEXT,
+    -- Whether its last scan found so many files missing that it took none
+    -- for gone (scanning.md#finding-changes): its missing files stay
+    -- listed, as missing, until they're back, a scan finds few enough
+    -- missing, or an administrator forgets them. While it's 0, a missing
+    -- file's copy is hidden at once, as if it had gone, and is removed
+    -- after a day.
+    holding INTEGER NOT NULL DEFAULT 0,
     UNIQUE (library_id, connection_id, root)
 );
 
 CREATE INDEX locations_by_connection ON locations (connection_id);
+
+
+-- Drives mounted inside a location (scanning.md#finding-changes): a scan
+-- finds a folder on another file system than its parent's, and keeps which.
+-- One folder has several when drives take turns at it.
+CREATE TABLE location_drives (
+    id                BLOB PRIMARY KEY,
+    location_id       BLOB NOT NULL REFERENCES locations (id) ON DELETE CASCADE,
+    -- The folder it's mounted at, from the location's root.
+    path              TEXT NOT NULL,
+    -- What tells it from another drive at the same folder (sources.md);
+    -- NULL where its file system doesn't say.
+    identity          TEXT,
+    -- Whether the last scan found it there: a new file under its folder is
+    -- on it.
+    present           INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX location_drives_by_location ON location_drives (location_id, path);
 
 
 -- Works ---------------------------------------------------------------------
@@ -164,10 +191,9 @@ CREATE TABLE works (
     details           TEXT NOT NULL DEFAULT '{}',
     -- When the work first had a copy here.
     added             INTEGER,
-    -- When metadata and credits were last fetched, for the refresh
+    -- When metadata was last fetched, credits with it, for the refresh
     -- schedule that slows with age (catalog.md#refreshing).
     refreshed         INTEGER,
-    credits_refreshed INTEGER,
     -- When its last copy went, for removing it 30 days later unless kept
     -- (catalog.md#when-works-go); NULL while it has copies.
     copies_gone       INTEGER,
@@ -179,7 +205,11 @@ CREATE TABLE works (
     -- right): its folders stay its whatever ids their names give. A movie's
     -- choice is kept on its copies; a show's copies are its episodes', which
     -- still move between episodes as their names say.
-    match_by_owner INTEGER NOT NULL DEFAULT 0
+    match_by_owner INTEGER NOT NULL DEFAULT 0,
+    -- When a work's related lists (work_related) were last asked for; NULL
+    -- until they have been. Lists due are asked for again when they're shown
+    -- (catalog.md#more-like-this).
+    related_fetched INTEGER
 );
 
 CREATE INDEX works_children ON works (parent_id, "index");
@@ -198,12 +228,14 @@ CREATE INDEX works_gone ON works (copies_gone) WHERE copies_gone IS NOT NULL;
 
 CREATE INDEX works_by_seq ON works (seq);
 
--- Works matched before credits were fetched, for fetching them.
-CREATE INDEX works_without_credits ON works (id) WHERE origin = 'provider' AND credits_refreshed IS NULL;
-
 -- A show's episodes by their air dates, for daily shows' files
 -- (scanning.md#names) and for what airs next.
 CREATE INDEX works_by_root_date ON works (root_id, date) WHERE kind = 'episode';
+
+-- Matched movies and shows whose related lists their provider's answer left
+-- out: matching asks for them (scanning.md#providers).
+CREATE INDEX works_without_related ON works (id)
+WHERE origin = 'provider' AND related_fetched IS NULL AND kind IN ('movie', 'show');
 
 
 -- Text in languages other than the work's own (catalog.md#languages).
@@ -315,6 +347,15 @@ CREATE TABLE artwork (
     fetch_retry_at    INTEGER,
     fetch_error       TEXT,
     fetch_tier        INTEGER NOT NULL DEFAULT 4,
+    -- A logo's tone (catalog.md#artwork): `light` or `dark`, read once from
+    -- its pixels when it's kept; NULL until then.
+    tone TEXT CHECK (tone IN ('light', 'dark')),
+    -- A provider's logo's language tier (0 the library's language, 1 the
+    -- work's original language, 2 any) and its place in the provider's own
+    -- order, from 0. `rank` is that order with light logos put first within
+    -- a tier; NULL for every other picture.
+    tier INTEGER,
+    listed INTEGER,
     CHECK ((work_id IS NULL) != (box_set_id IS NULL)),
     CHECK (film_id IS NULL OR (box_set_id IS NOT NULL AND source = 'owner' AND blob IS NULL))
 );
@@ -333,6 +374,9 @@ CREATE INDEX artwork_by_provider_rank ON artwork (work_id, kind, rank, id) WHERE
 CREATE INDEX artwork_by_box_set ON artwork (box_set_id, kind, chosen DESC, rank) WHERE box_set_id IS NOT NULL;
 
 CREATE INDEX artwork_by_film ON artwork (film_id) WHERE film_id IS NOT NULL;
+
+-- Logos whose tone is yet to be read, by the artwork job.
+CREATE INDEX artwork_toneless ON artwork (id) WHERE kind = 'logo' AND blob IS NOT NULL AND tone IS NULL;
 
 
 -- Files and copies ----------------------------------------------------------
@@ -403,6 +447,10 @@ CREATE TABLE files (
     -- `answer_unreadable` (the transcoder's answer wasn't a probe) or
     -- `transcoder_refused` (it wouldn't read the file).
     probe_error_code TEXT,
+    -- The drive a file was last seen on. A missing file that still has one
+    -- is held: its drive is away, so it isn't taken for gone. A scan that
+    -- finds the drive without the file clears it.
+    drive_id BLOB REFERENCES location_drives (id),
     UNIQUE (location_id, path)
 );
 
@@ -422,8 +470,14 @@ CREATE INDEX files_with_problems ON files (location_id, path, id)
 
 -- A file found by its location and size, when Plex spells its path in
 -- another case or form than the disk (moving-in.md#finding-plexs-titles).
-
 CREATE INDEX files_by_size ON files (location_id, size) WHERE missing_since IS NULL;
+
+CREATE INDEX files_by_drive ON files (drive_id) WHERE drive_id IS NOT NULL;
+
+-- The files that hide their copies: a whole drive's held files, which may
+-- be away for months, aren't read to find them, nor is any file's row.
+CREATE INDEX files_hidden ON files (missing_since, location_id, id, drive_id)
+WHERE missing_since IS NOT NULL AND drive_id IS NULL;
 
 
 -- A file's audio and subtitle tracks, for listings' language filters.
@@ -483,7 +537,13 @@ CREATE TABLE copies (
     -- the same file as its part (catalog.md#copies). The second episode's copy
     -- names the first's, which the scanner keeps and regroups: it follows the
     -- first's parts, and goes with it.
-    part_of BLOB REFERENCES copies (id) ON DELETE CASCADE
+    part_of BLOB REFERENCES copies (id) ON DELETE CASCADE,
+    -- The work a copy was last playable as in its library: NULL before it
+    -- first plays. A work with one of these isn't new there, so a share
+    -- coming back, a file returning and one replaced by a better copy tell
+    -- no one again (notifications.md#for-everyone). A copy merged or moved
+    -- into another work names the one before, until it plays as the new one.
+    arrived_as BLOB
 );
 
 CREATE INDEX copies_by_work ON copies (work_id, part_of);
@@ -551,15 +611,15 @@ CREATE INDEX library_works_arrivals ON library_works (added DESC, work_id DESC)
 CREATE TABLE wants (
     id                BLOB PRIMARY KEY,
     work_id           BLOB NOT NULL REFERENCES works (id) ON DELETE CASCADE,
-    -- recording; later manual, fulfiller, request, list
+    -- recording, request, fulfiller; later list
     reason            TEXT NOT NULL,
-    -- The recording rule, connection, request or list that made it.
+    -- The recording rule, or the Radarr or Sonarr connection, that made it.
     rule_id           BLOB,
     library_id        BLOB NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
-    -- The profile that made the rule or asked.
+    -- The profile that made the rule.
     by_profile        BLOB,
-    -- wanted, recording, met, missed; later searching, downloading,
-    -- importing, upgrade_wanted
+    -- wanted, recording, met, missed; and searching, downloading,
+    -- importing and failed, as Radarr or Sonarr reports them
     state             TEXT NOT NULL,
     -- Why it was missed, or what Radarr or Sonarr last said.
     note              TEXT,
@@ -567,14 +627,20 @@ CREATE TABLE wants (
     "until"           INTEGER,
     -- When it was met or missed, for keeping it 30 days after.
     ended             INTEGER,
-    seq               INTEGER NOT NULL
+    seq               INTEGER NOT NULL,
+    -- A want's progress while its copy is on its way: how much of its
+    -- download is done (0 to 1), and when the download client expects it
+    -- done.
+    progress REAL,
+    done_at INTEGER
 );
 
 CREATE INDEX wants_by_work ON wants (work_id);
 
 CREATE INDEX wants_by_state ON wants (state, "until");
 
-CREATE INDEX wants_by_rule ON wants (rule_id) WHERE rule_id IS NOT NULL;
+-- A rule's or connection's wants, by state.
+CREATE INDEX wants_by_rule_state ON wants (rule_id, state) WHERE rule_id IS NOT NULL;
 
 
 -- People --------------------------------------------------------------------
@@ -602,13 +668,18 @@ CREATE TABLE people (
     -- A person's name folded as search folds it (case, accents, punctuation),
     -- each word after a space: " zoe saldana ". Search finds a word of it by
     -- its start (catalog.md#search).
-    folded TEXT NOT NULL DEFAULT ''
+    folded TEXT NOT NULL DEFAULT '',
+    -- When a person's credits on TMDB (person_titles) were last fetched;
+    -- NULL for never.
+    titles_fetched INTEGER
 );
 
 CREATE INDEX people_by_name ON people (sort_name);
 
 -- Photos with an address and nothing fetched, for the fetching job.
 CREATE INDEX people_photos_to_fetch ON people (id) WHERE photo IS NULL AND photo_url IS NOT NULL;
+
+CREATE INDEX people_by_titles_fetched ON people (titles_fetched) WHERE titles_fetched IS NOT NULL;
 
 
 -- A person's provider ids, one person per id: tmdb, tvdb, imdb, tvmaze,
@@ -660,7 +731,7 @@ CREATE TABLE collections (
     title             TEXT NOT NULL,
     sort_title        TEXT NOT NULL,
     summary           TEXT,
-    -- manual, smart, provider (a TMDB box set), series (a book series)
+    -- manual, smart
     kind              TEXT NOT NULL,
     -- A smart collection's rule, JSON with its version (catalog.md#smart-rules).
     rule              TEXT,
@@ -833,6 +904,11 @@ CREATE INDEX work_states_by_seq ON work_states (profile_id, seq);
 
 CREATE INDEX work_states_by_work ON work_states (work_id);
 
+-- What a profile finished lately, for Because you watched and the shows
+-- it follows, read on every visit.
+CREATE INDEX work_states_by_last_watched ON work_states (profile_id, last_watched DESC)
+    WHERE last_watched IS NOT NULL;
+
 
 -- Where a profile is in a work, one per edition ('' for copies with no
 -- edition). Audiobooks and podcasts: the position in the whole work.
@@ -933,27 +1009,37 @@ CREATE TABLE profile_libraries (
 --
 -- Words as typed, and characters for names in Chinese and Japanese; the
 -- index of slips is kept in memory, never here. One row per name: a
--- work's titles and aliases, a person's name and characters, a
--- collection's title. The catalog keeps them as names change; the triggers
--- keep the indexes with them, a REPLACE included (the database turns on
--- recursive triggers, so a replaced row's delete trigger fires).
+-- work's titles and aliases, a collection's title, a box set's name
+-- (people are found by `people.folded`). The catalog keeps them as names
+-- change; the triggers keep the indexes with them, a REPLACE included (the
+-- database turns on recursive triggers, so a replaced row's delete trigger
+-- fires).
 --
 -- The trigram index matches three characters or more; a shorter query in
 -- Chinese or Japanese (many names are two characters) scans the names
 -- instead, as there are few enough of them.
 CREATE TABLE search_names (
     rowid             INTEGER PRIMARY KEY,
-    -- work, person, collection
+    -- work, collection, box_set
     kind              TEXT NOT NULL,
     id                BLOB NOT NULL,
-    name              TEXT NOT NULL
+    name              TEXT NOT NULL,
+    -- A name as search spells it: the letters FTS5 keeps as they are and
+    -- people also write with plain ones ("cœur" as "coeur", "Straße" as
+    -- "Strasse") are written so. The indexes read it. `plain` in
+    -- crates/catalog/src/search.rs spells a query's the same way.
+    words             TEXT GENERATED ALWAYS AS (
+        replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(name,
+            'œ', 'oe'), 'Œ', 'oe'), 'æ', 'ae'), 'Æ', 'ae'), 'ß', 'ss'), 'ẞ', 'ss'), 'ł', 'l'), 'Ł', 'l'),
+            'ø', 'o'), 'Ø', 'o'), 'đ', 'd'), 'Đ', 'd'), 'ı', 'i')
+    ) VIRTUAL
 );
 
 CREATE INDEX search_names_by_id ON search_names (id);
 
 
 CREATE VIRTUAL TABLE search_words USING fts5 (
-    name,
+    words,
     content = 'search_names',
     content_rowid = 'rowid',
     tokenize = 'unicode61 remove_diacritics 2'
@@ -961,7 +1047,7 @@ CREATE VIRTUAL TABLE search_words USING fts5 (
 
 
 CREATE VIRTUAL TABLE search_chars USING fts5 (
-    name,
+    words,
     content = 'search_names',
     content_rowid = 'rowid',
     tokenize = 'trigram'
@@ -1011,13 +1097,20 @@ CREATE TABLE candidate_posters (
 );
 
 
--- Close calls (scanning.md#needs-a-match): works matched without a clear
+-- Close calls (scanning.md#needs-a-match): titles matched without a clear
 -- lead, by a tie-breaker (the runtime, votes, popularity, the provider's
 -- order) or by a score only a little ahead, listed beside Needs a match
--- for the owner to check. A work the owner fixes, says is right, or that
--- goes has no row.
+-- for the owner to check. A movie's is kept per copy, the copies it
+-- matched, so one that went into a work matched already is kept too, and
+-- the owner's answer reaches only those copies. A show is matched whole:
+-- its close call is on the show. One the owner fixes, says is right, or
+-- that goes has no row.
 CREATE TABLE match_close_calls (
-    work_id           BLOB PRIMARY KEY REFERENCES works (id) ON DELETE CASCADE,
+    -- The close call: what the list and the owner's answers name.
+    id                BLOB PRIMARY KEY,
+    -- A movie's copy the close call matched, or a show's work.
+    copy_id           BLOB UNIQUE REFERENCES copies (id) ON DELETE CASCADE,
+    work_id           BLOB UNIQUE REFERENCES works (id) ON DELETE CASCADE,
     -- When it was matched.
     decided           INTEGER NOT NULL,
     -- The provider matched: tmdb.
@@ -1031,17 +1124,18 @@ CREATE TABLE match_close_calls (
     -- A close call settled without the copy's runtime (by votes, popularity,
     -- the provider's order, or taken by its title alone by the year) while
     -- the probe was yet to read its files is decided again once it has, as
-    -- it would have been had the runtime been known. What the work was
-    -- searched for as (its files' names) is kept for that.
-    asked_title TEXT,
-    asked_year INTEGER,
+    -- it would have been had the runtime been known. What it was searched
+    -- for as (its files' names) is kept for that.
+    asked_title       TEXT,
+    asked_year        INTEGER,
     -- 1 while it waits to be decided again.
-    revisit INTEGER NOT NULL DEFAULT 0 CHECK (revisit IN (0, 1))
+    revisit           INTEGER NOT NULL DEFAULT 0 CHECK (revisit IN (0, 1)),
+    CHECK ((copy_id IS NULL) != (work_id IS NULL))
 ) WITHOUT ROWID;
 
-CREATE INDEX match_close_calls_by_decided ON match_close_calls (decided, work_id);
+CREATE INDEX match_close_calls_by_decided ON match_close_calls (decided, id);
 
-CREATE INDEX match_close_calls_to_revisit ON match_close_calls (work_id) WHERE revisit = 1;
+CREATE INDEX match_close_calls_to_revisit ON match_close_calls (copy_id) WHERE revisit = 1;
 
 
 -- Seek previews (scanning.md#seek-previews), made in the background for
@@ -1090,8 +1184,7 @@ CREATE INDEX previews_by_time ON previews (made) WHERE error_code IS NULL;
 
 -- The box set a work is in, as its provider says (TMDB's
 -- `belongs_to_collection`), written with the work's metadata. A movie
--- library's box sets are made from these, unless it has "Make
--- collections from TMDB" off.
+-- library's box sets are made from these.
 CREATE TABLE work_box_sets (
     work_id           BLOB NOT NULL REFERENCES works (id) ON DELETE CASCADE,
     provider          TEXT NOT NULL,
@@ -1101,6 +1194,21 @@ CREATE TABLE work_box_sets (
 ) WITHOUT ROWID;
 
 CREATE INDEX work_box_sets_by_value ON work_box_sets (provider, value);
+
+
+-- The works a provider relates a movie or show to (catalog.md#more-like-this):
+-- TMDB's recommendations (`recommended`) and similar titles (`similar`), each
+-- list in TMDB's order from 0, by TMDB's own ids. They're kept by id, not by
+-- work, so one added to the library later is found through `work_ids`
+-- without asking TMDB again.
+CREATE TABLE work_related (
+    work_id           BLOB NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+    list              TEXT NOT NULL CHECK (list IN ('recommended', 'similar')),
+    position          INTEGER NOT NULL,
+    provider          TEXT NOT NULL,
+    value             TEXT NOT NULL,
+    PRIMARY KEY (work_id, list, position)
+) WITHOUT ROWID;
 
 
 -- Box sets (catalog.md#box-sets), TMDB's film series as their own kind of
@@ -1249,8 +1357,134 @@ CREATE TABLE composed_covers (
     key               TEXT PRIMARY KEY,
     posters           TEXT NOT NULL,
     blob              TEXT,
-    seen              INTEGER NOT NULL DEFAULT 0
+    seen              INTEGER NOT NULL DEFAULT 0,
+    -- How the cover is laid out: `poster` (2:3, a collection's or a box
+    -- set's) or `square` (a playlist's).
+    shape             TEXT NOT NULL DEFAULT 'poster'
 ) WITHOUT ROWID;
+
+
+-- Pictures in the blob store that nothing names, kept a while before they go
+-- (catalog.md#artwork): one an administrator added and hasn't chosen yet,
+-- and one the daily clear-up found nothing naming. Backups leave it empty: a
+-- restored server starts each wait again.
+CREATE TABLE pictures_waiting (
+    -- Its SHA-256, as the blob store names it.
+    hash    TEXT PRIMARY KEY,
+    -- When an administrator last added or chose it, in milliseconds; NULL for
+    -- one nobody added.
+    added   INTEGER,
+    -- Since when each clear-up has found nothing naming it; NULL when the last
+    -- one found something, or none has looked yet.
+    unnamed INTEGER
+) STRICT, WITHOUT ROWID;
+
+
+-- Titles that aren't here (automation.md#titles-that-arent-here) -------------
+
+-- Movies and shows the server has no copy of, as TMDB's lists gave them (a
+-- search, a work's recommendations, a person's credits) or their own
+-- details, kept as references, not works, so browsing doesn't fill the
+-- catalog (catalog.md#availability-and-wants). One per TMDB id and kind,
+-- matched to works by `work_ids` first: one the server has is never shown
+-- as one that isn't here. Kept a week from `fetched`, and fetched again
+-- only when shown after that; one in someone's My List is kept until it's
+-- taken out.
+CREATE TABLE titles_not_here (
+    kind              TEXT NOT NULL CHECK (kind IN ('movie', 'show')),
+    tmdb              TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    -- Its first release, YYYY-MM-DD; a show's first episode's.
+    date              TEXT,
+    year              INTEGER,
+    overview          TEXT,
+    -- Where TMDB keeps its poster, which only the server fetches.
+    poster_url        TEXT,
+    -- Its poster's hash in the blob store, once someone was shown it, and
+    -- the address it was fetched from: the poster only while that's still
+    -- `poster_url`, kept until the next is fetched so the old picture can
+    -- go then.
+    poster            TEXT,
+    poster_from       TEXT,
+    -- A show's season numbers as a JSON array, once its own details were
+    -- fetched (a page opened); NULL before.
+    seasons           TEXT,
+    fetched           INTEGER NOT NULL,
+    PRIMARY KEY (kind, tmdb)
+) WITHOUT ROWID;
+
+CREATE INDEX titles_not_here_by_fetched ON titles_not_here (fetched);
+
+
+-- A person's other work: the titles their credits on TMDB name, fetched with
+-- their details when their page is opened (catalog.md#people), each part
+-- once, in TMDB's order. Those here are left out as they're read.
+CREATE TABLE person_titles (
+    person_id         BLOB NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+    kind              TEXT NOT NULL,
+    tmdb              TEXT NOT NULL,
+    role              TEXT NOT NULL,
+    character         TEXT NOT NULL DEFAULT '',
+    position          INTEGER NOT NULL,
+    PRIMARY KEY (person_id, kind, tmdb, role, character),
+    FOREIGN KEY (kind, tmdb) REFERENCES titles_not_here (kind, tmdb) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE INDEX person_titles_by_title ON person_titles (kind, tmdb);
+
+
+-- Titles that aren't here in a profile's My List (catalog.md#peoples-data),
+-- since when. One that arrives, matched to a work by its TMDB id, becomes
+-- that work in My List, keeping when it was added.
+CREATE TABLE my_list_titles (
+    profile_id        BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+    kind              TEXT NOT NULL,
+    tmdb              TEXT NOT NULL,
+    added             INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, kind, tmdb),
+    FOREIGN KEY (kind, tmdb) REFERENCES titles_not_here (kind, tmdb)
+) WITHOUT ROWID;
+
+CREATE INDEX my_list_titles_by_title ON my_list_titles (kind, tmdb);
+
+
+-- Entries `my_list_titles_arrived` moved, until they're told to those
+-- listening (Catalog::tell_my_list_moves): a scan or match tells them as it
+-- ends.
+CREATE TABLE my_list_moved (
+    profile_id        BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+    work_id           BLOB NOT NULL,
+    seq               INTEGER NOT NULL
+);
+
+
+-- TMDB's lists that Requests' rows (catalog.md#requests-rows) and Home's
+-- Coming soon (catalog.md#because-you-watched-and-coming-soon) are made
+-- from, kept for the day.
+CREATE TABLE tmdb_list_entries (
+    -- `trending`, `popular` or `upcoming`.
+    list              TEXT NOT NULL,
+    position          INTEGER NOT NULL,
+    -- `movie` or `show`, and TMDB's id.
+    kind              TEXT NOT NULL CHECK (kind IN ('movie', 'show')),
+    tmdb              TEXT NOT NULL,
+    -- An upcoming film's release, YYYY-MM-DD.
+    date              TEXT,
+    PRIMARY KEY (list, position)
+) WITHOUT ROWID;
+
+CREATE INDEX tmdb_list_entries_by_title ON tmdb_list_entries (kind, tmdb);
+
+
+-- When TMDB's lists were last fetched, and last asked for (fetched or
+-- not), ms since 1970: one row.
+CREATE TABLE tmdb_lists (
+    id                INTEGER PRIMARY KEY CHECK (id = 0),
+    fetched           INTEGER,
+    asked             INTEGER
+);
+
+INSERT INTO tmdb_lists (id) VALUES (0);
 
 
 -- ==========================================================================
@@ -1340,10 +1574,31 @@ CREATE TABLE sessions (
     last_used INTEGER NOT NULL,            -- and 30 days after this
     confirmed_until INTEGER NOT NULL DEFAULT 0, -- administration confirmed until
     user_agent TEXT NOT NULL DEFAULT '',
-    address TEXT NOT NULL DEFAULT ''
+    address TEXT NOT NULL DEFAULT '',
+    -- Which link (sign_in_links) signed the session in, if one did, so
+    -- unlinking can sign those out; and whether administration was last
+    -- confirmed through a provider, which is the only way an administrator
+    -- by a provider's group confirms.
+    link_id BLOB REFERENCES sign_in_links (id) ON DELETE SET NULL,
+    confirmed_by_link INTEGER NOT NULL DEFAULT 0,
+    -- Its sign-out hint (OpenID Connect's ID token), for signing out at the
+    -- provider too: sealed with a key from secret.key (ops.md#keys), bound to
+    -- the session, and kept only while its provider signs out there too.
+    sign_out_hint_nonce BLOB,
+    sign_out_hint_sealed BLOB,
+    -- Whether the path at sign-in (tailnet, relay, proxy) was from home (1)
+    -- or away (0); NULL where the address decides.
+    path_home INTEGER,
+    -- Only a fresh provider trip for Email grants one edit. Administration
+    -- and profile switching never grant or extend it.
+    email_until INTEGER NOT NULL DEFAULT 0,
+    email_second INTEGER NOT NULL DEFAULT 0,
+    sign_in_device BLOB                    -- the browser's row in sign_in_devices
 );
 
 CREATE INDEX sessions_by_account ON sessions (account_id);
+
+CREATE INDEX sessions_by_link ON sessions (link_id);
 
 
 -- Jellyfin tokens, which apps signed in through the Jellyfin-compatible API
@@ -1373,7 +1628,9 @@ CREATE TABLE jellyfin_tokens (
     -- What a Jellyfin app last said it can do (`/Sessions/Capabilities`), as
     -- the jellyfin part writes it (JSON), kept with its sign-in: a restart, or
     -- an app forgotten from memory, doesn't lose it until the app says it again.
-    capabilities TEXT
+    capabilities TEXT,
+    path_home INTEGER,                     -- as sessions' is
+    sign_in_device BLOB                    -- the app's device's row in sign_in_devices
 );
 
 CREATE INDEX jellyfin_tokens_by_profile ON jellyfin_tokens (profile_id, last_used);
@@ -1388,7 +1645,10 @@ CREATE INDEX jellyfin_tokens_by_app_password ON jellyfin_tokens (app_password_id
 -- it. One row.
 CREATE TABLE server_name (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
-    name TEXT
+    name TEXT,
+    -- Whether sign-in shows a picture from the libraries. Anyone who can
+    -- reach sign-in can see it, so it takes an explicit choice.
+    sign_in_art INTEGER NOT NULL DEFAULT 0 CHECK (sign_in_art IN (0, 1))
 );
 
 INSERT INTO server_name (id, name) VALUES (1, NULL);
@@ -1421,10 +1681,18 @@ CREATE TABLE invitations (
     used INTEGER,                          -- when it made its account
     account_id BLOB REFERENCES accounts (id) ON DELETE SET NULL,
     used_by TEXT,                          -- that account's sign-in name, kept if it goes
-    withdrawn INTEGER                      -- when an administrator withdrew it
+    withdrawn INTEGER,                     -- when an administrator withdrew it
+    recipient TEXT,                        -- the email address it was sent to, if one
+    prefill_hash BLOB,                     -- of the key in the email's link, which fills in that address
+    delivery TEXT CHECK (delivery IN ('failed','limited','unknown','sent')),
+    number INTEGER NOT NULL                -- for unlabeled invitations; unlike rowid it survives VACUUM
 );
 
 CREATE INDEX invitations_by_time ON invitations (created DESC);
+
+CREATE UNIQUE INDEX invitation_number ON invitations(number);
+
+CREATE INDEX invitation_recipient_expiry ON invitations(expires) WHERE recipient IS NOT NULL;
 
 
 -- The server's time zone (ops.md#the-servers-time-zone): an IANA name, set
@@ -1492,7 +1760,8 @@ CREATE TABLE quick_connect_requests (
     network TEXT NOT NULL DEFAULT '',
     -- Asked from away from home (not a local network's address): only these
     -- count toward the bound on codes waiting in all.
-    away INTEGER NOT NULL DEFAULT 1
+    away INTEGER NOT NULL DEFAULT 1,
+    path_home INTEGER                      -- as sessions' is, for the token it gives
 );
 
 CREATE INDEX quick_connect_requests_by_expiry ON quick_connect_requests (expires);
@@ -1534,6 +1803,179 @@ CREATE TABLE app_passwords (
 CREATE INDEX app_passwords_by_account ON app_passwords (account_id);
 
 CREATE INDEX app_passwords_by_profile ON app_passwords (profile_id);
+
+
+-- Single sign-on (accounts.md#the-identity-layer) ----------------------------
+--
+-- The providers people sign in through, and the links from each provider's
+-- people to accounts here. The settings show one provider of each kind;
+-- the schema allows several.
+
+-- A way in besides a password: its kind (`oidc`; `tailscale` later) and its
+-- settings. A provider is code in Bosh: there are no plugins.
+CREATE TABLE sign_in_providers (
+    id BLOB PRIMARY KEY NOT NULL,          -- UUIDv7; a new issuer is a new provider
+    kind TEXT NOT NULL,                    -- 'oidc'
+    name TEXT NOT NULL,                    -- for its button: "Sign in with <name>"
+    enabled INTEGER NOT NULL DEFAULT 1,    -- off keeps the settings and the links
+    -- The kind's own settings, as JSON (an OpenID Connect provider's issuer
+    -- and client id).
+    settings TEXT NOT NULL DEFAULT '{}',
+    -- This server's saved address, where sign-ins through it start and end
+    -- and where linking and confirming happen (accounts.md#openid-connect).
+    address TEXT NOT NULL DEFAULT '',
+    -- Its client secret, a secret of the server's, sealed with a key from
+    -- secret.key (ops.md#keys); never shown again.
+    secret_nonce BLOB,
+    secret_sealed BLOB,
+    -- Who gets an account at a first sign-in: 'nobody', 'anyone' or 'group'
+    -- (new_accounts_group), and what they start with, as JSON
+    -- (accounts::sso::StartingLimits). Always members.
+    new_accounts TEXT NOT NULL DEFAULT 'nobody',
+    new_accounts_group TEXT,
+    new_accounts_limits TEXT NOT NULL DEFAULT '{}',
+    -- People in this group are administrators while it says so: a grant
+    -- of 4 hours from its last answer, never a stored role.
+    admin_group TEXT,
+    -- Signing out of Bosh signs out at the provider too, where it can.
+    sign_out_there INTEGER NOT NULL DEFAULT 0,
+    -- How it last answered: 'working', 'unreachable' or 'turned_down', and when.
+    state TEXT,
+    state_at INTEGER,
+    created INTEGER NOT NULL,
+    -- The server's environment can set the provider
+    -- (accounts.md#from-the-environment). Links belong to a provider's row,
+    -- so one it sets has a row too, without its client secret. `saved` is 1
+    -- when Settings saved the provider, 0 when only the environment ever set
+    -- it. `in_use` is 0 while another provider of its kind is used instead:
+    -- its links are kept, and sign nobody in.
+    saved INTEGER NOT NULL DEFAULT 1,
+    in_use INTEGER NOT NULL DEFAULT 1
+);
+
+
+-- An identity at a provider, linked to one account. The subject is the
+-- provider's stable id for the person (OpenID Connect's `sub`), never an
+-- email address or a name.
+CREATE TABLE sign_in_links (
+    id BLOB PRIMARY KEY NOT NULL,          -- UUIDv7
+    provider_id BLOB NOT NULL REFERENCES sign_in_providers (id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    account_id BLOB NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '',         -- the provider's name for them, as last said ("Linked as priya")
+    created INTEGER NOT NULL,
+    last_used INTEGER,
+    -- Administration by the provider's group: until when it lasts.
+    admin_until INTEGER,
+    -- Whether the provider's last sign-in used a second factor (its `amr`):
+    -- kept, and not read yet.
+    second_factor INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (provider_id, subject),
+    UNIQUE (provider_id, account_id)
+);
+
+CREATE INDEX sign_in_links_by_account ON sign_in_links (account_id);
+
+
+-- Two-step sign-in (accounts.md#two-step-sign-in) and passkeys ---------------
+
+-- An account's two-step sign-in: a row while it's on. The authenticator
+-- app's secret is sealed with a key from secret.key (ops.md#keys), bound
+-- to the account; a code works once (the step of the last one taken is
+-- kept). Its columns are NULL for an account whose second steps are its
+-- passkeys alone.
+CREATE TABLE two_step (
+    account_id BLOB PRIMARY KEY NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    created INTEGER NOT NULL,              -- when it was turned on
+    app_nonce BLOB,
+    app_sealed BLOB,
+    app_added INTEGER,                     -- when the app was set up
+    app_last_step INTEGER NOT NULL DEFAULT -1,
+    -- Wrong codes in a row: at 100 the app's codes stop, until an app is
+    -- set up again, and only a recovery code (or a passkey) follows the
+    -- password.
+    wrong_in_a_row INTEGER NOT NULL DEFAULT 0,
+    -- Turned on by Require, with its passkeys as its second step: its ten
+    -- recovery codes are made and shown at its next sign-in.
+    recovery_codes_due INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+
+-- Ten recovery codes while two-step is on, each used once: only their
+-- SHA-256 (with the account's id), as they're 80 random bits.
+CREATE TABLE recovery_codes (
+    account_id BLOB NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    code_hash BLOB NOT NULL,
+    PRIMARY KEY (account_id, code_hash)
+) WITHOUT ROWID;
+
+
+-- How people sign in, server-wide: two-step sign-in required of every
+-- account with a password, and whether passwords sign in to the web
+-- client (off only while single sign-on is on). One row.
+CREATE TABLE sign_in_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    two_step_required INTEGER NOT NULL DEFAULT 0,
+    password_sign_in INTEGER NOT NULL DEFAULT 1,
+    -- Where passkeys belong (accounts.md#passkeys): the address they're made
+    -- and used at, and its name (the WebAuthn relying party's id). None until
+    -- one is chosen, or Bosh has an address (away_address).
+    passkeys_address TEXT,
+    passkeys_rp_id TEXT,
+    -- 1 when the owner chose another address for passkeys than Bosh's: they
+    -- stay at it when Bosh's changes.
+    passkeys_own_address INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO sign_in_settings (id) VALUES (1);
+
+
+-- An account's passkeys, at most 10 each. What's kept is webauthn-rs's
+-- record of it (its public key, its counter and its flags), never anything
+-- that could sign in by itself. A passkey works only at the name it was
+-- made at (`rp_id`): one made at a name passkeys no longer belong to stays
+-- listed, so it can be removed, and signs in nowhere.
+CREATE TABLE passkeys (
+    id BLOB PRIMARY KEY NOT NULL,
+    account_id BLOB NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    -- The authenticator's id for it: one account's only.
+    credential_id BLOB NOT NULL UNIQUE,
+    rp_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    credential TEXT NOT NULL,              -- webauthn-rs's Passkey, as JSON
+    added INTEGER NOT NULL,
+    last_used INTEGER,
+    -- The session it last signed in, for "used to sign in here".
+    last_session BLOB
+) WITHOUT ROWID;
+
+CREATE INDEX passkeys_by_account ON passkeys (account_id);
+
+
+-- The devices an account has signed in on, so a sign-in on another is told
+-- of (notifications.md#security-notifications). Forgetting a session mustn't make its
+-- next sign-in look like a new browser. Only a hash of the browser cookie
+-- or app's device id is kept.
+CREATE TABLE sign_in_devices (
+    account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    device BLOB NOT NULL,
+    seen INTEGER NOT NULL,
+    PRIMARY KEY(account, device)
+);
+
+CREATE INDEX sign_in_devices_age ON sign_in_devices(seen);
+
+
+-- An account's email address (accounts.md#account-email), private to its main
+-- profile. Every new pending address replaces its link.
+CREATE TABLE account_email (
+    account_id BLOB PRIMARY KEY NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    verified TEXT,
+    pending TEXT,
+    digest BLOB,
+    expires INTEGER,
+    failed INTEGER NOT NULL DEFAULT 0
+);
 
 
 -- ==========================================================================
@@ -1590,22 +2032,31 @@ CREATE TABLE playback_settings (
     -- (playback.md#converted-downloads, Settings → Playback), in GB
     -- (1,000,000,000 bytes). Past it, a new conversion first evicts the
     -- oldest file no device is collecting.
-    conversions_budget_gb INTEGER NOT NULL DEFAULT 50
+    conversions_budget_gb INTEGER NOT NULL DEFAULT 50,
+    -- When a disk counts as low (ops.md#disk-space): less free than this many
+    -- GB (1,000,000,000 bytes), or than this share of it in percent,
+    -- whichever is less.
+    low_disk_gb INTEGER NOT NULL DEFAULT 5,
+    low_disk_percent INTEGER NOT NULL DEFAULT 5
 );
 
 INSERT INTO playback_settings (id) VALUES (1);
 
 
 -- The devices plays are on, as the app that asked to play named them,
--- written as each play is asked for: what History's rows say.
+-- written as each play is asked for: what History's rows say. Kept for each
+-- profile a device plays as, not by its id alone: browsers of two accounts
+-- may say the same id.
 CREATE TABLE play_devices (
-    id BLOB PRIMARY KEY NOT NULL,          -- playback's id for the device
+    profile_id BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+    id BLOB NOT NULL,                      -- playback's id for the device
     kind TEXT NOT NULL,                    -- browser, jellyfin, cast, airplay
     name TEXT NOT NULL,
     app TEXT NOT NULL DEFAULT '',
     app_version TEXT NOT NULL DEFAULT '',
-    seen INTEGER NOT NULL
-);
+    seen INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) WITHOUT ROWID;
 
 
 -- How long plays are kept: 3, 12 or 24 months, or NULL for good. One
@@ -1629,8 +2080,8 @@ CREATE TABLE server_minutes (
     streams INTEGER NOT NULL,              -- sessions through the transcoder, at most
     video INTEGER NOT NULL,                -- of them converting video, at most
     hardware INTEGER NOT NULL,             -- of those, with the hardware, at most
-    sent_home INTEGER,                     -- bytes sent at home and away
-    sent_away INTEGER
+    sent_home INTEGER NOT NULL,            -- bytes sent at home and away
+    sent_away INTEGER NOT NULL
 ) WITHOUT ROWID;
 
 
@@ -1650,15 +2101,15 @@ CREATE TABLE quiet_hours (
 INSERT INTO quiet_hours (id) VALUES (1);
 
 
--- Converted downloads and the download queue
--- (playback.md#converted-downloads). Nothing here is in backups' interest:
--- files are made again on request.
---
--- The devices of an account that say they keep downloads: a browser's
--- web client on a secure address with its service worker, later a native
--- app. Keyed by the account and the device's own id, the one it plays
--- with, so one account's word about a device never reaches another's.
-CREATE TABLE download_devices (
+-- An account's devices (playback.md#an-accounts-devices): every signed-in
+-- browser, as it connects, and each Jellyfin app, and which of them keep
+-- downloads (`keeps`): a browser's web client on a secure address with its
+-- service worker, later a native app. Keyed by the account and the device's
+-- own id, the one it plays with, so one account's word about a device never
+-- reaches another's. Its one name, the one the person gave it (`chosen`), is
+-- shown wherever it's listed: the cast menu, Downloads, Activity and the
+-- queue.
+CREATE TABLE account_devices (
     account_id BLOB NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     id BLOB NOT NULL,
     name TEXT NOT NULL,                    -- as the person sees it: "iPhone, Safari"
@@ -1676,10 +2127,35 @@ CREATE TABLE download_devices (
     -- The app's own `DeviceId`, as it signs in with it: removing the device
     -- signs the app out there (jellyfin.md#downloads). NULL for a browser.
     app_device_id TEXT,
+    -- The latest naming of it, from account_device_names.
+    version INTEGER NOT NULL DEFAULT 0,
+    -- The video a browser says it plays from a file it keeps, beyond the
+    -- H.264 every one does (playback.md#converted-downloads): a JSON array of
+    -- `hevc` and `hevc10`. NULL where it hasn't said: none.
+    decodes TEXT,
     PRIMARY KEY (account_id, id)
 ) WITHOUT ROWID;
 
 
+-- Which naming of an account's device is the latest
+-- (playback.md#an-accounts-devices): each time the person names a device,
+-- or removes one, takes the next version here, and a device's record holds
+-- its latest. The names shown while devices are connected go by it, so an
+-- older one arriving late never replaces a newer. Kept apart from the
+-- records so it never goes back: a device removed, then recorded and named
+-- again, goes on from here.
+CREATE TABLE account_device_names (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    version INTEGER NOT NULL
+);
+
+INSERT INTO account_device_names (id, version) VALUES (1, 0);
+
+
+-- Converted downloads and the download queue
+-- (playback.md#converted-downloads). Nothing here is in backups' interest:
+-- files are made again on request.
+--
 -- A converted file, shared by every download of the same copy at the
 -- same size with the same audio track and picture subtitle burned in.
 -- Kept in `conversions/` as `{id}.mp4`, its text subtitles beside as
@@ -1721,6 +2197,9 @@ CREATE TABLE download_files (
     -- NULL until the transcoder says it has begun.
     started INTEGER,
     started_progress REAL,
+    -- What a converted file's video needs of its device, named as in
+    -- `account_devices.decodes`, where it was copied as it is: NULL for H.264.
+    video TEXT,
     UNIQUE (copy_id, size, audio, burned)
 );
 
@@ -1762,7 +2241,15 @@ CREATE TABLE downloads (
     -- Said once here for every query that asks, as `State::holds` says it in
     -- the code.
     holds INTEGER NOT NULL
-    GENERATED ALWAYS AS (state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')) VIRTUAL
+    GENERATED ALWAYS AS (state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')) VIRTUAL,
+    -- What it was asked with, for Try again to ask the same
+    -- (playback.md#converted-downloads). The columns above say what it was
+    -- made of, which can be less: the usual tracks, a smaller size, a copy
+    -- the server chose.
+    ask_size TEXT NOT NULL,
+    ask_copy BLOB,                         -- where one was named; NULL where the server chose
+    ask_audio TEXT,                        -- the language; NULL for the profile's usual
+    ask_subtitles TEXT                     -- the languages, a JSON array, empty for none; NULL for the usual
 );
 
 CREATE INDEX downloads_by_profile ON downloads (profile_id, asked);
@@ -2150,7 +2637,12 @@ CREATE TABLE live_rules (
     -- episodes, by the guide's series id, else by its title (ASCII's case
     -- aside, as the schedule compares titles). With `only_channel`, the
     -- unique index below.
-    rule_key TEXT NOT NULL DEFAULT ''
+    rule_key TEXT NOT NULL DEFAULT '',
+    -- When a one-program or movie rule with nothing left to record was asked
+    -- for again, from another airing, and took it up (ms). What it recorded,
+    -- deleted or had taken off before then no longer keeps it from recording
+    -- the program again (live.md#as-built-recordings).
+    picked_up INTEGER
 ) STRICT;
 
 CREATE INDEX live_rules_profile ON live_rules (profile_id);
@@ -2262,6 +2754,151 @@ CREATE TABLE connection_secrets (
 
 
 -- ==========================================================================
+-- Automation (automation.md)
+-- ==========================================================================
+
+-- Each Radarr or Sonarr connection's webhook key (automation.md#security):
+-- 128 bits the server made, in the address the service calls. Made when an
+-- administrator first asks for the address, and again when they ask for a
+-- new one; it goes with its connection.
+CREATE TABLE automation_hooks (
+    connection_id BLOB PRIMARY KEY NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+    key BLOB NOT NULL,
+    made INTEGER NOT NULL
+) WITHOUT ROWID;
+
+
+-- Requests through Radarr and Sonarr
+-- (automation.md#phase-7-requests-through-radarr-and-sonarr) ------------------
+
+-- A profile's request: a movie, or a show's seasons, all of it or its
+-- coming episodes, into a library. Its wants are the movie's, or the
+-- show's episodes', shared with others who asked for them into the same
+-- library (`want_requests`). One a profile, work and library: asking again
+-- widens it. Its work has no foreign key: the catalog moves the requests of
+-- a work it merges to the one they go to (requests_merged.rs), and
+-- `requests_work_goes` takes those of one removed any other way.
+CREATE TABLE requests (
+    id                BLOB PRIMARY KEY,
+    profile_id        BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
+    -- The movie or show asked for.
+    work_id           BLOB NOT NULL,
+    library_id        BLOB NOT NULL REFERENCES libraries (id) ON DELETE CASCADE,
+    -- The Radarr or Sonarr connection it was sent to: the library's import
+    -- target then. No foreign key: one removed leaves it to be removed in
+    -- Bosh alone.
+    connection_id     BLOB NOT NULL,
+    -- all (a movie, or the whole show), coming, seasons
+    episodes          TEXT NOT NULL,
+    -- With `seasons`: the season numbers, as a JSON array.
+    seasons           TEXT,
+    made              INTEGER NOT NULL,
+    seq               INTEGER NOT NULL,
+    -- When it first asked for a show's coming episodes (or all of it):
+    -- "coming" counts from then, not from when the request was first made,
+    -- so widening a request for some seasons to its coming episodes doesn't
+    -- want the episodes that aired in between.
+    coming_since      INTEGER,
+    -- The Radarr or Sonarr title it was sent to: requests for two works of
+    -- one title (kept apart until the catalog merges them) count as one
+    -- another's when either is removed.
+    title_id          INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX requests_one ON requests (profile_id, work_id, library_id);
+
+CREATE INDEX requests_by_work ON requests (work_id, library_id);
+
+CREATE INDEX requests_by_library ON requests (library_id);
+
+CREATE INDEX requests_by_title ON requests (connection_id, title_id);
+
+-- Requests are listed a page at a time, newest first, a profile's or
+-- everyone's.
+CREATE INDEX requests_by_made ON requests (made DESC, id);
+
+CREATE INDEX requests_by_profile_made ON requests (profile_id, made DESC, id);
+
+
+-- Which requests a want is for: its `by` is their profiles.
+CREATE TABLE want_requests (
+    want_id           BLOB NOT NULL REFERENCES wants (id) ON DELETE CASCADE,
+    request_id        BLOB NOT NULL REFERENCES requests (id) ON DELETE CASCADE,
+    PRIMARY KEY (want_id, request_id)
+) WITHOUT ROWID;
+
+CREATE INDEX want_requests_by_request ON want_requests (request_id, want_id);
+
+
+-- What requests did to a Radarr or Sonarr title, so removing the last of
+-- them undoes only that: whether a request added it (taken out once its last
+-- want goes, while it has no file), and what it monitored before any request
+-- (never unmonitored), as JSON: {"monitored": bool, "seasons": [n, ...]}.
+-- `pending` is what's still to be looked for, as JSON: {"episodes":
+-- [[season, number], ...], "rescan": {...}}, the episodes Sonarr didn't
+-- list yet, to monitor once it does, and the rescan a search waits for.
+CREATE TABLE automation_titles (
+    connection_id     BLOB NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+    title_id          INTEGER NOT NULL,
+    added             INTEGER NOT NULL CHECK (added IN (0, 1)),
+    prior             TEXT NOT NULL DEFAULT '{}',
+    pending           TEXT,
+    PRIMARY KEY (connection_id, title_id)
+) WITHOUT ROWID;
+
+
+-- How far each connection's history has been read.
+CREATE TABLE automation_reads (
+    connection_id     BLOB PRIMARY KEY NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+    history_since     INTEGER NOT NULL
+) WITHOUT ROWID;
+
+
+-- Requests that went with their profile, their library or their work, still
+-- to be taken back in Radarr or Sonarr as removing them would have (the
+-- reads do it, each through its connection): what each asked, of which
+-- title, and the ids its work had then, as the work may go too.
+CREATE TABLE requests_released (
+    id                INTEGER PRIMARY KEY,
+    connection_id     BLOB NOT NULL REFERENCES connections (id) ON DELETE CASCADE,
+    title_id          INTEGER NOT NULL,
+    work_id           BLOB NOT NULL,
+    episodes          TEXT NOT NULL,
+    seasons           TEXT,
+    tmdb              TEXT,
+    tvdb              TEXT,
+    imdb              TEXT,
+    -- One whose service answers something that can't be read is tried again
+    -- later, each time twice as long after (`retry_at`, in milliseconds), and
+    -- let go after its last try (`tries`).
+    tries             INTEGER NOT NULL DEFAULT 0,
+    retry_at          INTEGER
+);
+
+CREATE INDEX requests_released_by_connection ON requests_released (connection_id);
+
+
+-- A merge can widen a request sent to another Sonarr. Keep the extra
+-- parts until that Sonarr has monitored and searched for them, or the
+-- request goes away. A new merge gets its own row even during a read.
+CREATE TABLE requests_to_send (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id BLOB NOT NULL REFERENCES requests (id) ON DELETE CASCADE,
+    episodes TEXT NOT NULL,
+    seasons TEXT NOT NULL,
+    -- Tried again as a released request is.
+    tries INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER,
+    -- The open wants the merge gave the request, as a JSON array of ids: its
+    -- service may not have been asked for them by any part of it (episodes
+    -- coming when they were asked for, and out since).
+    wants TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX requests_to_send_by_request ON requests_to_send (request_id);
+
+
+-- ==========================================================================
 -- Moving in (moving-in.md)
 -- ==========================================================================
 
@@ -2337,6 +2974,11 @@ CREATE TABLE moving_in_titles (
     -- an edit of a show or a season finds its work through the episodes found.
     show_key TEXT,
     season_key TEXT,
+    -- Whether its date came over, and how many markers were written, kept
+    -- until the report is made: a section may be read again after some of its
+    -- dates and markers have already been written.
+    date_moved INTEGER NOT NULL DEFAULT 0,
+    markers_written INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, rating_key)
 ) WITHOUT ROWID;
 
@@ -2407,10 +3049,10 @@ CREATE TABLE moving_in_brought (
 -- Notifications (notifications.md)
 -- ==========================================================================
 
--- Web push (notifications.md#channels), built for the download kinds alone
--- (notifications.md#downloads-by-web-push). Keys and subscriptions are
--- sealed with a key derived from `secret.key` (ops.md#keys): without it
--- they can't be read, and browsers turn push on again.
+-- Web push (notifications.md#channels, notifications.md#downloads-by-web-push).
+-- Keys and subscriptions are sealed with a key derived from `secret.key`
+-- (ops.md#keys): without it they can't be read, and browsers turn push on
+-- again.
 --
 -- The server's VAPID key pair (RFC 8292): its P-256 private key, sealed.
 -- One row, made at first need.
@@ -2425,8 +3067,8 @@ CREATE TABLE push_keys (
 -- A browser's push subscription, one per profile and device: its endpoint
 -- and keys, sealed and bound to the pair. The device is one of the
 -- account's download devices (playback's, a plain id): one forgotten there
--- has its subscriptions dropped when the profile next subscribes. With
--- what the device was last told, for the rules in notifications.md.
+-- has its subscriptions dropped (`forget_notification_device`). With what
+-- the device was last told, for the rules in notifications.md.
 CREATE TABLE push_subscriptions (
     profile_id BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
     device_id BLOB NOT NULL,
@@ -2445,10 +3087,148 @@ CREATE TABLE push_subscriptions (
     -- in on is told nothing. One made by a sign-in that isn't a session has
     -- none, and stays.
     session_id BLOB REFERENCES sessions (id) ON DELETE CASCADE,
+    downloads INTEGER NOT NULL DEFAULT 1,  -- whether it's told of the device's downloads
     PRIMARY KEY (profile_id, device_id)
 ) WITHOUT ROWID;
 
 CREATE INDEX push_subscriptions_by_session ON push_subscriptions (session_id) WHERE session_id IS NOT NULL;
+
+
+-- Events are recorded with the change, including changes made outside the
+-- web API. Rendering, access checks and network I/O belong to the worker.
+CREATE TABLE notification_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile BLOB NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    subject BLOB,
+    detail TEXT NOT NULL DEFAULT '',
+    since INTEGER
+);
+
+CREATE INDEX notification_pending ON notification_events(profile, kind, subject);
+
+
+-- Each profile's choices of what it's told and where, as JSON; no row for the
+-- usual ones.
+CREATE TABLE notification_settings (
+    profile BLOB PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+    choices TEXT NOT NULL
+);
+
+
+-- What each profile was told, or is to be.
+CREATE TABLE notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile BLOB NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    subject BLOB,
+    detail TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    seen INTEGER NOT NULL DEFAULT 0,
+    bell INTEGER NOT NULL,
+    urgent INTEGER NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0,
+    channel TEXT
+);
+
+CREATE INDEX notification_history ON notifications(profile, created DESC, id DESC);
+
+CREATE INDEX notification_age ON notifications(created);
+
+
+-- Pushes waiting to be sent. Queued pushes are forgotten along with the story
+-- or the subscription.
+CREATE TABLE notification_push (
+    story INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+    profile BLOB NOT NULL,
+    device BLOB NOT NULL,
+    due INTEGER NOT NULL,
+    held INTEGER NOT NULL DEFAULT 0,
+    tries INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(story, device),
+    FOREIGN KEY(profile, device) REFERENCES push_subscriptions(profile_id, device_id) ON DELETE CASCADE
+);
+
+CREATE INDEX notification_due ON notification_push(due);
+
+CREATE INDEX notification_subscription ON notification_push(profile, device);
+
+
+-- When pushes were sent, for how many a profile gets.
+CREATE TABLE notification_sends (
+    profile BLOB NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    sent INTEGER NOT NULL,
+    test INTEGER NOT NULL
+);
+
+CREATE INDEX notification_recent ON notification_sends(sent);
+
+
+-- Failures administrators were told of, so their end is told too.
+CREATE TABLE notification_failures (
+    kind TEXT NOT NULL,
+    subject BLOB NOT NULL,
+    since INTEGER NOT NULL,
+    told INTEGER NOT NULL,
+    PRIMARY KEY(kind, subject)
+);
+
+
+-- Whether to look for a newer version of Bosh, when one was last looked
+-- for, and the one last told of. One row.
+CREATE TABLE notification_updates (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    checked INTEGER,
+    announced TEXT
+);
+
+INSERT INTO notification_updates(id) VALUES(1);
+
+
+-- The mail audience survives disconnecting SMTP. The other audiences
+-- and origins live in the corresponding connection's public settings.
+CREATE TABLE notification_mail (
+    audience TEXT NOT NULL,
+    -- A mail server the server's environment sets has no row in
+    -- `connections`: a start that finds it set writes its id here, and one
+    -- that doesn't clears it. Notifications then go through it rather than
+    -- the one saved.
+    configured BLOB
+);
+
+INSERT INTO notification_mail (audience) VALUES ('off');
+
+
+-- Where a service (ntfy, Discord) sends: a profile's own target, or the
+-- household's (no profile), sealed.
+CREATE TABLE notification_targets (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ service TEXT NOT NULL,
+ profile BLOB REFERENCES profiles(id) ON DELETE CASCADE,
+ nonce BLOB NOT NULL, sealed BLOB NOT NULL,
+ failed INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX notification_owner ON notification_targets(service,ifnull(profile,x''));
+
+
+-- Stories waiting to go out through a service.
+CREATE TABLE notification_outbox (
+ story INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+ service TEXT NOT NULL,
+ shared INTEGER NOT NULL,
+ due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(story,service,shared)
+);
+
+
+-- When each service was last sent to, for how often it may be.
+CREATE TABLE notification_attempts (service TEXT NOT NULL, sent INTEGER NOT NULL);
+
+CREATE INDEX notification_attempt_age ON notification_attempts(sent);
 
 
 -- ==========================================================================
@@ -2518,6 +3298,34 @@ CREATE TABLE preview_retries (
 
 
 -- ==========================================================================
+-- Bosh's address (remote.md#one-address)
+-- ==========================================================================
+
+-- The one HTTPS address the household uses at home and away, how it's
+-- reached, and the last result of each check (remote.md#the-check). One row,
+-- Home only at first. The owner alone sets it.
+CREATE TABLE away_address (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    way         TEXT NOT NULL,     -- home, home_https, tailscale, funnel or proxy
+    name        TEXT,              -- `bosh.example.com`, a port where it needs one; none at Home only
+    set_by      BLOB,              -- the profile that set it last
+    set_at      INTEGER,
+    away_check  TEXT,              -- the last check from away, as JSON
+    home_check  TEXT,              -- the last check from home, as JSON
+    home_public TEXT NOT NULL DEFAULT '[]', -- the home's public addresses, as the check from home found them (JSON)
+    daily       TEXT,              -- the last daily check of its name
+    prompts     INTEGER NOT NULL DEFAULT 0, -- the first occasions the owner was asked about watching away
+    -- The address the server's environment set at the last start, as JSON;
+    -- none when what's saved here was in use (remote.md#from-the-environment).
+    -- The checks kept are of the address in use, so a start with another
+    -- clears them.
+    configured  TEXT
+);
+
+INSERT INTO away_address (id, way) VALUES (1, 'home');
+
+
+-- ==========================================================================
 -- Proxies (remote.md#named-proxies)
 -- ==========================================================================
 
@@ -2530,6 +3338,17 @@ CREATE TABLE proxies_trusted (
     confirmed_by BLOB,                       -- for one on the internet: the profile that confirmed it
     confirmed_at INTEGER
 );
+
+
+-- When a page on HTTPS last came from each address, in milliseconds since
+-- 1970 and to within the hour (accounts.md#password-sign-in): where a proxy
+-- is. Read as the server starts, then kept in memory and written back.
+-- The latest 256, for 30 days. Never in a backup (ops.md#backups): they
+-- belong to the network the server is on.
+CREATE TABLE proxies_https (
+    address TEXT PRIMARY KEY NOT NULL,
+    at      INTEGER NOT NULL
+) WITHOUT ROWID;
 
 
 -- ==========================================================================
@@ -2760,24 +3579,119 @@ CREATE TABLE job_kind_check_days (
 -- Catalog (catalog.md): triggers and views
 -- ==========================================================================
 
+-- Search's indexes follow the names.
 CREATE TRIGGER search_names_added AFTER INSERT ON search_names BEGIN
-    INSERT INTO search_words (rowid, name) VALUES (new.rowid, new.name);
-    INSERT INTO search_chars (rowid, name) VALUES (new.rowid, new.name);
+    INSERT INTO search_words (rowid, words) VALUES (new.rowid, new.words);
+    INSERT INTO search_chars (rowid, words) VALUES (new.rowid, new.words);
 END;
 
 
 CREATE TRIGGER search_names_removed AFTER DELETE ON search_names BEGIN
-    INSERT INTO search_words (search_words, rowid, name) VALUES ('delete', old.rowid, old.name);
-    INSERT INTO search_chars (search_chars, rowid, name) VALUES ('delete', old.rowid, old.name);
+    INSERT INTO search_words (search_words, rowid, words) VALUES ('delete', old.rowid, old.words);
+    INSERT INTO search_chars (search_chars, rowid, words) VALUES ('delete', old.rowid, old.words);
 END;
 
 
 CREATE TRIGGER search_names_changed AFTER UPDATE OF name ON search_names BEGIN
-    INSERT INTO search_words (search_words, rowid, name) VALUES ('delete', old.rowid, old.name);
-    INSERT INTO search_chars (search_chars, rowid, name) VALUES ('delete', old.rowid, old.name);
-    INSERT INTO search_words (rowid, name) VALUES (new.rowid, new.name);
-    INSERT INTO search_chars (rowid, name) VALUES (new.rowid, new.name);
+    INSERT INTO search_words (search_words, rowid, words) VALUES ('delete', old.rowid, old.words);
+    INSERT INTO search_chars (search_chars, rowid, words) VALUES ('delete', old.rowid, old.words);
+    INSERT INTO search_words (rowid, words) VALUES (new.rowid, new.words);
+    INSERT INTO search_chars (rowid, words) VALUES (new.rowid, new.words);
 END;
+
+
+-- The copies that count as none (catalog.md#when-works-go): one of their
+-- files is missing from a location that isn't holding, and isn't held with
+-- its drive. What's listed, offered to play, counted and taken as here for
+-- requests leaves them out. Found from the missing files, which are few, by
+-- their index: left to choose, SQLite reads every copy's parts instead while
+-- it has no statistics, as during a first scan, some 400 ms for each page of
+-- a large library. CROSS JOIN keeps the order written.
+CREATE VIEW hidden_copies (copy_id) AS
+SELECT DISTINCT p.copy_id FROM files f
+CROSS JOIN locations l ON l.id = f.location_id
+CROSS JOIN copy_parts p ON p.file_id = f.id
+WHERE f.missing_since IS NOT NULL AND f.drive_id IS NULL AND l.holding = 0;
+
+
+-- The copies that count: all but the hidden ones. A query of what's
+-- listed, offered to play or counted reads these in place of `copies`, so
+-- none forgets to leave the hidden ones out.
+CREATE VIEW visible_copies AS
+SELECT * FROM copies WHERE id NOT IN (SELECT copy_id FROM hidden_copies);
+
+
+-- Where each copy that has played is, as its work's or as another's: one
+-- with its files offline or just gone too.
+CREATE VIEW arrived_copies (work_id, library_id, arrived_as, added) AS
+SELECT c.work_id, l.library_id, c.arrived_as, c.added FROM copies c
+JOIN copy_parts p ON p.copy_id = c.id
+JOIN files f ON f.id = p.file_id
+JOIN locations l ON l.id = f.location_id
+WHERE c.arrived_as IS NOT NULL;
+
+
+-- Where each profile is in each edition, with how long it lasts: the
+-- duration recorded as it played or, when that's missing, the saved copy's,
+-- only while the copy is still of the same work and edition
+-- (catalog.md#peoples-data). The one place that rule is written. A subquery
+-- rather than a join: a copy is read only when the duration is missing, and
+-- only for the rows a query keeps.
+CREATE VIEW resume_places AS
+SELECT p.profile_id, p.work_id, p.edition_key, p.position, p.copy_id, p.updated,
+       CASE WHEN p.duration > 0 THEN p.duration
+            ELSE (SELECT c.duration FROM copies c WHERE c.id = p.copy_id AND c.work_id = p.work_id
+                  AND c.edition_key = p.edition_key AND c.duration > 0) END AS duration
+FROM progress p;
+
+
+-- Each reason a profile follows a show. Readers supply the cutoff for
+-- recent watches and take a show once, however many reasons it has. A
+-- canceled recording is no reason.
+CREATE VIEW show_follows(profile, show, watched_at) AS
+    SELECT s.profile_id, s.work_id, NULL
+    FROM work_states s JOIN works w ON w.id = s.work_id AND w.kind = 'show'
+    WHERE s.following = 1 OR (s.following IS NULL AND s.listed IS NOT NULL)
+    UNION ALL
+    SELECT s.profile_id, e.root_id, s.last_watched
+    FROM work_states s JOIN works e ON e.id = s.work_id AND e.kind = 'episode'
+    WHERE s.last_watched IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM work_states f WHERE f.profile_id = s.profile_id
+        AND f.work_id = e.root_id AND f.following = 0)
+    UNION ALL
+    SELECT r.profile_id, e.root_id, NULL
+    FROM live_recordings r JOIN works e ON e.id = r.work_id AND e.kind = 'episode'
+    WHERE r.rule_id IS NOT NULL AND r.state <> 'canceled' AND NOT EXISTS (
+        SELECT 1 FROM work_states f WHERE f.profile_id = r.profile_id
+        AND f.work_id = e.root_id AND f.following = 0);
+
+
+-- The titles that are here, by TMDB's id: in a library, or requested. A work
+-- left after its request was removed isn't, so its title can be requested
+-- again; it keeps its identity and people's data for then.
+CREATE VIEW titles_here AS
+SELECT i.kind, i.value, i.work_id FROM work_ids i
+WHERE i.provider = 'tmdb'
+  AND (EXISTS (SELECT 1 FROM library_works l WHERE l.work_id = i.work_id)
+       OR EXISTS (SELECT 1 FROM requests r WHERE r.work_id = i.work_id));
+
+
+-- The references that are still not here: every read of them goes through
+-- this, so one the server has, by TMDB's id, is never given as one that
+-- isn't, nor a poster fetched from an address TMDB no longer gives.
+CREATE VIEW titles_absent AS
+SELECT t.kind, t.tmdb, t.title, t.date, t.year, t.overview, t.poster_url,
+       CASE WHEN t.poster_from IS t.poster_url THEN t.poster END AS poster, t.seasons, t.fetched
+FROM titles_not_here t
+WHERE NOT EXISTS (SELECT 1 FROM titles_here i WHERE i.kind = t.kind AND i.value = t.tmdb);
+
+
+-- The titles that aren't here something holds, so they aren't forgotten
+-- while it does: one place to add a holder to (not_here.rs).
+CREATE VIEW titles_held (kind, tmdb) AS
+    SELECT kind, tmdb FROM my_list_titles
+    UNION ALL SELECT kind, tmdb FROM person_titles
+    UNION ALL SELECT kind, tmdb FROM tmdb_list_entries;
 
 
 CREATE VIEW work_search_names (id, name) AS
@@ -3250,9 +4164,166 @@ BEGIN
 END;
 
 
+-- A tone is of the picture kept: one whose blob changes, or goes, has its
+-- tone read again, unless the same write gave it one.
+CREATE TRIGGER artwork_tone_goes_with_the_blob
+AFTER UPDATE OF blob ON artwork
+WHEN NEW.blob IS NOT OLD.blob AND NEW.tone IS NOT NULL AND NEW.tone IS OLD.tone
+BEGIN
+    UPDATE artwork SET tone = NULL WHERE id = NEW.id;
+END;
+
+
+-- Whoever writes a file there (a scan, a recording), it's on the drive last
+-- found mounted deepest above it.
+CREATE TRIGGER file_on_drive_added AFTER INSERT ON files
+WHEN EXISTS (SELECT 1 FROM location_drives d WHERE d.location_id = new.location_id AND d.present = 1) BEGIN
+    UPDATE files SET drive_id = (
+        SELECT d.id FROM location_drives d
+        WHERE d.location_id = new.location_id AND d.present = 1
+          AND substr(new.path, 1, length(d.path) + 1) = d.path || '/'
+        ORDER BY length(d.path) DESC LIMIT 1
+    ) WHERE id = new.id;
+END;
+
+
+CREATE TRIGGER file_on_drive_moved AFTER UPDATE OF path, location_id ON files
+WHEN new.drive_id IS NOT NULL
+    OR EXISTS (SELECT 1 FROM location_drives d WHERE d.location_id = new.location_id AND d.present = 1) BEGIN
+    UPDATE files SET drive_id = (
+        SELECT d.id FROM location_drives d
+        WHERE d.location_id = new.location_id AND d.present = 1
+          AND substr(new.path, 1, length(d.path) + 1) = d.path || '/'
+        ORDER BY length(d.path) DESC LIMIT 1
+    ) WHERE id = new.id;
+END;
+
+
+-- A copy that goes to another work (a scan reading its name or its NFO
+-- again, a merge, the owner's choice) leaves the close call that matched it
+-- behind: it held only while the copy stayed where it was matched to.
+CREATE TRIGGER copies_leave_close_calls AFTER UPDATE OF work_id ON copies
+WHEN OLD.work_id != NEW.work_id
+BEGIN
+    DELETE FROM match_close_calls WHERE copy_id = NEW.id;
+END;
+
+
+-- A title in someone's My List that arrives, as a work gains its TMDB id
+-- (a request's, a scan's, a match's), becomes that work in My List at
+-- once, keeping when it was added (or the work's own, where it was listed
+-- already), as a change of the profile's.
+CREATE TRIGGER my_list_titles_arrived AFTER INSERT ON work_ids
+WHEN new.provider = 'tmdb' AND EXISTS (SELECT 1 FROM my_list_titles m WHERE m.kind = new.kind AND m.tmdb = new.value)
+BEGIN
+    INSERT INTO profile_seq (profile_id, value)
+    SELECT m.profile_id, 1 FROM my_list_titles m WHERE m.kind = new.kind AND m.tmdb = new.value
+    ON CONFLICT (profile_id) DO UPDATE SET value = value + 1;
+    INSERT INTO work_states (profile_id, work_id, listed, seq)
+    SELECT m.profile_id, new.work_id, m.added, (SELECT q.value FROM profile_seq q WHERE q.profile_id = m.profile_id)
+    FROM my_list_titles m WHERE m.kind = new.kind AND m.tmdb = new.value
+    ON CONFLICT (profile_id, work_id) DO UPDATE SET listed = coalesce(listed, excluded.listed), seq = excluded.seq;
+    INSERT INTO my_list_moved (profile_id, work_id, seq)
+    SELECT m.profile_id, new.work_id, (SELECT q.value FROM profile_seq q WHERE q.profile_id = m.profile_id)
+    FROM my_list_titles m WHERE m.kind = new.kind AND m.tmdb = new.value;
+    DELETE FROM my_list_titles WHERE kind = new.kind AND tmdb = new.value;
+END;
+
+
 -- ==========================================================================
 -- Accounts (accounts.md): triggers and views
 -- ==========================================================================
+
+-- The providers that sign people in: the one place that rule is written.
+CREATE VIEW sign_in_providers_on AS
+SELECT id, kind FROM sign_in_providers WHERE enabled = 1 AND in_use = 1;
+
+
+-- Administration by a provider's group, while the provider is on: the one
+-- place the rule is written, read wherever a role is.
+CREATE VIEW admin_grants AS
+SELECT l.account_id, l.admin_until
+FROM sign_in_links l JOIN sign_in_providers_on p ON p.id = l.provider_id
+WHERE l.admin_until IS NOT NULL;
+
+
+-- The accounts that set two-step sign-in up before anything else: while
+-- it's required, every account with a password and no second step. The
+-- one place the rule is written, read wherever a session is.
+CREATE VIEW two_step_setup_needed AS
+SELECT a.id AS account_id
+FROM accounts a JOIN sign_in_settings s ON s.id = 1
+WHERE s.two_step_required = 1 AND a.password_hash IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id);
+
+
+-- The passkeys that work: made at the name passkeys belong to now.
+CREATE VIEW working_passkeys AS
+SELECT k.*
+FROM passkeys k JOIN sign_in_settings s ON s.id = 1
+WHERE k.rp_id = s.passkeys_rp_id;
+
+
+-- The accounts with a second step: two-step sign-in on, or a passkey that
+-- works.
+CREATE VIEW accounts_with_second_step AS
+SELECT a.id AS account_id
+FROM accounts a
+WHERE EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id)
+   OR EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id);
+
+
+-- The accounts, other than the owner's, that sign in only with a password:
+-- no link through a provider that's on, and no passkey that works. Password
+-- sign-in stays on while there are any, so nobody is locked out. A disabled
+-- account signs in no way, so it doesn't count.
+CREATE VIEW password_only_accounts AS
+SELECT a.id AS account_id, a.name
+FROM accounts a
+WHERE a.password_hash IS NOT NULL AND a.disabled = 0
+  AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1)
+  AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers_on sp ON sp.id = l.provider_id
+                  WHERE l.account_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id);
+
+
+-- Password sign-in stays on, whatever is stored, while it couldn't be
+-- turned off: no single sign-on provider is on, or some account would sign
+-- in only with a password. A row then.
+CREATE VIEW password_sign_in_stays_on AS
+SELECT 1 AS stays
+WHERE NOT EXISTS (SELECT 1 FROM sign_in_providers_on WHERE kind = 'oidc')
+   OR EXISTS (SELECT 1 FROM password_only_accounts);
+
+
+-- A session whose link goes (unlinked, its provider removed, its issuer
+-- changed) can't sign out there: its hint goes with the link.
+CREATE TRIGGER sessions_hint_goes_with_the_link
+AFTER UPDATE OF link_id ON sessions
+WHEN NEW.link_id IS NULL AND NEW.sign_out_hint_sealed IS NOT NULL
+BEGIN
+    UPDATE sessions SET sign_out_hint_nonce = NULL, sign_out_hint_sealed = NULL WHERE id = NEW.id;
+END;
+
+
+-- A device signed in is seen as its session or token is used.
+CREATE TRIGGER browser_seen AFTER UPDATE OF last_used ON sessions
+WHEN NEW.last_used > OLD.last_used
+BEGIN
+    UPDATE sign_in_devices SET seen = NEW.last_used
+    WHERE account = NEW.account_id AND device = NEW.sign_in_device AND seen < NEW.last_used;
+END;
+
+
+-- An app token can still be used after its device aged out at 90 days.
+CREATE TRIGGER app_seen AFTER UPDATE OF last_used ON jellyfin_tokens
+WHEN NEW.last_used > OLD.last_used AND NEW.sign_in_device IS NOT NULL
+BEGIN
+    INSERT INTO sign_in_devices(account, device, seen)
+    VALUES (NEW.account_id, NEW.sign_in_device, NEW.last_used)
+    ON CONFLICT(account, device) DO UPDATE SET seen = MAX(seen, excluded.seen);
+END;
+
 
 -- A profile's data goes with it (accounts.md#disabling-and-deleting): the
 -- other parts keep it in plain columns, so it's removed here, whether the
@@ -3284,4 +4355,341 @@ BEGIN
         (SELECT w.work_id FROM wants w WHERE w.id = live_recordings.want_id AND w.work_id != old.id)
     )
     WHERE work_id = old.id;
+END;
+
+
+-- ==========================================================================
+-- Automation (automation.md): triggers and views
+-- ==========================================================================
+
+-- A profile or library going takes its requests with it (their foreign
+-- keys): each is kept to be released first. A request whose connection
+-- is gone has nothing there to release.
+CREATE VIEW requests_to_release AS
+    SELECT r.profile_id, r.library_id, r.connection_id, r.title_id, r.work_id, r.episodes, r.seasons,
+           max(CASE i.provider WHEN 'tmdb' THEN i.value END) AS tmdb,
+           max(CASE i.provider WHEN 'tvdb' THEN i.value END) AS tvdb,
+           max(CASE i.provider WHEN 'imdb' THEN i.value END) AS imdb
+    FROM requests r
+    LEFT JOIN work_ids i ON i.work_id = r.work_id
+    WHERE EXISTS (SELECT 1 FROM connections c WHERE c.id = r.connection_id)
+    GROUP BY r.id;
+
+
+CREATE TRIGGER requests_released_with_profile BEFORE DELETE ON profiles
+BEGIN
+    INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)
+        SELECT connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb
+        FROM requests_to_release WHERE profile_id = old.id;
+END;
+
+
+CREATE TRIGGER requests_released_with_library BEFORE DELETE ON libraries
+BEGIN
+    INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)
+        SELECT connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb
+        FROM requests_to_release WHERE library_id = old.id;
+END;
+
+
+-- The catalog moves the requests of a work it merges itself, before the
+-- work goes (requests_merged.rs), where it knows which work they go to. A
+-- work removed any other way takes its requests with it, each kept to be
+-- released first, as with a profile or library.
+CREATE TRIGGER requests_work_goes BEFORE DELETE ON works
+BEGIN
+    INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)
+        SELECT connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb
+        FROM requests_to_release WHERE work_id = old.id;
+    DELETE FROM requests WHERE work_id = old.id;
+END;
+
+
+-- A request going, however (its profile or library removed with it), takes
+-- the wants no other request has and that aren't met.
+CREATE TRIGGER requests_wants_go BEFORE DELETE ON requests
+BEGIN
+    DELETE FROM wants
+    WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = old.id)
+      AND state NOT IN ('met', 'missed')
+      AND NOT EXISTS (SELECT 1 FROM want_requests o WHERE o.want_id = wants.id AND o.request_id != old.id);
+END;
+
+
+-- An open want is got through a connection one of the requests it's for
+-- was sent to: the one it has, while a request there is left, else
+-- another's, one still there first. Once the last on its own goes
+-- (removed, merged, or gone with its profile or library), it's wanted
+-- anew on that one.
+CREATE VIEW want_connections AS
+SELECT v.want_id, r.connection_id,
+       row_number() OVER (PARTITION BY v.want_id
+                          ORDER BY c.id IS NULL, r.connection_id != w.rule_id, r.made, r.id) AS nth
+FROM want_requests v JOIN wants w ON w.id = v.want_id JOIN requests r ON r.id = v.request_id
+LEFT JOIN connections c ON c.id = r.connection_id;
+
+
+CREATE TRIGGER wants_follow_requests AFTER DELETE ON want_requests
+BEGIN
+    UPDATE wants SET rule_id = n.connection_id, state = 'wanted', note = NULL, progress = NULL, done_at = NULL,
+                     ended = NULL, since = CAST(unixepoch('subsec') * 1000 AS INTEGER),
+                     seq = (SELECT value FROM catalog_seq WHERE id = 1)
+    FROM (SELECT connection_id FROM want_connections WHERE want_id = old.want_id AND nth = 1) n
+    WHERE id = old.want_id AND reason = 'request' AND state NOT IN ('met', 'missed')
+      AND rule_id != n.connection_id;
+END;
+
+
+-- What each request asks for that can be watched, to tell whether a
+-- profile has watched it all (automation.md#the-api): a film itself, or
+-- every episode of the seasons asked for. A whole show, and a show's
+-- coming episodes, have none: they're never all watched.
+CREATE VIEW request_works (request_id, work_id) AS
+    SELECT q.id, q.work_id FROM requests q JOIN works w ON w.id = q.work_id AND w.kind = 'movie'
+    UNION ALL
+    SELECT q.id, e.id FROM requests q
+        JOIN works e ON e.root_id = q.work_id AND e.kind = 'episode'
+        LEFT JOIN episode_numbers n ON n.work_id = e.id AND n."order" = 'aired'
+        LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'
+    WHERE q.episodes = 'seasons'
+      AND coalesce(n.season, s."index") IN (SELECT value FROM json_each(q.seasons));
+
+
+-- ==========================================================================
+-- Notifications (notifications.md): triggers and views
+-- ==========================================================================
+
+CREATE VIEW notification_admins AS
+    SELECT p.id FROM profiles p JOIN accounts a ON a.id = p.account_id
+    WHERE p.main AND p.role IN (1, 2) AND NOT a.disabled;
+
+
+CREATE TRIGGER notify_move AFTER UPDATE OF state ON moving_in_runs
+WHEN NEW.state IN ('stopped', 'finished') AND NEW.state <> OLD.state
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject, detail)
+    SELECT id, 'move_finished', NEW.id, NEW.state FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_invitation AFTER UPDATE OF used ON invitations
+WHEN NEW.used IS NOT NULL AND OLD.used IS NULL
+BEGIN
+    INSERT INTO notification_events(profile, kind, since)
+    SELECT id, 'invitation_used', NEW.used FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_download AFTER UPDATE OF state ON downloads
+WHEN NEW.state <> OLD.state AND (NEW.state = 'ready' OR
+    (NEW.state = 'failed' AND NEW.error IN ('conversion','copy_gone')))
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject, detail)
+    VALUES (NEW.profile_id, 'download_ready', NEW.device_id, coalesce(NEW.error, 'ready'));
+END;
+
+
+CREATE TRIGGER notify_request AFTER UPDATE OF state ON wants
+WHEN NEW.state = 'met' AND OLD.state <> 'met'
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject, detail, since)
+    SELECT r.profile_id, 'requests', r.work_id, hex(r.library_id), NEW.ended FROM want_requests wr
+    JOIN requests r ON r.id = wr.request_id WHERE wr.want_id = NEW.id;
+END;
+
+
+-- A title in My List that arrived. The catalog tells of a listed work's own
+-- arrival itself, where it knows a first one from a return
+-- (crates/catalog/src/follows.rs).
+CREATE TRIGGER notify_arrival AFTER INSERT ON my_list_moved
+WHEN EXISTS (SELECT 1 FROM library_works WHERE work_id = NEW.work_id AND reachable > 0)
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject)
+    SELECT id, 'list_available', NEW.work_id FROM profiles WHERE id = NEW.profile_id;
+END;
+
+
+CREATE TRIGGER notify_password_changed AFTER UPDATE OF password_hash ON accounts
+WHEN OLD.password_hash IS NOT NEW.password_hash
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'password_changed' FROM profiles WHERE main AND account_id = NEW.id;
+END;
+
+
+CREATE TRIGGER notify_disabled AFTER UPDATE OF disabled ON accounts
+WHEN NEW.disabled AND NOT OLD.disabled
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'disabled' FROM profiles WHERE main AND account_id = NEW.id;
+END;
+
+
+CREATE TRIGGER notify_passkey_added AFTER INSERT ON passkeys
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'passkey_added' FROM profiles WHERE main AND account_id = NEW.account_id;
+END;
+
+
+CREATE TRIGGER notify_passkey_removed AFTER DELETE ON passkeys
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'passkey_removed' FROM profiles WHERE main AND account_id = OLD.account_id;
+END;
+
+
+CREATE TRIGGER notify_two_step_on AFTER INSERT ON two_step
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'two_step_on' FROM profiles WHERE main AND account_id = NEW.account_id;
+END;
+
+
+CREATE TRIGGER notify_two_step_off AFTER DELETE ON two_step
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'two_step_off' FROM profiles WHERE main AND account_id = OLD.account_id;
+END;
+
+
+CREATE TRIGGER notify_app_password AFTER INSERT ON app_passwords
+BEGIN
+    INSERT INTO notification_events(profile, kind, detail)
+    SELECT id, 'security', 'app_password' FROM profiles WHERE main AND account_id = NEW.account_id;
+END;
+
+
+CREATE TRIGGER notify_appointed AFTER UPDATE OF role ON profiles
+WHEN OLD.role NOT IN (1, 2) AND NEW.role = 2 AND NEW.main
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject)
+    SELECT id, 'new_administrator', NEW.id FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_administrator AFTER INSERT ON profiles
+WHEN NEW.role = 2 AND NEW.main
+BEGIN
+    INSERT INTO notification_events(profile, kind, subject)
+    SELECT id, 'new_administrator', NEW.id FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_unreadable AFTER UPDATE OF unreadable ON locations
+WHEN NEW.unreadable IS NOT OLD.unreadable AND EXISTS (
+    SELECT value FROM json_each(NEW.unreadable) EXCEPT SELECT value FROM json_each(OLD.unreadable)
+)
+BEGIN
+    INSERT INTO notification_events(profile, kind)
+    SELECT id, 'scan_problems' FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_problem AFTER INSERT ON files
+WHEN (NEW.probe_error IS NOT NULL OR NEW.probe_tries > 0)
+BEGIN
+    INSERT INTO notification_events(profile, kind)
+    SELECT id, 'scan_problems' FROM notification_admins;
+END;
+
+
+CREATE TRIGGER notify_broken AFTER UPDATE OF probe_error, probe_tries ON files
+WHEN OLD.probe_error IS NULL AND OLD.probe_tries = 0 AND (NEW.probe_error IS NOT NULL OR NEW.probe_tries > 0)
+BEGIN
+    INSERT INTO notification_events(profile, kind)
+    SELECT id, 'scan_problems' FROM notification_admins;
+END;
+
+
+CREATE TRIGGER forget_notification_device AFTER DELETE ON account_devices
+BEGIN
+    DELETE FROM push_subscriptions WHERE device_id = OLD.id AND profile_id IN
+        (SELECT id FROM profiles WHERE account_id = OLD.account_id);
+END;
+
+
+-- A request and a list entry can arrive in either order during a scan. A
+-- request takes the place of a My List notice only for a profile that hears
+-- of its requests on some channel: with those off it would hear of neither.
+CREATE VIEW notification_inbox AS
+    SELECT e.*, CASE WHEN kind = 'list_available' AND EXISTS (
+        SELECT 1 FROM requests r WHERE r.profile_id = e.profile AND r.work_id = e.subject
+    ) AND NOT EXISTS (
+        SELECT 1 FROM notification_settings s WHERE s.profile = e.profile
+        AND json_type(s.choices, '$.kinds.requests') = 'object'
+        AND NOT EXISTS (SELECT 1 FROM json_each(s.choices, '$.kinds.requests') WHERE value)
+    ) THEN 'superseded' ELSE kind END AS category FROM notification_events e;
+
+
+CREATE VIEW notification_services AS
+ SELECT integration AS service,id, json_extract(config,'$.origin') AS origin,
+ json_extract(config,'$.audience') AS audience, json_extract(config,'$.revision') AS revision
+ FROM connections WHERE integration IN ('ntfy','discord')
+ UNION ALL SELECT 'email',coalesce(configured,(SELECT id FROM connections WHERE integration='smtp' LIMIT 1)),NULL,audience,NULL
+ FROM notification_mail;
+
+
+CREATE VIEW notification_routes AS
+ SELECT s.service,s.id,s.origin,p.id AS profile,t.nonce,t.sealed,
+ CASE WHEN s.service='email' THEN e.verified END AS address
+ FROM notification_services s CROSS JOIN profiles p
+ LEFT JOIN account_email e ON e.account_id=p.account_id
+ LEFT JOIN notification_targets t ON t.service=s.service AND t.profile=p.id
+ WHERE s.id IS NOT NULL AND (s.audience='everyone' OR (s.audience='admins' AND p.role IN (1,2)))
+ AND ((s.service='email' AND p.main AND e.verified IS NOT NULL) OR t.id IS NOT NULL)
+ UNION ALL SELECT s.service,s.id,s.origin,NULL,t.nonce,t.sealed,NULL
+ FROM notification_services s JOIN notification_targets t ON t.service=s.service
+ WHERE s.audience!='off' AND t.profile IS NULL;
+
+
+CREATE TRIGGER notification_target_removed AFTER DELETE ON notification_targets BEGIN
+ DELETE FROM notification_outbox WHERE service=OLD.service AND shared=(OLD.profile IS NULL)
+ AND (OLD.profile IS NULL OR story IN (SELECT id FROM notifications WHERE profile=OLD.profile));
+END;
+
+
+CREATE TRIGGER notification_origin AFTER UPDATE OF config ON connections WHEN NEW.integration IN ('ntfy','discord') BEGIN
+ DELETE FROM notification_targets WHERE service=NEW.integration AND json_extract(OLD.config,'$.origin') IS NOT json_extract(NEW.config,'$.origin');
+ DELETE FROM notification_outbox WHERE service=NEW.integration AND (json_extract(NEW.config,'$.audience')='off'
+ OR (NOT shared AND json_extract(NEW.config,'$.audience')='admins' AND story IN
+ (SELECT n.id FROM notifications n JOIN profiles p ON n.profile=p.id WHERE p.role NOT IN (1,2))));
+END;
+
+
+CREATE TRIGGER notification_role AFTER UPDATE OF role ON profiles WHEN NEW.role NOT IN (1,2) BEGIN
+ DELETE FROM notification_outbox WHERE NOT shared AND story IN (SELECT id FROM notifications WHERE profile=NEW.id)
+ AND service IN (SELECT service FROM notification_services WHERE audience='admins');
+END;
+
+
+CREATE TRIGGER notification_audience AFTER UPDATE ON notification_mail BEGIN
+ DELETE FROM notification_outbox WHERE service='email' AND (NEW.audience='off' OR (NEW.audience='admins'
+ AND story IN (SELECT n.id FROM notifications n JOIN profiles p ON n.profile=p.id WHERE p.role NOT IN (1,2))));
+END;
+
+
+CREATE TRIGGER notification_disconnect AFTER DELETE ON connections WHEN OLD.integration='smtp' BEGIN
+ DELETE FROM notification_outbox WHERE service='email';
+END;
+
+
+CREATE TRIGGER notification_address AFTER DELETE ON account_email BEGIN
+ DELETE FROM notification_outbox WHERE service='email' AND story IN
+ (SELECT n.id FROM notifications n JOIN profiles p ON n.profile=p.id WHERE p.account_id=OLD.account_id);
+END;
+
+
+-- The mail server used until now isn't any more, so nor is its outage one
+-- to say has ended.
+CREATE TRIGGER notification_mail_server AFTER UPDATE OF configured ON notification_mail BEGIN
+ DELETE FROM notification_failures WHERE kind='connection_unhealthy'
+ AND (subject=OLD.configured OR subject IN (SELECT id FROM connections WHERE integration='smtp'));
+END;
+
+
+-- As disconnecting one saved does.
+CREATE TRIGGER notification_unset AFTER UPDATE OF configured ON notification_mail
+ WHEN NEW.configured IS NULL AND NOT EXISTS (SELECT 1 FROM connections WHERE integration='smtp') BEGIN
+ DELETE FROM notification_outbox WHERE service='email';
 END;

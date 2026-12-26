@@ -444,7 +444,7 @@ Plex and Jellyfin, as Pley's parser does:
   with as many, the one with none elsewhere), so neither a bigger nested
   show nor its strays take a season; and otherwise the show's with the
   most files in the show folder. A show
-  merged before (by an older scanner, or before a folder had its NFO) is
+  merged before (before a folder had its NFO, say) is
   split at the next scan, its episodes' people's data going with their
   files, as when files move. A scan of what changed walks the whole
   library instead (each of its locations; only those read whole count as
@@ -881,10 +881,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
   votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
-  the work was searched for as, to be decided again; one kept before
-  that was, takes it at start: its title and its year each from its
-  NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
-  popularity or order. One that went into a work matched already isn't
+  the work was searched for as, to be decided again if settled by the
+  year, votes, popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
   made for a request), nor then are the work's own: they're left for the
   owner to check. A work is
@@ -932,8 +930,8 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
 - **Related titles**: a movie or show is asked for with TMDB's
   recommendations and similar titles appended (`append_to_response`,
   no request of their own), kept by TMDB's ids for More like this
-  ([catalog.md](catalog.md#more-like-this)). Works matched before they
-  were kept are asked for them by matching's runs, a request each, once:
+  ([catalog.md](catalog.md#more-like-this)). A work whose answer
+  left them out is asked for them by matching's runs, a request each, once:
   a refresh runs only when a library's language or country changes, and
   never for shows, so it couldn't be waited for.
 
@@ -1338,8 +1336,7 @@ its first episode.
   running side by side, and none while any of them can't tell yet. A
   location no scan has yet read to the end is having its first, said once
   its listing has found it (one offline at each try isn't), and Home
-  shows its library filling ([web.md](web.md#home)). Locations walked
-  before `scanned_at` was kept count as scanned.
+  shows its library filling ([web.md](web.md#home)).
 - A scan counts every file it finds, whatever work each turns out to be,
   so a profile whose limits hide works (an age limit or labels) is told
   only of the files of works it sees, as found and grouped (they're in

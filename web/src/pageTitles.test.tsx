@@ -3,7 +3,7 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "./shell/Shell";
-import { at, me, serve, start } from "./testing";
+import { at, me, serve, start, noFacts } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -21,6 +21,7 @@ const work = (id: string, title: string) => ({
   credits: [],
   watched: false,
   library: { id: "l1", name: "Movies", kind: "movies" },
+  ...noFacts,
 });
 
 function signedIn() {

@@ -660,7 +660,7 @@ impl Automation {
         merged: &RequestParts,
         unsent: &[Unsent],
     ) -> Result<(), RequestError> {
-        if merged.title != Some(title.id) {
+        if merged.title != title.id {
             crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(title)).await?;
             self.inner.catalog.set_requests_title(connection, merged.work, merged.title, title.id).await?;
         }
@@ -991,18 +991,14 @@ impl Automation {
         if released.iter().all(|r| r.waiting) {
             return Ok(());
         }
-        // Several, or one whose title was kept, are found in one list of
-        // what the service has, not one call each; one alone by its ids.
-        let mut listed = None;
-        if released.iter().filter(|r| !r.waiting).count() > 1 {
-            listed = Some(self.listed(connection, fulfiller).await?);
-        }
+        // Found in one list of what the service has, not one call each.
+        let listed = self.listed(connection, fulfiller).await?;
         for n in 0..released.len() {
             if released[n].waiting {
                 continue;
             }
             let id = released[n].id;
-            match self.release_one(connection, fulfiller, &mut listed, &released, n).await {
+            match self.release_one(connection, fulfiller, listed.as_deref(), &released, n).await {
                 Ok(()) => {}
                 // Refused there for good: let go.
                 Err(err @ RequestError::Invalid { .. }) => {
@@ -1042,31 +1038,26 @@ impl Automation {
     }
 
     /// Gives back `gone` of the title it was sent to, if that's still
-    /// there: by that title, kept, in `listed` (read when it's needed), or
-    /// by its work's ids: `released`'s `n`th. Those after it, and those
+    /// there: by that title, kept, in `listed`, or, where that couldn't be
+    /// read, by its work's ids: `released`'s `n`th. Those after it, and those
     /// before it waiting to be tried again, found as the same title still
     /// ask.
     async fn release_one(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
-        listed: &mut Option<Option<Vec<Title>>>,
+        listed: Option<&[Title]>,
         released: &[ReleasedRequest],
         n: usize,
     ) -> Result<(), RequestError> {
         let gone = &released[n];
         let ids = released_ids(gone);
-        if gone.title.is_some() && listed.is_none() {
-            *listed = Some(self.listed(connection, fulfiller).await?);
-        }
-        let list = listed.as_ref().and_then(Option::as_ref);
-        let found = match (gone.title, list) {
-            (Some(id), Some(list)) => list.iter().find(|t| t.id == id).cloned(),
-            (None, Some(list)) => list.iter().find(|t| same_title(&ids, &t.ids)).cloned(),
-            (_, None) if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
-            (_, None) => match fulfiller.title(&ids).await {
+        let found = match listed {
+            Some(list) => list.iter().find(|t| t.id == gone.title).cloned(),
+            None if ids.tmdb.is_none() && ids.tvdb.is_none() && ids.imdb.is_none() => None,
+            None => match fulfiller.title(&ids).await {
                 // Another title now: not the one it went to.
-                Ok(found) => found.filter(|t| gone.title.is_none_or(|id| id == t.id)),
+                Ok(found) => found.filter(|t| t.id == gone.title),
                 Err(FulfillerError::NotFound) => None,
                 Err(err) => return Err(self.refused(connection, err).await),
             },
@@ -1078,10 +1069,7 @@ impl Automation {
             .enumerate()
             .filter(|&(m, r)| m > n || (m < n && r.waiting))
             .map(|(_, r)| r)
-            .filter(|r| match r.title {
-                Some(id) => id == title.id,
-                None => same_title(&released_ids(r), &title.ids),
-            })
+            .filter(|r| r.title == title.id)
             .map(|r| &r.asked)
             .collect();
         let going = Going { asked: &gone.asked, work: gone.work, leaving: None, pending: &pending };
@@ -1126,13 +1114,6 @@ struct Unsent {
 /// The ids a released request's work had.
 fn released_ids(gone: &ReleasedRequest) -> TitleIds {
     TitleIds { tmdb: gone.tmdb, tvdb: gone.tvdb, imdb: gone.imdb.clone() }
-}
-
-/// Whether `ids` (a work's) and `title`'s share one.
-fn same_title(ids: &TitleIds, title: &TitleIds) -> bool {
-    (ids.tmdb.is_some() && title.tmdb == ids.tmdb)
-        || (ids.tvdb.is_some() && title.tvdb == ids.tvdb)
-        || (ids.imdb.is_some() && title.imdb == ids.imdb)
 }
 
 /// A request given back ([`Automation::give_back`]): what it asked, of

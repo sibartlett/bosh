@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "./ahead";
-import { at, events, me, serve, settled, start, type Route } from "./testing";
+import { at, events, me, serve, settled, start, type Route, noFacts } from "./testing";
 import { PHONE } from "./ui";
 import { refreshWatchState } from "./watchState";
 
@@ -33,6 +33,7 @@ function work(id: string, title: string, year: number | null, more: Record<strin
     kind: "movie",
     title,
     year,
+    ...noFacts,
     copies: [],
     available: true,
     origin: "provider",

@@ -390,6 +390,24 @@ async fn damaged_cut_short_and_newer_backups_are_refused() {
 }
 
 #[tokio::test]
+async fn a_backup_from_before_the_baseline_is_refused_and_left_as_it_was() {
+    let s = server().await;
+    let made = s.backups.back_up(Kind::Manual).await.unwrap();
+    let before = copy_of(&made, "before.backup");
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new().filename(&before).connect().await.unwrap();
+    // The last migration the baseline took in, in place of the baseline.
+    sqlx::query("UPDATE _sqlx_migrations SET version = 20270648000000, description = 'requests ready'")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let bytes = std::fs::read(&before).unwrap();
+    let refused = backups::file::check(&before, true).await.unwrap_err();
+    assert!(matches!(refused, FileError::Newer { .. }), "{refused:?}");
+    assert!(std::fs::read(&before).unwrap() == bytes, "checking it changes nothing");
+}
+
+#[tokio::test]
 async fn an_older_backup_is_migrated_and_a_wrong_passphrase_refused() {
     let s = server().await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();

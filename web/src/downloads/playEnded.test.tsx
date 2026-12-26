@@ -8,7 +8,7 @@ import { pages } from "../ahead";
 import { deviceId } from "../profile";
 import { STOPPED_EVENT } from "../shell/events";
 import { noteListening, streaming, takeOver, video } from "../player/testing";
-import { at, serve, start, type Handler } from "../testing";
+import { at, serve, start, type Handler, noFacts } from "../testing";
 import { checkIn, forgetCollecting, leaveHere, playEnded, startCollecting } from "./collector";
 import { sha256 } from "./chunks";
 import { forgetStored, keptDownload, storeKept, stored } from "./testing";
@@ -52,6 +52,7 @@ const film = {
   genres: [],
   credits: [],
   copies: [{ id: "c9", available: true, audio: 1, audio_tracks: [], subtitle_tracks: [], subtitles: null }],
+  ...noFacts,
 };
 const stream = (session: string) => ({
   session,

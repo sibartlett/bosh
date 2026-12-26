@@ -949,9 +949,9 @@ async fn a_requested_title_whose_last_file_goes_has_no_copies() {
         "INSERT INTO accounts (id, name, created) VALUES (x'00000000000000000000000000000fa0', 'Alex', 0);
          INSERT INTO profiles (id, account_id, name, role, created)
          VALUES (x'00000000000000000000000000000fa0', x'00000000000000000000000000000fa0', 'Alex', 1, 0);
-         INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
+         INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq, title_id)
          SELECT id, x'00000000000000000000000000000fa0', id, x'00000000000000000000000000000001',
-                x'0000000000000000000000000000000b', 'all', 0, 0
+                x'0000000000000000000000000000000b', 'all', 0, 0, 1
          FROM works WHERE kind IN ('movie', 'show');
          UPDATE files SET missing_since = 1",
     )

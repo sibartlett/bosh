@@ -388,7 +388,7 @@ pub struct JobManager {
     /// while [`OPENCL_FAILURES`] of them are within [`LATCH_HOLDS`], no job
     /// goes there. A file that can't be read fails there too.
     opencl_failed: Mutex<HashMap<String, Instant>>,
-    /// Whether the video of files probed before probes looked for HDR10's
+    /// Whether the video of files whose media info doesn't say HDR10's
     /// static metadata carries it, and the peak it gives, as their first
     /// frames said, by path, size and time of change: read once a file rather
     /// than at each job's start.
@@ -605,40 +605,6 @@ fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
         let _ = status;
         false
     }
-}
-
-/// Whether `plan` encodes its video on Rockchip's encoder, which leaves
-/// the pixels' shape out of its stream, where FFmpeg has the bitstream
-/// filter that writes it in (`h264_metadata`, `hevc_metadata`).
-fn encodes_on_rkmpp(plan: &Plan, caps: &transcoder_api::Capabilities) -> bool {
-    let filter = |codec: VideoCodec| match codec {
-        VideoCodec::H264 => caps.h264_metadata,
-        VideoCodec::Hevc => caps.hevc_metadata,
-    };
-    plan.video.as_ref().is_some_and(|v| !v.copy && filter(v.codec))
-        && plan.encoder().is_some_and(|e| e.accel == transcoder_api::HwAccel::Rkmpp)
-}
-
-/// Whether `plan` converts a turned picture whose media info doesn't say
-/// whether its display matrix mirrors it too, on a Rockchip board whose RGA
-/// turns pictures ([`transcoder_api::Capabilities::rga_turns`]): RGA turns
-/// it only where it is known not to be mirrored. Whatever encodes it, as
-/// Rockchip's decoder brings frames to a software encoder standing in.
-/// Not one RGA couldn't turn anyway: by another angle, or in a codec
-/// Rockchip's decoder brings none of to memory.
-pub(crate) fn mirroring_unknown(plan: &Plan, media: &MediaInfo, caps: &transcoder_api::Capabilities) -> bool {
-    let to_memory = |key: &str| {
-        caps.gpu_pipelines
-            .iter()
-            .any(|p| p.accel == transcoder_api::HwAccel::Rkmpp && p.to_memory.iter().any(|k| k == key))
-    };
-    caps.rga_turns
-        && caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp)
-        && plan.video.as_ref().filter(|v| !v.copy).and_then(|v| media.stream(v.stream_index)).is_some_and(|s| {
-            crate::plan::rga_transpose(s.rotation_degrees()).is_some()
-                && s.mirrored.is_none()
-                && to_memory(&s.decode_key())
-        })
 }
 
 /// What the next process of a job encodes with, and at which automatic
@@ -1213,7 +1179,8 @@ impl JobManager {
             .filter(|m| m.duration_ms.is_some_and(|d| d > 0 && d <= MAX_DURATION_MS) && !m.streams.is_empty())
             .filter(|m| !wants_copy || m.start_ms.is_some())
         {
-            // From before probes read where its picture and sound end.
+            // From a probe that a playback waited for: where its picture and
+            // sound end wasn't looked for.
             Some(media) if ends_unread(&media, &input) => {
                 let reading = self.prober.with_ends(&found, &media, Waits::Player);
                 Arc::new(tokio::time::timeout(ENDS_WAIT, reading).await.unwrap_or(media))
@@ -1221,8 +1188,7 @@ impl JobManager {
             Some(media) => Arc::new(media),
             None => self.prober.probe_found(&found, Waits::Player).await.map_err(probe_error)?,
         };
-        // Media info from before probes looked for HDR10's static metadata:
-        // Quick Sync's tone mapping does nothing without it (see
+        // Media info that doesn't say HDR10's static metadata: Quick Sync's tone mapping does nothing without it (see
         // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve takes
         // 1000 cd/m² where it's missing rather than PQ's 10,000, so the
         // first frames say now, before the GPU's share is known. The other
@@ -1253,24 +1219,6 @@ impl JobManager {
             media = Arc::new(self.with_hdr10_metadata(&found, &media).await);
             probed += probing.elapsed();
             plan = build(&media)?;
-        }
-        // Media info from before probes read the pixels' shape, which
-        // Rockchip's encoder leaves out of its stream and Bosh writes in:
-        // read for a job it encodes, or a lower rendition of one (which
-        // may fit its encoder where the job's own size doesn't), not one
-        // copied or encoded in software (#306). And whether a turned
-        // picture is mirrored too, which RGA's turning doesn't follow.
-        // What it read, the server keeps.
-        let mut learned = Vec::new();
-        if self.needs_rockchip_details(&req, &media, &plan) {
-            let probing = Instant::now();
-            let said = self.prober.with_rockchip_details(&found, &media, Waits::Player).await;
-            probed += probing.elapsed();
-            learned = Prober::learned(&media, &said);
-            if said != *media {
-                media = Arc::new(said);
-                plan = build(&media)?;
-            }
         }
         // libplacebo shares the GPU with the jobs tone mapping on it now.
         plan.share_tonemapping(&self.ff.caps, &media, self.tonemapping_load());
@@ -1337,7 +1285,6 @@ impl JobManager {
             warnings: plan.warnings.clone(),
             variants: variants.len() as u32,
             segment_format: plan.segment_format,
-            learned,
         };
         let job = Arc::new(Job {
             variants,
@@ -1489,20 +1436,6 @@ impl JobManager {
         let list = dir.join("stills");
         tokio::fs::write(&list, plan.stills_list().unwrap_or_default()).await.ok()?;
         Some((list, delay_ms))
-    }
-
-    /// Whether the job needs what only the file's own probe says
-    /// ([`Prober::with_rockchip_details`]): the pixels' shape where the job
-    /// `plan` was made for, or one of its lower renditions, encodes on
-    /// Rockchip's encoder, which leaves it out ([`encodes_on_rkmpp`]; a
-    /// lower one may fit its encoder where the job's own size doesn't,
-    /// [`EncoderInfo::max_sizes`]); or whether its turned picture is
-    /// mirrored too ([`mirroring_unknown`]).
-    fn needs_rockchip_details(&self, req: &JobRequest, media: &MediaInfo, plan: &Plan) -> bool {
-        let on_rkmpp = |plan: &Plan| encodes_on_rkmpp(plan, &self.ff.caps);
-        mirroring_unknown(plan, media, &self.ff.caps)
-            || on_rkmpp(plan)
-            || self.variant_plans(req, media, plan).iter().any(|(_, p)| on_rkmpp(p))
     }
 
     /// The lower renditions of `req` ([`JobRequest::variants`]) that make a
@@ -4262,8 +4195,8 @@ async fn read_segment_list(stdout: ChildStdout, mut made: SegmentsMade, tail: &M
     }
 }
 
-/// Whether `media` is from before probes read where its tracks end
-/// ([`MediaStream::ends_ms`]), and says it has a picture.
+/// Whether where `media`'s tracks end ([`MediaStream::ends_ms`]) wasn't
+/// looked for, as by a probe a playback waited for, and it has a picture.
 fn ends_unread(media: &MediaInfo, input: &Path) -> bool {
     media.video().is_some() && !media.ends_read && !crate::source::is_remote(input)
 }
@@ -5255,8 +5188,8 @@ mod tests {
     }
 
     /// HDR10 tone mapped on the CPU by tonemapx comes out SDR: 8-bit H.264
-    /// in BT.709. Media info from before probes read HDR10's peak, as the
-    /// server keeps it, has the first frames read for it. Needs FFmpeg with
+    /// in BT.709. Media info that doesn't say HDR10's peak has the first
+    /// frames read for it. Needs FFmpeg with
     /// libx264, libx265 and tonemapx on the PATH, and is skipped without
     /// tonemapx either way.
     #[tokio::test(flavor = "multi_thread")]
@@ -7545,119 +7478,6 @@ mod tests {
         let rt = job.runtime.lock();
         assert!(rt.rkmpp_decode_failed && rt.decoded_in_software && rt.rkmpp_decode_guessed.is_some());
         assert_eq!(rt.failures.get(&1), None, "the segment is tried again");
-    }
-
-    /// The pixels' shape is read again only for a job Rockchip's encoder
-    /// encodes, where FFmpeg writes it in: not one copied, encoded in
-    /// software, or in a codec without the filter (#306). Whether a turned
-    /// picture is mirrored, only where RGA turns pictures.
-    #[tokio::test]
-    async fn only_jobs_rockchip_encodes_need_its_details() {
-        use transcoder_api::{Capabilities, HwAccel, StreamKind, VideoMode, VideoRequest};
-        let encoder = |name: &str, codec: VideoCodec, accel: HwAccel| EncoderInfo {
-            name: name.into(),
-            codec,
-            hardware: accel != HwAccel::None,
-            accel,
-            main10: false,
-            low_power: false,
-            max_sizes: Vec::new(),
-            reorder_frames: None,
-        };
-        let caps = Capabilities {
-            ffmpeg_available: true,
-            encoders: vec![
-                encoder("h264_rkmpp", VideoCodec::H264, HwAccel::Rkmpp),
-                encoder("libx264", VideoCodec::H264, HwAccel::None),
-                encoder("libx265", VideoCodec::Hevc, HwAccel::None),
-            ],
-            h264_metadata: true,
-            hevc_metadata: true,
-            ..Default::default()
-        };
-        let ff = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into(), caps, segment_times_relative: true };
-        let video = MediaStream {
-            kind: StreamKind::Video,
-            codec: "mpeg2video".into(),
-            width: Some(720),
-            height: Some(576),
-            frame_rate: Some(25.0),
-            ..Default::default()
-        };
-        let media = MediaInfo { duration_ms: Some(8_000), streams: vec![video], ..Default::default() };
-        let planned = |video: VideoRequest, hwaccel: HwAccel| {
-            let mut req = JobRequest { input: "/media/dvd.mkv".into(), video: Some(video), ..Default::default() };
-            req.options.hwaccel = hwaccel;
-            Plan::build(&req, &media, &ff, None).unwrap()
-        };
-        let h264 = VideoRequest { codec: VideoCodec::H264, ..Default::default() };
-        assert!(encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &ff.caps));
-        assert!(!encodes_on_rkmpp(&planned(h264.clone(), HwAccel::None), &ff.caps), "x264");
-        let hevc = VideoRequest { codec: VideoCodec::Hevc, ..Default::default() };
-        assert!(!encodes_on_rkmpp(&planned(hevc, HwAccel::Auto), &ff.caps), "x265: no HEVC encoder on it");
-        let mut without = ff.caps.clone();
-        without.h264_metadata = false;
-        assert!(!encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &without), "nothing would write it");
-        // H.264 copied as it is.
-        let mut avc = media.clone();
-        avc.streams[0].codec = "h264".into();
-        let req = JobRequest {
-            input: "/media/dvd.mkv".into(),
-            video: Some(VideoRequest { mode: VideoMode::Copy, ..h264 }),
-            ..Default::default()
-        };
-        let copied = Plan::build(&req, &avc, &ff, Some(&[0, 4_000])).unwrap();
-        assert!(copied.video.as_ref().is_some_and(|v| v.copy));
-        assert!(!encodes_on_rkmpp(&copied, &ff.caps), "copied");
-
-        // Too large for RK3568's encoder, its lower rendition not.
-        let dir = crate::testing::tempdir();
-        let mut small = ff.caps.clone();
-        small.encoders[0].max_sizes = vec![(640, 480)];
-        let jobs = manager_with(dir.path(), Ffmpeg { caps: small, ..ff });
-        let req = JobRequest {
-            input: "/media/dvd.mkv".into(),
-            video: Some(VideoRequest { codec: VideoCodec::H264, max_bitrate_kbps: Some(3000), ..Default::default() }),
-            variants: vec![transcoder_api::VariantRequest {
-                max_width: Some(480),
-                max_height: Some(384),
-                max_bitrate_kbps: Some(1000),
-            }],
-            ..Default::default()
-        };
-        let top = Plan::build(&req, &media, &jobs.ff, None).unwrap();
-        assert_eq!(top.encoder().unwrap().name, "libx264");
-        assert!(!encodes_on_rkmpp(&top, &jobs.ff.caps));
-        assert!(jobs.needs_rockchip_details(&req, &media, &top), "its lower rendition encodes there");
-        let alone = JobRequest { variants: Vec::new(), ..req };
-        assert!(!jobs.needs_rockchip_details(&alone, &media, &top));
-
-        // A turned picture whose mirroring nothing said, where RGA turns
-        // pictures: read for the CPU's encoder standing in too, as
-        // Rockchip's decoder brings it frames; not where RGA turns nothing,
-        // nor once it is known.
-        let mut turns = jobs.ff.caps.clone();
-        turns.rga_turns = true;
-        turns.gpu_pipelines = vec![transcoder_api::GpuPipeline {
-            accel: HwAccel::Rkmpp,
-            to_memory: vec!["mpeg2video".into()],
-            ..Default::default()
-        }];
-        let mut phone = media.clone();
-        phone.streams[0].rotation = Some(90);
-        assert!(mirroring_unknown(&top, &phone, &turns));
-        assert!(!mirroring_unknown(&top, &phone, &jobs.ff.caps));
-        assert!(!mirroring_unknown(&top, &media, &turns));
-        // Nor where RGA wouldn't turn it anyway: by another angle, or a
-        // codec Rockchip's decoder doesn't bring to memory.
-        let mut tilted = phone.clone();
-        tilted.streams[0].rotation = Some(45);
-        assert!(!mirroring_unknown(&top, &tilted, &turns));
-        let mut other = turns.clone();
-        other.gpu_pipelines[0].to_memory = vec!["h264".into()];
-        assert!(!mirroring_unknown(&top, &phone, &other));
-        phone.streams[0].mirrored = Some(false);
-        assert!(!mirroring_unknown(&top, &phone, &turns));
     }
 
     /// What FFmpeg says when its decoder fails, and when something else

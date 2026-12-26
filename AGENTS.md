@@ -100,7 +100,7 @@ with the arrow keys or a remote, and what a screen reader says, are nonvisual to
 - **Scripting the client** (Playwright): calls that change something need the header `X-Requested-With: web`, and
   setup must be finished first: `POST /api/v1/auth/setup` with `code` (the setup code from the server's log), `name`
   and `password` makes the administrator and signs in, then `PUT /api/v1/server/setup` with every field
-  (`{"at": "playback", "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
+  (`{"at": "playback", "changed": [], "done": [], "skipped": [], "finished": true}`). Headless Chrome accepts a
   Background Fetch but never runs it, so a download stays at 0 bytes: abort the registration, then
   `ctx.addInitScript(() => delete ServiceWorkerRegistration.prototype.backgroundFetch)` so the page fetches the file
   itself.

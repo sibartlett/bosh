@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Catalog, CopyToPlay, WorkToPlay};
+use catalog::{CopyToPlay, WorkToPlay};
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{JobRequest, MediaInfo, MediaStream};
@@ -466,15 +466,7 @@ impl Playback {
         };
         match transcoder.create_job(&request).await {
             // Made again, it starts when asked.
-            Ok(created) => {
-                if !created.learned.is_empty()
-                    && let Some(file) = part.file
-                    && let Some(was) = copy.parts.iter().find(|p| p.file == file).and_then(|p| p.probe.clone())
-                {
-                    tokio::spawn(keep_learned(self.inner.catalog.clone(), file, was, created.learned.clone()));
-                }
-                Ok((created, JobRequest { start_ms: None, deferred: true, ..request }))
-            }
+            Ok(created) => Ok((created, JobRequest { start_ms: None, deferred: true, ..request })),
             // The transcoder can't read this file: another copy may.
             Err(err @ TranscoderError::Refused { status: 400 | 404 | 500, .. }) => {
                 tracing::warn!(copy = %copy.id, "the transcoder can't make a copy's stream: {err}");
@@ -485,30 +477,6 @@ impl Playback {
                 Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::TranscoderBusy)))
             }
         }
-    }
-}
-
-/// Keeps with `file`'s probe what a job read of its video that the probe
-/// didn't say ([`transcoder_api::JobCreated::learned`]: Rockchip's
-/// details), so no job reads it again, after a restart included. `was` is
-/// the probe the job was given: a scan's newer one, of a file replaced
-/// meanwhile, stands.
-pub(crate) async fn keep_learned(
-    catalog: Catalog,
-    file: Uuid,
-    was: String,
-    learned: Vec<transcoder_api::LearnedVideo>,
-) {
-    let kept = async {
-        let Ok(mut media) = serde_json::from_str::<MediaInfo>(&was) else { return Ok(false) };
-        if !media.learn(&learned) {
-            return Ok(false);
-        }
-        let Ok(now) = serde_json::to_string(&media) else { return Ok(false) };
-        catalog.probe_learned(file, &was, &now).await
-    };
-    if let Err(err) = kept.await {
-        tracing::warn!(%file, "what a job read of a file can't be kept: {err}");
     }
 }
 

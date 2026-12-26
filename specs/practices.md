@@ -171,17 +171,16 @@ mirrors Pley's layout, and the mockups are exempt.
 - A migration never deletes people's data it can't rebuild; one that
   drops something says so in the release notes.
 - A patch release never migrates ([Versions](#versions)).
-- **One baseline until the first release.** Nothing has been released, so
-  on 2026-12-11 the migrations were squashed into one baseline
-  (`crates/db/migrations/20270500000000_baseline.sql`), with nothing kept
+- **One baseline, for the first release.** On 2026-12-26, just before it,
+  the migrations were squashed into one baseline
+  (`crates/db/migrations/20270700000000_baseline.sql`), with nothing kept
   for data, builds or clients from before it: no backfills, no "read
   again" passes, no fallbacks for older servers or transcoders. A
   database from before it isn't upgraded (the server says it's from
   before the baseline, and doesn't start): start again from an empty data
-  folder; a backup from before it reads as a newer version's.
-  Migrations are added after it as usual, each the next number; just
-  before the first release they're squashed into a new baseline the same
-  way, and from then on the rules above hold.
+  folder. A backup from before it isn't restored, and reads as a newer
+  version's. The baseline never changes: migrations are added after it,
+  each the next number, by the rules above.
 
 ## API stability
 
@@ -207,7 +206,7 @@ mirrors Pley's layout, and the mockups are exempt.
 | Server | The `bosh` program started, asked and stopped, without a real transcoder; in the crates' tests, scanning made-up folders, playing against a fake transcoder, Live TV against fakes. The transcoder's own tests run FFmpeg where it's installed. Planned: a running server with a fixture library of short test files, playing direct and converted, and pairing two servers over iroh on one machine | Every change |
 | Web | Vitest; browser journeys, by Playwright against the built client and the demo's data; Playwright against a running server, not built yet ([web.md](web.md#testing)) | Every change to the web app or the API |
 | Other tools | Authelia and Authentik in Docker, when the files [their workflow](../.github/workflows/sign-in-providers.yml) lists change; tsidp needs a tailnet, so it's tried by hand ([accounts.md](accounts.md#testing)). Not built yet: Jellyfin's SDKs, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates |
-| Migrations | The schema on a new database, and upgrading one made by earlier migrations, for some that move what's kept; upgrading from the previous release's database, once there is one (planned) | Every change to the schema |
+| Migrations | The schema on a new database, and a database from before the baseline refused; upgrading one made by earlier migrations, for some that move what's kept, and the previous release's, once there are any (planned) | Every change to the schema |
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size; not built yet. By hand, `tools/first-impression` times a real server, and an ignored test (`crates/api/tests/it/bench.rs`) the main pages' calls on a large generated library | Nightly, and before a release; a slip of more than 10% fails (planned) |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
 

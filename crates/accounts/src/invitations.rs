@@ -207,7 +207,7 @@ impl Accounts {
     ) -> Result<Vec<Invitation>, AccountsError> {
         let now = self.now();
         let rows = sqlx::query!(
-            r#"SELECT i.id AS "id: Uuid", i.number AS "number!", i.recipient, i.delivery, i.note, i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
+            r#"SELECT i.id AS "id: Uuid", i.number, i.recipient, i.delivery, i.note, i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
                       i.created, i.expires, i.used, i.used_by, i.account_id AS "account: Uuid", i.withdrawn
                FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by
                WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC"#,

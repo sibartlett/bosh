@@ -81,7 +81,9 @@ const tenet = {
       width: 3840,
       height: 1600,
       dynamic_range: "hdr10",
-      audio_tracks: [{ id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true }],
+      audio_tracks: [
+        { id: 1, codec: "eac3", language: "en", channels: 6, title: null, default: true, label_marks: [] },
+      ],
       subtitle_tracks: [],
       subtitles: null,
       files: [
@@ -103,6 +105,8 @@ const tenet = {
     audio: [{ language: "en", channels: 6 }],
     audio_description: false,
   },
+  studios: [],
+  countries: [],
 };
 
 /** A signed-in server with Tenet, as `who`, and `routes`. */
@@ -253,7 +257,7 @@ test("the details say what the library holds and the facts it has, and leave out
             ...tenet.copies[0],
             audio_tracks: [
               ...(tenet.copies[0]?.audio_tracks ?? []),
-              { id: 2, codec: "ac3", language: "fre", channels: 2, title: null, default: false },
+              { id: 2, codec: "ac3", language: "fre", channels: 2, title: null, default: false, label_marks: [] },
               {
                 id: 3,
                 codec: "aac",
@@ -262,8 +266,18 @@ test("the details say what the library holds and the facts it has, and leave out
                 title: null,
                 default: false,
                 audio_description: true,
+                label_marks: [],
               },
-              { id: 4, codec: "aac", language: "de", channels: 2, title: "Director", default: false, commentary: true },
+              {
+                id: 4,
+                codec: "aac",
+                language: "de",
+                channels: 2,
+                title: "Director",
+                default: false,
+                commentary: true,
+                label_marks: [],
+              },
             ],
           },
         ],

@@ -410,8 +410,8 @@ pub trait MetadataProvider: Send + Sync {
     fn search_shows<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
 
     /// What the provider relates the movie (`kind` `movie`) or show
-    /// (`show`) with its own `id` to, on its own: for works matched before
-    /// [`Movie::related`] and [`Show::related`] were kept, or asked again;
+    /// (`show`) with its own `id` to, on its own: for works whose answer
+    /// left out [`Movie::related`] or [`Show::related`], or asked again;
     /// the recommendations' titles in `language`. `None` if it has no such
     /// work, or keeps no such lists.
     fn related<'a>(&'a self, kind: &'a str, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Related>>> {

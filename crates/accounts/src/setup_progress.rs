@@ -92,7 +92,7 @@ impl Accounts {
     pub async fn set_setup_progress(
         &self,
         progress: &SetupProgress,
-        changed: Option<&[SetupStep]>,
+        changed: &[SetupStep],
     ) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let any =
@@ -101,13 +101,13 @@ impl Accounts {
             return Err(AccountsError::NotFound);
         }
         // The writer lock keeps another browser from changing the row
-        // between this read and the write. Older clients send a full replacement.
+        // between this read and the write.
         let kept = Self::read_setup_progress(&mut *tx).await?;
         if kept.as_ref().is_some_and(|p| p.finished) {
             return Ok(());
         }
         let merged;
-        let progress = if let (Some(kept), Some(changed)) = (kept, changed) {
+        let progress = if let Some(kept) = kept {
             // How to start records the chosen path by skipping the other step.
             // A page still open on that other path cannot undo the choice.
             let plex = kept.done.contains(&SetupStep::Start)

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
-import { at, events, me, serve, settled, start, type Route } from "../testing";
+import { at, events, me, serve, settled, start, type Route, noFacts } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -250,6 +250,7 @@ const tenet = {
   ids: [],
   credits: [],
   copies: [],
+  ...noFacts,
 };
 
 test("a film's page shows the box set it's part of, itself marked", async () => {

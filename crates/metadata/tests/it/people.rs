@@ -210,112 +210,6 @@ async fn a_match_writes_credits_people_and_the_age_rating() {
 }
 
 #[tokio::test]
-async fn works_matched_before_credits_are_asked_for_once() {
-    let s = setup().await;
-    let heat = s.add(1, "Heat", 1995).await;
-    s.run().await;
-    // As a server matched it before credits were kept.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("DELETE FROM credits").execute(&mut *tx).await.unwrap();
-    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-
-    let matched = s.run().await;
-    assert_eq!(matched.credited, 1, "{matched:?}");
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
-    let asked = s.fake.requests();
-    assert_eq!(s.run().await.credited, 0);
-    assert_eq!(s.fake.requests(), asked, "asked once");
-}
-
-#[tokio::test]
-async fn credits_are_caught_up_in_the_language_the_works_text_is_in() {
-    let s = setup().await;
-    let heat = s.add(1, "Heat", 1995).await;
-    s.run().await;
-    // Heat is in a French library too, whose run catches up its credits.
-    let films = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "Films".into(),
-            kind: "movies".into(),
-            language: "fr".into(),
-            country: "FR".into(),
-            locations: vec![NewLocation { connection: Uuid::from_u128(2), root: "/films".into() }],
-        })
-        .await
-        .unwrap()
-        .library
-        .id;
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query(
-        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
-    )
-    .bind(films)
-    .bind(heat)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query("DELETE FROM credits").execute(&mut *tx).await.unwrap();
-    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-
-    let matched = s.matcher.match_library(films, || false).await.unwrap();
-    assert_eq!(matched.credited, 1, "{matched:?}");
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
-    let (title, language): (String, String) = sqlx::query_as("SELECT title, language FROM works WHERE id = ?1")
-        .bind(heat)
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
-    assert_eq!((title.as_str(), language.as_str()), ("Heat", "en"), "its text stays in English");
-    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
-    assert_eq!(facts.rating_country.as_deref(), Some("US"), "rated for the English library's country");
-
-    // And in a British library too: it stays rated for the US, as it was.
-    let uk = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "UK".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "GB".into(),
-            locations: vec![NewLocation { connection: Uuid::from_u128(3), root: "/uk".into() }],
-        })
-        .await
-        .unwrap()
-        .library
-        .id;
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query(
-        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
-    )
-    .bind(uk)
-    .bind(heat)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(s.matcher.match_library(uk, || false).await.unwrap().credited, 1);
-    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
-    assert_eq!(facts.rating_country.as_deref(), Some("US"));
-
-    // No library holds it in English any more: the French one asks for it
-    // in English all the same, so its text stays as it is.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE libraries SET language = 'de' WHERE language = 'en'").execute(&mut *tx).await.unwrap();
-    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(s.matcher.match_library(films, || false).await.unwrap().credited, 1);
-    let language: String =
-        sqlx::query_scalar("SELECT language FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap();
-    assert_eq!(language, "en");
-}
-
-#[tokio::test]
 async fn a_persons_facts_are_fetched_once_their_page_is_opened() {
     let s = setup().await;
     s.add(1, "Ronin", 1998).await;
@@ -684,8 +578,8 @@ async fn a_refresh_doesnt_merge_two_works_matched_to_their_own_entries() {
     let heat = s.add(1, "Heat", 1995).await;
     let ronin = s.add(2, "Ronin", 1998).await;
     s.run().await;
-    // Ronin came to hold Heat's IMDb id, and Heat's credits are asked for
-    // again: the refresh finds another holding one of its ids.
+    // Ronin came to hold Heat's IMDb id: Heat's refresh finds another
+    // holding one of its ids.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE work_ids SET work_id = ?2 WHERE work_id = ?1 AND provider = 'imdb'")
         .bind(heat)
@@ -693,11 +587,9 @@ async fn a_refresh_doesnt_merge_two_works_matched_to_their_own_entries() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("UPDATE works SET credits_refreshed = NULL WHERE id = ?1").bind(heat).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 
-    let ran = s.run().await;
-    assert_eq!((ran.merged, ran.credited), (0, 1));
+    assert_eq!(s.refresh(heat, "949", |_| {}).await, catalog::Written::KeptApart);
     assert_eq!(works_of_copies(&s).await.len(), 2, "both stay");
     let facts = s.catalog.work_facts(&[heat, ronin]).await.unwrap();
     let tmdb = |work: Uuid| facts[&work].ids.iter().filter(|(p, _)| p == "tmdb").count();
@@ -1085,17 +977,6 @@ async fn a_librarys_matched_works_are_fetched_again_in_its_new_language() {
     refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
     assert_eq!(again.refreshed, 2);
     assert_eq!(title(&s, heat).await, "Heat");
-}
-
-#[tokio::test]
-async fn people_written_before_their_names_were_folded_are_found_once_credited_again() {
-    let s = setup().await;
-    let heat = s.add(1, "Heat", 1995).await;
-    s.run().await;
-    s.sql("UPDATE people SET folded = '' WHERE ?1 IS NOT NULL", heat).await;
-    assert!(s.catalog.find_people(&catalog::Access::everything(), "pacino", 10).await.unwrap().is_empty());
-    s.refresh(heat, "949", |_| {}).await;
-    assert_eq!(s.catalog.find_people(&catalog::Access::everything(), "pacino", 10).await.unwrap()[0].name, "Al Pacino");
 }
 
 #[tokio::test]

@@ -4,26 +4,29 @@
 import type { Handler } from "../testing";
 import { noLimits, type Limits } from "./data";
 
+/** What a rating for `age` means, in the server's words. */
+export const meaning = (age: number) => (age === 0 ? "Suitable for all" : `Suitable for ${age} and over`);
+
 export const ratings = {
   items: [
     {
       country: "GB",
       ratings: [
-        { rating: "U", age: 0 },
-        { rating: "PG", age: 8 },
-        { rating: "12A", age: 12 },
-        { rating: "15", age: 15 },
-        { rating: "18", age: 18 },
+        { rating: "U", age: 0, meaning: meaning(0) },
+        { rating: "PG", age: 8, meaning: meaning(8) },
+        { rating: "12A", age: 12, meaning: meaning(12) },
+        { rating: "15", age: 15, meaning: meaning(15) },
+        { rating: "18", age: 18, meaning: meaning(18) },
       ],
     },
     {
       country: "US",
       ratings: [
-        { rating: "G", age: 0 },
-        { rating: "PG", age: 10 },
-        { rating: "PG-13", age: 13 },
-        { rating: "R", age: 17 },
-        { rating: "NC-17", age: 18 },
+        { rating: "G", age: 0, meaning: meaning(0) },
+        { rating: "PG", age: 10, meaning: meaning(10) },
+        { rating: "PG-13", age: 13, meaning: meaning(13) },
+        { rating: "R", age: 17, meaning: meaning(17) },
+        { rating: "NC-17", age: 18, meaning: meaning(18) },
       ],
     },
   ],

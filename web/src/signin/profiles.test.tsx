@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { at, serve, settled, start, type Handler, UNREACHABLE } from "../testing";
+import { at, serve, settled, start, type Handler, UNREACHABLE, noFacts } from "../testing";
 import { forgetEmailLink, keepEmailLink } from "../account/emailLink";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "./Door";
@@ -362,6 +362,7 @@ test("a switch forgets what the old profile saw: a work it can't see answers Not
     credits: [],
     labels: ["Not for kids"],
     copies: [],
+    ...noFacts,
   };
   let profile = simon;
   household(

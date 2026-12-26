@@ -159,10 +159,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let context = Context::new(Arc::new(ManualClock::at_unix_secs(0)), Arc::new(SeededRandom::new(1)));
         let db = Db::open(&dir.path().join(FILE_NAME)).await.unwrap();
-        // Before the zone's table: the host's, and nothing to say.
+        // A first start stopped before its schema, then none set: the
+        // host's, and nothing to say.
+        assert_eq!(use_server_zone(&context, &db).await, Ok(()));
+        db.migrate().await.unwrap();
         assert_eq!(use_server_zone(&context, &db).await, Ok(()));
         assert_eq!(context.zone().name(), context::Zone::host().name());
-        db.migrate().await.unwrap();
         // One that isn't the host's, whatever the host's is.
         let set = if context::Zone::host().name() == "Pacific/Chatham" { "Asia/Tokyo" } else { "Pacific/Chatham" };
         let mut tx = db.write().await.unwrap();

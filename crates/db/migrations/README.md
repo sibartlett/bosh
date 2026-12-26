@@ -4,13 +4,13 @@ The database's schema, one SQL file per step, applied in order at start
 by sqlx (`<version>_<what>.sql`). A step is never changed once released:
 a new one follows it. Each part owns its tables
 ([overview.md](../../../specs/overview.md#data)), and its steps say which
-part they belong to in their name (`20270510000000_catalog_works.sql`).
+part they belong to in their name (`20270701000000_catalog_works.sql`).
 
-The first step, `20270500000000_baseline.sql`, is the whole schema as it
-stood on 2026-12-11, when the steps before it were squashed into it:
-nothing had been released, so no database needed them. Steps are added
-after it as usual until the first release, and squashed again into one
-baseline just before it ([practices.md](../../../specs/practices.md#the-database)).
+The first step, `20270700000000_baseline.sql`, is the whole schema the
+first release starts from. The steps before it were squashed into it on
+2026-12-26: nothing had been released, so no database is brought up to
+date from them. It's never changed; steps are added after it
+([practices.md](../../../specs/practices.md#the-database)).
 
 ## Queries checked at build time
 

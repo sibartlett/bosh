@@ -88,7 +88,7 @@ pub(crate) use access::LimitsUnread;
 pub use counts::{OtherStreams, StreamsCount};
 pub use cut::{Cut, SentTo};
 pub use previews::preview_sheet;
-pub(crate) use starting::{for_transcoder, keep_learned};
+pub(crate) use starting::for_transcoder;
 pub use types::{
     Change, Limit, PlayError, PlayLimits, PlayRequest, PlayState, Played, PlayedPart, PlayedQuality, PlayedSubtitles,
     Report, Reported, StreamAnswer, StreamError, SubtitleTrack, SubtitlesAsked, SubtitlesAt, SubtitlesRead, Unplayable,

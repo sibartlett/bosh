@@ -447,10 +447,9 @@ function Collections({ report }: { report: Report }) {
   );
 }
 
-/** What became of Plex's matches. A report made before they came over has none. */
-function Matches({ matches }: { matches: Report["care"]["matches"] | undefined }) {
+/** What became of Plex's matches. */
+function Matches({ matches }: { matches: Report["care"]["matches"] }) {
   const { t } = useTranslation("movingIn");
-  if (!matches) return null;
   const { matched, changed, kept_here: keptHere, not_kept: notKept = [] } = matches;
   return (
     <>

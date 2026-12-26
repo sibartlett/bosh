@@ -5,7 +5,7 @@ import { pages } from "../ahead";
 import { forgetTakenUp, goingHere, isDropped } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { nowWatching } from "../signin/session";
-import { kid, me, serve, settled, start, type Handler, type Route } from "../testing";
+import { kid, me, serve, settled, start, type Handler, type Route, noFacts } from "../testing";
 import { askAgain, forgetCollecting, readHere, type Here } from "./collector";
 import { menuTitle } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
@@ -350,7 +350,7 @@ const tenet = {
       available: true,
       width: 1920,
       height: 1080,
-      audio_tracks: [{ id: 1, codec: "aac", language: "en", channels: 2, title: null, default: true }],
+      audio_tracks: [{ id: 1, codec: "aac", language: "en", channels: 2, title: null, default: true, label_marks: [] }],
       subtitle_tracks: [],
       subtitles: null,
       download_subtitles: [] as { language: string; burned: boolean }[],
@@ -368,6 +368,7 @@ const tenet = {
     { size: "360p", copy: "c1", kbps: 892 },
   ],
   downloads_for: [],
+  ...noFacts,
 };
 
 function signedIn(downloads: Download[], more: Record<string, Route> = {}, devices = twins) {
@@ -1082,6 +1083,7 @@ describe("a film's Size list", () => {
             hearing_impaired: false,
             picture: true,
             external: false,
+            label_marks: [],
           },
         ],
       },
@@ -1283,8 +1285,8 @@ describe("a film's Size list", () => {
           ...copy,
           original_kbps: 9_500,
           audio_tracks: [
-            { id: 1, codec: "aac", language: "de", channels: 2, title: null, default: true },
-            { id: 2, codec: "aac", language: "en", channels: 2, title: null, default: false },
+            { id: 1, codec: "aac", language: "de", channels: 2, title: null, default: true, label_marks: [] },
+            { id: 2, codec: "aac", language: "en", channels: 2, title: null, default: false, label_marks: [] },
           ],
         },
       ],
@@ -1924,6 +1926,7 @@ const seasonRoutes: Record<string, Handler> = {
       ],
       episodes: 2,
       watched_episodes: 0,
+      ...noFacts,
     },
   }),
   "GET /api/v1/shows/s1/seasons/1": () => ({

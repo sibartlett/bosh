@@ -66,31 +66,12 @@ pub struct MediaInfo {
     #[serde(default)]
     pub has_cover_art: bool,
     /// Where its tracks end was looked for ([`MediaStream::ends_ms`]),
-    /// found or not: older probes didn't.
+    /// found or not: a probe a playback waits for may not have.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_read: bool,
 }
 
 impl MediaInfo {
-    /// Takes in what a job read of the file's video
-    /// ([`JobCreated::learned`]): whether that changed anything.
-    pub fn learn(&mut self, learned: &[LearnedVideo]) -> bool {
-        let mut changed = false;
-        for found in learned {
-            let Some(stream) = self.streams.iter_mut().find(|s| s.index == found.index && s.kind == StreamKind::Video)
-            else {
-                continue;
-            };
-            changed |= !stream.rockchip_details
-                || stream.sample_aspect_ratio != found.sample_aspect_ratio
-                || stream.mirrored != found.mirrored;
-            stream.sample_aspect_ratio = found.sample_aspect_ratio.clone();
-            stream.mirrored = found.mirrored;
-            stream.rockchip_details = true;
-        }
-        changed
-    }
-
     pub fn video(&self) -> Option<&MediaStream> {
         self.streams.iter().find(|s| s.kind == StreamKind::Video)
     }
@@ -242,13 +223,6 @@ pub struct MediaStream {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_aspect_ratio: Option<String>,
-    /// The pixels' shape and whether a turned picture is mirrored, which
-    /// only Rockchip's jobs need, were read from the file: what they say
-    /// stands, none included, and isn't read again. A probe reads them;
-    /// media info from before one did learns them from a job
-    /// ([`JobCreated::learned`]).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub rockchip_details: bool,
     /// Frames are stored out of order (B-frames). FFmpeg then seeks a little
     /// before the point asked for in containers that don't seek by
     /// presentation time (Matroska, MPEG-TS).
@@ -1803,25 +1777,6 @@ pub struct JobCreated {
     /// How its segments are packaged: fragmented MP4 only when asked for
     /// and the job has video.
     pub segment_format: SegmentFormat,
-    /// What the job read of its video's file that the media info it was
-    /// given didn't say ([`MediaStream::rockchip_details`]): the server keeps
-    /// it with the file's probe, so it isn't read again.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub learned: Vec<LearnedVideo>,
-}
-
-/// What a job read of a video stream for Rockchip's encoder and RGA
-/// ([`MediaStream::rockchip_details`]).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LearnedVideo {
-    /// The stream's index.
-    pub index: i64,
-    /// [`MediaStream::sample_aspect_ratio`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sample_aspect_ratio: Option<String>,
-    /// [`MediaStream::mirrored`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mirrored: Option<bool>,
 }
 
 /// Where a conversion is.
@@ -1844,9 +1799,6 @@ pub enum ConversionState {
 /// finds the same conversion (or the file it made).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ConversionStatus {
-    /// What the conversion read for the file's probe, as in [`JobCreated::learned`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub learned: Vec<LearnedVideo>,
     pub id: String,
     pub state: ConversionState,
     /// How far it has come, 0 to 1.

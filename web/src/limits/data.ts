@@ -323,10 +323,7 @@ export function useServerCountry(): string | null {
   return useQuery({ ...meQuery, enabled: false }).data?.server?.country ?? null;
 }
 
-/** A rating as a choice: "12A: Suitable for 12 and over", in the server's words; "12A: 12 and over" where it gives none. */
+/** A rating as a choice: "12A: Suitable for 12 and over", in the server's words. */
 export function ratingChoice(rating: RatingSystem["ratings"][number]): string {
-  if (rating.meaning) return t("limits:age.ratingMeaning", { rating: rating.rating, meaning: rating.meaning });
-  return rating.age === 0
-    ? t("limits:age.ratingAll", { rating: rating.rating })
-    : t("limits:age.ratingAge", { rating: rating.rating, age: rating.age });
+  return t("limits:age.ratingMeaning", { rating: rating.rating, meaning: rating.meaning });
 }

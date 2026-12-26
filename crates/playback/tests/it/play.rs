@@ -404,45 +404,6 @@ async fn a_file_the_device_doesnt_play_is_converted_by_the_transcoder() {
     assert!(matches!(s.playback.stream(&played.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
-/// What a job read of the file's video that its probe didn't say
-/// (Rockchip's details) is kept with the probe, so no job reads it again.
-#[tokio::test]
-async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
-    let fake = Fake::new(TOKEN);
-    let learned = transcoder_api::LearnedVideo { index: 0, sample_aspect_ratio: Some("32:27".into()), mirrored: None };
-    fake.learns.lock().unwrap().push(learned);
-    let s = setup(Some(fake.clone())).await;
-    let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
-    let first = s.playback.play(sam_on(PHONE), s.request(browser())).await.unwrap();
-    let video = |probe: &str| {
-        let media: transcoder_api::MediaInfo = serde_json::from_str(probe).unwrap();
-        media.video().cloned().unwrap()
-    };
-    let mut kept = None;
-    for _ in 0..200 {
-        let probe: String = sqlx::query_scalar("SELECT probe FROM files WHERE id = ?1")
-            .bind(file)
-            .fetch_one(s.db.read())
-            .await
-            .unwrap();
-        if video(&probe).rockchip_details {
-            kept = Some(video(&probe));
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let kept = kept.expect("kept with the probe");
-    assert_eq!(kept.sample_aspect_ratio.as_deref(), Some("32:27"));
-    // The next job is given it, and has nothing new to say. The first
-    // stops: with few cores the default allows one video conversion.
-    fake.learns.lock().unwrap().clear();
-    s.report(sam_on(PHONE), &first, 0, PlayState::Stopped).await.unwrap();
-    s.playback.play(sam_on(LAPTOP), s.request(browser())).await.unwrap();
-    let jobs = fake.jobs.lock().unwrap().clone();
-    let media = jobs.last().unwrap().1.media.clone().unwrap();
-    assert!(media.video().unwrap().rockchip_details, "{media:?}");
-}
-
 #[tokio::test]
 async fn a_job_the_transcoder_lost_answers_gone() {
     let fake = Fake::new(TOKEN);
@@ -3150,8 +3111,8 @@ async fn pruning_removes_plays_older_than_the_setting_and_minutes_older_than_30_
     let mut tx = s.db.write().await.unwrap();
     for (minute, days) in [(1, 31), (2, 29)] {
         sqlx::query(
-            "INSERT INTO server_minutes (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh,
-                 streams, video, hardware) VALUES (?1, 1, 1, 1, 1, 1, 0, 0, 0)",
+            "INSERT INTO server_minutes (minute, streams, video, hardware, sent_home, sent_away)
+             VALUES (?1, 0, 0, 0, 0, 0)",
         )
         .bind(1_795_000_000_000i64 - days * 86_400_000 + minute)
         .execute(&mut *tx)

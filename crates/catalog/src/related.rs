@@ -49,7 +49,7 @@ pub enum BoxSetFilms {
     LeftOut,
 }
 
-/// A movie or show matched before its related lists were kept.
+/// A matched movie or show whose related lists its provider's answer left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithoutRelated {
     pub id: Uuid,
@@ -130,8 +130,8 @@ pub(crate) async fn forget(tx: &mut Tx, work: Uuid) -> Result<(), CatalogError> 
 }
 
 impl Catalog {
-    /// Movies and shows in `library` matched to `provider` before their
-    /// related lists were kept, after `after`, in the order of their ids.
+    /// Movies and shows in `library` matched to `provider` whose related
+    /// lists its answer left out, after `after`, in the order of their ids.
     pub async fn works_without_related(
         &self,
         library: Uuid,

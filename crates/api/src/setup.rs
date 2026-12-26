@@ -84,8 +84,8 @@ pub(crate) async fn check_code(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetupProgressChange {
-    /// Only these steps change their done or skipped state. Omit to replace all steps.
-    changed: Option<Vec<String>>,
+    /// Only these steps change their done or skipped state.
+    changed: Vec<String>,
     /// The step last open, where coming back resumes: `server`, `start`,
     /// `libraries`, `plex` or `playback`.
     at: String,
@@ -127,7 +127,7 @@ fn view(progress: &SetupProgress) -> SetupView {
 }
 
 /// The progress sent, or the field that names a step setup hasn't.
-fn parse(sent: &SetupProgressChange) -> Result<(SetupProgress, Option<Vec<SetupStep>>), &'static str> {
+fn parse(sent: &SetupProgressChange) -> Result<(SetupProgress, Vec<SetupStep>), &'static str> {
     let steps =
         |field, names: &[String]| names.iter().map(|n| SetupStep::parse(n)).collect::<Option<Vec<_>>>().ok_or(field);
     let progress = SetupProgress {
@@ -136,7 +136,7 @@ fn parse(sent: &SetupProgressChange) -> Result<(SetupProgress, Option<Vec<SetupS
         skipped: steps("skipped", &sent.skipped)?,
         finished: sent.finished,
     };
-    let changed = sent.changed.as_deref().map(|names| steps("changed", names)).transpose()?;
+    let changed = steps("changed", &sent.changed)?;
     Ok((progress, changed))
 }
 
@@ -199,7 +199,7 @@ pub(crate) async fn set_progress(
         Ok(progress) => progress,
         Err(field) => return ApiError::invalid(field, "settings.notASetupStep").into_response(),
     };
-    if let Err(err) = state.accounts.set_setup_progress(&progress, changed.as_deref()).await {
+    if let Err(err) = state.accounts.set_setup_progress(&progress, &changed).await {
         return error(err);
     }
     match state.accounts.setup_progress().await {

@@ -232,7 +232,7 @@ pub(crate) async fn to_trust(state: &AppState, client: &Client, owner: bool) -> 
     let proxies = state.proxies.get()?;
     let home = home_networks(&crate::places::home(state));
     let ip = suggested(state, proxies, client, &home, owner);
-    settle(state, proxies, ip).await;
+    settle(state, proxies).await;
     ip.map(|ip| to_ask(state, ip))
 }
 
@@ -242,12 +242,11 @@ pub(crate) fn to_ask(state: &AppState, ip: IpAddr) -> SuggestedProxy {
     SuggestedProxy { at: address(ip, &home_networks(&home)), gateway: home.gateways.contains(&ip) }
 }
 
-/// Drops the checks' results that the proxies trusted now end; `noticed`
-/// puts an old pass in doubt.
-async fn settle(state: &AppState, proxies: &Proxies, noticed: Option<IpAddr>) {
+/// Drops the checks' results that the proxies trusted now end.
+async fn settle(state: &AppState, proxies: &Proxies) {
     let trusted = proxies.trusted();
     if let Some(away) = state.away.get()
-        && let Err(err) = away.settle(|ip| trusted.contains(ip), noticed).await
+        && let Err(err) = away.settle(|ip| trusted.contains(ip)).await
     {
         tracing::warn!("the checks of Bosh's address couldn't be brought up to date: {err}");
     }
@@ -378,9 +377,6 @@ pub(crate) async fn add_proxies(
             // through it gets its check's time again.
             if let Some(away) = state.away.get() {
                 away.proxy_trusted(|ip| added.iter().any(|network| network.contains(ip)));
-                if let Err(err) = away.forget_old_pass().await {
-                    tracing::warn!("an earlier check from away can't be forgotten: {err}");
-                }
             }
             // Seen again as the list now names proxies.
             let client = proxies.client_again(client.peer(), &headers);

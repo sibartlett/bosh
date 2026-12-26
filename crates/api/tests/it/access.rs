@@ -487,8 +487,9 @@ impl Server {
         let mut tx = self.db.write().await.unwrap();
         // Through no connection there is, so nothing's to undo elsewhere.
         sqlx::query(
-            "INSERT OR REPLACE INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
-             VALUES (?1, ?2, ?3, ?4, ?1, 'all', 0, 0)",
+            "INSERT OR REPLACE INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq,
+                                             title_id)
+             VALUES (?1, ?2, ?3, ?4, ?1, 'all', 0, 0, 1)",
         )
         .bind(id)
         .bind(whose.profile)

@@ -959,8 +959,6 @@ impl Extractor {
     }
 
     async fn convert_file(self: &Arc<Self>, file: &Found, waits: Waits) -> ApiResult<String> {
-        // Not `_file.vtt`: earlier versions wrote those in place, so a crash
-        // or a full disk may have left them truncated.
         let track = format!("{}_sidecar", file.key);
         if let Some(text) = cached_vtt(&self.subs_dir.join(vtt_name(&track))).await {
             return Ok(text);
@@ -2558,8 +2556,7 @@ impl Window {
     }
 }
 
-/// What the WebVTT of `track` is kept as. Not `{track}.vtt`: earlier versions
-/// kept those without where the file puts each cue.
+/// What the WebVTT of `track` is kept as.
 fn vtt_name(track: &str) -> String {
     format!("{track}_placed.vtt")
 }
@@ -3982,10 +3979,6 @@ pub mod tests {
         let srt = dir.path().join("movie.en.srt");
         let file = "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}HARBOR\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>Said</i>\n{sighs} here\n";
         std::fs::write(&srt, file).unwrap();
-        // Kept by a version before this, which left places out.
-        let before = format!("{}_sidecar.vtt", file_key(&srt).unwrap());
-        std::fs::write(dir.path().join("subtitles").join(before), "WEBVTT\n\n00:01.000 --> 00:02.000\nHARBOR\n")
-            .unwrap();
         let vtt = extractor.subtitle(&srt.to_string_lossy(), None, Waits::Player).await.unwrap();
         assert_eq!(
             vtt,

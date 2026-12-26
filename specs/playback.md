@@ -1664,10 +1664,6 @@ reads it. Decided by the owner (#482, 2026-12-19).
 - **Backups** keep the records, names and all; the downloads they held,
   their files and push subscriptions are made again
   ([ops.md](ops.md#backups)).
-- **Before**: names given under Account were kept apart from the
-  devices (`browser_names`), so one browser could carry two. They moved
-  into the records: a device named both ways keeps the name the Downloads
-  page gave it.
 
 ## Downloads
 

@@ -498,11 +498,6 @@ home from one away, so the check doesn't run and can't pass.
   again, else a new one. The 10 minutes start again only when the owner
   trusts the proxy that code's own phone came through, and once for each
   phone that does.
-- **A pass kept from before** this was built doesn't say how its phone
-  arrived. While an unnamed proxy is noticed, it's shown as proving
-  nothing. Trusting any proxy in Settings drops it for good, as its phone
-  may have come through that one; so does a configured list that names one
-  noticed since (the last eight are kept).
 - **Outside taken for home** is a different failure: that request carries
   no forwarded header and comes from an address at home, such as Docker
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.
@@ -528,10 +523,6 @@ opens the check is at `100::`, the check doesn't run and can't pass.
   some other forwarded header is noticed and asked about as [one Bosh
   doesn't trust](#through-a-proxy-bosh-doesnt-trust). One that sends none
   can't be told from a device at its address, so it's not asked about.
-- **A pass kept from before** Bosh asked where its phone was may have come
-  through such a proxy. The first request at Bosh's address that a named
-  proxy gives no address for sets that pass aside: it's shown as proving
-  nothing, until the next check's result.
 - **The fix is the proxy's**: Settings says to set it to send the phone's
   address in `X-Forwarded-For`, then check again, whether it sent no header
   or one with no usable address. Nothing changes in who's trusted, so

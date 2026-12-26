@@ -127,9 +127,7 @@ pub use not_here::{
     LISTED_TITLES_AT_MOST, NewTitle, PersonTitleNotHere, PersonTitlesDue, RecommendedNotHere, TITLES_KEPT_MS,
     TitleNotHere,
 };
-pub use people::{
-    Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
-};
+pub use people::{Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch};
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PictureFormat, PlayedTo, Progress, RESUME_AFTER_MS, Resume, ShowAudio,
     ShowFormats, Unplayable, WATCHED_AT, WorkToPlay, past_watched, watched_from,

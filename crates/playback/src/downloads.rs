@@ -833,7 +833,7 @@ impl Downloads {
         // The asker's own alone, one that manages the account's included: a
         // new one would be its own, not the other profile's.
         let row = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", device_id AS "device!: Uuid", copy_id AS "copy!: Uuid", size, state,
+            r#"SELECT work_id AS "work!: Uuid", device_id AS "device!: Uuid", copy_id AS "copy!: Uuid", state,
                       error, ask_size, ask_copy AS "ask_copy?: Uuid", ask_audio, ask_subtitles
                FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3"#,
             download,
@@ -850,16 +850,10 @@ impl Downloads {
         // The copy named was gone, now or at an earlier try, which another
         // was then made of.
         let went = gone || row.ask_copy.is_some_and(|named| named != row.copy);
-        // One from before what was asked was kept: what it was made of, but
-        // for a copy that went, with the usual tracks.
-        let (size, copy) = match row.ask_size {
-            Some(size) => (size, row.ask_copy),
-            None => (row.size, (!gone).then_some(row.copy)),
-        };
         let ask = Ask {
             works: vec![row.work],
-            copy,
-            size: Size::of(&size).ok_or(DownloadError::NotFound)?,
+            copy: row.ask_copy,
+            size: Size::of(&row.ask_size).ok_or(DownloadError::NotFound)?,
             audio: row.ask_audio,
             subtitles: row.ask_subtitles.as_deref().map(parse_words),
             device: row.device,

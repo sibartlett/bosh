@@ -18,8 +18,9 @@ async fn a_download_holds_something_on_the_server_until_its_on_its_device_or_end
     let states = ["queued", "converting", "ready", "collecting", "on_device", "waiting", "failed"];
     for (n, state) in states.into_iter().enumerate() {
         sqlx::query(
-            "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked)
-             VALUES (?1, x'01', x'02', x'03', x'04', '720p', 1, -1, ?2, 0)",
+            "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked,
+                                    ask_size)
+             VALUES (?1, x'01', x'02', x'03', x'04', '720p', 1, -1, ?2, 0, '720p')",
         )
         .bind(vec![u8::try_from(n).unwrap()])
         .bind(state)

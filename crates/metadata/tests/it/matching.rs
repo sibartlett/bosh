@@ -1030,7 +1030,7 @@ async fn like(s: &Setup, work: Uuid) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_those_matched_before() {
+async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_where_an_answer_left_them_out() {
     let s = setup().await;
     s.fake.set_related("movie", 949, &[841, 1], &[194]);
     let heat = s.add("heat", Some(1995), &[]).await;
@@ -1045,7 +1045,7 @@ async fn tmdbs_related_titles_come_with_a_match_and_are_asked_for_those_matched_
     assert!(s.fake.paths().iter().all(|path| !path.contains("recommendations")), "no call of their own");
     assert_eq!(like(&s, heat).await, ["Dune"], "of those TMDB relates it to, the one here");
 
-    // Matched before they were kept: the next run asks for them, a call
+    // Left out of the answer: the next run asks for them, a call
     // a work, and once only.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("DELETE FROM work_related").execute(&mut *tx).await.unwrap();

@@ -122,7 +122,7 @@ export function noticesRequest(
     }
     case "GET /settings":
       return json({
-        kinds: { new_episodes: { bosh: true, push: false } },
+        kinds: { new_episodes: { bosh: true, push: false, email: false, ntfy: false, discord: false } },
         summary_at: 540,
       } satisfies Schema["Preferences"]);
     case "GET /destinations":

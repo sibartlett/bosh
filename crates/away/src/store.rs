@@ -37,8 +37,7 @@ impl Kept {
     }
 }
 
-/// JSON kept, read back; what doesn't read (written by an older version, or
-/// by hand) is none.
+/// JSON kept, read back; what doesn't read is none.
 fn json<T: serde::de::DeserializeOwned>(text: Option<String>) -> Option<T> {
     text.and_then(|text| serde_json::from_str(&text).ok())
 }
@@ -66,15 +65,13 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
     let now = configured.unwrap_or(&address);
     let before = json(row.configured.clone()).unwrap_or_else(|| address.clone());
     let changed = (before != *now).then_some(before);
-    // One kept for a name that's no longer looked up says nothing.
-    let daily = json(row.daily).filter(|_| now.looked_up());
     let mut kept = Kept {
         address,
         set_by: row.set_by,
         set_at: row.set_at,
         away: json(row.away_check),
         home: json(row.home_check),
-        daily,
+        daily: json(row.daily),
         home_public: json(Some(row.home_public)).unwrap_or_default(),
     };
     if changed.is_some() {

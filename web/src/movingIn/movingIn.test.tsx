@@ -1042,37 +1042,6 @@ test("opening an old move notification never shows a newer report", async () => 
   await waitFor(() => expect(at.current).toBe("/settings/moving-in"));
 });
 
-test("a report from before matches came over says nothing of them", async () => {
-  const { matches: _, ...care } = progress().care;
-  const bring = {
-    watch_history: true,
-    collections_and_playlists: true,
-    matches_and_edits: true,
-    recording_rules: true,
-  };
-  signedIn({
-    "GET /api/v1/moving-in/plex/report": () => ({
-      status: 200,
-      body: {
-        run: "r1",
-        kind: "first",
-        server_name: "DS920",
-        started: minutes(0),
-        ended: minutes(40),
-        libraries: [],
-        people: [],
-        titles: { read: 1, found: 1, not_found: 0 },
-        steps: [],
-        bring,
-        care,
-      },
-    }),
-  });
-  start("/settings/moving-in/report");
-  expect(await screen.findByRole("heading", { level: 2, name: "Edits and artwork" })).toBeTruthy();
-  expect(screen.queryByText(/matched/)).toBeNull();
-});
-
 test("a report gone after its week says so", async () => {
   signedIn({
     "GET /api/v1/moving-in/plex/report": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }),

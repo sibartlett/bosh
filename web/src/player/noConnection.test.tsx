@@ -11,7 +11,7 @@ import { forgetCollecting } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { ok } from "../forms/testing";
 import { noteLost } from "../shell/serverReach";
-import { at, me, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE } from "../testing";
+import { at, me, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE, noFacts } from "../testing";
 import { noteListening, streaming } from "./testing";
 
 // What's kept here: IndexedDB and the private storage, stood in for (downloads/testing.ts).
@@ -50,6 +50,7 @@ const heat = {
   credits: [],
   copies: [{ id: "c1", available: true, audio_tracks: [], subtitle_tracks: [], audio: null, subtitles: null }],
   resume: null as { position_ms: number; duration_ms: number } | null,
+  ...noFacts,
 };
 const decision = {
   session: "s1",

@@ -55,8 +55,6 @@
     "country": "Ratings of",
     "upTo": "Up to",
     "choose": "Choose…",
-    "ratingAll": "{{rating}}: all ages",
-    "ratingAge": "{{rating}}: {{age}} and over",
     "ratingMeaning": "{{rating}}: {{meaning}}",
     "aboveMain": "(above {{main}})",
     "ageLabel": "Age",

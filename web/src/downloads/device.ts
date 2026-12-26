@@ -164,8 +164,6 @@ export interface LastHere {
   profile: string | null;
   /** The owner's name, for "Simon's server can't be reached." */
   owner: string | null;
-  /** Noted as the server said they're signed in: older builds noted only who collected here, so another may have signed in since. */
-  signedIn?: boolean;
 }
 
 export function lastHere(): LastHere | null {
@@ -176,7 +174,6 @@ export function lastHere(): LastHere | null {
       account: kept.account,
       profile: typeof kept.profile === "string" ? kept.profile : null,
       owner: typeof kept.owner === "string" ? kept.owner : null,
-      signedIn: kept.signedIn === true,
     };
   } catch {
     return null;

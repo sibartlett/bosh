@@ -214,9 +214,7 @@ export function sharedFacts(
 ): Fact[] {
   const libraryLanguage = work.library?.language;
   const several = (n: number) => n > 1;
-  // A page kept from an older server (offline, or a kept screen) has neither.
-  const studios = (work.studios as string[] | undefined) ?? [];
-  const countries = (work.countries as string[] | undefined) ?? [];
+  const { studios, countries } = work;
   const original = work.original_title?.trim();
   const language = work.original_language ? languageCode(work.original_language) : null;
   const libraryCode = libraryLanguage ? languageCode(libraryLanguage) : null;
@@ -241,7 +239,7 @@ export function sharedFacts(
           </span>
         ),
       },
-    // Only when the library's language is known: a page kept from an older server hasn't it.
+    // Only when the library's language is known.
     !!language &&
       !!libraryCode &&
       language !== libraryCode && {

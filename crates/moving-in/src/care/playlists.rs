@@ -10,7 +10,7 @@ use integrations::Secret;
 use jobs::{JobCx, JobError};
 use uuid::Uuid;
 
-use super::{Found, Halt, not_kept, plex_down, plex_ok, record, sign_in};
+use super::{Found, Halt, as_a_move_listed, not_kept, plex_down, plex_ok, record, sign_in};
 use crate::MovingIn;
 use crate::filters;
 use crate::plex::{self, Item, PlexError, PlexServer};
@@ -212,10 +212,9 @@ impl MovingIn {
             // Brought as Plex listed it by an earlier move, unchanged here
             // since, and its filter translates now: made smart in place,
             // keeping its id.
-            let mut unedited = false;
-            if let Some(thing) = brought.filter(|_| item.smart && !earlier.smart()) {
-                unedited = self.as_a_move_listed(&thing, earlier.id, earlier.created, earlier.updated, 0).await?;
-            }
+            let unedited = item.smart
+                && !earlier.smart()
+                && brought.is_some_and(|thing| as_a_move_listed(&thing, earlier.id, earlier.updated));
             if unedited {
                 let smart = self.make_smart(run, server, token, item, &key, &earlier, outcome.clone(), tags).await?;
                 if let Some(outcome) = smart {

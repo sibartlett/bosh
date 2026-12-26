@@ -19,7 +19,7 @@ struct Merging {
     connection: Uuid,
     /// Its connection is still there.
     connected: bool,
-    title: Option<i64>,
+    title: i64,
     asked: Asked,
     made: i64,
     coming_since: Option<i64>,
@@ -101,7 +101,7 @@ async fn fold(
     // Two titles of one service are as far apart as two services: what one
     // was asked for, the other wasn't.
     let elsewhere = kept.connection != gone.connection;
-    let apart = elsewhere || kept.title.zip(gone.title).is_some_and(|(kept, gone)| kept != gone);
+    let apart = elsewhere || kept.title != gone.title;
     if apart && gone.connected {
         // Of the same service, what's still asked of `into` there is asked
         // of the title kept.
@@ -150,10 +150,8 @@ async fn fold(
     let (episodes, seasons) = kept.asked.with(&gone.asked).stored();
     let made = kept.made.min(gone.made);
     let coming_since = kept.coming_since.into_iter().chain(gone.coming_since).min();
-    let title = kept.title.or(gone.title.filter(|_| !elsewhere));
     sqlx::query!(
-        "UPDATE requests SET work_id = ?2, episodes = ?3, seasons = ?4, made = ?5, coming_since = ?6, title_id = ?7,
-                             seq = ?8
+        "UPDATE requests SET work_id = ?2, episodes = ?3, seasons = ?4, made = ?5, coming_since = ?6, seq = ?7
          WHERE id = ?1",
         kept.id,
         into,
@@ -161,7 +159,6 @@ async fn fold(
         seasons,
         made,
         coming_since,
-        title,
         seq
     )
     .execute(&mut **tx)

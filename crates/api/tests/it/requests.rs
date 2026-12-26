@@ -782,8 +782,9 @@ impl Server {
         .unwrap();
         let request = Uuid::from_u128(300);
         sqlx::query(
-            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
-             VALUES (?1, ?2, ?3, ?4, ?1, 'seasons', '[1,2]', 1, 1)",
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq,
+                                   title_id)
+             VALUES (?1, ?2, ?3, ?4, ?1, 'seasons', '[1,2]', 1, 1, 1)",
         )
         .bind(request)
         .bind(MEMBER.profile)
@@ -977,8 +978,9 @@ impl Server {
         self.hide(&[EPISODES[2]]).await;
         let mut tx = self.db.write().await.unwrap();
         for query in [
-            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
-             SELECT ?1, ?2, work_id, library_id, connection_id, episodes, seasons, made, seq FROM requests",
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq,
+                                   title_id)
+             SELECT ?1, ?2, work_id, library_id, connection_id, episodes, seasons, made, seq, title_id FROM requests",
             "INSERT INTO want_requests (want_id, request_id) SELECT wants.id, r.id FROM wants JOIN requests r
              WHERE r.id = ?1 AND r.profile_id = ?2",
         ] {

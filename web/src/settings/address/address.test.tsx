@@ -50,7 +50,7 @@ const hidden = {
   ...proxy,
   open: { ...code, phase: "through_proxy" },
   untrusted: nearby,
-  away: { outcome: "untrusted_proxy", by: "phone", at: NOW, name: proxy.name, proxy: nearby.address, in_doubt: false },
+  away: { outcome: "untrusted_proxy", by: "phone", at: NOW, name: proxy.name, proxy: nearby.address },
 };
 const awaySection = async () =>
   within((await screen.findByRole("heading", { name: "Check from away" })).closest("section") as HTMLElement);
@@ -351,32 +351,13 @@ test("a browser its trusted proxy says nothing of is a caution too, and may chec
   expect(await screen.findByText("Your proxy didn’t say where this browser is.")).toBeTruthy();
 });
 
-test("a pass from before Bosh could tell is in doubt, and one that stands isn't asked over", async () => {
-  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
+test("a pass that stands isn't asked over", async () => {
+  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41 };
   signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: passed } }));
   start("/settings/network/address");
-  let away = await awaySection();
-  expect(away.getByText(/^Last passed today.*, but that phone may have been at home\.$/)).toBeTruthy();
-  expect(away.getByText("Not checked")).toBeTruthy();
-  expect(away.queryByText("Passed")).toBeNull();
-  expect(await away.findByRole("button", { name: "Trust 192.168.1.5" })).toBeTruthy();
-  cleanup();
-  signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: { ...passed, in_doubt: false } } }));
-  start("/settings/network/address");
-  away = await awaySection();
+  const away = await awaySection();
   expect(away.getByText("Passed")).toBeTruthy();
   expect(away.queryByText(/Bosh doesn’t trust/)).toBeNull();
-});
-
-test("a pass in doubt for a trusted proxy that says nothing has no proxy to ask about, only a new check", async () => {
-  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
-  signedIn(() => ({ status: 200, body: { ...proxy, away: passed } }));
-  start("/settings/network/address");
-  const away = await awaySection();
-  expect(away.getByText(/^Last passed today.*, but that phone may have been at home\.$/)).toBeTruthy();
-  expect(away.getByText("Not checked")).toBeTruthy();
-  expect(away.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
-  expect(away.queryByText("What was checked")).toBeNull();
 });
 
 test("one proxy that hides both checks is asked about once, and trusting it checks from home again", async () => {
@@ -424,9 +405,8 @@ test("trusted in Reverse proxies, checking shows the code still open, which the 
   expect(sent.some((s) => s.route === "POST /api/v1/network/address/away-check")).toBe(false);
 });
 
-test("trusting a proxy over an old pass looks the name up again before a phone's asked for", async () => {
-  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
-  const sent = signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: passed } }), {
+test("trusting a proxy before any phone looks the name up before one's asked for", async () => {
+  const sent = signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: null } }), {
     "POST /api/v1/network/proxies": () => ({ status: 200, body: list }),
     "POST /api/v1/network/address/away-check": () => ({ status: 200, body: { ...proxy, open: code } }),
   });
@@ -834,7 +814,7 @@ test("a check this page blocked isn't kept as a failed one", async () => {
 });
 
 test("a Tailscale name, which the server doesn't look up, has no Address health", async () => {
-  signedIn(() => ({ status: 200, body: { ...proxy, way: "tailscale", name: "bosh.tail1234.ts.net" } }));
+  signedIn(() => ({ status: 200, body: { ...proxy, way: "tailscale", name: "bosh.example.ts.net" } }));
   start("/settings/network/address");
   expect(await screen.findByRole("heading", { name: "Check from home" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Address health" })).toBeNull();

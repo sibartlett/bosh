@@ -72,7 +72,7 @@ mod tests {
             (" HTTPS://Bosh.Example.com/ ", "bosh.example.com"),
             ("http://bosh.example.com.", "bosh.example.com"),
             ("media.example.org:8443", "media.example.org:8443"),
-            ("bosh.tail4f2a9.ts.net", "bosh.tail4f2a9.ts.net"),
+            ("bosh.example.ts.net", "bosh.example.ts.net"),
             ("my-nas.example.co.uk:0443", "my-nas.example.co.uk"),
             ("media.example.org:08443", "media.example.org:8443"),
         ] {

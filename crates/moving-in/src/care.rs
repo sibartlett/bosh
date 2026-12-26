@@ -49,9 +49,6 @@ const OVERLAY_LABEL: &str = "Overlay";
 /// How many copies' markers are written at once: a stop, and what else
 /// writes, waits for no more.
 const MARKED_AT_ONCE: usize = 100;
-/// How long after making a collection a move kept before when it last
-/// changed one may have changed it last: its titles added, its order.
-const MADE_WITHIN_MS: i64 = 10 * 60 * 1000;
 
 /// Why a part of a step can't go on now.
 pub(crate) enum Halt {
@@ -367,6 +364,14 @@ async fn record_collection(
     store::Store::set_brought_in(tx, &run.server_id, "collection", key, Some(written.id), Some(&value)).await
 }
 
+/// Whether `id`, the ordinary collection or playlist last changed at
+/// `updated`, is what an earlier move brought as Plex listed it, unchanged
+/// here since: a change made as the move ran on is the owner's.
+fn as_a_move_listed(earlier: &store::BroughtThing, id: Uuid, updated: i64) -> bool {
+    let value = earlier.value.as_deref().and_then(|v| serde_json::from_str::<Value>(v).ok());
+    earlier.target == Some(id) && value.is_some_and(|v| v["unedited"].as_i64() == Some(updated))
+}
+
 /// Counts the titles a collection didn't take as it was written. Those it
 /// had no room for are here, so they aren't counted as not found.
 fn left_out(outcome: &mut CollectionBrought, written: &CollectionWritten) {
@@ -389,9 +394,7 @@ impl MovingIn {
     ) -> Result<Option<(T, Value)>, Halt> {
         let Some(thing) = self.inner.store.brought_thing(&run.server_id, kind, key).await? else { return Ok(None) };
         let Some(value) = thing.value.and_then(|v| serde_json::from_str::<Value>(&v).ok()) else { return Ok(None) };
-        // One an earlier version left half made (`done` false) is found
-        // again, and filled.
-        if value["run"].as_str() != Some(run.id.to_string().as_str()) || value["done"].as_bool() == Some(false) {
+        if value["run"].as_str() != Some(run.id.to_string().as_str()) {
             return Ok(None);
         }
         Ok(serde_json::from_value(value["outcome"].clone()).ok().map(|o| (o, value)))
@@ -1024,44 +1027,7 @@ impl MovingIn {
         let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await? else {
             return Ok(false);
         };
-        let Collection { id, created, updated, .. } = *collection;
-        self.as_a_move_listed(&earlier, id, created, updated, MADE_WITHIN_MS).await
-    }
-
-    /// Whether `id`, the ordinary collection or playlist made at `created`
-    /// and last changed at `updated`, is what an earlier move brought as
-    /// Plex listed it, unchanged here since. One
-    /// brought before moves kept that is, if it last changed `made_within`
-    /// milliseconds of being made: a move runs on for hours after, and a
-    /// change made meanwhile is the owner's.
-    async fn as_a_move_listed(
-        &self,
-        earlier: &store::BroughtThing,
-        id: Uuid,
-        created: i64,
-        updated: i64,
-        made_within: i64,
-    ) -> Result<bool, Halt> {
-        if earlier.target != Some(id) {
-            return Ok(false);
-        }
-        let Some(value) = earlier.value.as_deref().and_then(|v| serde_json::from_str::<Value>(v).ok()) else {
-            return Ok(false);
-        };
-        // Kept since moves have said: when it last changed by a move, for
-        // one still as Plex listed it.
-        if let Some(unedited) = value.get("unedited") {
-            return Ok(unedited.as_i64() == Some(updated));
-        }
-        // Kept before: made as Plex listed it by that move, and changed
-        // last as that move made it.
-        if value["outcome"]["how"].as_str() != Some("as_listed") {
-            return Ok(false);
-        }
-        let Some(made_by) = value["run"].as_str().and_then(|r| r.parse::<Uuid>().ok()) else { return Ok(false) };
-        let Some(that) = self.inner.store.run(made_by).await? else { return Ok(false) };
-        let within = (0..=made_within).contains(&(updated - created));
-        Ok(within && that.ended.is_some_and(|ended| created >= that.started && updated <= ended))
+        Ok(as_a_move_listed(&earlier, collection.id, collection.updated))
     }
 
     /// The collections made from a library's, on the rows Plex promoted

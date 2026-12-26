@@ -15,8 +15,7 @@
 //! is added or scanned, and when a TMDB connection is added; it finds its
 //! own work in the catalog, so a scan needn't tell it.
 //!
-//! A movie matched takes its credits and age ratings too; a movie matched
-//! before those were fetched is asked for again, once, by the same job.
+//! A movie matched takes its credits and age ratings too.
 //! Each batch of works matched queues [`artwork::FETCH`], which downloads
 //! their chosen pictures and their people's photos into the [`Blobs`]
 //! store. A person's biography and dates are fetched when their page is
@@ -28,7 +27,7 @@
 //!
 //! Box sets' parts and pictures are read as their films are matched and
 //! refreshed ([`box_sets`]). The titles TMDB relates a movie or show to
-//! come with it; those matched before they were kept are asked for by
+//! come with it; those of one whose answer left them out are asked for by
 //! the same job.
 //!
 //! Not yet: book series, other languages, refreshing on a schedule, a
@@ -153,7 +152,7 @@ pub struct Matched {
     /// Works whose candidates tie, left until the probe has read their
     /// files ([`WAIT_FOR_PROBE`]).
     pub held: usize,
-    /// Works matched before that took their credits.
+    /// Matched shows whose new episodes were filled in, with their credits.
     pub credited: usize,
     /// Close calls decided again now their copy's runtime is known: the
     /// same movie confirmed, kept with what was learned of the runtimes
@@ -162,8 +161,8 @@ pub struct Matched {
     pub revisited: usize,
     /// Box sets whose parts, name and pictures were read again.
     pub box_sets: usize,
-    /// Works matched before that took the titles the provider relates
-    /// them to.
+    /// Matched works that lacked the titles the provider relates them to,
+    /// and took them.
     pub related: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
@@ -250,7 +249,7 @@ impl Matcher {
     ) -> Result<(), MatchError> {
         let before = matched.changes();
         let mut result = self.match_in(provider, library, title, stop, matched).await;
-        // Then what's related to those matched before it was kept.
+        // Then what's related to those whose answer left it out.
         if title.is_none() && result.is_ok() && !matched.stopped {
             result = related::relate_in(&self.catalog, provider, library, stop, matched).await;
         }
@@ -475,8 +474,7 @@ impl Matcher {
         if title.is_some() {
             return Ok(());
         }
-        self.revisit_in(provider, library, &detail.language, country, stop, matched).await?;
-        self.credit_in(provider, library, stop, matched).await
+        self.revisit_in(provider, library, &detail.language, country, stop, matched).await
     }
 
     /// Decides again the close calls in `library` settled without the
@@ -584,63 +582,10 @@ impl Matcher {
         }
         Ok(())
     }
-
-    /// Asks again for the movies in `library` matched before credits and
-    /// age ratings were fetched, and writes what the provider has of them:
-    /// each in the language its text is in already, so a work also in a
-    /// library of another language keeps it, as a refresh leaves it.
-    async fn credit_in(
-        &self,
-        provider: &dyn MetadataProvider,
-        library: Uuid,
-        stop: &impl Fn() -> bool,
-        matched: &mut Matched,
-    ) -> Result<(), MatchError> {
-        let own = provider.provider();
-        let mut batches = Batches::default();
-        let read = |after| self.catalog.works_without_credits(library, after, BATCH);
-        let ask = |work: catalog::WithoutCredits| async move {
-            let answer = match work.ids.iter().find(|(p, _)| p == own) {
-                Some((_, id)) => provider.movie(id, &provider_language(&work.language, &work.country)).await,
-                None => Ok(None),
-            };
-            (work, answer)
-        };
-        while let Some(answers) = batches.next(stop, matched, read, |work| work.id, ask).await? {
-            let mut failed = None;
-            for (work, answer) in answers {
-                // Without the movie, it isn't asked again until it's
-                // refreshed: written with nothing, as fetched.
-                let found = match answer {
-                    Ok(Some(movie)) => {
-                        Metadata { language: Some(work.language.clone()), ..metadata(&movie, &work.country) }
-                    }
-                    Ok(None) | Err(ProviderError::Malformed(_)) => {
-                        self.catalog.credits_not_found(work.id).await?;
-                        continue;
-                    }
-                    Err(err) => {
-                        failed = failed.or(Some(err));
-                        continue;
-                    }
-                };
-                match self.catalog.write_metadata(work.id, work.revision, own, &found, false).await? {
-                    Written::Matched | Written::KeptApart => matched.credited += 1,
-                    Written::Merged { .. } => matched.merged += 1,
-                    Written::Stale => {}
-                }
-            }
-            if let Some(err) = failed {
-                return Err(err.into());
-            }
-        }
-        Ok(())
-    }
 }
 
 /// Where a backfill is in what it goes through, a batch at a time: the
-/// loop [`Matcher::credit_in`], [`Matcher::revisit_in`] and
-/// [`related::relate_in`] share.
+/// loop [`Matcher::revisit_in`] and [`related::relate_in`] share.
 #[derive(Default)]
 pub(crate) struct Batches {
     /// The last read of the batch before, by its key.

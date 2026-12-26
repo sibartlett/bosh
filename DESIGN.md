@@ -6387,8 +6387,8 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `home-away`, `funnel-long`, `lan`, `lan-proxy`, `admin`, `environment`,
 `environment-proxy`; and for [a proxy Bosh doesn't trust](#checking-through-a-proxy-bosh-doesnt-trust),
 `away-proxy-first`, `away-proxy-other`, `away-proxy`, `away-proxy-trusted`,
-`away-proxy-old`, `away-proxy-another`, `away-proxy-internet`, `away-proxy-docker`,
-`away-proxy-admin`, `away-proxy-file`; `away-proxy-silent` and `away-silent-old` for
+`away-proxy-another`, `away-proxy-internet`, `away-proxy-docker`,
+`away-proxy-admin`, `away-proxy-file`; `away-proxy-silent` for
 [a trusted proxy that doesn't say where the phone is](#a-trusted-proxy-that-doesnt-say-where-the-phone-is)).
 
 **On this network**: the server's own address at home
@@ -6603,10 +6603,6 @@ a `muted` line and a secondary button:
   (this computer)", then "A phone tried today at 9:14 AM." and **Check
   again**. The code isn't used up. After a day it goes back to "Not
   checked yet.", or to before any phone.
-- **An earlier pass that proves nothing** (`away-proxy-old`), from before
-  Bosh told these apart: "Last passed Dec 12 at 9:14 AM, but that phone
-  may have been at home.", then as before any phone. It says so only
-  while a proxy is noticed. Trusting the proxy doesn't bring the pass back.
 - After a failure, that failure and its fixes show alone.
 
 **The notice** is Reverse proxies' suggestion, asked by the check:
@@ -6684,11 +6680,6 @@ trusted already. The code isn't used up. It's the same for every
 administrator, and wherever the list is set. It ends as
 [remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)
 says.
-
-**An earlier pass** (`away-silent-old`) from before Bosh told these apart
-is set aside once such a proxy is seen: "Last passed Dec 12 at 9:14 AM, but
-that phone may have been at home.", the pill **Not checked**, and **Check
-from a phone**. Nothing is asked until a phone comes.
 
 **The check from home** (`home-silent`) says the same about this browser:
 "Your proxy didn't say where this browser is", "Set it to send this
@@ -7379,8 +7370,6 @@ What the mockup uses, and the rules for the client:
   - *No least count on Home's new rows*: a single Coming soon card
     shows (recommended), as Home's rows do; Discover's six-card floor
     would hide the one show airing tomorrow.
-  - *Top Unwatched on servers from before*: put on Home once, after
-    Recently Added (recommended), rather than only on new libraries.
   - *Requests stays in the Libraries sheet on phones* (recommended), not
     the bottom bar, though it's now where titles are found: a sixth
     item crowds the labels.

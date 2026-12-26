@@ -1250,7 +1250,7 @@ test("setup offers only scannable kinds and starts reading shows", async () => {
   expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
 });
 
-test("a server set up before setup's progress was kept goes Home from a step's address, and starts none", async () => {
+test("a server already set up goes Home from a step's address, and starts none", async () => {
   newServer().madeAlready();
   start("/setup/server");
   expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();

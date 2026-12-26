@@ -348,7 +348,7 @@ async fn metadata(lib: &Library, size: Size) {
              critic_rating = (seq * 104729 % 100) / 10.0,
              summary = 'A story told at length, as providers write them, about ' || title || '.',
              runtime = CASE kind WHEN 'movie' THEN 5400000 + seq % 3600000 WHEN 'episode' THEN 2700000 END,
-             refreshed = ?1, credits_refreshed = ?1",
+             refreshed = ?1",
     )
     .bind(i64::try_from(NOW_SECS).unwrap() * 1000)
     .execute(&mut *tx)

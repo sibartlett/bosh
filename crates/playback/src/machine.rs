@@ -237,8 +237,8 @@ impl MinuteSum {
             streams: i64::from(self.streams),
             video: i64::from(self.video),
             hardware: i64::from(self.hardware),
-            sent_home: Some(i64::try_from(self.sent_home).unwrap_or(i64::MAX)),
-            sent_away: Some(i64::try_from(self.sent_away).unwrap_or(i64::MAX)),
+            sent_home: i64::try_from(self.sent_home).unwrap_or(i64::MAX),
+            sent_away: i64::try_from(self.sent_away).unwrap_or(i64::MAX),
         }
     }
 }
@@ -257,10 +257,9 @@ pub struct Minute {
     pub streams: i64,
     pub video: i64,
     pub hardware: i64,
-    /// Bytes sent in it, at home and away; none in a minute kept before
-    /// they were counted.
-    pub sent_home: Option<i64>,
-    pub sent_away: Option<i64>,
+    /// Bytes sent in it, at home and away.
+    pub sent_home: i64,
+    pub sent_away: i64,
 }
 
 /// The dashboard's range.
@@ -571,8 +570,8 @@ impl Machine {
                      streams = MAX(streams, excluded.streams),
                      video = MAX(video, excluded.video),
                      hardware = MAX(hardware, excluded.hardware),
-                     sent_home = COALESCE(sent_home, 0) + COALESCE(excluded.sent_home, 0),
-                     sent_away = COALESCE(sent_away, 0) + COALESCE(excluded.sent_away, 0)",
+                     sent_home = sent_home + excluded.sent_home,
+                     sent_away = sent_away + excluded.sent_away",
                 row.minute,
                 row.cpu_computer,
                 row.cpu_bosh,
@@ -768,9 +767,7 @@ pub(crate) fn fold(
         }
         // Added up: what was sent in the hour or day.
         for (sum, sent) in [(&mut bucket.sent_home, m.sent_home), (&mut bucket.sent_away, m.sent_away)] {
-            if let Some(sent) = sent {
-                *sum = Some(sum.unwrap_or(0).saturating_add(sent));
-            }
+            *sum = Some(sum.unwrap_or(0).saturating_add(sent));
         }
     }
     for (bucket, sum) in buckets.iter_mut().zip(&sums) {
@@ -1018,7 +1015,7 @@ mod tests {
     #[test]
     fn a_disk_is_low_below_the_size_or_the_share_set_whichever_is_less() {
         let unset = crate::Settings::default().low_disk();
-        // As it was before it could be set: 5 GB, or 5 % of a disk under 100 GB.
+        // Until it's set: 5 GB, or 5 % of a disk under 100 GB.
         assert!(unset.is(5 * GB - 1, 1_000 * GB) && !unset.is(5 * GB, 1_000 * GB));
         assert!(unset.is(2 * GB - 1, 40 * GB) && !unset.is(2 * GB, 40 * GB));
         assert!(!unset.is(0, 0), "a disk of no size said");
@@ -1095,7 +1092,7 @@ mod tests {
         assert!((row.cpu_computer.unwrap() - 20.0).abs() < 1e-9);
         assert!((row.cpu_bosh.unwrap() - 10.0).abs() < 1e-9);
         assert_eq!((row.memory_used, row.memory_total, row.video, row.hardware), (Some(4_000), Some(8_000), 2, 1));
-        assert_eq!((row.sent_home, row.sent_away), (Some(3_000), Some(30)), "what was sent is added up");
+        assert_eq!((row.sent_home, row.sent_away), (3_000, 30), "what was sent is added up");
     }
 
     #[test]
@@ -1106,12 +1103,12 @@ mod tests {
         sum.add(&unread(70_000));
         let row = sum.row();
         assert_eq!((row.cpu_computer, row.memory_used, row.memory_total), (None, None, None));
-        assert_eq!((row.sent_home, row.sent_away, row.video), (Some(2_000), Some(20), 1));
+        assert_eq!((row.sent_home, row.sent_away, row.video), (2_000, 20, 1));
         // Some read: the averages are of those alone.
         sum.add(&sample(80_000, 30.0, 0));
         let row = sum.row();
         assert!((row.cpu_computer.unwrap() - 30.0).abs() < 1e-9);
-        assert_eq!((row.memory_used, row.sent_home), (Some(4_000), Some(3_000)));
+        assert_eq!((row.memory_used, row.sent_home), (Some(4_000), 3_000));
     }
 
     #[test]
@@ -1148,12 +1145,10 @@ mod tests {
             streams: video,
             video,
             hardware,
-            sent_home: Some(5_000),
-            sent_away: Some(500),
+            sent_home: 5_000,
+            sent_away: 500,
         };
-        // A minute kept before what was sent was counted.
-        let older = Minute { sent_home: None, sent_away: None, ..minute(MINUTE_MS, 10.0, 0, 0) };
-        let minutes = [minute(0, 10.0, 0, 0), older, minute(day, 20.0, 2, 2), minute(day + MINUTE_MS, 40.0, 2, 1)];
+        let minutes = [minute(0, 10.0, 0, 0), minute(day, 20.0, 2, 2), minute(day + MINUTE_MS, 40.0, 2, 1)];
         let dashboard = fold(&starts, day + HOUR_MS, Range::Week, &minutes, &plays, Some(2));
         assert_eq!(dashboard.buckets[0].plays, ByMethod { direct: 1, streamed: 0, video: 0 });
         assert_eq!(dashboard.buckets[1].plays, ByMethod { direct: 0, streamed: 1, video: 1 });
@@ -1161,8 +1156,8 @@ mod tests {
         assert_eq!(dashboard.buckets[1].video, 2);
         assert_eq!((dashboard.buckets[0].sent_home, dashboard.buckets[0].sent_away), (Some(5_000), Some(500)));
         assert_eq!((dashboard.buckets[1].sent_home, dashboard.buckets[1].sent_away), (Some(10_000), Some(1_000)));
-        let none = fold(&starts, day + HOUR_MS, Range::Week, &[older], &[], None);
-        assert_eq!(none.buckets[0].sent_home, None, "no minute counted it");
+        let none = fold(&starts, day + HOUR_MS, Range::Week, &[], &[], None);
+        assert_eq!(none.buckets[0].sent_home, None, "no minute in it");
         // A minute whose processor went unread: what was sent, and no
         // average of nothing.
         let unread = Minute {

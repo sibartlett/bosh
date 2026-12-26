@@ -277,8 +277,8 @@ pub struct NewRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasedRequest {
     pub id: i64,
-    /// The title it was sent to, where that was kept.
-    pub title: Option<i64>,
+    /// The title it was sent to.
+    pub title: i64,
     /// Its work, which may be gone.
     pub work: Uuid,
     pub asked: Asked,
@@ -298,7 +298,7 @@ pub struct RequestParts {
     pub id: i64,
     /// The request's work and title, as they are now.
     pub work: Uuid,
-    pub title: Option<i64>,
+    pub title: i64,
     /// What of the request to send, if any part of it is.
     pub asked: Asked,
     /// The open wants the merge gave it, which its parts may not cover.
@@ -658,12 +658,12 @@ impl Catalog {
         &self,
         connection: Uuid,
         work: Uuid,
-        before: Option<i64>,
+        before: i64,
         title: i64,
     ) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         sqlx::query!(
-            "UPDATE requests SET title_id = ?4 WHERE connection_id = ?1 AND work_id = ?2 AND title_id IS ?3",
+            "UPDATE requests SET title_id = ?4 WHERE connection_id = ?1 AND work_id = ?2 AND title_id = ?3",
             connection,
             work,
             before,
@@ -735,9 +735,9 @@ impl Catalog {
         Ok(rows.into_iter().map(RequestRow::from).collect())
     }
 
-    /// The requests sent through `connection` for its `title`, or (made
-    /// before titles were kept) for `work`: those one removed counts as
-    /// still asking, two works of one title among them.
+    /// The requests sent through `connection` for its `title`, or for
+    /// `work`: those one removed counts as still asking, two works of one
+    /// title among them.
     pub async fn requests_of_title(
         &self,
         connection: Uuid,
