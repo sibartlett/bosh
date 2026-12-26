@@ -4,13 +4,14 @@
 // administrator is managed only by the owner; nobody disables or deletes
 // their own account, or the owner's.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf, type Account, type Profile } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { Face } from "../signin/Face";
+import { useNextRow } from "../focusNearby";
 import { andList, date, when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { TailscaleFact } from "./TailscaleFact";
@@ -636,12 +637,21 @@ function Sessions({
   const end = useMutation({
     mutationFn: (session: string) =>
       call(api.DELETE("/api/v1/accounts/{id}/sessions/{session}", { params: { path: { id: account.id, session } } })),
+    onMutate: (session) => leaving(session),
     onSuccess: (_, session) => {
-      void client.invalidateQueries({ queryKey: accountSessionsQuery(account.id).queryKey });
       const ended = sessions.data?.find((s) => s.id === session);
+      client.setQueryData<typeof sessions.data>(accountSessionsQuery(account.id).queryKey, (was) =>
+        was?.filter((s) => s.id !== session),
+      );
       say(t("sessions.ended", { device: ended ? browserOf(ended.user_agent).name : "" }));
     },
+    // One that ended already, or anything else that changed: the list as it is now.
+    onSettled: () => void client.invalidateQueries({ queryKey: accountSessionsQuery(account.id).queryKey }),
   });
+  // Focus stays in the list.
+  const list = useRef<HTMLUListElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const leaving = useNextRow(end.isPending, list, "data-session", heading);
   const all = useMutation({
     mutationFn: () =>
       call(api.POST("/api/v1/accounts/{id}/sign-out-everywhere", { params: { path: { id: account.id } } })),
@@ -652,7 +662,7 @@ function Sessions({
     },
   });
   return (
-    <Section id="account-sessions" title={t("sessions.title")}>
+    <Section id="account-sessions" title={t("sessions.title")} focus={{ heading }}>
       {sessions.error && !sessions.data && <Problem error={sessions.error} retry={() => void sessions.refetch()} />}
       {sessions.isPending && <Skeleton className="h-24 w-full" />}
       {sessions.data && sessions.data.length === 0 && (
@@ -660,12 +670,13 @@ function Sessions({
       )}
       {sessions.data && sessions.data.length > 0 && (
         <>
-          <ul className="flex flex-col">
+          <ul ref={list} className="flex flex-col">
             {sessions.data.map((session) => {
               const device = browserOf(session.user_agent);
               return (
                 <li
                   key={session.id}
+                  data-session={session.id}
                   className="flex min-h-16 items-center gap-3 border-b border-line py-2 last:border-b-0"
                 >
                   <Icon name={device.icon} className="size-6 text-ink-soft" />

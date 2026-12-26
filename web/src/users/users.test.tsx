@@ -980,6 +980,64 @@ test("an account's sign-ins say where each is, with the list's credit when a cou
   expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
 });
 
+test("ending one of an account's sign-ins puts focus on the next one's button, and on the heading after the last", async () => {
+  const signIn = (id: string) => ({
+    id,
+    profile: { id: PRIYA, name: "Priya" },
+    user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+    address: null,
+    created: "2026-10-04T18:30:00Z",
+    last_used: "2026-11-02T07:55:00Z",
+    current: false,
+  });
+  let list = [signIn("s1"), signIn("s2")];
+  const gone = (id: string) => () => {
+    list = list.filter((s) => s.id !== id);
+    return { status: 204 };
+  };
+  signedIn({
+    [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: list }),
+    [`DELETE /api/v1/accounts/${PRIYA_A}/sessions/s1`]: gone("s1"),
+    [`DELETE /api/v1/accounts/${PRIYA_A}/sessions/s2`]: gone("s2"),
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  const buttons = () => screen.queryAllByRole("button", { name: /Firefox on Windows/ });
+  await waitFor(() => expect(buttons()).toHaveLength(2));
+  await userEvent.click(buttons()[0]!);
+  await waitFor(() => expect(buttons()).toHaveLength(1));
+  await waitFor(() => expect(focused()).toBe(buttons()[0]));
+  await userEvent.click(buttons()[0]!);
+  await waitFor(() => expect(buttons()).toHaveLength(0));
+  await waitFor(() => expect(focused()).toBe(document.getElementById("account-sessions")));
+});
+
+test("a sign-in that had ended already goes from the list as its error is said", async () => {
+  const signIn = (id: string) => ({
+    id,
+    profile: { id: PRIYA, name: "Priya" },
+    user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+    address: null,
+    created: "2026-10-04T18:30:00Z",
+    last_used: "2026-11-02T07:55:00Z",
+    current: false,
+  });
+  let list = [signIn("s1"), signIn("s2")];
+  signedIn({
+    [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: list }),
+    [`DELETE /api/v1/accounts/${PRIYA_A}/sessions/s1`]: () => {
+      list = [signIn("s2")];
+      return { status: 404, body: { code: "not_found", message: "That sign-in has ended already." } };
+    },
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  const buttons = () => screen.queryAllByRole("button", { name: /Firefox on Windows/ });
+  await waitFor(() => expect(buttons()).toHaveLength(2));
+  await userEvent.click(buttons()[0]!);
+  await screen.findByText("That sign-in has ended already.");
+  await waitFor(() => expect(buttons()).toHaveLength(1));
+  await waitFor(() => expect(focused()).toBe(buttons()[0]));
+});
+
 test("an administrator turns downloads off for a main profile's account; the main profile has all three, held", async () => {
   const seen = new Date("2026-11-24T12:00:00Z").getTime();
   const devices = [{ id: "d1", name: "iPhone · Bosh app", kind: "browser" as const, seen }];

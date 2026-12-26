@@ -1,6 +1,6 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { i18n, setLanguage, shipForTests } from "../i18n";
 import { describedAs, focused, goElsewhere, held, press, refused, type, wrongPassword } from "../forms/testing";
@@ -698,6 +698,63 @@ test("signing out everywhere else asks first, then leaves only this browser", as
   }
 });
 
+/** Another browser signed in to the account. */
+const browser = (id: string, last_used: string) => ({ ...sessions[1]!, id, last_used });
+
+test("signing out a session puts focus on the next one's button, else the one's before, however soon a frame comes", async () => {
+  framesAtOnce();
+  const it = held();
+  let list = [
+    sessions[0]!,
+    browser("s2", "2026-11-04T07:55:00Z"),
+    browser("s3", "2026-11-03T07:55:00Z"),
+    browser("s4", "2026-11-02T07:55:00Z"),
+  ];
+  signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/account/sessions/s2": it.route,
+    "DELETE /api/v1/account/sessions/s3": it.route,
+    "DELETE /api/v1/account/sessions/s4": it.route,
+  });
+  start("/account/sessions");
+  await screen.findByText("Chrome on a Mac");
+  const button = (id: string) => document.querySelector<HTMLButtonElement>(`li[data-session="${id}"] button`);
+  const signOut = async (id: string, others: string[]) => {
+    await userEvent.click(button(id)!);
+    await it.sent();
+    // The others are off until it's answered.
+    await waitFor(() => expect(others.every((other) => button(other)!.disabled)).toBe(true));
+    list = list.filter((s) => s.id !== id);
+    await it.answer({ status: 204 });
+    await waitFor(() => expect(button(id)).toBeNull());
+    await waitFor(() => expect(others.some((other) => button(other)!.disabled)).toBe(false));
+  };
+  await signOut("s3", ["s2", "s4"]);
+  expect(focused()).toBe(button("s4"));
+  await signOut("s4", ["s2"]);
+  expect(focused()).toBe(button("s2"));
+  await signOut("s2", []);
+  await waitFor(() => expect(focused()).toBe(screen.getByRole("heading", { level: 1, name: "Sessions" })));
+});
+
+test("focus moved on while a session is signed out stays there", async () => {
+  const it = held();
+  let list = [sessions[0]!, browser("s2", "2026-11-04T07:55:00Z"), browser("s3", "2026-11-03T07:55:00Z")];
+  signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/account/sessions/s2": it.route,
+  });
+  start("/account/sessions");
+  await screen.findByText("Chrome on a Mac");
+  await userEvent.click(document.querySelector('li[data-session="s2"] button')!);
+  await it.sent();
+  const elsewhere = goElsewhere();
+  list = list.filter((s) => s.id !== "s2");
+  await it.answer({ status: 204 });
+  await waitFor(() => expect(document.querySelector('li[data-session="s2"]')).toBeNull());
+  expect(focused()).toBe(elsewhere);
+});
+
 test("a session that couldn't be signed out says why", async () => {
   signedIn({
     "DELETE /api/v1/account/sessions/s2": () => ({
@@ -706,8 +763,48 @@ test("a session that couldn't be signed out says why", async () => {
     }),
   });
   start("/account/sessions");
-  await userEvent.click(await screen.findByRole("button", { name: /^Sign out Safari on an iPhone/ }));
+  const out = await screen.findByRole("button", { name: /^Sign out Safari on an iPhone/ });
+  await userEvent.click(out);
   expect(await screen.findByText("That session has ended already.")).toBeTruthy();
+  expect(focused()).toBe(out);
+});
+
+test("a session that couldn't be signed out, and goes once someone does something else, leaves focus alone", async () => {
+  let list = [sessions[0]!, browser("s2", "2026-11-04T07:55:00Z"), browser("s3", "2026-11-03T07:55:00Z")];
+  signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/account/sessions/s2": () => ({ status: 500, body: { code: "failed", message: "Try again." } }),
+  });
+  const { client } = start("/account/sessions");
+  await screen.findByText("Chrome on a Mac");
+  await userEvent.click(document.querySelector('li[data-session="s2"] button')!);
+  await screen.findByText("Try again.");
+  await userEvent.click(document.body);
+  list = list.filter((s) => s.id !== "s2");
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(document.querySelector('li[data-session="s2"]')).toBeNull());
+  expect(focused()).toBe(document.body);
+});
+
+test("someone who scrolled away while a session was signed out isn't brought back to the list", async () => {
+  const it = held();
+  let list = [sessions[0]!, browser("s2", "2026-11-04T07:55:00Z"), browser("s3", "2026-11-03T07:55:00Z")];
+  signedIn({
+    "GET /api/v1/account/sessions": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/account/sessions/s2": it.route,
+  });
+  start("/account/sessions");
+  await screen.findByText("Chrome on a Mac");
+  await userEvent.click(document.querySelector('li[data-session="s2"] button')!);
+  await it.sent();
+  fireEvent.scroll(document);
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  onTestFinished(() => focus.mockRestore());
+  list = list.filter((s) => s.id !== "s2");
+  await it.answer({ status: 204 });
+  const next = document.querySelector('li[data-session="s3"] button');
+  await waitFor(() => expect(focused()).toBe(next));
+  expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
 });
 
 test("browsers are named as people know them", () => {
@@ -958,6 +1055,70 @@ test("apps and devices lists Jellyfin apps and app passwords, and ends one after
   await waitFor(() => expect(sentTo(sent, "DELETE /api/v1/account/app-passwords/w1")).toHaveLength(1));
   await waitFor(() => expect(screen.queryByText(/the app password Home Assistant/)).toBeNull());
   expect(within(screen.getByRole("region", { name: "App passwords" })).getByText("None.")).toBeTruthy();
+});
+
+test("ending an app puts focus on the next one's button, over both lists, else the one's before", async () => {
+  framesAtOnce();
+  const it = held();
+  // This one signed in on its own, so it stays as the app password goes.
+  const own = { ...jellyfinApps[1]!, signed_in_by: { by: "password" } };
+  let apps = { jellyfin: [jellyfinApps[0]!, own], app_passwords: appPasswords };
+  signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: apps }),
+    "DELETE /api/v1/account/jellyfin-apps/j1": it.route,
+    "DELETE /api/v1/account/jellyfin-apps/j2": it.route,
+    "DELETE /api/v1/account/app-passwords/w1": it.route,
+  });
+  start("/account/apps");
+  await screen.findByRole("region", { name: "Jellyfin apps" });
+  const button = (id: string) => document.querySelector<HTMLButtonElement>(`li[data-app="${id}"] button`);
+  const end = async (id: string, others: string[]) => {
+    await userEvent.click(button(id)!);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^End / }));
+    await it.sent();
+    await waitFor(() => expect(others.every((other) => button(other)!.disabled)).toBe(true));
+    apps = {
+      jellyfin: apps.jellyfin.filter((a) => a.id !== id),
+      app_passwords: apps.app_passwords.filter((p) => p.id !== id),
+    };
+    await it.answer({ status: 204 });
+    await waitFor(() => expect(button(id)).toBeNull());
+    await waitFor(() => expect(others.some((other) => button(other)!.disabled)).toBe(false));
+  };
+  await end("j1", ["j2", "w1"]);
+  expect(focused()).toBe(button("j2"));
+  await end("w1", ["j2"]);
+  expect(focused()).toBe(button("j2"));
+  await end("j2", []);
+  await waitFor(() => expect(focused()).toBe(screen.getByRole("heading", { level: 1, name: "Apps and devices" })));
+});
+
+test("an app that had ended already: its question says so, then focus goes to the next one's button", async () => {
+  const own = { ...jellyfinApps[1]!, signed_in_by: { by: "password" } };
+  let apps = { jellyfin: [jellyfinApps[0]!, own], app_passwords: [] };
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: apps }),
+    "DELETE /api/v1/account/jellyfin-apps/j1": () => {
+      asked += 1;
+      apps = { ...apps, jellyfin: [own] };
+      return { status: 404, body: { code: "not_found", message: "That app has ended already." } };
+    },
+  });
+  start("/account/apps");
+  await screen.findByRole("region", { name: "Jellyfin apps" });
+  const button = (id: string) => document.querySelector<HTMLButtonElement>(`li[data-app="${id}"] button`);
+  await userEvent.click(button("j1")!);
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: /^End / }));
+  await within(dialog).findByText("That app has ended already.");
+  await waitFor(() => expect(button("j1")).toBeNull());
+  // Pressed again there, it changes nothing.
+  await userEvent.click(within(dialog).getByRole("button", { name: /^End / }));
+  await waitFor(() => expect(asked).toBe(2));
+  await within(dialog).findByText("That app has ended already.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(focused()).toBe(button("j2")));
 });
 
 test("a new app password is named, shown once with where to type it, and forgotten on leaving", async () => {

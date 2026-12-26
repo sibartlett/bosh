@@ -19,7 +19,7 @@ import {
   thisDeviceQuery,
   tidyName,
 } from "../downloads/data";
-import { nearby } from "../focusNearby";
+import { useNextRow } from "../focusNearby";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
@@ -62,12 +62,9 @@ export function AppsArea({ me }: { me: Me }) {
       what.kind === "jellyfin"
         ? call(api.DELETE("/api/v1/account/jellyfin-apps/{id}", { params: { path: { id: what.app.id } } }))
         : call(api.DELETE("/api/v1/account/app-passwords/{id}", { params: { path: { id: what.password.id } } })),
+    onMutate: (what) => leaving(endingId(what)),
     onSuccess: (_answer, what) => {
-      const id = what.kind === "jellyfin" ? what.app.id : what.password.id;
-      // Focus stays in the list: on the next row's End (else the one before), or the section's heading.
-      const rows = [...(page.current?.querySelectorAll<HTMLElement>("li[data-app]") ?? [])];
-      const at = rows.findIndex((row) => row.dataset.app === id);
-      const near = nearby(rows, at).map((row) => row.dataset.app);
+      const id = endingId(what);
       client.setQueryData<Apps>(
         appsQuery.queryKey,
         (was) =>
@@ -78,16 +75,12 @@ export function AppsArea({ me }: { me: Me }) {
       );
       say(t("apps.endedSaid", { name: what.kind === "jellyfin" ? appName(what.app) : what.password.name }));
       setEnding(null);
-      requestAnimationFrame(() => {
-        const next = near
-          .map((n) => page.current?.querySelector<HTMLButtonElement>(`li[data-app="${n}"] button:not(:disabled)`))
-          .find(Boolean);
-        (next ?? document.querySelector<HTMLElement>("main h1"))?.focus();
-      });
     },
     // One that ended already, or anything else that changed: the list as it is now.
     onSettled: () => void client.invalidateQueries({ queryKey: appsQuery.queryKey }),
   });
+  // Focus stays in the lists, once the question over them has closed.
+  const leaving = useNextRow(end.isPending || ending !== null, page, "data-app");
   const data = apps.data;
   return (
     <div ref={page} className="flex flex-col gap-6" aria-busy={apps.isPending || undefined}>
@@ -256,6 +249,8 @@ function signedInWith(app: JellyfinApp): string | null {
 function appName(app: JellyfinApp): string {
   return app.app || app.device || translate("account:apps.anApp");
 }
+
+const endingId = (ending: Ending) => (ending.kind === "jellyfin" ? ending.app.id : ending.password.id);
 
 function endingName(ending: Ending): string {
   return ending.kind === "jellyfin" ? appName(ending.app) : ending.password.name;
