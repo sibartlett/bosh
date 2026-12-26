@@ -31,8 +31,7 @@
   box-shadow: inset 0 0 0 1.5px var(--color-record);
 }
 .lv-cell .lv-dot {
-  margin-right: 6px;
-  vertical-align: 1px;
+  margin-inline-end: 6px;
 }
 .lv-cell.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);

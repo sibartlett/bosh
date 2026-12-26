@@ -144,7 +144,6 @@
   height: auto;
   padding: 0.4em 0.6em;
   font-size: clamp(20px, 3.2vw, 40px);
-  border-radius: var(--radius-md);
 }
 
 /* The recording mark: a red dot and the word, never a fill */
@@ -166,7 +165,7 @@
   background: var(--color-record);
 }
 .lv-dot {
-  margin-right: 6px;
+  margin-inline-end: 6px;
   vertical-align: 1px;
 }
 .lv-tag {
@@ -596,6 +595,10 @@
 .lv-cell.is-now:hover {
   background: light-dark(var(--color-tint), color-mix(in oklab, var(--color-tint), var(--color-primary) 18%));
 }
+/* Dark mode's is lighter than muted words can sit on. */
+.lv-cell.is-now:hover small {
+  color: light-dark(var(--color-muted), var(--color-ink-soft));
+}
 .lv-cell.is-now strong {
   color: var(--color-primary-strong);
 }
@@ -800,6 +803,7 @@ html.pad .lv-cell:is(:focus-visible, .pad :focus) {
 .lv-card-text strong {
   font-size: var(--text-md);
   font-weight: 500;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -814,6 +818,16 @@ html.pad .lv-cell:is(:focus-visible, .pad :focus) {
 .lv-card-ch {
   font-weight: 500;
   color: var(--color-ink-soft) !important;
+}
+/* The number or the time, then the name, cut at its own end whichever way it's written. */
+.lv-card-ch,
+.lv-card-next {
+  display: flex;
+  gap: 0.25em;
+}
+:is(.lv-card-ch, .lv-card-next) > [dir] {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .lv-card-progress {
   display: block;
@@ -2696,15 +2710,52 @@ html.tv .lv-cell-clip {
   padding-right: var(--fade);
   margin-right: calc(72px - var(--pl) - 100%);
 }
-.lv-cell-words > :is(strong, small) {
-  grid-column: 1;
+.lv-cell-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.lv-cell-words > .lv-cell-tags {
+.lv-cell-tags {
   grid-column: 2;
-  grid-row: 1 / span 2;
 }
 html.tv .lv-cell-words {
   gap: 0 14px;
+}
+/* A name written right to left begins at its right end, which the fade would
+   take first. So it sticks by itself, as wide as it is, and stops where the
+   words end: it leaves under the channels, its end first. The time line sticks
+   as ever, or where there are tags, which stay put, stops with the name. */
+.lv-cell.is-rtl .lv-cell-text > :is(strong, small) {
+  justify-self: start;
+  max-width: 100%;
+}
+/* Nor wider than the room beside the channels, or a long program would show
+   only its name's end. A phone's lines begin at the right: held left,
+   Chromium's "…" lands outside the name and is clipped. */
+.lv-cell.is-rtl .lv-cell-text > strong {
+  max-width: min(100%, var(--scw, 100vw) - var(--chw) - 2 * var(--pl));
+  text-align: start;
+}
+/* With no tags, each has the clip box's width to itself, as the words do, and
+   keeps clear of its fade. */
+.lv-cell.is-rtl .lv-cell-words:has(> .lv-cell-text:last-child) {
+  padding-right: 0;
+}
+.lv-cell.is-rtl .lv-cell-text:last-child > strong {
+  max-width: min(100% - var(--fade), var(--scw, 100vw) - var(--chw) - 2 * var(--pl));
+  margin-right: var(--fade);
+}
+.lv-cell.is-rtl .lv-cell-text:last-child > small {
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: var(--fade);
+  margin-right: calc(72px - var(--pl) - 100%);
+}
+.lv-cell.is-rtl .lv-cell-words {
+  position: static;
+}
+.lv-cell.is-rtl .lv-cell-text > :is(strong, small) {
+  position: sticky;
+  left: calc(var(--chw) + var(--pl));
 }
 .lv-cell-run .lv-cell-words {
   flex: 0 1 auto;
@@ -3677,11 +3728,30 @@ html.tv .lv-jump {
   height: 13px;
   stroke-width: 2;
 }
+/* The marks lie over a padding before the name, which its first word never
+   leaves: beside them as a box of their own, the line could break after them,
+   and WebKit does whatever's put between. */
+.lv-cell-marked {
+  --marks: calc(var(--dot, 0px) + var(--cast, 0px));
+  padding-inline-start: var(--marks);
+}
+.lv-cell-marked:has(.lv-dot) {
+  --dot: 14px;
+}
+.lv-cell-marked:has(.lv-cell-cast) {
+  --cast: 19px;
+}
+.lv-cell-marks {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  height: 1lh;
+  margin-inline-start: calc(-1 * var(--marks));
+}
 .lv-cell-cast {
   width: 14px;
   height: 14px;
-  margin-right: 5px;
-  vertical-align: -2px;
+  margin-inline-end: 5px;
   color: var(--color-accent);
   stroke-width: 2;
 }
@@ -4402,7 +4472,7 @@ dialog.lv-menu-dlg {
     line-height: 1.2;
   }
   .lv-chan-text b {
-    margin-right: 3px;
+    margin-inline-end: 3px;
   }
   /* The space before the name, for the words read as one: the margin is the gap. */
   .lv-chan-text b > i {
@@ -4510,6 +4580,9 @@ html.tv .lv-cell-run {
   justify-items: center;
 }
 .lv-cell-run strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-weight: 600;
   color: var(--color-ink-soft);
 }

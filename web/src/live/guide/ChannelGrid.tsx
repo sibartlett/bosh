@@ -327,9 +327,11 @@ function Card(props: {
           <small className="lv-card-ch" aria-hidden="true">
             {channel.number && `${channel.number} `}
             <RegionTag region={region} className="lv-region" />
-            {channel.name}
+            <span dir="auto">{channel.name}</span>
           </small>
-          <strong>{on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}</strong>{" "}
+          <strong dir="auto">
+            {on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
+          </strong>{" "}
           <small>{on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}</small>
         </span>{" "}
         {on && (
@@ -340,7 +342,7 @@ function Card(props: {
         <span className="lv-card-next">
           {next ? (
             <>
-              <b>{timeOfDay(next.start)}</b> {next.title}
+              <b>{timeOfDay(next.start)}</b> <span dir="auto">{next.title}</span>
             </>
           ) : (
             " "

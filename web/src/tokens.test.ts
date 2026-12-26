@@ -77,13 +77,13 @@ const linear = (hex: string) =>
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
   }) as Triple;
 
-/** A hex color's relative luminance (WCAG). */
-function luminance(hex: string): number {
-  const [r, g, b] = linear(hex);
+/** A color's relative luminance (WCAG), from its hex or in light's own amounts. */
+function luminance(color: string | Triple): number {
+  const [r, g, b] = typeof color === "string" ? linear(color) : color;
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function contrast(a: string, b: string): number {
+function contrast(a: string | Triple, b: string | Triple): number {
   const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }
@@ -183,6 +183,13 @@ const fromOklab = (lab: Triple) =>
       lab,
     ).map((part) => part ** 3) as Triple,
   );
+
+/** `a` mixed into `b`, as color-mix in oklab draws it: `share` of `a`. */
+function mixed(a: string, b: string, share: number): Triple {
+  const [x, y] = [oklab(linear(a)), oklab(linear(b))];
+  return fromOklab(x.map((part, at) => part * share + y[at]! * (1 - share)) as Triple);
+}
+
 /** What each kind of eye makes of light: everyone's, then those without red, green or blue cones (Machado, 2009). */
 const eyes: Record<string, Triple[]> = {
   "full color": [
@@ -214,9 +221,8 @@ test("the charts' neighboring steps are told apart in every theme, light and dar
   expect(value("chart-2").replace(/\s+/g, " ")).toMatch(/^light-dark\( ?var\(--color-accent\), color-mix/);
   for (const [theme, color] of themes())
     for (const mode of ["light", "dark"] as const) {
-      const [accent, paper] = [color("accent"), color("paper")].map((c) => oklab(linear(c[mode]))) as [Triple, Triple];
-      const mixed = (part: number) => fromOklab(accent.map((a, at) => a * part + paper[at]! * (1 - part)) as Triple);
-      const steps = [mixed(first), mixed(mode === "light" ? 1 : second), linear(color("primary-strong")[mode])];
+      const mix = (share: number) => mixed(color("accent")[mode], color("paper")[mode], share);
+      const steps = [mix(first), mix(mode === "light" ? 1 : second), linear(color("primary-strong")[mode])];
       for (const [eye, seen] of Object.entries(eyes)) {
         const [a, b, c] = steps.map((step) =>
           oklab(times(seen, step).map((part) => Math.min(1, Math.max(0, part))) as Triple),
@@ -225,6 +231,20 @@ test("the charts' neighboring steps are told apart in every theme, light and dar
         expect(Math.min(apart(a, b), apart(b, c)), `${theme}, ${mode}, ${eye}`).toBeGreaterThanOrEqual(15);
       }
     }
+});
+
+test("a program on now, pointed at, keeps its small words at 4.5:1 or more, in every theme, light and dark", () => {
+  const set = declarations(read("live/guide/guide.css"));
+  const value = (rule: string, property: string) =>
+    set.find((d) => d.property === property && d.within.at(-1) === rule)?.value ?? "";
+  expect(value(".lv-cell.is-now:hover small", "color")).toBe("light-dark(var(--color-muted), var(--color-ink-soft))");
+  // Dark mode's fill is the tint with this much of the primary in it.
+  const share = Number(/--color-primary\) (\d+)%/.exec(value(".lv-cell.is-now:hover", "background"))![1]) / 100;
+  for (const [theme, color] of themes()) {
+    expect(contrast(color("muted").light, color("tint").light), `${theme}, light`).toBeGreaterThanOrEqual(4.5);
+    const fill = mixed(color("primary").dark, color("tint").dark, share);
+    expect(contrast(color("ink-soft").dark, fill), `${theme}, dark`).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test("scrollbars take their color from the root, or on the player's panels, from one rule", () => {

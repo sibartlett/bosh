@@ -5181,7 +5181,7 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   On phones and in short windows the head and these controls fold into
   one toolbar ([On phones and short windows](#live-tv), below).
 - **Channel logos** sit in one plate, the same shape everywhere: 8:5,
-  `radius-xs`, a 1px `line` inner edge. The provider's picture is fitted
+  `radius-xs` at every size, a 1px `line` inner edge. The provider's picture is fitted
   **whole** (contained, never cropped), inset by 7% of the plate's width
   (2px at least), so a wide wordmark, a tall crest and an emblem over its
   name all show whole. The picture is placed in the plate's box with
@@ -5239,12 +5239,20 @@ ways inside itself, up to the window's height less the head.
   so a half hour keeps its words; New and Live
   as outline tags at the right. On now: `tint-soft` (`tint` in dark mode, where
   `tint-soft` reads weaker than the cells after it), the title in
-  `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
+  `primary-strong`, and a 3px `accent` progress bar along its foot; pointed
+  at in dark mode, its small words go from `muted` to `ink-soft`, since the
+  fill gets lighter. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   keeps its words (title, time line and tags) beside the channels, at the
   width they had, until 72px of the cell is left, when they leave with it;
   words carried past the cell's end fade out over its last 24px (32px on
   a TV) rather than stop hard; words at rest keep clear of the fade.
+  A name written right to left (by its first letter) starts at the cell's
+  left like the rest, but ends in "…" at its own end, the left, with its
+  marks at its right; on more than one line, on a phone, the lines begin
+  at the right. Scrolled, it goes under the channels from its end and its
+  beginning stays until the cell's end or its tags, which stay put, reach
+  it. Channels' names and the cards' are cut at their own end too.
   The fade is no wider than the words can go (the cell less those 72px),
   so a quarter of an hour gives its name nearly all its room. Its
   picture scrolls away under the channels. A conflict: a 1px `caution`
@@ -5268,7 +5276,10 @@ ways inside itself, up to the window's height less the head.
   left edge is a program like any other: once it's under 56px it has no
   words.
 - **The recording mark**: a `record` dot before the title, with the word
-  in the program's detail.
+  in the program's detail. It and the cast icon keep to the title's first
+  word: one that doesn't fit beside them ends in "…" there, so a mark never
+  has a line to itself. A phone's narrow cell has room for one mark, the
+  dot; the channel's cell has the cast icon.
 - **No guide** is a hatch of `sunken` stripes with "No guide" across the
   row; where a guide runs out, "The guide ends here" from that point. The
   hatch means "nothing to show", never decoration.
