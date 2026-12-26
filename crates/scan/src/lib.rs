@@ -31,6 +31,15 @@ pub fn scanned_kinds() -> impl Iterator<Item = &'static str> {
     catalog::KINDS.iter().copied().filter(|kind| kinds::Kind::of(kind).is_some())
 }
 
+/// Every location this scanner scans.
+async fn scanned_locations(catalog: &Catalog) -> Result<Vec<catalog::WatchTarget>, catalog::CatalogError> {
+    let mut locations = Vec::new();
+    for kind in scanned_kinds() {
+        locations.extend(catalog.locations_of_kind(kind).await?);
+    }
+    Ok(locations)
+}
+
 mod languages;
 pub mod media;
 pub mod names;

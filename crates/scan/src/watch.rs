@@ -128,7 +128,7 @@ impl Watcher {
         let mut watching: HashMap<Uuid, Watching> = HashMap::new();
         let mut looks: HashMap<Uuid, Look> = HashMap::new();
         loop {
-            match self.targets().await {
+            match crate::scanned_locations(&self.catalog).await {
                 Ok(targets) => {
                     self.look_for_drives(&jobs, &mut looks, &targets);
                     self.refresh(&jobs, &mut watching, targets);
@@ -229,14 +229,6 @@ impl Watcher {
             tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
         }
         queued.is_ok()
-    }
-
-    async fn targets(&self) -> Result<Vec<WatchTarget>, catalog::CatalogError> {
-        let mut targets = Vec::new();
-        for kind in crate::scanned_kinds() {
-            targets.extend(self.catalog.locations_of_kind(kind).await?);
-        }
-        Ok(targets)
     }
 
     /// Starts the watches of locations that have none, and stops those of
@@ -343,7 +335,7 @@ impl Watcher {
     /// whether it finished or not: one running isn't due again, and one
     /// that fails for good isn't tried more often than its schedule.
     pub async fn walks_due(&self) -> Result<Vec<Uuid>, catalog::CatalogError> {
-        let targets = self.targets().await?;
+        let targets = crate::scanned_locations(&self.catalog).await?;
         // After reading: a scan begun meanwhile isn't from the future.
         let now = self.context.now_ms();
         Ok(targets

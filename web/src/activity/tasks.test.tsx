@@ -413,7 +413,14 @@ describe("with several guides", () => {
     expect(await within(await card("Live TV guide")).findByText("Working on Antenna")).toBeTruthy();
   });
 
-  test("Try it again tries what the box names first too", async () => {
+  test.each([
+    ["it's trying both", { retried: 1, not_tried: [] }, /^Trying 2 again\./],
+    [
+      "one was read since",
+      { retried: 0, not_tried: [{ reason: "settled", files: 1 }] },
+      /^Trying 1 again\..* 1 is done or gone since: nothing to try again\.$/,
+    ],
+  ])("Try it again tries what the box names first too, and says when %s", async (_, answer, words) => {
     const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
     const guides = summary("live.guide", { state: "retrying", last_run: read, failing: [] });
     const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, id: "unread" }] });
@@ -421,33 +428,14 @@ describe("with several guides", () => {
       "GET /api/v1/jobs/kinds": () => ({ status: 200, body: { items: [...kinds([guides]).items, lineups] } }),
       "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [again], retrying_total: 1 } }),
       "POST /api/v1/jobs/d/run-now": () => ({ status: 202, body: {} }),
-      "POST /api/v1/jobs/runs/unread/retry": () => ({ status: 202, body: { retried: 1, not_tried: [] } }),
+      "POST /api/v1/jobs/runs/unread/retry": () => ({ status: 202, body: answer }),
     });
     start("/activity/tasks");
     const row = await card("Live TV guide");
     await userEvent.click(await within(row).findByRole("button", { name: "Live TV guide: try the failures again" }));
-    await screen.findByText(/^Trying 2 again\./);
+    await screen.findByText(words);
     const asked = sent.filter((s) => s.route.startsWith("POST /api/v1/jobs")).map((s) => s.route);
     expect(asked.sort()).toEqual(["POST /api/v1/jobs/d/run-now", "POST /api/v1/jobs/runs/unread/retry"]);
-  });
-
-  test("Try it again on one read since says there's nothing to try", async () => {
-    const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
-    const guides = summary("live.guide", { state: "retrying", last_run: read, failing: [] });
-    const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, id: "unread" }] });
-    signedIn({
-      "GET /api/v1/jobs/kinds": () => ({ status: 200, body: { items: [...kinds([guides]).items, lineups] } }),
-      "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [again], retrying_total: 1 } }),
-      "POST /api/v1/jobs/d/run-now": () => ({ status: 202, body: {} }),
-      "POST /api/v1/jobs/runs/unread/retry": () => ({
-        status: 202,
-        body: { retried: 0, not_tried: [{ reason: "settled", files: 1 }] },
-      }),
-    });
-    start("/activity/tasks");
-    const row = await card("Live TV guide");
-    await userEvent.click(await within(row).findByRole("button", { name: "Live TV guide: try the failures again" }));
-    await screen.findByText(/^Trying 1 again\..* 1 is done or gone since: nothing to try again\.$/);
   });
 
   test.each([

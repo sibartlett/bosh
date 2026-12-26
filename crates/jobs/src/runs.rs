@@ -644,14 +644,14 @@ async fn last_of_each(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<Ru
 async fn last_that_stands(db: &Db, kind: &str, source: &SourceState) -> Result<Option<Run>, DbError> {
     let some = source.unread > 0;
     // The failures' partial index is used only where its condition is
-    // written out.
+    // written out, and before the kind's own (`+`): most sources have none.
     let row = sqlx::query_as!(
         Row,
         r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
                   stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
                   waiting_for
            FROM job_runs
-           WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND kind = ?1 AND subject = ?2
+           WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND +kind = ?1 AND subject = ?2
              AND ((outcome IN ('failed', 'gave_up') AND (?3 IS NULL OR ended >= ?3)) OR (failed > 0 AND ?4))
            ORDER BY ended DESC, id DESC LIMIT 1"#,
         kind,

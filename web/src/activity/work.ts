@@ -368,16 +368,15 @@ export function runWords(run: Run, others = 0): string {
     return failedWhole(run) ? (run.summary ?? canceled) : butFailed(canceled, run.failed);
   }
   const did = didWords(run, others);
-  // A run that ended waiting says what for, after what it did.
-  if (run.outcome === "waiting") {
-    const waiting = waitingWords(run.waiting_for);
-    return did ? t("activity:tasks.did.andWaiting", { did, waiting }) : waiting;
-  }
-  if (run.outcome === "stopped") {
-    const stopped = t("activity:tasks.did.stopped");
-    return did ? t("activity:tasks.did.andWaiting", { did, waiting: stopped }) : stopped;
-  }
-  return did ?? t("activity:tasks.did.finished");
+  // One that ended before it was through says so after what it did: what it waits for, or that it stopped.
+  const end =
+    run.outcome === "waiting"
+      ? waitingWords(run.waiting_for)
+      : run.outcome === "stopped"
+        ? t("activity:tasks.did.stopped")
+        : null;
+  if (did && end) return t("activity:tasks.did.andThen", { did, end });
+  return did ?? end ?? t("activity:tasks.did.finished");
 }
 
 /** `what` a run came to, and how many it couldn't do, if any. */

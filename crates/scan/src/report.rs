@@ -1,10 +1,10 @@
 //! What Activity → Tasks is told of scans (web.md#activity): what each did,
 //! for its record, and which locations' failures still stand.
 
-use catalog::Catalog;
+use catalog::{Catalog, WatchTarget};
 use jobs::{JobCx, SourceState, Sources};
 
-use crate::{Scanned, scanned_kinds};
+use crate::{Scanned, scanned_locations};
 
 /// Says what a scan did, for its record. One that changed nothing (a
 /// walk that found the folder as it was, a location offline, files still
@@ -60,18 +60,13 @@ pub(crate) fn scanned(job: &JobCx, s: &Scanned) {
 /// said as that, once it's been looked at: its earlier failures are over.
 /// None when the locations can't be known now.
 pub(crate) async fn sources(catalog: &Catalog) -> Option<Sources> {
-    let mut states = Vec::new();
-    for kind in scanned_kinds() {
-        let locations = catalog
-            .locations_of_kind(kind)
-            .await
-            .inspect_err(|err| tracing::warn!("which folders couldn't be scanned isn't known: {err}"))
-            .ok()?;
-        states.extend(locations.into_iter().map(|l| SourceState {
-            subject: l.location.to_string(),
-            read: if l.reachable { l.scanned_at } else { l.walked_at },
-            unread: if l.reachable { l.unreadable } else { 0 },
-        }));
-    }
-    Some(Sources::ByState(states))
+    let locations = scanned_locations(catalog)
+        .await
+        .inspect_err(|err| tracing::warn!("which folders couldn't be scanned isn't known: {err}"))
+        .ok()?;
+    let state = |l: WatchTarget| {
+        let (read, unread) = if l.reachable { (l.scanned_at, l.unreadable) } else { (l.walked_at, 0) };
+        SourceState { subject: l.location.to_string(), read, unread }
+    };
+    Some(Sources::ByState(locations.into_iter().map(state).collect()))
 }

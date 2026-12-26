@@ -838,13 +838,13 @@ impl Jobs {
     }
 
     /// The last run of each source of `kind` that couldn't be read, the
-    /// latest first; none for a kind that doesn't read
+    /// latest first; `None` for a kind that doesn't read
     /// [sources](Handler::sources).
-    pub async fn unread_sources(&self, kind: &str) -> Result<Vec<Failing>, DbError> {
-        let Some(handler) = self.inner.handlers.get(kind) else { return Ok(Vec::new()) };
+    pub async fn unread_sources(&self, kind: &str) -> Result<Option<Vec<Failing>>, DbError> {
+        let Some(handler) = self.inner.handlers.get(kind) else { return Ok(None) };
         match handler.sources().await {
-            Some(sources) => runs::failing(&self.inner.db, kind, sources).await,
-            None => Ok(Vec::new()),
+            Some(sources) => Ok(Some(runs::failing(&self.inner.db, kind, sources).await?)),
+            None => Ok(None),
         }
     }
 
@@ -1222,11 +1222,10 @@ impl Jobs {
         let Some((kept, items)) = runs::items(&self.inner.db, run).await? else { return Ok(None) };
         let Some(handler) = self.inner.handlers.get(kept.kind.as_str()) else { return Err(RetryError::Not) };
         if !handler.retries_items() {
-            let Some(sources) = handler.sources().await else { return Err(RetryError::Not) };
+            let Some(failing) = self.unread_sources(&kept.kind).await? else { return Err(RetryError::Not) };
             if item.is_some() {
                 return Ok(None);
             }
-            let failing = runs::failing(&self.inner.db, &kept.kind, sources).await?;
             let stands = failing.iter().any(|f| f.run.subject == kept.subject);
             if stands {
                 self.queue(&kept.kind, &kept.subject, Class::Waiting, true).await?;
@@ -1301,9 +1300,9 @@ impl Jobs {
         kinds.extend(last.keys().filter(|k| !self.inner.handlers.contains_key(k.as_str())).cloned());
         kinds.sort();
         let mut failing = HashMap::new();
-        for (kind, handler) in &self.inner.handlers {
-            if let Some(sources) = handler.sources().await {
-                failing.insert(*kind, runs::failing(db, kind, sources).await?);
+        for kind in self.inner.handlers.keys() {
+            if let Some(unread) = self.unread_sources(kind).await? {
+                failing.insert(*kind, unread);
             }
         }
         Ok(kinds

@@ -182,25 +182,16 @@ function lastRun(summaries: KindSummary[]): Run | null {
 
 /**
  * Of kinds that read each of their sources with runs of its own, the last run of each source that couldn't be read, but
- * for `retrying` jobs' own. A connection with both a guide and a lineup is one source: the later of the two says why.
+ * for `retrying` jobs' own.
  */
-function failingSources(summaries: KindSummary[], retrying: Jobs["retrying"] = []): Run[] {
-  const latest = summaries
-    .flatMap((k) => k.failing ?? [])
-    .filter((r) => !retrying.some((j) => j.id === r.job))
-    // The first of two in the same second stays first, as it's the last run.
-    .sort((a, b) => b.ended.localeCompare(a.ended));
-  return latest.filter((r, i) => !r.connection || latest.findIndex((l) => l.connection === r.connection) === i);
-}
+const unreadRuns = (summaries: KindSummary[], retrying: Jobs["retrying"] = []): Run[] =>
+  summaries.flatMap((k) => k.failing ?? []).filter((r) => !retrying.some((j) => j.id === r.job));
 
-/**
- * The runs that failed as a whole and still say how the work stands: each source's that couldn't be read, whatever was
- * read since; else the last run. A kind that reads sources is judged by them alone: its last run may be of one removed.
- */
-function failedRuns(run: Run | null, summaries: KindSummary[]): Run[] {
-  const sources = failingSources(summaries);
-  const readsSources = !!summaries.find((k) => k.kind === run?.kind)?.failing;
-  return run && !readsSources && failedWhole(run) ? [run, ...sources] : sources;
+/** The same, a connection with both a guide and a lineup being one source: the later of the two says why. */
+function failingSources(summaries: KindSummary[], retrying?: Jobs["retrying"]): Run[] {
+  // The first of two in the same second stays first, as it's the last run.
+  const latest = unreadRuns(summaries, retrying).sort((a, b) => b.ended.localeCompare(a.ended));
+  return latest.filter((r, i) => !r.connection || latest.findIndex((l) => l.connection === r.connection) === i);
 }
 
 /** How many `failed` come to: the folders in a source that can't be read now, or the run's one thing. */
@@ -211,11 +202,11 @@ const failedCount = (failed: Run[]) => failed.reduce((n, run) => n + (run.failed
  * one thing at a time are named too.
  */
 function failedWords(id: WorkId, failed: Run[]): string {
-  const names = failed.map(({ subject }) => subject?.connection ?? subject?.library);
+  const names = failed.map(({ subject }) => onWords(subject).what);
   const many = failsWords(id, failedCount(failed));
   if (failed.length > 1) {
-    const named = !counted(id) && names.every((name) => !!name);
-    return named ? tr("tasks.fails.manyNamed", { many, names: nameList(names as string[]) }) : many;
+    const named = !counted(id) && names.every(Boolean);
+    return named ? tr("tasks.fails.manyNamed", { many, names: nameList(names) }) : many;
   }
   const what = failed[0]!.failed_now ? many : (wholeFailure(failed[0]!) ?? tr("tasks.fails.noReason"));
   return names[0] ? tr("tasks.fails.named", { name: names[0], what }) : what;
@@ -278,13 +269,16 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // A kind the server runs but has nothing to show for: no guide yet, say.
   if (id === "guide" && !run && !next && state("idle") && summaries.every((k) => k.state === "idle")) return null;
   const retrying = data.jobs?.retrying.filter((j) => jobKinds.includes(j.kind)) ?? [];
-  const failed = failedRuns(run, summaries);
+  // A kind that reads sources is judged by them alone: its last run may be of one read since, or removed.
+  const readsSources = summaries.some((k) => k.kind === run?.kind && k.failing);
+  const sources = failingSources(summaries);
+  // What failed as a whole and still says how the work stands: the last run, or each source that couldn't be read.
+  const failed = run && !readsSources && failedWhole(run) ? [run, ...sources] : sources;
   const others = counted(id) ? 0 : failed.filter((r) => r.id !== run?.id).length;
   // Sources that couldn't be read, and don't wait to try again: the box says them first.
   const unread = failingSources(summaries, retrying);
   // The last run failed as a whole, and its box says why. One of folders it could read but for some says that itself.
   const boxed = (retrying.length ? unread : failed).some((r) => r.id === run?.id && !r.failed_now);
-  const readsSources = summaries.some((k) => k.kind === run?.kind && k.failing);
   const waiting = tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) });
   const fails =
     retrying.length > 0
@@ -305,8 +299,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
             words: failedWords(id, failed),
             retry: false,
           }
-        : // A source's here was read since, or removed.
-          run && run.failed > 0 && !readsSources
+        : run && run.failed > 0 && !readsSources
           ? {
               of: "items" as const,
               count: run.failed,
@@ -927,10 +920,10 @@ function Fails({
         const [jobs, kinds] = await Promise.all([jobsQuery.queryFn(), kindsQuery.queryFn()]);
         const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
         // What the box names first: the sources that couldn't be read, and don't wait to try again.
-        const unread = kinds.items
-          .filter((k) => jobsOf(card.id).includes(k.kind))
-          .flatMap((k) => k.failing ?? [])
-          .filter((r) => !mine.some((j) => j.id === r.job));
+        const unread = unreadRuns(
+          kinds.items.filter((k) => jobsOf(card.id).includes(k.kind)),
+          mine,
+        );
         return [
           ...mine.map(({ id }) => ({
             file: id,

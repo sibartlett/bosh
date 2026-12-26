@@ -323,7 +323,7 @@
       "butFailed_one": "{{what}}, but {{shown}} failed",
       "butFailed_other": "{{what}}, but {{shown}} failed",
       "waiting": "waiting",
-      "andWaiting": "{{did}} · {{waiting}}",
+      "andThen": "{{did}} · {{end}}",
       "waitingFor": {
         "files": "waiting for files to be scanned",
         "plex": "waiting for Plex to answer",
