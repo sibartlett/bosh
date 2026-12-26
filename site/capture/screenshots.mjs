@@ -21,7 +21,7 @@ const home = { path: "", title: "Home", artwork: "lowWater", subject: showFeatur
 
 const captures = [
   { ...home, name: "library", width: 1440, height: 960 },
-  { ...home, name: "tv", width: 1440, height: 810, path: "?tv" },
+  { ...home, name: "tv", width: 1440, height: 810, path: "?tv", focus: true },
   { ...home, name: "home-small", width: 390, height: 800 },
   {
     name: "downloads",
@@ -78,11 +78,12 @@ const features = [
       },
     },
     async subject(page) {
-      const alex = page.getByRole("button", { name: /Continue as Alex/ });
       await page.getByRole("link", { name: "Sign in with Authentik" }).waitFor();
-      // The page starts on the first way in; leave it unmarked.
-      await alex.and(page.locator(":focus")).waitFor();
-      await alex.blur();
+      // The page puts focus on the first way in once it has them all.
+      await page
+        .getByRole("button", { name: /Continue as Alex/ })
+        .and(page.locator(":focus"))
+        .waitFor();
     },
   },
   ...pair(
@@ -130,20 +131,19 @@ async function highlight(locator) {
   });
 }
 
+// Bosh’s own settings in the integration guides.
+const settings = { width: 1000, height: 1200, light: true };
+
 /** Bosh’s address part way through a change to `way`, its `address` typed. */
 const addressGuide = (name, way, address) => ({
+  ...settings,
   name,
   path: "settings/network/address",
   title: "Address",
-  width: 1000,
-  height: 1200,
-  light: true,
   async subject(page) {
     const section = page.getByRole("region", { name: "Only at home" });
     await section.getByRole("radio", { name: way }).check();
-    const field = section.getByRole("textbox", { name: "Bosh’s address" });
-    await field.fill(address);
-    await field.blur();
+    await section.getByRole("textbox", { name: "Bosh’s address" }).fill(address);
     return section;
   },
 });
@@ -152,12 +152,10 @@ const guides = [
   addressGuide("tailscale", /^Tailscale(?! Funnel)/, "bosh.example.ts.net"),
   addressGuide("caddy-home", /^HTTPS at home only/, "bosh.home.arpa"),
   {
+    ...settings,
     name: "authentik-group",
     path: "settings/users/sign-in",
     title: "Users",
-    width: 1000,
-    height: 1200,
-    light: true,
     replies: {
       "/api/v1/sign-in/providers/oidc": {
         body: {
@@ -262,7 +260,6 @@ const guides = [
       const movie = page.getByRole("button", { name: /^Tears of Steel/ });
       await movie.click();
       await page.getByText("Hidden from Maya", { exact: true }).waitFor();
-      await movie.blur();
       await page.mouse.move(0, 0);
       return page.getByRole("search", { name: "Check a title" });
     },
@@ -316,10 +313,7 @@ async function scheduleGuideRecording(page) {
   await dialog.getByRole("button", { name: "Recording options", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  const recorded = page.getByRole("gridcell", { name: /^Blender Open Movies,.*Records tonight at 8:30 PM/ });
-  await recorded.waitFor();
-  // Closing the dialog with Escape returns focus to the programme; leave it unmarked.
-  await recorded.first().blur();
+  await page.getByRole("gridcell", { name: /^Blender Open Movies,.*Records tonight at 8:30 PM/ }).waitFor();
 }
 
 const outputFile = ({ name, file }) => file ?? `preview-${name}.webp`;
@@ -430,7 +424,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
       await page.addInitScript((replies) => {
         window.boshCaptureTransport = (transport) => async (request, options) => {
           const reply = replies[new URL(request.url).pathname];
-          return reply ? Response.json(reply.body, { status: reply.status ?? 200 }) : transport(request, options);
+          return reply ? Response.json(reply.body, { status: reply.status }) : transport(request, options);
         };
       }, replies);
     } else if (offline) {
@@ -524,6 +518,9 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
         new Promise((_, reject) => setTimeout(() => reject(new Error("Visible artwork did not load")), 10_000)),
       ]);
     });
+
+    // Only a TV shows where focus is.
+    if (!capture.focus) await page.evaluate(() => document.activeElement?.blur());
 
     if (outputFile(capture).endsWith(".jpg")) {
       const jpeg = resolve(directory, capture.file);
