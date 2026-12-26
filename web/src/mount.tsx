@@ -6,6 +6,7 @@ import { App } from "./App";
 import { setLanguage, shownLanguage } from "./i18n";
 import { ChannelLogoUrl } from "./live/logoUrl";
 import { OfflineSwitch } from "./offline/OfflinePage";
+import { startPresses } from "./pressedTwice";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
 import { routerWindow } from "./shell/dialogHistory";
@@ -17,6 +18,8 @@ import "./styles.css";
 // The browser's until someone signs in: their profile's then (App.tsx).
 void setLanguage(shownLanguage(null, null));
 
+// A second quick press, or a held key, isn't for what took a gone button's place: heard before the rest.
+startPresses();
 // A TV's browser lays out for the sofa, and its remote's arrows move focus.
 startTv();
 // A game controller moves focus as a remote does, in any browser.

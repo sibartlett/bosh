@@ -3118,9 +3118,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   with its sentence and, where it moves, a thin bar under it (280px at
   most); × cancels. One that's here by then stays: its row is under On this
   device, focus on its trash can where it was on ×, and "Tenet had already
-  reached this device." is announced. A second press of ×, or its key still
-  held, doesn't go on to the trash can, which doesn't ask. Files come one at
-  a time: the one coming in says
+  reached this device." is announced. A second press of × doesn't go on to
+  the trash can, which doesn't ask ([Pressed twice](#focus-and-keyboard)).
+  Files come one at a time: the one coming in says
   "Downloading · 0.3 GB of 0.9 GB" with its bar, and those ready behind it
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
@@ -6956,6 +6956,18 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
+- **Pressed twice**: once a press takes its own button away, with a row of
+  a list, a dialog or a menu, a second quick press isn't one of what's in
+  its place, which may delete or play without asking. By a key, a remote or a
+  controller that's what focus moves to; by a pointer, what slides under it.
+  The wait is 200 ms from when the button went, or focus moved on: quick
+  double presses come sooner, and someone clearing a list at three a second
+  is slower. A key held down presses nothing but the button it went down on,
+  and not that once it has gone off; a stepper's still repeats. Moving on by
+  Tab or an arrow ends the wait, and so does another page. A press ignored
+  isn't said, and the next one counts.
+  [pressedTwice.ts](web/src/pressedTwice.ts) hears every press, so a new
+  list needs nothing more.
 - **Clear of the bars**: at every width, what focus goes to stops clear of
   whatever is drawn over the page, with its ring: the top bar and the
   server's under it, a phone's bottom bar, the small player and what a page

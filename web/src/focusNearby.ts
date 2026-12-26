@@ -1,6 +1,7 @@
 // Where focus goes when the button that asked a question goes, whether the
 // question was answered or closed by itself (DESIGN.md#focus-and-keyboard,
-// "Recovering focus").
+// "Recovering focus"). A second quick press, or a key still held, isn't one
+// of what it goes to: pressedTwice.ts.
 import { useLayoutEffect, type RefObject } from "react";
 import { putThere } from "./shell/tv";
 import { focusable, inSight } from "./ui/focusable";

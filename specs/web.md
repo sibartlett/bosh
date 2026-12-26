@@ -3340,6 +3340,11 @@ confirmed web-client session:
   change channel. Ignore inputs already held when polling starts
   or another controller connects until released
   ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
+- **A second quick press** after one that took its own button from the page
+  (a row's × or trash can, a dialog's button) is ignored for 200 ms, wherever
+  focus or the pointer is then, and so is a key still held
+  (`web/src/pressedTwice.ts`,
+  [DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision
   handle it, so the web client keeps no list of "good" browsers beyond
