@@ -8,7 +8,7 @@
 // does a new build of the client, whose answers may differ, and a few
 // days' wait. Where the browser keeps nothing (a private window, storage
 // turned off), nothing is kept and pages ask as before.
-import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
+import { hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
 import { Failure, type Me } from "./api";
 
 /** Where this browser keeps them. */
@@ -97,9 +97,11 @@ function read(): Kept | null {
   }
 }
 
-function write(kept: Kept) {
+function write(owner: string, saved: number, queries: string[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(kept));
+    // Each answer is already JSON. Escape the other fields separately.
+    const header = JSON.stringify({ build: build(), owner, saved });
+    localStorage.setItem(KEY, `${header.slice(0, -1)},"state":{"mutations":[],"queries":[${queries.join(",")}]}}`);
   } catch {
     // Full or refused: nothing kept rather than something old.
     forgetScreens();
@@ -176,37 +178,49 @@ export function keepScreens(client: QueryClient): () => void {
   const shown = new WeakSet<Query>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  // TanStack replaces the state on each update. Reuse only the last
+  // save's text, and just the sizes of answers left out.
+  const sizes = new WeakMap<Query["state"], number>();
+  let previous = new WeakMap<Query["state"], string>();
+
+  const eligible = (query: Query) =>
+    query.state.status === "success" && shown.has(query) && askedIn.get(query) === round && isKept(query.queryKey);
+
   const save = () => {
     clearTimeout(timer);
     timer = undefined;
     if (typeof owner !== "string") return;
     const now = Date.now();
-    const state = dehydrate(client, {
-      shouldDehydrateMutation: () => false,
-      shouldDehydrateQuery: (query) =>
-        query.state.status === "success" &&
-        query.state.data !== undefined &&
-        askedIn.get(query) === round &&
-        shown.has(query) &&
-        isKept(query.queryKey) &&
-        now - query.state.dataUpdatedAt < KEPT_FOR,
-    });
-    // The newest first, as many as fit.
-    const queries: DehydratedState["queries"] = [];
-    let size = 0;
-    for (const query of [...state.queries].sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)) {
-      const one = {
-        queryKey: query.queryKey,
-        queryHash: query.queryHash,
-        dehydratedAt: query.dehydratedAt,
-        state: { ...query.state, data: firstPage(query.state.data), fetchStatus: "idle" as const },
-      };
-      const length = JSON.stringify(one).length;
-      if (size + length > AT_MOST) continue;
-      size += length;
-      queries.push(one);
+    const screens = cache
+      .getAll()
+      .filter(
+        (query) => eligible(query) && query.state.data !== undefined && now - query.state.dataUpdatedAt < KEPT_FOR,
+      );
+    screens.sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+    // A smaller, older answer can still fit after a large one didn't.
+    const queries: string[] = [];
+    const next = new WeakMap<Query["state"], string>();
+    let left = AT_MOST;
+    for (const { queryKey, queryHash, state } of screens) {
+      if ((sizes.get(state) ?? 0) > left) continue;
+      const text =
+        previous.get(state) ??
+        JSON.stringify({
+          queryKey,
+          queryHash,
+          dehydratedAt: now,
+          state: { ...state, data: firstPage(state.data), fetchStatus: "idle" },
+        } satisfies DehydratedState["queries"][number]);
+      if (text.length > left) {
+        sizes.set(state, text.length);
+        continue;
+      }
+      left -= text.length;
+      queries.push(text);
+      next.set(state, text);
     }
-    write({ build: build(), owner, saved: now, state: { mutations: [], queries } });
+    previous = next;
+    write(owner, now, queries);
   };
 
   const later = () => {
@@ -238,6 +252,7 @@ export function keepScreens(client: QueryClient): () => void {
     const before = owner;
     owner = now;
     round += 1;
+    previous = new WeakMap();
     clearTimeout(timer);
     timer = undefined;
     // No one, or someone else: what was kept was the one before's.
@@ -256,14 +271,11 @@ export function keepScreens(client: QueryClient): () => void {
   const unsubscribe = cache.subscribe((event) => {
     const { query } = event;
     if (query.queryKey.length === 1 && query.queryKey[0] === "me") follow();
-    if (event.type === "observerAdded") {
-      shown.add(query);
-      // Fetched ahead, then opened: a screen seen now.
-      if (query.state.status === "success" && isKept(query.queryKey) && askedIn.get(query) === round) later();
-    }
-    if (event.type !== "updated") return;
-    if (event.action.type === "fetch") askedIn.set(query, round);
-    else if (event.action.type === "success" && isKept(query.queryKey) && askedIn.get(query) === round) later();
+    if (event.type === "updated" && event.action.type === "fetch") askedIn.set(query, round);
+    if (event.type === "observerAdded") shown.add(query);
+    else if (event.type !== "updated" || event.action.type !== "success") return;
+    // An answer fetched ahead first needs saving when its page opens.
+    if (eligible(query)) later();
   });
   // Left or hidden: written now, as the page may not come back.
   const leaving = () => {
