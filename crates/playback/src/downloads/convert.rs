@@ -104,11 +104,6 @@ impl Handler for Converter {
     }
 }
 
-struct SourceProbe {
-    file: Uuid,
-    probe: String,
-}
-
 /// What a file is made of, as its row says.
 struct FileRow {
     copy: Uuid,
@@ -143,7 +138,7 @@ impl Downloads {
         }
         // Before the input is found: a change after shows as one.
         self.made_from(file).await.map_err(retry)?;
-        let (input, media, source_bytes, source) = match self.input(&row).await {
+        let (input, media, source_bytes) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
                 return self.cannot_make(job, file, why, None).await;
@@ -226,7 +221,7 @@ impl Downloads {
         let id = status.id;
         // Whatever comes of following it, it's never left running in the
         // transcoder: a database error on the way included.
-        let followed = self.follow(job, &transcoder, &id, file, source).await;
+        let followed = self.follow(job, &transcoder, &id, file).await;
         let taken = match followed {
             Ok(None) => Some(self.take(&transcoder, &id, file).await),
             _ => None,
@@ -266,13 +261,11 @@ impl Downloads {
         transcoder: &Transcoder,
         id: &str,
         file: Uuid,
-        source: SourceProbe,
     ) -> Result<Option<Done>, JobError> {
         self.converting(file, 0.0).await.map_err(retry)?;
         let mut told = 0.0;
         let mut unreachable = 0;
         let mut looks = 0u32;
-        let mut source = Some(source);
         let look_every = *self.inner.look_every.read().unwrap_or_else(PoisonError::into_inner);
         loop {
             tokio::time::sleep(look_every).await;
@@ -307,17 +300,6 @@ impl Downloads {
                     continue;
                 }
             };
-            if !status.learned.is_empty()
-                && let Some(source) = source.take()
-            {
-                crate::sessions::keep_learned(
-                    self.inner.playback.catalog().clone(),
-                    source.file,
-                    source.probe,
-                    status.learned,
-                )
-                .await;
-            }
             match status.state {
                 ConversionState::Queued | ConversionState::Running => {
                     if queue_look && status.progress - told >= PROGRESS_STEP {
@@ -545,8 +527,8 @@ impl Downloads {
     }
 
     /// Where the transcoder reads the copy, its probe, and its size in
-    /// bytes (0 where it isn't known), and the source file whose probe it is.
-    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo, u64, SourceProbe), Unmade> {
+    /// bytes (0 where it isn't known).
+    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo, u64), Unmade> {
         let catalog = self.inner.playback.catalog();
         let work = catalog
             .work_to_play(&Access::everything(), row.work)
@@ -556,7 +538,6 @@ impl Downloads {
         let copy = work.copies.into_iter().find(|c| c.id == row.copy).ok_or(Unmade::Gone(why::COPY_GONE))?;
         let media = super::offered(&copy).map_err(|_| Unmade::Gone(why::CONVERSION))?;
         let part = copy.parts.into_iter().next().ok_or(Unmade::Gone(why::CONVERSION))?;
-        let source = SourceProbe { file: part.file, probe: part.probe.ok_or(Unmade::Gone(why::CONVERSION))? };
         let connections = self.inner.playback.connections();
         let locator = match crate::transcoder::locate(connections, part.connection, &part.root, &part.path).await {
             Ok(locator) => locator,
@@ -566,7 +547,7 @@ impl Downloads {
             Err(Unlocated::Source(err)) => return Err(Unmade::Later(err.to_string())),
         };
         let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
-        Ok((input, media, u64::try_from(part.size).unwrap_or(0), source))
+        Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
     }
 
     /// Takes a done conversion's file into `conversions/`, hashing each

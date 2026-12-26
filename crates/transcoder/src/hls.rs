@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn video_with_captions_in_its_frames_leaves_them_to_be_found() {
         let mut m = media(DynamicRange::Sdr, None);
-        // A probe from before probes said.
+        // A probe that couldn't tell.
         m.streams[0].closed_captions = None;
         assert!(!stream_inf(video_out(true, None), &m).contains("CLOSED-CAPTIONS"));
         m.streams[0].closed_captions = Some(false);

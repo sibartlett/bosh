@@ -192,11 +192,6 @@ async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
     if fake.busy.load(Ordering::SeqCst) {
         status = ConversionStatus { state: ConversionState::Running, progress: 0.0, size: None, ..status };
     }
-    status.learned.push(transcoder_api::LearnedVideo {
-        index: 0,
-        sample_aspect_ratio: Some("4:3".into()),
-        mirrored: Some(false),
-    });
     Json(status).into_response()
 }
 
@@ -659,11 +654,6 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(request.audio.as_ref().and_then(|a| a.channels), Some(2), "stereo");
     assert_eq!(request.video.as_ref().and_then(|v| v.max_height), Some(1080));
     assert!(request.subtitle.is_none(), "a text subtitle comes beside, not burned in");
-
-    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
-    let media: MediaInfo = serde_json::from_str(&probe).unwrap();
-    assert_eq!(media.video().unwrap().sample_aspect_ratio.as_deref(), Some("4:3"));
-    assert!(media.video().unwrap().rockchip_details);
 
     // Sam's phone collects it, checking each chunk.
     let sams_download = sams["downloads"][0]["id"].as_str().unwrap().to_owned();

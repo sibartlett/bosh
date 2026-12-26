@@ -9030,8 +9030,8 @@ mod tests {
         assert!(args_string(&plan, 0, 2).contains(&tonemapx(None, false, true)));
     }
 
-    /// Media info from before probes read HDR10's peak, or its metadata, has
-    /// the first frames read again only for a tone mapper told either.
+    /// Media info that doesn't say HDR10's peak, or its metadata, has the
+    /// first frames read again only for a tone mapper told either.
     #[test]
     fn hdr10_metadata_is_wanted_only_where_a_tone_mapper_is_told_it() {
         let cpu = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]));

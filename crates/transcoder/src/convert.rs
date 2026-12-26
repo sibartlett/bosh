@@ -304,21 +304,6 @@ impl Conversions {
             Some(media) => Arc::new(media),
             None => self.prober.probe(&input).await.context("probe failed")?,
         };
-        // Media info from before probes read the pixels' shape, which
-        // Rockchip's encoder leaves out of its stream and Bosh writes in,
-        // and whether a turned picture is mirrored too, which RGA's turning
-        // doesn't follow.
-        let rockchip = req.video.is_some()
-            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata || self.ff.caps.rga_turns)
-            && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
-        let media = if rockchip
-            && Prober::lacks_rockchip_details(&media)
-            && let Ok(file) = self.prober.look_up(&input, Waits::Background).await
-        {
-            Arc::new(self.prober.with_rockchip_details(&file, &media, Waits::Background).await)
-        } else {
-            media
-        };
         // A file has its tracks as they are, each as long as it is.
         let mut media = (*media).clone();
         media.streams.iter_mut().for_each(|s| s.ends_ms = None);
@@ -337,9 +322,9 @@ impl Conversions {
             }
             plan = Plan::build(&req, &media, &self.ff, Some(&first)).map_err(|err| anyhow!(err))?;
         }
-        // Media info from before probes looked for HDR10's static metadata,
-        // where the tone mapper goes by it, has the first frames read for
-        // it, as a job's has, and only that taken (not kept for the file's
+        // Media info that doesn't say HDR10's static metadata, where the
+        // tone mapper goes by it, has the first frames read for it, as a
+        // job's has, and only that taken (not kept for the file's
         // next conversion, as a job's is: conversions are few).
         let media = if plan.wants_hdr10_metadata(&media) {
             let mut read = (*media).clone();
@@ -356,11 +341,9 @@ impl Conversions {
             media
         };
         let duration_ms = media.duration_ms.unwrap_or(0).max(1);
-        let learned = req.media.as_ref().map(|given| Prober::learned(given, &media)).unwrap_or_default();
         conversion.update(|s| {
             s.state = ConversionState::Running;
             s.duration_ms = duration_ms;
-            s.learned = learned;
             s.video = plan.video_plan(&media, None);
             s.audio = plan.audio_plan(&media);
         });
@@ -803,9 +786,6 @@ mod tests {
         let prober = Arc::new(Prober::new(ff.clone(), metrics, 1));
         let slots = Arc::new(Slots::new(&Limits { max_jobs: 2, max_hw_jobs: 0 }, Background::new()));
         let mut older = (*prober.probe(&source).await.unwrap()).clone();
-        let video = older.streams.iter_mut().find(|s| s.kind == StreamKind::Video).unwrap();
-        video.rockchip_details = false;
-        video.sample_aspect_ratio = None;
         // With no start time the conversion reads the file again.
         older.start_ms = None;
         let conversions = Conversions::new(ff, prober, slots, None, dir.path().join("conversions"));
@@ -827,8 +807,6 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
         assert_eq!(status.state, ConversionState::Done, "{:?}", status.error);
-        assert_eq!(status.learned.len(), 1);
-        assert_eq!(status.learned[0].index, 0);
         let file = conversions.file(&id).unwrap();
         assert_eq!(file.extension().unwrap(), "mp4");
         let out = std::process::Command::new("ffprobe")

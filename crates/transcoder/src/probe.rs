@@ -32,14 +32,9 @@ use crate::util::{file_key, file_key_of, input_arg, input_options, secs};
 
 /// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
 /// raised whenever probes read more of a file than before, so the server
-/// probes again what this one probed. Not for video's sample aspect ratio,
-/// which only Rockchip's encoder needs said, nor whether a turned picture
-/// is mirrored, which only RGA's turning needs: a job or conversion that
-/// encodes on it reads them again where they're missing
-/// ([`Prober::with_rockchip_details`]), and a job says what it read for
-/// the server to keep, rather than every library re-read. Nor for HDR10's
-/// static metadata and its peak, which few tone mappers are told: a job
-/// one of them makes reads the first frames, once a file until a restart
+/// probes again what this one probed. Not for HDR10's static metadata and
+/// its peak, which few tone mappers are told: a job one of them makes reads
+/// the first frames, once a file until a restart
 /// ([`crate::plan::Plan::wants_hdr10_metadata`]).
 /// 2: audio description, commentary, hearing impaired and original
 /// language, from the streams' dispositions.
@@ -931,7 +926,7 @@ impl Prober {
     }
 
     /// `media` (the server's) with where its picture and sound end, which
-    /// it lacks from before probes read that: from the file's own probe,
+    /// a probe a playback waited for may lack: from the file's own probe,
     /// which the prober keeps (for who `waits`).
     pub async fn with_ends(&self, file: &Found, media: &MediaInfo, waits: Waits) -> MediaInfo {
         let mut known = media.clone();
@@ -944,63 +939,6 @@ impl Prober {
         known
     }
 
-    /// `media` (the server's) with what Rockchip's jobs need of its video
-    /// where it says nothing of it, as media info from before probes read
-    /// it doesn't: from the file's own probe, which the prober keeps
-    /// (for who `waits`). The
-    /// pixels' shape, which Rockchip's encoder needs said
-    /// (`plan::VideoOut::sample_aspect`): anamorphic video is narrower than
-    /// 1080p's (DVDs, 1440×1080), so wider video is taken for square,
-    /// unread. And whether a turned picture's display matrix mirrors it
-    /// too, as RGA's turning doesn't (`MediaStream::mirrored`). Not where
-    /// they were read (`MediaStream::rockchip_details`), which those it
-    /// reads now say, for the server to keep ([`transcoder_api::JobCreated::learned`]).
-    pub async fn with_rockchip_details(&self, file: &Found, media: &MediaInfo, waits: Waits) -> MediaInfo {
-        let mut known = media.clone();
-        if !Self::lacks_rockchip_details(media) {
-            return known;
-        }
-        let Ok(probed) = self.probe_found(file, waits).await else { return known };
-        for stream in known.streams.iter_mut().filter(|s| s.kind == StreamKind::Video && !s.rockchip_details) {
-            let Some(file) = probed.streams.iter().find(|p| p.index == stream.index && p.kind == StreamKind::Video)
-            else {
-                continue;
-            };
-            if stream.sample_aspect_ratio.is_none() {
-                stream.sample_aspect_ratio = file.sample_aspect_ratio.clone();
-            }
-            if stream.mirrored.is_none() {
-                stream.mirrored = file.mirrored;
-            }
-            stream.rockchip_details = true;
-        }
-        known
-    }
-
-    /// Whether [`Self::with_rockchip_details`] has anything to read for `media`.
-    pub fn lacks_rockchip_details(media: &MediaInfo) -> bool {
-        media.streams.iter().filter(|s| s.kind == StreamKind::Video && !s.rockchip_details).any(|s| {
-            let no_shape = s.sample_aspect_ratio.is_none() && s.width.is_some_and(|w| w < 1920);
-            no_shape || (s.rotation_degrees() != 0 && s.mirrored.is_none())
-        })
-    }
-
-    /// What [`Self::with_rockchip_details`] read of `media`'s video into
-    /// `known`, for the server to keep.
-    pub fn learned(media: &MediaInfo, known: &MediaInfo) -> Vec<transcoder_api::LearnedVideo> {
-        known
-            .streams
-            .iter()
-            .filter(|s| s.kind == StreamKind::Video && s.rockchip_details)
-            .filter(|s| media.streams.iter().any(|m| m.index == s.index && !m.rockchip_details))
-            .map(|s| transcoder_api::LearnedVideo {
-                index: s.index,
-                sample_aspect_ratio: s.sample_aspect_ratio.clone(),
-                mirrored: s.mirrored,
-            })
-            .collect()
-    }
-
     /// What only a video's frames say, so the first few are decoded (a
     /// fraction of a second): whether the video carries closed captions
     /// (CEA-608/708) in its frames, whether 10-bit HEVC the container
@@ -1010,7 +948,7 @@ impl Prober {
     /// HDR10's static metadata, and what a profile 7 stream's enhancement
     /// layer holds. Left unknown when that fails: whether any frame was read.
     ///
-    /// Also for media info a caller had from before one of these was read
+    /// Also for media info a caller has that lacks one of these
     /// (see [`crate::job::JobManager::create`]): what is known stays.
     pub async fn read_first_frames(&self, path: &Path, info: &mut MediaInfo) -> bool {
         let Some(video) = info.streams.iter_mut().find(|s| s.kind == StreamKind::Video) else {
@@ -1149,8 +1087,8 @@ fn hdr_wanted(video: &MediaStream) -> bool {
 }
 
 /// Whether the peak HDR10's static metadata gives isn't known
-/// ([`MediaStream::hdr10_peak`]): media info from before it was read, or
-/// frames that say none, which only reading them again tells apart.
+/// ([`MediaStream::hdr10_peak`]): the first frames weren't read, or say
+/// none, which only reading them again tells apart.
 pub fn hdr10_peak_unread(video: &MediaStream) -> bool {
     video.has_hdr10_base() && video.hdr10_peak.is_none()
 }
@@ -1580,7 +1518,6 @@ pub fn parse_ffprobe_json(json: &[u8], path: &Path) -> anyhow::Result<MediaInfo>
                 stream.rotation = display_rotation(&s.side_data_list);
                 stream.mirrored = stream.rotation.and_then(|_| display_mirrored(&s.side_data_list));
                 stream.sample_aspect_ratio = s.sample_aspect_ratio.as_deref().and_then(pixel_shape);
-                stream.rockchip_details = true;
                 stream.has_b_frames = s.has_b_frames.map(|n| n > 0);
                 stream.closed_captions = s.closed_captions.map(|n| n > 0);
                 // Suspected only: the prober decodes a few frames to know.
@@ -2368,8 +2305,8 @@ mod tests {
     }
 
     /// Where the picture and the sound end is read from the file: from what
-    /// it says, and where it says nothing (or wrong) by looking for it. The
-    /// server's media info from before gets it too. Needs FFmpeg (skipped
+    /// it says, and where it says nothing (or wrong) by looking for it. Media
+    /// info that lacks it gets it too. Needs FFmpeg (skipped
     /// otherwise).
     #[tokio::test]
     async fn where_the_picture_and_the_sound_end_is_read() {
@@ -2444,10 +2381,9 @@ mod tests {
         }
     }
 
-    /// Media info from before probes read the pixels' shape (the server's)
-    /// gets an anamorphic DVD's from the file; wider video is left unread.
+    /// An anamorphic DVD's pixels aren't square, and its probe says so.
     #[tokio::test]
-    async fn an_older_probe_gets_the_pixels_shape_from_the_file() {
+    async fn a_probe_says_the_pixels_shape() {
         if !crate::testing::has_encoder("mpeg2video") {
             return;
         }
@@ -2460,50 +2396,8 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
-        let prober = with_ffprobe("ffprobe".into());
-        let video = MediaStream {
-            index: 0,
-            kind: StreamKind::Video,
-            codec: "mpeg2video".into(),
-            width: Some(720),
-            height: Some(480),
-            ..Default::default()
-        };
-        let older = MediaInfo { streams: vec![video.clone()], ..Default::default() };
-        let file = Found::now(&dvd);
-        let known = prober.with_rockchip_details(&file, &older, Waits::Player).await;
-        assert_eq!(known.streams[0].sample_aspect_ratio.as_deref(), Some("32:27"));
-        // Said for the server to keep, and then not read again, even where
-        // the file said none.
-        assert!(known.streams[0].rockchip_details);
-        let learned = Prober::learned(&older, &known);
-        assert_eq!(
-            learned,
-            [transcoder_api::LearnedVideo { index: 0, sample_aspect_ratio: Some("32:27".into()), mirrored: None }]
-        );
-        let mut kept = older.clone();
-        assert!(kept.learn(&learned));
-        assert_eq!(kept, known);
-        assert!(Prober::learned(&known, &known).is_empty());
-        let read =
-            MediaInfo { streams: vec![MediaStream { rockchip_details: true, ..video.clone() }], ..Default::default() };
-        assert_eq!(prober.with_rockchip_details(&file, &read, Waits::Player).await, read);
-        // 1080p's width and wider: taken for square, unread.
-        let wide =
-            MediaInfo { streams: vec![MediaStream { width: Some(1920), ..video.clone() }], ..Default::default() };
-        assert_eq!(
-            prober.with_rockchip_details(&file, &wide, Waits::Background).await.streams[0].sample_aspect_ratio,
-            None
-        );
-        // Read before: square pixels say so, and aren't read again.
-        let square = MediaInfo {
-            streams: vec![MediaStream { sample_aspect_ratio: Some("1:1".into()), ..video }],
-            ..Default::default()
-        };
-        assert_eq!(
-            prober.with_rockchip_details(&file, &square, Waits::Player).await.streams[0].sample_aspect_ratio.as_deref(),
-            Some("1:1")
-        );
+        let probed = with_ffprobe("ffprobe".into()).probe_found(&Found::now(&dvd), Waits::Player).await.unwrap();
+        assert_eq!(probed.streams[0].sample_aspect_ratio.as_deref(), Some("32:27"));
         assert_eq!(pixel_shape("1:1").as_deref(), Some("1:1"));
         assert_eq!(pixel_shape("64:45").as_deref(), Some("64:45"));
         assert_eq!((pixel_shape("0:1"), pixel_shape("N/A")), (None, None));
@@ -2966,7 +2860,7 @@ mod tests {
         assert_eq!(hdr10_peak_in_frames(HDR10_FRAMES.as_bytes()), None, "the types alone");
         assert_eq!(hdr10_peak_in_frames(br#"{"frames":[]}"#), None);
 
-        // Read with the metadata, and again for media info from before.
+        // Read with the metadata, and again for media info that lacks it.
         let read = |mut video: MediaStream| {
             take_first_frames(&mut video, frames(master, "").as_bytes());
             video
@@ -3001,8 +2895,7 @@ mod tests {
         // Not looked for in HLG; unknown without frames.
         assert_eq!(found(hevc("arib-std-b67"), HDR10_FRAMES).hdr10_metadata, None);
         assert_eq!(found(hevc("smpte2084"), r#"{"frames":[]}"#).hdr10_metadata, None);
-        // Media info from before it was looked for is read again for it
-        // alone, and keeps the rest.
+        // Media info that lacks it is read again for it alone, and keeps the rest.
         let mut known = found(hevc("smpte2084"), HDR10_FRAMES);
         known.hdr10_metadata = None;
         assert!(hdr_wanted(&known));
