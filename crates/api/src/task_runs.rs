@@ -133,6 +133,11 @@ pub(crate) struct RunView {
     /// `disk_space` (room on the server's disk), `space_for_downloads` (room
     /// in the space for downloads); none where it said nothing.
     waiting_for: Option<String>,
+    /// In a kind's `failing`, for a location that was scanned but for some
+    /// folders: how many can't be read now, whichever scan found each. Left
+    /// out for one that couldn't be read at all, and everywhere else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed_now: Option<u64>,
 }
 
 fn run_view(run: Run, subjects: &Subjects) -> RunView {
@@ -157,6 +162,7 @@ fn run_view(run: Run, subjects: &Subjects) -> RunView {
         summary: run.summary,
         error: run.error,
         waiting_for: run.waiting_for,
+        failed_now: None,
     }
 }
 
@@ -196,10 +202,11 @@ pub(crate) struct KindSummaryView {
     /// Its last run kept, if any is.
     last_run: Option<RunView>,
     /// For a kind that reads each of its sources with runs of its own (Live
-    /// TV's guides, and its lineups): the last run of each source that
-    /// couldn't be read, the latest first, empty when all could. A source is
-    /// here until it's read again or removed, whichever others were read
-    /// since. Left out for every other kind, whose `last_run` says it.
+    /// TV's guides, its lineups, and libraries' locations): the last run of
+    /// each source that couldn't be read, the latest first, empty when all
+    /// could. A source is here until it's read again or removed, whichever
+    /// others were read since; not a location that's offline, which its
+    /// library says. Left out for every other kind, whose `last_run` says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     failing: Option<Vec<RunView>>,
     /// Its last check that found nothing to do (RFC 3339): such checks
@@ -252,7 +259,9 @@ pub(crate) async fn kinds(State(state): State<AppState>, headers: HeaderMap) -> 
             kind: k.kind,
             state: k.state.into(),
             last_run: k.last_run.map(|r| run_view(r, &subjects)),
-            failing: k.failing.map(|runs| runs.into_iter().map(|r| run_view(r, &subjects)).collect()),
+            failing: k.failing.map(|failing| {
+                failing.into_iter().map(|f| RunView { failed_now: f.unread, ..run_view(f.run, &subjects) }).collect()
+            }),
             last_checked: k.last_checked.map(rfc3339),
             next: k.next.map(rfc3339),
             next_check: k.next_check.map(rfc3339),
@@ -800,7 +809,9 @@ pub(crate) struct RetriedView {
 
 /// Tries a run's items that failed again, at once: one, or every one not
 /// yet tried again. What comes of it shows in the kind's next run. Those
-/// that can't be tried now are counted by why, and stay as they were.
+/// that can't be tried now are counted by why, and stay as they were. For a
+/// run that read a guide, a lineup or a location, that's what's read again,
+/// if it still couldn't be: `settled` once it's been read since, or is gone.
 #[utoipa::path(
     post,
     path = "/jobs/runs/{id}/retry",

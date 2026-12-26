@@ -5,7 +5,8 @@
 //! one. For confirmed administrators' web-client sessions only.
 //!
 //! Tasks never names who caused a job, only who paused a kind. A job's
-//! subject is said as what it's for (a library, a location's folder); no
+//! subject is said as what it's for (a library, a location's folder, a
+//! guide's or a lineup's connection by its name); no
 //! kind yet is caused by a profile's playback, so none is left without its
 //! subject or hidden from Run now and Cancel ([`hidden`]).
 
@@ -93,6 +94,9 @@ pub(crate) struct SubjectView {
     library: Option<String>,
     /// The location's folder it's for.
     path: Option<String>,
+    /// The name of the connection whose Live TV guide or lineup it reads,
+    /// for as long as there is one.
+    connection: Option<String>,
 }
 
 /// A job running.
@@ -213,10 +217,12 @@ pub(crate) struct JobsQuery {
     class: Option<ClassName>,
 }
 
-/// Libraries and locations by id, to say what a job is for.
+/// Libraries, locations and connections by id, to say what a job is for.
 pub(crate) struct Subjects {
     libraries: HashMap<Uuid, String>,
     locations: HashMap<Uuid, (String, String)>,
+    /// Their names only: never an address or an account.
+    connections: HashMap<Uuid, String>,
 }
 
 impl Subjects {
@@ -236,20 +242,35 @@ impl Subjects {
             }
             Err(err) => tracing::warn!("Tasks can't read the libraries: {err}"),
         }
-        Self { libraries, locations }
+        let connections = match state.connections.store().list().await {
+            Ok(list) => list.into_iter().map(|c| (c.id, c.name)).collect(),
+            Err(err) => {
+                tracing::warn!("Tasks can't read the connections: {err}");
+                HashMap::new()
+            }
+        };
+        Self { libraries, locations, connections }
     }
 
-    /// What a job of `kind` for `subject` is for: a library, or a
-    /// location's folder in one; none for a job of the whole server's, or
-    /// one whose subject is gone.
-    pub(crate) fn of(&self, _kind: &str, subject: &str) -> Option<SubjectView> {
+    /// What a job of `kind` for `subject` is for: a library, a location's
+    /// folder in one, or the connection whose guide or lineup it reads;
+    /// none for a job of the whole server's, or one whose subject is gone.
+    pub(crate) fn of(&self, kind: &str, subject: &str) -> Option<SubjectView> {
+        if matches!(kind, live::GUIDE | live::REFRESH) {
+            let name = self.connections.get(&subject.parse().ok()?)?;
+            return Some(SubjectView { connection: Some(name.clone()), ..SubjectView::default() });
+        }
         // One file's job (`{location}/{file}`: an opened title's probe or
         // previews) is for its location's folder.
         let id = subject.split_once('/').map_or(subject, |(location, _)| location).parse::<Uuid>().ok()?;
         if let Some((library, path)) = self.locations.get(&id) {
-            return Some(SubjectView { library: Some(library.clone()), path: Some(path.clone()) });
+            return Some(SubjectView {
+                library: Some(library.clone()),
+                path: Some(path.clone()),
+                ..SubjectView::default()
+            });
         }
-        self.libraries.get(&id).map(|name| SubjectView { library: Some(name.clone()), path: None })
+        self.libraries.get(&id).map(|name| SubjectView { library: Some(name.clone()), ..SubjectView::default() })
     }
 }
 

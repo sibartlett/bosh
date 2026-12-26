@@ -46,6 +46,10 @@ pub struct WatchTarget {
     pub reachable: bool,
     /// When a scan of all of it last began, in milliseconds since 1970.
     pub walked_at: Option<i64>,
+    /// When its last scan to have read it to the end began.
+    pub scanned_at: Option<i64>,
+    /// How many folders in it its last scan couldn't read (1,000 at most).
+    pub unreadable: u64,
 }
 
 /// A file the catalog has in a location.
@@ -349,7 +353,8 @@ impl Catalog {
     pub async fn locations_of_kind(&self, kind: &str) -> Result<Vec<WatchTarget>, CatalogError> {
         let rows = sqlx::query!(
             r#"SELECT l.id AS "id!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
-                      l.reachable AS "reachable!: bool", l.walked_at
+                      l.reachable AS "reachable!: bool", l.walked_at, l.scanned_at,
+                      json_array_length(coalesce(l.unreadable, '[]')) AS "unreadable!: i64"
                FROM locations l JOIN libraries b ON b.id = l.library_id WHERE b.kind = ?1"#,
             kind
         )
@@ -363,6 +368,8 @@ impl Catalog {
                 root: r.root,
                 reachable: r.reachable,
                 walked_at: r.walked_at,
+                scanned_at: r.scanned_at,
+                unreadable: u64::try_from(r.unreadable).unwrap_or(0),
             })
             .collect())
     }

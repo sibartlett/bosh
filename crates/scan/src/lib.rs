@@ -35,6 +35,7 @@ mod languages;
 pub mod media;
 pub mod names;
 pub mod nfo;
+mod report;
 pub mod subtitles;
 pub mod watch;
 
@@ -50,7 +51,7 @@ use context::{Context, Listeners};
 use drives::{Drives, Mounted};
 use futures_util::StreamExt;
 use integrations::Connections;
-use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Sources};
 use kinds::{Kind, Name};
 use sources_api::{Entry, EntryKind, MAX_LISTING, Source, SourceError, SourcePath};
 use uuid::Uuid;
@@ -1283,54 +1284,6 @@ impl Scanner {
     }
 }
 
-/// Says what a scan did, for its record. One that changed nothing (a
-/// walk that found the folder as it was, a location offline, files still
-/// being written, folders that stay unreadable) found nothing to do:
-/// re-scans every few minutes aren't kept as runs. A folder that has just
-/// become unreadable is a failure, kept once: the location keeps which
-/// its last scan couldn't read.
-fn report_scan(job: &JobCx, s: &Scanned) {
-    let parts = [
-        (s.added as u64, "added", "added"),
-        (s.changed as u64, "changed", "changed"),
-        (s.moved as u64, "moved", "moved"),
-        (s.returned as u64, "back", "back"),
-        (s.removed, "removed", "removed"),
-        (s.missing as u64, "missing", "missing"),
-        (s.nfos as u64, "NFO read", "NFOs read"),
-        (s.artwork as u64, "picture", "pictures"),
-        (s.subtitles as u64, "subtitle", "subtitles"),
-    ];
-    let said: Vec<String> =
-        parts.iter().filter(|(n, ..)| *n > 0).map(|(n, one, many)| jobs::counted(*n, one, many)).collect();
-    let newly = s.newly_unreadable.len();
-    // Files still being written, and folders that stay unreadable, are
-    // found again by every re-scan: on their own they're nothing new.
-    if said.is_empty() && newly == 0 {
-        job.nothing_to_do();
-        return;
-    }
-    job.done((s.added + s.changed + s.moved + s.returned) as u64);
-    job.failed(newly as u64);
-    job.skipped((s.settling + s.unreadable - newly) as u64);
-    let mut notes: Vec<_> = (!said.is_empty()).then(|| format!("Files: {}", said.join(", "))).into_iter().collect();
-    if s.settling > 0 {
-        notes.push(jobs::counted(s.settling as u64, "file still being written", "files still being written"));
-    }
-    if let Some((first, more)) = s.newly_unreadable.split_first() {
-        // Said alone by a scan that found nothing else.
-        let cant = if notes.is_empty() { "Can't" } else { "can't" };
-        notes.push(match more.len() {
-            0 => format!("{cant} read {first}"),
-            n => format!("{cant} read {first} and {}", jobs::counted(n as u64, "other folder", "other folders")),
-        });
-    }
-    if let n @ 1.. = s.unreadable - newly {
-        notes.push(jobs::counted(n as u64, "folder still unreadable", "folders still unreadable"));
-    }
-    job.summary(notes.join("; "));
-}
-
 impl Handler for Scanner {
     fn kind(&self) -> &'static str {
         SCAN_LOCATION
@@ -1345,6 +1298,11 @@ impl Handler for Scanner {
         }
     }
 
+    /// The locations, each read by scans of its own.
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
+        Box::pin(report::sources(&self.catalog))
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Ok(location) = job.subject.parse::<Uuid>() else {
@@ -1353,7 +1311,7 @@ impl Handler for Scanner {
             let mut scanned = Scanned::default();
             let result = self.scan_into(location, Some(&job), || job.should_stop(), &mut scanned).await;
             // What it wrote stands, even when it then failed.
-            report_scan(&job, &scanned);
+            report::scanned(&job, &scanned);
             if result.is_err() && scanned.added > 0 {
                 // Batches put files in copies before it failed: a retry
                 // finds them known, so their works are followed up now.

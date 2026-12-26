@@ -125,7 +125,8 @@ async fn server() -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_playback(playback)
-    .with_machine(machine);
+    .with_machine(machine)
+    .with_live(live.clone());
     Server { dir, db, api: api.into(), accounts, jobs, live, clock }
 }
 
@@ -153,6 +154,10 @@ async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body:
 
 async fn call(s: &Server, uri: &str, cookie: Option<&str>) -> (StatusCode, Value) {
     read(send(s, Method::GET, uri, cookie, None).await).await
+}
+
+async fn post(s: &Server, uri: &str, cookie: &str) -> (StatusCode, Value) {
+    read(send(s, Method::POST, uri, Some(cookie), None).await).await
 }
 
 async fn read(response: Response) -> (StatusCode, Value) {
@@ -436,6 +441,7 @@ impl Server {
 }
 
 const GUIDE: &str = "<tv><channel id=\"one\"><display-name>One</display-name></channel></tv>";
+const LINEUP: &str = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One\nhttp://127.0.0.1:1/one.ts\n";
 
 /// Each guide and each lineup is read by runs of its own, so one that
 /// couldn't be read is still said once others were read after it, until it's
@@ -477,8 +483,7 @@ async fn a_source_that_could_not_be_read_is_said_until_it_is_read_or_removed() {
     assert_eq!(said(live::GUIDE).await, (vec![], true), "gone with it");
 
     // A lineup is read with runs of its own kind.
-    let channels = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One\nhttp://127.0.0.1:1/one.ts\n";
-    let lineup = s.source("m3u", integrations::Role::LiveProvider, "list.m3u", channels).await;
+    let lineup = s.source("m3u", integrations::Role::LiveProvider, "list.m3u", LINEUP).await;
     std::fs::remove_file(s.dir.path().join("list.m3u")).unwrap();
     s.read(live::REFRESH, lineup).await;
     s.read(live::GUIDE, first).await;
@@ -491,6 +496,96 @@ async fn a_source_that_could_not_be_read_is_said_until_it_is_read_or_removed() {
     assert_eq!(read["failing"][0]["connection"], lineup.to_string(), "{read}");
     let work = kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == KIND).unwrap();
     assert!(work.get("failing").is_none(), "{work}");
+    s.jobs.stop();
+}
+
+/// Which guide or lineup it was, by its connection's name, for as long as
+/// there is one.
+#[tokio::test]
+async fn a_run_that_read_a_source_names_its_connection() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let runner = s.jobs.clone();
+    tokio::spawn(async move { runner.run().await.unwrap() });
+    let guide = s.source("xmltv", integrations::Role::GuideSource, "antenna.xml", GUIDE).await;
+    let lineup = s.source("m3u", integrations::Role::LiveProvider, "cable.m3u", LINEUP).await;
+    std::fs::remove_file(s.dir.path().join("antenna.xml")).unwrap();
+    s.read(live::GUIDE, guide).await;
+    s.read(live::REFRESH, lineup).await;
+
+    let kind = async |kind: &str| {
+        let (_, kinds) = call(&s, "/api/v1/jobs/kinds", Some(&sam)).await;
+        kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == kind).unwrap().clone()
+    };
+    let guides = kind(live::GUIDE).await;
+    assert_eq!(guides["failing"][0]["subject"]["connection"], "antenna.xml", "{guides}");
+    assert_eq!(guides["last_run"]["subject"]["connection"], "antenna.xml", "{guides}");
+    let named = async |kind: &str| {
+        let (_, runs) = call(&s, &format!("/api/v1/jobs/runs?kind={kind}"), Some(&sam)).await;
+        runs["items"][0]["subject"].clone()
+    };
+    let only = |name: &str| json!({ "library": null, "path": null, "connection": name });
+    assert_eq!(named(live::GUIDE).await, only("antenna.xml"));
+    assert_eq!(named(live::REFRESH).await, only("cable.m3u"));
+
+    // Removed since, there's no name to say.
+    s.live.discard_connection(guide).await.unwrap();
+    s.live.connections().store().delete(guide).await.unwrap();
+    assert_eq!(named(live::GUIDE).await, Value::Null);
+    s.jobs.stop();
+}
+
+/// Tasks' Update now reads every guide, and of the lineups only those that
+/// couldn't be read.
+#[tokio::test]
+async fn refreshing_the_guides_reads_a_lineup_that_failed_too() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let runner = s.jobs.clone();
+    tokio::spawn(async move { runner.run().await.unwrap() });
+    let guide = s.source("xmltv", integrations::Role::GuideSource, "guide.xml", GUIDE).await;
+    let failed = s.source("m3u", integrations::Role::LiveProvider, "failed.m3u", LINEUP).await;
+    let fine = s.source("m3u", integrations::Role::LiveProvider, "fine.m3u", LINEUP).await;
+    std::fs::remove_file(s.dir.path().join("failed.m3u")).unwrap();
+    s.read(live::REFRESH, failed).await;
+    s.read(live::REFRESH, fine).await;
+    for kind in [live::GUIDE, live::REFRESH] {
+        s.jobs.pause(kind, None).await.unwrap();
+    }
+
+    assert_eq!(post(&s, "/api/v1/live/guides/refresh", &sam).await.0, StatusCode::ACCEPTED);
+    let mut queued: Vec<(String, String)> =
+        s.jobs.list(100).await.unwrap().into_iter().map(|j| (j.kind, j.subject)).collect();
+    queued.sort();
+    assert_eq!(queued, [(live::GUIDE.to_owned(), guide.to_string()), (live::REFRESH.to_owned(), failed.to_string())]);
+    s.jobs.stop();
+}
+
+/// Trying a run that couldn't read its source again reads that source, and
+/// nothing once it's been read since.
+#[tokio::test]
+async fn a_source_that_could_not_be_read_is_tried_again_from_its_run() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let runner = s.jobs.clone();
+    tokio::spawn(async move { runner.run().await.unwrap() });
+    let lineup = s.source("m3u", integrations::Role::LiveProvider, "list.m3u", LINEUP).await;
+    std::fs::remove_file(s.dir.path().join("list.m3u")).unwrap();
+    s.read(live::REFRESH, lineup).await;
+    let (_, runs) = call(&s, "/api/v1/jobs/runs?kind=live.refresh", Some(&sam)).await;
+    let run = format!("/api/v1/jobs/runs/{}/retry", runs["items"][0]["id"].as_str().unwrap());
+
+    s.jobs.pause(live::REFRESH, None).await.unwrap();
+    let (status, said) = post(&s, &run, &sam).await;
+    assert_eq!((status, &said), (StatusCode::ACCEPTED, &json!({ "retried": 1, "not_tried": [] })));
+    let queued = s.jobs.list(100).await.unwrap();
+    assert_eq!(queued.iter().map(|j| j.subject.clone()).collect::<Vec<_>>(), [lineup.to_string()]);
+
+    s.holds("list.m3u", LINEUP);
+    s.jobs.resume(live::REFRESH).await.unwrap();
+    s.read(live::REFRESH, lineup).await;
+    let (_, said) = post(&s, &run, &sam).await;
+    assert_eq!(said, json!({ "retried": 0, "not_tried": [{ "reason": "settled", "files": 1 }] }));
     s.jobs.stop();
 }
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 use context::{Context, ManualClock, SeededRandom};
 use jobs::{
     ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, Retried, RunFilter,
-    Schedule, StopWhy,
+    Schedule, Sources, StopWhy,
 };
 
 #[test]
@@ -552,9 +552,9 @@ impl Handler for Guides {
         "test.guides"
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Vec<String>>> {
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
         let there = self.there.lock().unwrap().iter().map(|g| (*g).to_owned()).collect();
-        Box::pin(std::future::ready(Some(there)))
+        Box::pin(std::future::ready(Some(Sources::ByLastRun(there))))
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
@@ -588,7 +588,7 @@ async fn a_source_whose_last_run_failed_is_said_whatever_ran_after_it() {
     let failing = async || {
         let kinds = jobs.kind_summaries().await.unwrap();
         let runs = kinds.iter().find(|k| k.kind == "test.guides").unwrap().failing.clone().unwrap();
-        runs.into_iter().map(|r| r.subject).collect::<Vec<_>>()
+        runs.into_iter().map(|f| f.run.subject).collect::<Vec<_>>()
     };
     assert_eq!(failing().await, [""; 0], "none read yet");
     read("a").await;

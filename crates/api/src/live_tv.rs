@@ -1112,9 +1112,9 @@ pub(crate) async fn refresh_guide(
 }
 
 /// Refreshes every guide now, in the background, as each one's Refresh
-/// does: Activity → Tasks' Update now. One waiting already stays as it
-/// is; one being refreshed runs once more after, as what it reads may
-/// have changed since it began.
+/// does, and each lineup that couldn't be read: Activity → Tasks' Update
+/// now. One waiting already stays as it is; one being refreshed runs once
+/// more after, as what it reads may have changed since it began.
 #[utoipa::path(
     post, path = "/live/guides/refresh", operation_id = "refresh_live_guides", tag = "live",
     responses(
@@ -1131,15 +1131,21 @@ pub(crate) async fn refresh_guides(State(state): State<AppState>, headers: Heade
         Ok(guides) => guides,
         Err(err) => return failed(err),
     };
+    let unread = state.jobs.unread_sources(live::REFRESH).await.unwrap_or_else(|err| {
+        tracing::error!("which lineups couldn't be read isn't known: {err}");
+        Vec::new()
+    });
+    let guides = guides.into_iter().map(|guide| (live::GUIDE, guide.id.to_string()));
+    let lineups = unread.into_iter().map(|lineup| (live::REFRESH, lineup.run.subject));
     // Each is asked whatever another's answer: only none asked fails.
     let mut asked = 0;
     let mut not_asked = 0;
-    for guide in guides {
-        match state.jobs.queue(live::GUIDE, &guide.id.to_string(), jobs::Class::Waiting, true).await {
+    for (kind, subject) in guides.chain(lineups) {
+        match state.jobs.queue(kind, &subject, jobs::Class::Waiting, true).await {
             Ok(()) => asked += 1,
             Err(err) => {
                 not_asked += 1;
-                tracing::error!("a guide's refresh can't be queued: {err}");
+                tracing::error!(kind, "a guide's or a lineup's refresh can't be queued: {err}");
             }
         }
     }

@@ -16,7 +16,7 @@ use std::time::Duration;
 use db::{Db, DbError};
 use uuid::Uuid;
 
-use crate::Class;
+use crate::{Class, SourceState, Sources};
 
 /// How long runs are kept.
 pub const RUNS_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -583,10 +583,41 @@ pub(crate) async fn last_of_each_kind(db: &Db) -> Result<Vec<Run>, DbError> {
     Ok(rows.into_iter().map(Run::from).collect())
 }
 
-/// The last run of each of `subjects` that has failures, the latest first.
-/// One canceled said nothing of how its subject stands, so the one before
-/// it does.
-pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<Run>, DbError> {
+/// A source that couldn't be read ([`Handler::sources`](crate::Handler::sources)),
+/// by the last run to say so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failing {
+    pub run: Run,
+    /// Where it was read, but for some things in it: how many can't be read
+    /// now, whichever run found each.
+    pub unread: Option<u64>,
+}
+
+/// The last run of each of `sources` that couldn't be read, the latest
+/// first.
+pub(crate) async fn failing(db: &Db, kind: &str, sources: Sources) -> Result<Vec<Failing>, DbError> {
+    match sources {
+        Sources::ByLastRun(subjects) => {
+            let failing = last_of_each(db, kind, &subjects).await?.into_iter().filter(Run::has_failures);
+            Ok(failing.map(|run| Failing { run, unread: None }).collect())
+        }
+        Sources::ByState(states) => {
+            let mut failing = Vec::new();
+            for state in states {
+                if let Some(run) = last_that_stands(db, kind, &state).await? {
+                    let whole = run.outcome.is_failure() && state.read.is_none_or(|read| run.ended >= read);
+                    failing.push(Failing { run, unread: (!whole).then_some(state.unread) });
+                }
+            }
+            failing.sort_by_key(|f| std::cmp::Reverse((f.run.ended, f.run.id)));
+            Ok(failing)
+        }
+    }
+}
+
+/// The last run of each of `subjects`, the latest first. One canceled said
+/// nothing of how its subject stands, so the one before it does.
+async fn last_of_each(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<Run>, DbError> {
     let subjects = serde_json::to_string(subjects).unwrap_or_default();
     let rows = sqlx::query_as!(
         Row,
@@ -604,7 +635,33 @@ pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<
     )
     .fetch_all(db.read())
     .await?;
-    Ok(rows.into_iter().map(Run::from).filter(Run::has_failures).collect())
+    Ok(rows.into_iter().map(Run::from).collect())
+}
+
+/// The last run of `source` whose failure still stands: one that failed
+/// since it was last read, or that couldn't read some things in it while any
+/// still can't be.
+async fn last_that_stands(db: &Db, kind: &str, source: &SourceState) -> Result<Option<Run>, DbError> {
+    let some = source.unread > 0;
+    // The failures' partial index is used only where its condition is
+    // written out.
+    let row = sqlx::query_as!(
+        Row,
+        r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
+                  stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
+                  waiting_for
+           FROM job_runs
+           WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND kind = ?1 AND subject = ?2
+             AND ((outcome IN ('failed', 'gave_up') AND (?3 IS NULL OR ended >= ?3)) OR (failed > 0 AND ?4))
+           ORDER BY ended DESC, id DESC LIMIT 1"#,
+        kind,
+        source.subject,
+        source.read,
+        some,
+    )
+    .fetch_optional(db.read())
+    .await?;
+    Ok(row.map(Run::from))
 }
 
 /// Each kind's last check that found nothing to do.
