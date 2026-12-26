@@ -146,8 +146,7 @@ impl Downloads {
         let (input, media, source_bytes, source) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
-                self.failed(file, why, None).await.map_err(retry)?;
-                return Ok(Done::Finished);
+                return self.cannot_make(job, file, why, None).await;
             }
             Err(Unmade::Later(why)) => return Err(self.unread(file, why).await),
         };
@@ -191,8 +190,8 @@ impl Downloads {
         // once that has lasted a day.
         if self.never_fits(estimated).await.map_err(retry)? {
             if self.no_room_since(file).await.map_err(retry)? <= self.now().saturating_sub(NO_ROOM_FAILS_MS) {
-                self.failed(file, why::NO_ROOM, Some("the data folder's disk can't hold it")).await.map_err(retry)?;
-                return Ok(Done::Finished);
+                let message = "the data folder's disk can't hold it";
+                return self.cannot_make(job, file, why::NO_ROOM, Some(message)).await;
             }
             return Ok(self.waits(job, file, "disk_space"));
         }
@@ -219,8 +218,7 @@ impl Downloads {
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
             Err(err @ TranscoderError::Refused { status: 400 | 404 | 422, .. }) => {
-                self.failed(file, why::CONVERSION, Some(&err.to_string())).await.map_err(retry)?;
-                return Ok(Done::Finished);
+                return self.cannot_make(job, file, why::CONVERSION, Some(&err.to_string())).await;
             }
             Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
             Err(err) => return Err(JobError::retry(err.to_string())),
@@ -345,11 +343,19 @@ impl Downloads {
                     if status.unread {
                         return Err(self.unread(file, message).await);
                     }
-                    self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
-                    return Ok(Some(Done::Finished));
+                    return self.cannot_make(job, file, why::CONVERSION, Some(&message)).await.map(Some);
                 }
             }
         }
+    }
+
+    /// `file` can't be made, which trying again wouldn't change: it and its
+    /// downloads fail for `why`, and so does the run. `message` is for the
+    /// log alone, as it may name the file.
+    async fn cannot_make(&self, job: &JobCx, file: Uuid, why: &str, message: Option<&str>) -> Result<Done, JobError> {
+        self.failed(file, why, message).await.map_err(retry)?;
+        job.failed_because(why);
+        Ok(Done::Finished)
     }
 
     /// Lets `file` go if no download needs it any more: whether it did.

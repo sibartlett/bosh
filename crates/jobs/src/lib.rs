@@ -316,6 +316,17 @@ impl JobCx {
         report.failed = report.failed.saturating_add(n);
     }
 
+    /// Counts the one thing a run does as failed, with why: a key the
+    /// client words (`live.not_found`), kept as the run's
+    /// [error](Run::error) when it finishes all the same. Never what was
+    /// asked or answered, which may hold an address or a password: text
+    /// that isn't a key (lowercase letters, digits, underscores and dots,
+    /// 80 at most) is kept as none.
+    pub fn failed_because(&self, key: impl AsRef<str>) {
+        self.failed(1);
+        self.report().because = runs::bounded_key(key.as_ref());
+    }
+
     /// Counts `n` items left for later in this run (offline, busy).
     pub fn skipped(&self, n: u64) {
         let mut report = self.report();
@@ -808,7 +819,7 @@ impl Jobs {
             match result {
                 // One that gave way did what it could before, as planned:
                 // not stopped by the queue.
-                Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
+                Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, report.because.clone()),
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_) | Done::HeldInClass(_)) => (Outcome::Waiting, None),
                 Err(err) if !ended.failed_for_good() => (Outcome::Failed, Some(err.message.clone())),

@@ -69,6 +69,15 @@ impl Handler for Backlog {
                     job.summary("3 made,\n1 failed");
                     Ok(Done::Finished)
                 }
+                // A guide that isn't there; and one whose reason would tell where it is.
+                "no guide" => {
+                    job.failed_because("live.not_found");
+                    Ok(Done::Finished)
+                }
+                "told" => {
+                    job.failed_because("no answer from http://tv.example/guide.xml?password=hunter2");
+                    Ok(Done::Finished)
+                }
                 "nothing" => {
                     job.nothing_to_do();
                     Ok(Done::Finished)
@@ -239,6 +248,22 @@ async fn each_run_is_kept_with_how_it_ended_and_what_it_counted() {
     assert_eq!(failed, ["counts", "fatal", "flaky"]);
     let other = RunFilter { kind: Some("test.other".into()), ..RunFilter::default() };
     assert!(jobs.runs(&other, 10).await.unwrap().is_empty());
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_that_could_not_do_its_one_thing_keeps_why_as_a_key_alone() {
+    let s = setup().await;
+    let jobs = s.jobs(Backlog::new(0));
+    let running = Running::start(&jobs);
+    for subject in ["no guide", "told"] {
+        jobs.queue("test.work", subject, Class::New, false).await.unwrap();
+        until("it's recorded", async || run_of(&jobs, subject).await.is_some()).await;
+    }
+    let run = run_of(&jobs, "no guide").await.unwrap();
+    assert_eq!((run.outcome, run.failed, run.error.as_deref()), (Outcome::Finished, 1, Some("live.not_found")));
+    let run = run_of(&jobs, "told").await.unwrap();
+    assert_eq!((run.outcome, run.failed, run.error), (Outcome::Finished, 1, None), "never where it was read from");
     running.stop().await;
 }
 

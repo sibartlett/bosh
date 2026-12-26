@@ -485,6 +485,17 @@ impl Server {
         panic!("never {state}: {}", self.list("sam").await);
     }
 
+    /// Waits for `count` runs `filter` finds to be kept: a run is, once its job has ended.
+    async fn until_runs(&self, filter: &jobs::RunFilter, count: usize) {
+        for _ in 0..2_000 {
+            if self.jobs.runs(filter, 200).await.unwrap().len() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{count} runs were never kept");
+    }
+
     /// Waits for `count` jobs to have failed once.
     async fn tried(&self, count: usize) {
         for _ in 0..2_000 {
@@ -2823,6 +2834,12 @@ async fn a_download_that_cannot_be_made_is_not_tried_again() {
     assert_eq!(list["downloads"][0]["error"], "conversion");
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
     s.holds(&[]).await;
+    // Its run says it failed and why, by the key the download has.
+    let failures = jobs::RunFilter { failures: true, ..Default::default() };
+    s.until_runs(&failures, 1).await;
+    let run = s.jobs.runs(&failures, 2).await.unwrap().remove(0);
+    assert_eq!((run.kind.as_str(), run.done, run.failed), (playback::downloads::DOWNLOADS, 0, 1), "{run:?}");
+    assert_eq!((run.outcome, run.error.as_deref()), (jobs::Outcome::Finished, Some("conversion")));
 }
 
 #[tokio::test(flavor = "multi_thread")]

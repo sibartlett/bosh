@@ -194,7 +194,7 @@ impl Handler for Refresh {
                 // Kept on the provider; the next due check tries again.
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(provider = %id, "a lineup couldn't be read: {key}");
-                    job.failed(1);
+                    job.failed_because(key);
                     job.summary("The lineup couldn't be read");
                     return Ok(Done::Finished);
                 }
@@ -233,7 +233,7 @@ impl Handler for Guide {
                 Err(LiveError::NotFound(_)) => Ok(Done::Finished),
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(guide = %id, "a guide couldn't be read: {key}");
-                    job.failed(1);
+                    job.failed_because(key);
                     job.summary("The guide couldn't be read");
                     Ok(Done::Finished)
                 }

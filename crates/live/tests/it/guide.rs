@@ -153,6 +153,43 @@ async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
     assert_eq!(setup.error().await, None);
 }
 
+/// The run of a guide's or a lineup's job that couldn't read it keeps why, as
+/// the key its page words, and nothing of where it was read from.
+#[tokio::test]
+async fn a_run_that_could_not_read_a_guide_or_a_lineup_keeps_why() {
+    let setup = Setup::new(guide_of("")).await;
+    let provider = setup.live.providers().await.unwrap()[0].id;
+    setup.serve("<tv><channel id=\"first.uk\">".into());
+    let jobs = jobs::Jobs::builder(Context::system(), setup.db.clone());
+    let jobs = setup.live.handlers().into_iter().fold(jobs, |jobs, handler| jobs.handler(handler)).build();
+    let running = tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    let run = async |kind: &str, id: Uuid| {
+        jobs.queue(kind, &id.to_string(), jobs::Class::Live, false).await.unwrap();
+        let filter = jobs::RunFilter { kind: Some(kind.into()), ..Default::default() };
+        for _ in 0..1_000 {
+            if let Some(run) = jobs.runs(&filter, 1).await.unwrap().pop() {
+                return run;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("{kind} never ran");
+    };
+    let guide = run("live.guide", setup.guide).await;
+    assert_eq!((guide.outcome, guide.failed), (jobs::Outcome::Finished, 1), "{guide:?}");
+    assert_eq!(guide.summary.as_deref(), Some("The guide couldn't be read"));
+    assert_eq!(guide.error.as_deref(), Some("live.guide_cut_off"));
+
+    // One nothing answers for: its address stays out of the run.
+    setup.live.connections().close(provider).await;
+    let lineup = run("live.refresh", provider).await;
+    assert_eq!((lineup.outcome, lineup.failed), (jobs::Outcome::Finished, 1), "{lineup:?}");
+    assert_eq!(lineup.error.as_deref(), Some("live.not_open"));
+    running.abort();
+}
+
 #[tokio::test]
 async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
     let base = base();

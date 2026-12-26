@@ -30,6 +30,8 @@ pub const DONE_KEPT: usize = 10_000;
 pub const FAILED_KEPT: usize = 500;
 /// The longest name kept for what a waiting run waits for, in characters.
 const REASON_AT_MOST: usize = 40;
+/// Characters of the key of why a run's one thing couldn't be done, at most.
+const KEY_AT_MOST: usize = 80;
 /// The longest reason kept for an item that failed, in characters.
 const ITEM_ERROR_AT_MOST: usize = 300;
 /// Nights in a kind's series of nights.
@@ -151,6 +153,9 @@ pub(crate) struct Report {
     pub failed: u64,
     pub skipped: u64,
     pub summary: Option<String>,
+    /// Why the one thing it does couldn't be done
+    /// ([`JobCx::failed_because`](crate::JobCx::failed_because)).
+    pub because: Option<String>,
     pub stopped_for: Option<StopWhy>,
     pub nothing: bool,
     /// What it waits for, if it ends [`Done::Held`](crate::Done::Held) or
@@ -232,6 +237,9 @@ pub struct Run {
     pub failed: u64,
     pub skipped: u64,
     pub summary: Option<String>,
+    /// Why it failed, once or for good; or, for one that finished, why the
+    /// one thing it does couldn't be done, as a key the client words
+    /// ([`JobCx::failed_because`](crate::JobCx::failed_because)).
     pub error: Option<String>,
     /// It only tried an item of an earlier run again: Past runs leave it
     /// out ([`page`]), as that run's item says what came of it.
@@ -287,10 +295,22 @@ pub fn counted(n: u64, one: &str, many: &str) -> String {
 /// What a run waits for, as kept: a short name of lowercase letters, digits
 /// and underscores, or nothing.
 pub(crate) fn bounded_reason(name: &str) -> Option<String> {
+    named(name, REASON_AT_MOST, "_")
+}
+
+/// Why the one thing a run does couldn't be done, as kept: a key of
+/// lowercase letters, digits, underscores and dots, or nothing.
+pub(crate) fn bounded_key(key: &str) -> Option<String> {
+    named(key, KEY_AT_MOST, "_.")
+}
+
+/// `name` where it's of lowercase letters, digits and `marks`, `most`
+/// characters at most.
+fn named(name: &str, most: usize, marks: &str) -> Option<String> {
     let name = name.trim();
     let fits = !name.is_empty()
-        && name.chars().count() <= REASON_AT_MOST
-        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        && name.len() <= most
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || marks.contains(c));
     fits.then(|| name.to_owned())
 }
 
