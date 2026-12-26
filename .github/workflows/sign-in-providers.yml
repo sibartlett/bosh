@@ -48,9 +48,41 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
+      # When the build cache can't be fetched, the action warns, then fetches
+      # mbx, which the cache holds too, and fails if its one try does. Fetched
+      # here first, with more tries, the action takes it from the PATH. If
+      # they all fail, it's given the version, to look for it in the cache.
+      - id: mbx
+        name: Fetch mbx
+        shell: bash
+        env:
+          VERSION: 2.5.1
+          # Of the release's SHA256SUMS, which lists the archives' own. It
+          # changes with the version.
+          SUMS: 2360ea8252da7a03d1a12a82f75640d57add5b878517516cfd98370b40e0648c
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          archive="mbx-${host/%-gnu/-musl}.tar.gz"
+          release="https://github.com/jdx/mr-boxington/releases/download/v$VERSION"
+          mkdir "$RUNNER_TEMP/mbx"
+          cd "$RUNNER_TEMP/mbx"
+          for wait in 5 10 20 40 0; do
+            curl -fsSL --fail-early --connect-timeout 10 --max-time 60 -O "$release/SHA256SUMS" -O "$release/$archive" && break
+            if [ "$wait" = 0 ]; then
+              echo "::warning::mbx couldn't be fetched. Leaving it to the build cache."
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::mbx couldn't be fetched. Trying again in $wait seconds."
+            sleep "$wait"
+          done
+          echo "$SUMS  SHA256SUMS" | shasum -a 256 -c -
+          grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/mbx" >> "$GITHUB_PATH"
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
-          version: 2.5.1
+          version: ${{ steps.mbx.outputs.version }}
           cache-generation: v1-providers
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:

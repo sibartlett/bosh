@@ -324,7 +324,8 @@ Checked by hand, in two tiers:
   toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
   Nextest runs the binaries listed by the build step without rebuilding
   them. Windows keeps builds and temporary files on a Dev
-  Drive, which the virus scanner doesn't hold up; on Linux the tests'
+  Drive, which the virus scanner doesn't hold up; when one can't be set up,
+  the job warns and goes on in an ordinary folder. On Linux the tests'
   temporary files are kept in memory.
 - CI and `bun scripts/check.mjs` give the tests a new temporary
   folder for each run (`BOSH_TEST_DB_DIR`, a full path). A test that needs an
@@ -337,6 +338,10 @@ Checked by hand, in two tiers:
   Windows server tests use Cargo and `rust-cache` to reuse dependencies
   separately for each architecture. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
+  A cache that can't be fetched is a warning, and the job builds without it.
+  `mbx` itself is fetched first, with a warning for each try that fails, and
+  checked against a pinned SHA-256. If every try fails, the copy in its cache
+  is used. Each workflow that uses it sets its version and that sum.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
 - The macOS tests take the longest to build, mostly the API crate, which
   nearly any change compiles again. To shorten that it has
