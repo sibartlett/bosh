@@ -104,10 +104,13 @@ For guide illustrations, build the demo with its media as above, then run
 `bun run screenshots --docs` from `site/`. This separate command only uses
 the local demo. It checks why Maya can’t watch *Tears of Steel* and which
 device she can download to. It also highlights the session details, a ready
-download, quiet hours and the player’s video row. It writes the crops under
-`site/src/assets/docs/`.
+download, quiet hours and the player’s video row. For the Tailscale, Caddy and
+Authentik guides it fills in Bosh’s own settings, in the light theme. It writes
+the crops under `site/src/assets/docs/`. The pictures of Authentik’s redirect
+entry and Nginx Proxy Manager show those programs, so take them there by hand.
 Add new examples to `guides` in `capture/screenshots.mjs`. Wait for the
-sample result and return the control or section to show in the guide.
+sample result and return the control or section to show in the guide. Use
+`replies` where the demo has no sample answer for the page.
 
 Review the screenshots before committing them. The normal site build uses the
 published WebPs. The original install call to action is saved under `site/reference/`.
