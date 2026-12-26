@@ -980,7 +980,8 @@ for (const engine of [chromium, webkit]) {
       }
     });
     await journey(browser, "large grid", "libraries/movies", true, async ({ page, key, focus }) => {
-      const first = page.locator(".poster-grid .entry").first();
+      // The grid's loading placeholders are entries too. Only a poster link can take focus.
+      const first = page.locator(".poster-grid a.entry[href]").first();
       await first.focus();
       const origin = await first.getAttribute("href");
       for (const direction of ["ArrowDown", "ArrowUp"]) {

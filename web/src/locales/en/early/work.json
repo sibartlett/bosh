@@ -1,0 +1,31 @@
+{
+  "andLast": " and ",
+  "ranges": {
+    "sdr": "SDR",
+    "hdr10": "HDR10",
+    "hdr10plus": "HDR10+",
+    "hlg": "HLG",
+    "dolby_vision": "Dolby Vision"
+  },
+  "forget": {
+    "open": "Forget files…",
+    "files_one": "{{shown}} file",
+    "files_other": "{{shown}} files",
+    "titleMissing_one": "Forget the missing file?",
+    "titleMissing_other": "Forget {{shown}} missing files?",
+    "titleOffline_one": "Forget the unreachable file?",
+    "titleOffline_other": "Forget {{shown}} unreachable files?",
+    "titleMixed_one": "Forget the file that can't play?",
+    "titleMixed_other": "Forget {{shown}} files that can't play?",
+    "none": "Nothing is left to forget.",
+    "unchanged": "{{title}} has no files left that can't play.",
+    "confirm": "Forget {{files}}",
+    "forgetting": "Forgetting…",
+    "onlyReads": "Nothing on disk is touched: Bosh only reads.",
+    "offline_one": "{{files}} is in a folder the server can't reach: forget it only if it's gone for good.",
+    "offline_other": "{{files}} are in folders the server can't reach: forget them only if they're gone for good.",
+    "stays": "The files that play stay, and {{title}} with them.",
+    "leaves": "{{title}} leaves its library. If its files come back, they're scanned as new.",
+    "said": "Forgot {{files}}."
+  }
+}

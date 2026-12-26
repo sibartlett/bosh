@@ -3,7 +3,7 @@
 // namespace each. `common` holds what every area says alike (times,
 // counts, the server's reach).
 //
-// Most areas' words are built in. The areas seen only on pages loaded on
+// Words shown at startup are built in. Those seen only on pages loaded on
 // demand (the player, Settings, setup, Account) come with those pages
 // instead (`LATER`, i18n.ts): their files load then. What of them shows
 // before, such as the play buttons, the Settings menu or the first
@@ -14,10 +14,10 @@ import player from "./early/player.json";
 import settings from "./early/settings.json";
 import setup from "./early/setup.json";
 import browse from "./browse.json";
-import collections from "./collections.json";
+import collections from "./early/collections.json";
 import common from "./common.json";
 import confirm from "./confirm.json";
-import downloads from "./downloads.json";
+import downloads from "./early/downloads.json";
 import home from "./home.json";
 import library from "./library.json";
 import myList from "./myList.json";
@@ -29,9 +29,9 @@ import requests from "./requests.json";
 import search from "./search.json";
 import shell from "./shell.json";
 import shows from "./shows.json";
-import signin from "./signin.json";
+import signin from "./early/signin.json";
 import ui from "./ui.json";
-import work from "./work.json";
+import work from "./early/work.json";
 
 /** The words built in: each area's, and the early part of those that come later. */
 export const en = {
@@ -62,6 +62,10 @@ export const en = {
 
 /** The words that come with the pages loaded on demand (only their types are read here). */
 type Later = {
+  work: typeof import("./work.json");
+  signin: typeof import("./signin.json");
+  downloads: typeof import("./downloads.json");
+  collections: typeof import("./collections.json");
   player: typeof import("./player.json");
   settings: typeof import("./settings.json");
   setup: typeof import("./setup.json");

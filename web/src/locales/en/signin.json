@@ -19,12 +19,9 @@
     "checkConnection": "Check your connection, then try again."
   },
   "enterName": "Enter your sign-in name.",
-  "enterPassword": "Enter your password.",
   "pageTitle": "Sign in · {{server}}",
   "titleTo": "Sign in to {{server}}",
   "signIn": "Sign in",
-  "name": "Sign-in name",
-  "password": "Password",
   "signingIn": "Signing in…",
   "forgot": "<strong>Forgot your password?</strong> Ask an administrator to reset it.",
   "staySignedIn": "You stay signed in on this browser for 30 days after you last use it.",
@@ -88,7 +85,6 @@
     "save": "Save and continue",
     "saving": "Saving…"
   },
-  "or": "or",
   "tailscale": {
     "signIn": "Sign in with Tailscale",
     "continueAs": "Continue as {{name}}",
@@ -100,11 +96,8 @@
     "back": "Back"
   },
   "sso": {
-    "signInWith": "Sign in with {{name}}",
     "continueWith": "Continue with {{name}}",
     "openToJoin": "To join with {{name}}, open the invitation at <address>{{address}}</address>.",
-    "opening": "Opening {{name}}…",
-    "yourProvider": "Your provider",
     "answer": {
       "notLinked": "{{name}} signed you in, but that account isn't linked to one here.",
       "notLinkedMore": "To join, open your invitation's link. If you have an account, sign in below and link {{name}} in Account → Sign-in.",
@@ -126,14 +119,6 @@
       "disabledMore": "Ask an administrator to turn it back on.",
       "tooMany": "Too many sign-ins from here.",
       "tooManyMore": "Try again in a few minutes."
-    },
-    "unlink": {
-      "ownBrowsers_one": "Also sign out the other browser it signed in",
-      "ownBrowsers_other": "Also sign out the {{count}} other browsers it signed in",
-      "browsers_one": "Also sign out the browser it signed in",
-      "browsers_other": "Also sign out the {{count}} browsers it signed in",
-      "thisStays": "This one stays signed in.",
-      "otherwise": "Otherwise they stay signed in to {{name, possessive}} account."
     }
   },
   "ownersPassword": "Sign in with the owner's password",
@@ -142,21 +127,11 @@
     "lede": "Enter the code from your authenticator app.",
     "recoveryLede": "Enter one of your recovery codes. Each works once.",
     "stoppedLede": "Codes from your app stopped working after too many wrong ones, so enter a recovery code.",
-    "appLabel": "Code from your app",
-    "recoveryLabel": "Recovery code",
     "useRecovery": "Use a recovery code",
     "useApp": "Use a code from your app",
     "continue": "Continue",
     "checking": "Checking…",
     "back": "Back to sign in",
-    "sixDigits": "Type the 6 digits the app shows.",
-    "enterRecovery": "Enter a recovery code.",
-    "codeNeeded": "Enter a code from your authenticator app, or a recovery code.",
-    "wrong": "That code didn't work. Codes change every 30 seconds, so enter the newest one.",
-    "wrongRecovery": "That code didn't work. Check it, or try another recovery code.",
-    "used": "That code was just used. Wait for your app's next one.",
-    "stoppedField": "Codes from your app stopped working after too many wrong ones, so enter a recovery code.",
-    "locked": "Too many wrong codes.",
     "usedTitle": "Signed in with a recovery code",
     "usedLede_zero": "That was your last one. Make new ones in Account → Sign-in.",
     "usedLede_one": "You have 1 left, and it works once.",
@@ -209,11 +184,7 @@
     "dueLede": "Each signs you in once without a passkey, and they're shown only now."
   },
   "passkeys": {
-    "notSetUp": "Passkeys aren't set up on this server yet. The owner chooses where they work, in Settings.",
-    "openThere": "Open Bosh at its HTTPS address, {{address}}, to use passkeys.",
-    "belongElsewhere": "Passkeys here belong to {{name}}. Open Bosh there to use them.",
     "noneUsed": "No passkey was used. Try again, or sign in another way.",
-    "waiting": "Waiting for your passkey…",
     "useInstead": "Use a passkey instead",
     "use": "Use a passkey",
     "notChecked": "Your passkey couldn't be checked. Try again, or sign in another way.",

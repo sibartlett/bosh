@@ -119,6 +119,19 @@ export default defineConfig({
     fs: { allow: [".", "../crates/i18n/locales", "../crates/live/src"] },
   },
   build: {
+    // Group the static imports of the shared controls and the app. Otherwise
+    // each combination of routes that shares a startup module can produce
+    // another small preload, compressed separately. Dynamic imports stay out.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "core", test: /\/src\/ui\/index\.ts$/ },
+            { name: "startup", test: /\/src\/mount\.tsx$/ },
+          ],
+        },
+      },
+    },
     // No inline script for the preload polyfill: the server's
     // Content-Security-Policy allows only its own files.
     modulePreload: { polyfill: false },

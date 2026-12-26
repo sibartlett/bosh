@@ -2,6 +2,7 @@
 // A change in the browser's connection is a reason to ask again.
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useEffect, useRef } from "react";
+import { loadAhead } from "../ahead";
 import { api, call, Failure, type Me } from "../api";
 import { retryEvery } from "../shell/serverReach";
 import { answerWithin, within } from "./keep";
@@ -91,6 +92,11 @@ const inARow = 3 * retryEvery;
 export function CheckConnection(props: { profile: string; goOffline?: (profile: string) => void; lost: () => void }) {
   const { profile, goOffline, lost } = props;
   const { answers, at } = useAnswersAt();
+  // The first worker doesn't control the tab that installed it. Have
+  // Downloads ready if this tab has to switch in place without a network.
+  useEffect(() => {
+    if (goOffline && navigator.serviceWorker?.controller === null) loadAhead("downloads");
+  }, [goOffline]);
   // When the first of the failed checks in a row was.
   const failedAt = useRef<number | null>(null);
   useEffect(() => {

@@ -9,28 +9,16 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
-import { pages, useFetchAhead } from "./ahead";
+import { page, pageAt, pages, useFetchAhead } from "./ahead";
 import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
+import { PendingShelf } from "./browse";
 import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
-import { AwayCheckPage } from "./address/AwayCheckPage";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { isPlayer, LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { openedFor, useSentTo } from "./player/whose";
-import { LibraryPage } from "./library";
-import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
-import { CollectionPage } from "./collections/CollectionPage";
-import { EditCollectionPage, EditPlaylistPage, NewCollectionPage, NewPlaylistPage } from "./collections/Editor";
-import { PlaylistPage, PlaylistsPage } from "./collections/Playlists";
-import { HomeRowsPage, LibraryRowsPage } from "./collections/RowsPage";
-import { MyListPage } from "./myList/MyListPage";
-import { DownloadsPage } from "./downloads/DownloadsPage";
-import { PersonPage } from "./person";
 import { RemoteLink } from "./remote/RemoteLink";
-import { SearchPage } from "./search";
-import { NotHerePage } from "./requests/NotHere";
-import { DiscoverGone, RequestsPage } from "./requests/RequestsPage";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { DroppedRead } from "./shell/Dropped";
@@ -38,29 +26,61 @@ import { Events } from "./shell/events";
 import { useTvFocus, useTvMode } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
-import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { codesFirst, codesMayBeLost } from "./twoStep/data";
-import { TwoStepSetUpPage } from "./twoStep/SetUp";
-import { SignInPage } from "./signin/SignInPage";
-import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
-import { WorkPage } from "./work";
-import { CastPage } from "./aboutWork";
 import { inUseHere, useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
-// Settings, Activity, Account and Live TV load on demand
-// (DESIGN.md#mapping-to-the-stack), or a moment before: a link to one
-// pointed at or focused loads it ahead (ahead.ts).
+const LibraryPage = page(pages.library, (m) => m.LibraryPage);
+const BoxSetPage = page(pages.boxSets, (m) => m.BoxSetPage);
+const EditBoxSetPage = page(pages.boxSets, (m) => m.EditBoxSetPage);
+const CollectionPage = page(pages.collection, (m) => m.CollectionPage);
+const EditCollectionPage = page(pages.editor, (m) => m.EditCollectionPage);
+const EditPlaylistPage = page(pages.editor, (m) => m.EditPlaylistPage);
+const NewCollectionPage = page(pages.editor, (m) => m.NewCollectionPage);
+const NewPlaylistPage = page(pages.editor, (m) => m.NewPlaylistPage);
+const PlaylistPage = page(pages.playlists, (m) => m.PlaylistPage);
+const PlaylistsPage = page(pages.playlists, (m) => m.PlaylistsPage);
+const HomeRowsPage = page(pages.rows, (m) => m.HomeRowsPage);
+const LibraryRowsPage = page(pages.rows, (m) => m.LibraryRowsPage);
+const MyListPage = page(pages.myList, (m) => m.MyListPage);
+const DownloadsPage = page(pages.downloads, (m) => m.DownloadsPage);
+const PersonPage = page(pages.person, (m) => m.PersonPage);
+const SearchPage = page(pages.search, (m) => m.SearchPage);
+const NotHerePage = page(pages.notHere, (m) => m.NotHerePage);
+const DiscoverGone = page(pages.requests, (m) => m.DiscoverGone);
+const RequestsPage = page(pages.requests, (m) => m.RequestsPage);
+const WorkPage = page(pages.work, (m) => m.WorkPage);
+const CastPage = page(pages.cast, (m) => m.CastPage);
+const ProfilePinPage = page(pages.profiles, (m) => m.ProfilePinPage);
+const WhoIsWatchingPage = page(pages.profiles, (m) => m.WhoIsWatchingPage);
+const SignInPage = page(
+  () => withWords(import("./signin/SignInPage"), ["signin", "backups"]),
+  (m) => m.SignInPage,
+);
+const ChoosePasswordPage = page(
+  () => withWords(import("./signin/ChoosePassword"), ["signin", "setup"]),
+  (m) => m.ChoosePasswordPage,
+);
+const TwoStepSetUpPage = page(
+  () => withWords(import("./twoStep/SetUp"), ["signin"]),
+  (m) => m.TwoStepSetUpPage,
+);
+const AwayCheckPage = page(
+  () => withWords(import("./address/AwayCheckPage"), ["signin"]),
+  (m) => m.AwayCheckPage,
+);
 const SettingsPage = lazy(pages.settings);
 const ActivityPage = lazy(pages.activity);
 const AccountPage = lazy(pages.account);
 const LivePage = lazy(pages.live);
 
 // Setup loads on demand: it's seen once.
-const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings", "movingIn"]));
+const SetupPage = lazy(() =>
+  withWords(import("./setup/SetupPage"), ["signin", "work", "setup", "backups", "settings", "movingIn"]),
+);
 
 // An invitation is opened once, too.
-const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["setup"]));
+const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["signin", "setup"]));
 
 export function App() {
   useAnswersFollowLanguage();
@@ -144,6 +164,17 @@ function SharedEvents({ children }: { children: ReactNode }) {
   const profile = noStream.test(pathname) || signedOut(me.error) || waits ? undefined : me.data?.profile.id;
   return <Events profile={profile}>{children}</Events>;
 }
+
+function BeforeShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation("shell");
+  const { pathname } = useLocation();
+  return (
+    <LoadBoundary at={pathname} what={t("loads.page")}>
+      <Suspense fallback={<Starting />}>{children}</Suspense>
+    </LoadBoundary>
+  );
+}
+
 function Pages() {
   const { t } = useTranslation("shell");
   return (
@@ -162,7 +193,9 @@ function Pages() {
         path="/sign-in"
         element={
           <SignedOut>
-            <SignInPage />
+            <BeforeShell>
+              <SignInPage />
+            </BeforeShell>
           </SignedOut>
         }
       />
@@ -179,12 +212,41 @@ function Pages() {
         }
       />
       {/* The check from away, on a phone: nobody signs in (address/AwayCheckPage). */}
-      <Route path="/away-check" element={<AwayCheckPage />} />
+      <Route
+        path="/away-check"
+        element={
+          <BeforeShell>
+            <AwayCheckPage />
+          </BeforeShell>
+        }
+      />
       {/* Quick Connect's address with the code filled in: kept through signing in. */}
       <Route path="/quick-connect/:code?" element={<QuickConnectLink />} />
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
-      <Route path="/profiles" element={<SignedIn beforeProfile>{() => <WhoIsWatchingPage />}</SignedIn>} />
-      <Route path="/profiles/:id" element={<SignedIn beforeProfile>{() => <ProfilePinPage />}</SignedIn>} />
+      <Route
+        path="/profiles"
+        element={
+          <SignedIn beforeProfile>
+            {() => (
+              <BeforeShell>
+                <WhoIsWatchingPage />
+              </BeforeShell>
+            )}
+          </SignedIn>
+        }
+      />
+      <Route
+        path="/profiles/:id"
+        element={
+          <SignedIn beforeProfile>
+            {() => (
+              <BeforeShell>
+                <ProfilePinPage />
+              </BeforeShell>
+            )}
+          </SignedIn>
+        }
+      />
       {/* The player over the whole page, out of the shell; it hears the
           events of the stream held above both: who stopped it, a channel
           ended, seek previews made. */}
@@ -319,13 +381,21 @@ function Account({ me }: { me: Me }) {
 function InShell() {
   // Titles and pages pointed at or focused, fetched a moment ahead.
   useFetchAhead();
+  const { pathname } = useLocation();
+  const { t } = useTranslation("shell");
   return (
     <SignedIn>
       {(me) => (
         <>
           <Shell me={me}>
             {/* By profile: what a page held for one isn't there for the next once switched. */}
-            <Outlet key={me.profile.id} context={me} />
+            <LoadBoundary key={me.profile.id} at={pathname} what={t("loads.page")}>
+              {/* Leave the old page at once, even if Back comes before the new page loads.
+                  Keep the same boundary for changes within a page, such as library filters. */}
+              <Suspense key={pageAt(pathname)} fallback={<PendingShelf />}>
+                <Outlet context={me} />
+              </Suspense>
+            </LoadBoundary>
           </Shell>
           <AddressOffer me={me} />
         </>
@@ -393,11 +463,19 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then).
   if (me.data.account.password_change_needed || choosing)
-    return <ChoosePasswordPage me={me.data} onStay={setChoosing} />;
+    return (
+      <BeforeShell>
+        <ChoosePasswordPage me={me.data} onStay={setChoosing} />
+      </BeforeShell>
+    );
   // Then two-step sign-in, where the server requires it and the account has no second step.
   // Or, where passkeys met Require, the recovery codes it made for them, once (the main profile's to see).
   if (me.data.account.two_step_setup_needed || keepingCodes || codesFirst(me.data))
-    return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
+    return (
+      <BeforeShell>
+        <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />
+      </BeforeShell>
+    );
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
       {!beforeProfile && <InUse me={me.data} />}

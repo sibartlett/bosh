@@ -11,6 +11,7 @@ import { api, call, Failure, isAdmin, type WorkDetail, workQuery } from "./api";
 import { PosterCard, Shelf } from "./browse";
 import { caseless } from "./caseless";
 import { andList, channels, compact, decimal, isHdr, resolution } from "./format";
+import { providerName } from "./workFields";
 import { i18n, locale, t as tAll } from "./i18n";
 import { countryName, languageCode, languageName } from "./names";
 import { NothingHere } from "./nothingHere";
@@ -262,15 +263,6 @@ export function sharedFacts(
       ),
     },
   );
-}
-
-/** A provider's name as people know it: "TMDB". */
-export function providerName(provider?: string | null): string {
-  if (!provider) return tAll("work:providers.unknown");
-  const key = `work:providers.${provider}`;
-  return i18n.exists(key)
-    ? tAll(key as `work:providers.${"tmdb" | "imdb" | "tvdb"}`)
-    : provider.toLocaleUpperCase(locale());
 }
 
 /** What copies hold, each different picture and sound once, as the server sums them up. */

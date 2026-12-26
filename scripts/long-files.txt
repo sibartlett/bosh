@@ -16,4 +16,3 @@
 2473 crates/transcoder-api/src/lib.rs
 2368 web/src/live/guide/guide.css
 3752 web/src/player/player.test.tsx
-2129 web/src/work.tsx

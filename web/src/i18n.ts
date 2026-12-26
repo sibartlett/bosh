@@ -4,7 +4,7 @@
 // the profile's rather than the device's, and its tag for `Intl`.
 //
 // The web client's words, with i18next (specs/web.md#languages): each
-// area's in `locales/<language>/<area>.json`. Most are built in; the
+// area's in `locales/<language>/<area>.json`. Words for the
 // areas seen only on pages loaded on demand come with those pages
 // (`LATER`, `withWords`). Every word people read comes from here, never
 // the code; `i18next.d.ts` makes a missing key a type error, and
@@ -58,11 +58,15 @@ export const CATALOGS = { en } satisfies Record<Language, typeof en>;
 
 /**
  * The areas whose words (or most of them) come with the pages that show
- * them: the player, Settings, setup and Account, each loaded on demand
+ * them, such as a title's page, Downloads, the player and Settings
  * (specs/web.md#performance). What of them shows before is built in
  * (`locales/<language>/early/`).
  */
 export const LATER = [
+  "collections",
+  "downloads",
+  "signin",
+  "work",
   "player",
   "settings",
   "setup",
@@ -80,7 +84,7 @@ type Tree = { [key: string]: string | Tree };
 
 /** Each language's later words, a chunk each, fetched when first wanted. */
 const LATER_WORDS = import.meta.glob<Tree>(
-  "./locales/*/{player,settings,setup,backups,account,users,limits,activity,live,movingIn}.json",
+  "./locales/*/{collections,downloads,signin,work,player,settings,setup,backups,account,users,limits,activity,live,movingIn}.json",
   { import: "default" },
 );
 
