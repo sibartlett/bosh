@@ -1140,6 +1140,31 @@ describe("a film's Size list", () => {
     expect(checked()).toBe("original");
   });
 
+  test.each([
+    ["subtitles", { download_usual: [{ audio: null, subtitles: { language: "fr", forced: false, burned: false } }] }],
+    ["audio", { audio_tracks: [{ ...copy.audio_tracks[0]!, language: "fr" }] }],
+  ])("doesn't suggest the original where its copy hasn't the profile's usual %s", async (_, usual) => {
+    const works = {
+      ...tenet,
+      copies: [
+        { ...copy, id: "c4k", download_subtitles: [{ language: "fr", forced: false, burned: false }], ...usual },
+        { ...copy, original_kbps: 3_800, download_subtitles: [] },
+      ],
+      downloads: [
+        { size: "original", copy: "c1", kbps: 3_992 },
+        { size: "1080p", copy: "c4k", kbps: 8_192 },
+      ],
+    };
+    signedIn([download("x1", MAC, "on_device")], { "GET /api/v1/works/w1": () => ({ status: 200, body: works }) });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^Original/ });
+    expect(choose.querySelector<HTMLInputElement>("input:checked")!.value).toBe("1080p");
+  });
+
   test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
     const usualPictures = {
       ...withOriginal,

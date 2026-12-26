@@ -627,7 +627,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device, 720p for a phone and 1080p otherwise, by its name. The original is
   suggested instead where it's offered for that device and is no larger
   than that size (decided by the owner, 2026-12-25), a season's by its
-  first episode's sizes, as the rest. A size picked stays ahead of it. Then the
+  first episode's sizes, as the rest. A size picked stays ahead of it, and
+  so do the languages picked, or the profile's usual, where only the other
+  size's copy has them. Then the
   device, among those the profile may download to: this one, then, where
   it may send, the account's others (no "any device",
   `"any"` gone; one device alone is said, not chosen; with none from

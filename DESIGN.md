@@ -2833,7 +2833,8 @@ Downloads**, its states by `?dl=…`).
     words people use, its size from the copy's own bitrate, often well
     above 1080p's. It's ready in a minute or two, as only the audio is
     converted. It's the one suggested where it's no larger than the size
-    that would be (`?copy=small`; the iPhone's 720p is smaller there).
+    that would be (`?copy=small`; the iPhone's 720p is smaller there),
+    and its copy has the languages picked, or the profile's usual.
     Choosing a picture subtitle takes it out of the list, and back once another is
     chosen (in the mockup, Español is pictures). A film in HEVC
     (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
@@ -3259,7 +3260,8 @@ or iPad), so each device's line says so.
   canceled can only be asked for again. One canceled that reaches its
   device before the page is left stays there: its row is back as
   Downloaded, its trash can taking focus from Undo, and "Nothing was still
-  on its way to iPad." is announced; one that fails is cleared. A title's Download menu closes
+  on its way to iPad." is announced; one seen to fail is
+  cleared. A title's Download menu closes
   once it's done, with no row left for Undo, so there Remove asks first.
 - **Offline**, the other devices' downloads are the server's to say:
   where this device can't keep any, the panel stays and one `muted` line

@@ -837,14 +837,30 @@ function Chooser(props: {
   const rung = rungFor(sizes);
   const originalCopy = copyFor("original");
   const kbpsOf = (size: Size) => sizes.find((x) => x.size === size)?.kbps ?? Infinity;
-  /** Whether the original's copy hasn't a language picked that the ladder's has: the pick stays ahead of it. */
-  const loses = (pick: string | null, lookup: typeof subsIn) =>
-    pick !== null && lookup(pick, originalCopy) === null && lookup(pick, copyFor(rung)) !== null;
+  // The usual audio: the copy's default audio's language. Where the file names none, it's a choice of its own (""),
+  // not to be taken for another copy's.
+  const usualOf = (copy: CopyInfo | null) => {
+    const tracks = copy?.audio_tracks ?? [];
+    return (tracks.find((a) => a.id === copy?.audio) ?? tracks.find((a) => a.language))?.language ?? "";
+  };
+  /** Whether the ladder's copy has what's picked, or the profile's usual, and the original's hasn't: that comes first. */
+  const loses = () => {
+    const laddered = copyFor(rung);
+    if (!laddered || !originalCopy || laddered === originalCopy) return false;
+    const [spoken, spokenThere] = [usualOf(laddered), usualOf(originalCopy)];
+    const subsOf = (copy: CopyInfo) =>
+      pickedSubs === null ? usualSubtitles(copy, audioIn(pickedAudio, copy)) : subsIn(pickedSubs, copy);
+    return (
+      (pickedAudio === null
+        ? spoken !== "" && spokenThere !== "" && languageCode(spoken) !== languageCode(spokenThere)
+        : audioIn(pickedAudio, laddered) !== null && audioIn(pickedAudio, originalCopy) === null) ||
+      (subsOf(laddered) !== null && subsOf(originalCopy) === null)
+    );
+  };
   // The original instead, where it can be had with what's picked and is no larger.
   const likely =
     originalCopy !== null &&
-    !loses(pickedSubs, subsIn) &&
-    !loses(pickedAudio, audioIn) &&
+    !loses() &&
     !burnsIn(originalCopy, subsIn(pickedSubs, originalCopy), audioIn(pickedAudio, originalCopy)) &&
     kbpsOf("original") <= kbpsOf(rung)
       ? "original"
@@ -901,12 +917,6 @@ function Chooser(props: {
     languageCode,
     (language) => takenWith(language, null),
   );
-  // The usual audio: the copy's default audio's language. Where the file names none, it's a choice of its own (""),
-  // not to be taken for another copy's.
-  const usualOf = (copy: CopyInfo | null) => {
-    const tracks = copy?.audio_tracks ?? [];
-    return (tracks.find((a) => a.id === copy?.audio) ?? tracks.find((a) => a.language))?.language ?? "";
-  };
   const shownAudio = spokenAs(audio || usualOf(best), audios) ?? "";
   // The usual subtitles over the audio chosen, as the server says, of the copy taken with none picked; for a season
   // whose first episode has none, another episode's, so the menu says Off only where none of them comes with any.
