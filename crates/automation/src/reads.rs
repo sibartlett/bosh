@@ -25,6 +25,7 @@ use integrations::Role;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::rescans::Rescan;
 use crate::{Automation, AutomationError};
 
 /// How often connections are read.
@@ -40,6 +41,9 @@ pub struct Timings {
     /// How often monitored titles are mirrored, and old wants and
     /// requests forgotten.
     pub upkeep: Duration,
+    /// Between two looks at whether a rescan that a search waits for has
+    /// finished.
+    pub rescan: Duration,
 }
 
 impl Default for Timings {
@@ -49,6 +53,7 @@ impl Default for Timings {
             idle: Duration::from_secs(60 * 60),
             gap: Duration::from_secs(1),
             upkeep: Duration::from_secs(60 * 60),
+            rescan: Duration::from_secs(2),
         }
     }
 }
@@ -79,6 +84,8 @@ struct Paced {
     prompted: bool,
     /// One of its wants is on its way.
     active: bool,
+    /// When its rescans are looked at next, while something waits for one.
+    rescan: Option<Duration>,
 }
 
 impl Pacer {
@@ -105,14 +112,31 @@ impl Pacer {
         self.due_at(connection, timings) <= now
     }
 
-    /// How long until the first of `connections` is due.
+    /// When `connection`'s rescans are looked at next, if one is waited
+    /// for.
+    pub(crate) fn look_at_rescans(&mut self, connection: Uuid, at: Option<Duration>) {
+        self.connections.entry(connection).or_default().rescan = at;
+    }
+
+    fn rescan_at(&self, connection: Uuid) -> Option<Duration> {
+        self.connections.get(&connection).and_then(|p| p.rescan)
+    }
+
+    pub(crate) fn rescans_due(&self, connection: Uuid, now: Duration) -> bool {
+        self.rescan_at(connection).is_some_and(|at| at <= now)
+    }
+
+    /// How long until the first of `connections` is due, or a look at its
+    /// rescans.
     pub(crate) fn wait(&self, connections: &[Uuid], now: Duration, timings: &Timings) -> Duration {
-        connections.iter().map(|c| self.due_at(*c, timings).saturating_sub(now)).min().unwrap_or(timings.idle)
+        let next = |c: &Uuid| self.due_at(*c, timings).min(self.rescan_at(*c).unwrap_or(Duration::MAX));
+        connections.iter().map(|c| next(c).saturating_sub(now)).min().unwrap_or(timings.idle)
     }
 
     /// `connection` was read at `now`: prompts until then are answered.
     pub(crate) fn read(&mut self, connection: Uuid, now: Duration, active: bool) {
-        self.connections.insert(connection, Paced { last: Some(now), prompted: false, active });
+        let paced = self.connections.entry(connection).or_default();
+        *paced = Paced { last: Some(now), prompted: false, active, rescan: paced.rescan };
     }
 
     pub(crate) fn forget_others(&mut self, connections: &[Uuid]) {
@@ -128,6 +152,9 @@ struct Seen {
     events: Vec<Event>,
     /// Shows' episodes, read for those with wants.
     episodes: HashMap<TitleId, Vec<EpisodeState>>,
+    /// Titles it's still to rescan, with the episodes it says it has that
+    /// aren't here (none for a movie).
+    rescanning: HashMap<TitleId, Rescan>,
     /// Where the next read's history starts, kept once this read's wants
     /// are written.
     history_next: i64,
@@ -189,6 +216,9 @@ impl Automation {
             for connection in &connections {
                 // The upkeep reads every connection, due or not.
                 if !upkeep && !self.pacer().due(*connection, self.elapsed(), &timings) {
+                    if self.pacer().rescans_due(*connection, self.elapsed()) {
+                        self.look_at_rescans(*connection).await;
+                    }
                     continue;
                 }
                 let active = match self.read(*connection, upkeep).await {
@@ -229,7 +259,22 @@ impl Automation {
         }
     }
 
-    fn elapsed(&self) -> Duration {
+    /// A look at `connection`'s rescans alone, between reads: cheap, as what
+    /// waits for one waits seconds. It's read once something is looked for.
+    async fn look_at_rescans(&self, connection: Uuid) {
+        let Some(fulfiller) = self.open_fulfiller(connection) else { return };
+        match self.finish_rescans(connection, fulfiller.as_ref()).await {
+            Ok(true) => self.pacer().prompt(connection),
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(%connection, "what waits for a rescan can't be read: {err}");
+                // Till the next read.
+                self.pacer().look_at_rescans(connection, None);
+            }
+        }
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
         self.inner.context.clock().elapsed()
     }
 
@@ -237,7 +282,7 @@ impl Automation {
         self.inner.filed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn pacer(&self) -> std::sync::MutexGuard<'_, Pacer> {
+    pub(crate) fn pacer(&self) -> std::sync::MutexGuard<'_, Pacer> {
         self.inner.pacer.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -369,6 +414,7 @@ impl Automation {
             tracing::info!(%connection, "merged requests can't be sent yet: {err}");
         }
         self.monitor_pending(connection, fulfiller).await?;
+        self.finish_rescans(connection, fulfiller).await?;
         // New episodes come with metadata, at most daily: looked for with
         // the hourly upkeep, not on every read.
         if mirror {
@@ -379,6 +425,12 @@ impl Automation {
             self.mirror(connection, fulfiller, &mut seen).await?;
         }
         let wants = self.inner.catalog.wants_on(connection).await?;
+        // After the wants, each of which is saved after the rescan it waits for.
+        for (title, pending) in crate::titles::pending(&self.inner.db, connection).await? {
+            if let Some(rescan) = pending.rescan {
+                seen.rescanning.insert(title, rescan);
+            }
+        }
         // Shows' episodes, for each show with an episode wanted.
         let mut ids: HashMap<Uuid, Option<TitleId>> = HashMap::new();
         for want in &wants {
@@ -478,6 +530,7 @@ impl Automation {
             searching,
             events,
             episodes: HashMap::new(),
+            rescanning: HashMap::new(),
             history_next,
         })
     }
@@ -505,19 +558,26 @@ impl Automation {
     /// Monitors episodes Sonarr didn't list when they were asked for, once
     /// it does, and looks for them.
     async fn monitor_pending(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), AutomationError> {
-        for (title, episodes) in crate::titles::pending(&self.inner.db, connection).await? {
-            let part = Part::Episodes(episodes);
+        for (title, pending) in crate::titles::pending(&self.inner.db, connection).await? {
+            if pending.episodes.is_empty() {
+                continue;
+            }
+            let done = async || {
+                crate::titles::change_pending(&self.inner.db, connection, title, |now| {
+                    now.episodes.retain(|e| !pending.episodes.contains(e));
+                })
+                .await
+            };
+            let part = Part::Episodes(pending.episodes.clone());
             match fulfiller.monitor(title, &part, true).await {
                 Ok(()) => {
-                    crate::titles::set_pending(&self.inner.db, connection, title, &[]).await?;
+                    done().await?;
                     fulfiller.search(title, &part).await?;
                 }
                 // Still not listed: next time.
                 Err(err) if err.may_pass() => {}
                 // Taken out meanwhile.
-                Err(FulfillerError::NotFound) => {
-                    crate::titles::set_pending(&self.inner.db, connection, title, &[]).await?;
-                }
+                Err(FulfillerError::NotFound) => done().await?,
                 Err(err) => return Err(err.into()),
             }
         }
@@ -637,9 +697,16 @@ impl Automation {
     }
 }
 
+/// Whether the service is still to rescan the want's title, which it says it
+/// has a file of that isn't here.
+fn rescanning(want: &WantOn, title: &Title, seen: &Seen) -> bool {
+    seen.rescanning.get(&title.id).is_some_and(|rescan| want.episode.is_none_or(|e| rescan.had.contains(&e)))
+}
+
 /// Whether the want's file is there: the movie's, or the episode's.
 fn has_file(want: &WantOn, title: &Title, seen: &Seen) -> bool {
     match want.episode {
+        _ if rescanning(want, title, seen) => false,
         None => title.has_file,
         Some((s, n)) => seen
             .episodes
@@ -662,7 +729,10 @@ fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<Wan
     let episode = want.episode;
     let listed =
         episode.and_then(|(s, n)| seen.episodes.get(&title.id)?.iter().find(|e| (e.season, e.number) == (s, n)));
-    if has_file(want, title, seen) {
+    // Not by a file the service had all along: one that comes is told by
+    // its history.
+    let given_up = want.state == "failed" && want.note.as_deref() == Some(crate::rescans::NOT_SEARCHED);
+    if !given_up && has_file(want, title, seen) {
         return Some(plain("importing"));
     }
     if let Some(queued) = seen.queue.iter().find(|q| q.title == title.id && q.episode == episode) {
@@ -692,12 +762,14 @@ fn progress_of(want: &WantOn, title: Option<TitleId>, seen: &Seen) -> Option<Wan
     if want.state == "failed" {
         return Some(WantProgress { state: "failed", note: want.note.clone(), progress: None, done_at: None });
     }
-    let searched = seen.searching.iter().any(|s| match s {
-        Searching::All => true,
-        Searching::Title(id) => *id == title.id,
-        Searching::Season(id, season) => *id == title.id && episode.is_some_and(|(s, _)| s == *season),
-        Searching::Episodes(ids) => listed.as_ref().is_some_and(|e| ids.contains(&e.id)),
-    });
+    // It's about to be looked for: as good as being.
+    let searched = seen.rescanning.get(&title.id).is_some_and(|rescan| rescan.looks_for(episode))
+        || seen.searching.iter().any(|s| match s {
+            Searching::All => true,
+            Searching::Title(id) => *id == title.id,
+            Searching::Season(id, season) => *id == title.id && episode.is_some_and(|(s, _)| s == *season),
+            Searching::Episodes(ids) => listed.as_ref().is_some_and(|e| ids.contains(&e.id)),
+        });
     Some(plain(if searched { "searching" } else { "wanted" }))
 }
 
@@ -746,6 +818,7 @@ mod tests {
             searching: Vec::new(),
             events: Vec::new(),
             episodes: HashMap::new(),
+            rescanning: HashMap::new(),
             history_next: 0,
         }
     }

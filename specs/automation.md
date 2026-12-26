@@ -165,7 +165,7 @@ event with `following` among its fields.
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
-| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode that's out (one without a date isn't) of the `seasons` it names or, for a whole show, of any season but specials: false once only episodes still to air are missing. `gone` lists what can be asked for again: each a `season` (`null` for a movie) and whether others of it are still `waiting` ([Asking again](#as-built-requests)). The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode that's out (one without a date isn't) of the `seasons` it names or, for a whole show, of any season but specials: false once only episodes still to air are missing. `gone` lists what can be asked for again: each a `season` (`null` for a movie) and whether others of it are still `waiting` ([Asking again](#as-built-requests)). One that has all come, with nothing it asked for here any more in a library the profile sees, has the state `gone`; `here` counts only what's on record now. An `available` request has `plays`, whether a file of it can be reached now ([What has gone](#as-built-requests)). The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `GET` | `/api/v1/requests/rows` | [Rows of titles to request](api.md#screens-the-server-composes) |
 | `GET` | `/api/v1/requests/rows/{kind}` | The full list for one row |
@@ -185,9 +185,9 @@ event with `following` among its fields.
   `/live/…`, from phase 7 a person's request), never directly.
 - A request answers with its `state`, as [Following a request](#phase-7-requests-through-radarr-and-sonarr)
   names it, and `failure` (`download_failed`, `import_blocked`,
-  `ignored`, or `removed` when the title was taken out of Radarr or
-  Sonarr), `progress` (0 to 1) and `done_at` while downloading, and how
-  many of its works are `wanted` and how many are `here`; with the
+  `ignored`, `removed` when the title was taken out of Radarr or
+  Sonarr, or `not_searched` when it never took the search), `progress`
+  (0 to 1) and `done_at` while downloading, and how many of its works are `wanted` and how many are `here`; with the
   names of who asked (`names`, as [Who else asked](#security) allows),
   the work's poster and TMDB id, and `note`: `not_found`, for
   administrators, when the file is there but the library's scans haven't
@@ -246,7 +246,8 @@ approval (decided by the owner, #642 and its follow-up):
 - **Following a request**: on the work's page and on Requests, the
   profile's own requests with their state (requested, which covers a
   title not yet out or not yet found; searching; downloading; importing;
-  available; failed, with why), kept current by the event stream.
+  available; gone, once what came has been deleted; failed, with why),
+  kept current by the event stream.
   Administrators see everyone's there, and may remove any. The `requests`
   notification tells the profile when its request is ready to watch
   ([notifications.md](notifications.md#phases)).
@@ -315,6 +316,20 @@ What building phase 7's requests settled, beyond the above:
   the service monitored before any request is kept, so removing gives it
   back as it was. Episodes Sonarr doesn't list yet (a show it has just
   added) are monitored at a later read, once it does.
+  - **Already here**: what has a copy by the time it's sent, such as a
+    file that arrives at that moment, is met at once.
+  - **A file only the service still has**: when Radarr or Sonarr says it
+    has a file of something asked for that isn't here, the file was
+    deleted outside it. It's asked to rescan the title first, and looks
+    for a copy once it has: nobody waits for that, and the want is
+    `searching` meanwhile. The rescan is followed at 2-second looks. If it
+    fails, or isn't done in 10 minutes, the title is looked for anyway. A
+    search the service can't take then is tried again for up to an hour
+    more; after that, or if it's refused, what it was for has failed
+    (`not_searched`), so it can be asked for again. That stays so though
+    the service goes on saying it has the file, until its history says one
+    came. Episodes still to air stay wanted, as they come by themselves.
+    What merged works' requests send isn't rescanned first.
 - **Reading back**: each Radarr or Sonarr connection with the `Fulfiller`
   role is read when its webhook prompts it and by the timings in
   [Security](#security): its titles, queue, running searches, and its

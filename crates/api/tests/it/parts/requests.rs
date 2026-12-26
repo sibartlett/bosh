@@ -14,6 +14,7 @@ fn want(state: &str, progress: Option<f64>) -> WantListed {
         season: Some(1),
         number: Some(1),
         to_air: false,
+        here: state == "met",
         library: Uuid::nil(),
         reason: "request".into(),
         state: state.into(),

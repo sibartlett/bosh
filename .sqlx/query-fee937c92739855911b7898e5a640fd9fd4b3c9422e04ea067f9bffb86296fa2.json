@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE automation_titles SET pending = ?3 WHERE connection_id = ?1 AND title_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "fee937c92739855911b7898e5a640fd9fd4b3c9422e04ea067f9bffb86296fa2"
+}

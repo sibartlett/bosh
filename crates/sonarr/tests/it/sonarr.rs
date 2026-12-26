@@ -119,6 +119,10 @@ impl Fixture for SonarrFixture {
             "eventType": "grabbed", "date": date, "downloadId": "SAB_2",
         }));
     }
+
+    fn finish(&self) {
+        self.0.fake.finish_commands();
+    }
 }
 
 #[tokio::test]

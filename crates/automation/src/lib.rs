@@ -12,6 +12,7 @@
 mod hooks;
 mod reads;
 mod requests;
+mod rescans;
 mod titles;
 
 use std::sync::{Arc, Mutex};
@@ -26,6 +27,7 @@ use uuid::Uuid;
 pub use hooks::{HookError, Hooks, KEY_LENGTH};
 pub use reads::Timings;
 pub use requests::{Ask, Asker, EpisodesAsked, Place, RequestError, Requested, SEASONS_AT_MOST};
+pub use rescans::RESCAN_AT_MOST;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AutomationError {

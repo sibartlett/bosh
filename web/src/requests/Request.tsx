@@ -1,5 +1,5 @@
 // The Request button and a request's state (DESIGN.md#requests):
-// one control in two sizes, on a page's art and on a card. Where there's a
+// one control in three sizes, on a page's art, on a card and on a row. Where there's a
 // choice to make (a show's episodes, or more than one library to go to) it
 // opens a small form by it, focused on the chosen option; with none it
 // asks at once. Once asked, the state takes its place: on a page its line,
@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
 import { useFocusNearby } from "../focusNearby";
-import { announce, BareButton, Button, cx, Icon, Menu, NamesLine } from "../ui";
+import { announce, BareButton, Button, buttonClass, cx, Icon, Menu, NamesLine } from "../ui";
 import {
   placesFor,
   removeRequest,
@@ -68,12 +68,12 @@ export function useCanRequest(subject: Subject): boolean {
 /**
  * Request, or nothing where it isn't offered (for an administrator, Add
  * Radarr or Sonarr where nothing takes the kind, on a page). `size`:
- * `page` on the art, `card` under a card's title, `quiet` the hero's
- * secondary Request of a show here.
+ * `page` on the art, `card` under a card's title, `row` on All requests,
+ * `quiet` the hero's secondary Request of a show here.
  */
 export function RequestButton(props: {
   subject: Subject;
-  size: "page" | "card" | "quiet";
+  size: "page" | "card" | "row" | "quiet";
   label?: string;
   show?: ShowChoice;
   /** What's asked, without a choice of it (Request season 2): the choice is then only of the library. */
@@ -135,11 +135,15 @@ export function RequestButton(props: {
   const base: Asking = "work" in subject ? { work: subject.work } : { tmdb: subject.tmdb, kind: subject.kind };
   const choosing = (subject.kind === "show" && !props.direct) || places.length > 1;
   const label = props.label ?? t("request");
-  const look =
-    props.size === "card" ? "rq-small" : props.size === "quiet" ? "sheet-secondary rq-ask-quiet" : "action rq-ask";
+  const look = {
+    card: "rq-small",
+    row: buttonClass("secondary", "min-h-9 px-3"),
+    quiet: "sheet-secondary rq-ask-quiet",
+    page: "action rq-ask",
+  }[props.size];
   const icon = <Icon name="request" className={props.size === "page" ? "rq-icon" : undefined} />;
   const busy = ask.isPending;
-  const named = props.size === "card" ? t("requestTitle", { title: subject.title }) : undefined;
+  const named = props.size === "card" || props.size === "row" ? t("requestTitle", { title: subject.title }) : undefined;
   return (
     <Asks error={problem} className={props.className}>
       {choosing ? (

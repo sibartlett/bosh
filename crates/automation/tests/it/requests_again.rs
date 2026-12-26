@@ -1,7 +1,9 @@
 //! Asking on purpose for what a request got and was deleted since: wanted
 //! anew, on the request there is.
 
-use automation::{Ask, Asker, RequestError};
+use std::time::Duration;
+
+use automation::{Ask, Asker, RESCAN_AT_MOST, RequestError, Timings};
 use catalog::Access;
 use uuid::Uuid;
 
@@ -404,4 +406,290 @@ async fn a_request_whose_sonarr_was_deleted_goes_to_the_next_with_all_it_asks_fo
         assert_eq!(names, [if there { "SeasonSearch" } else { "SeriesSearch" }, "EpisodeSearch"], "{commands:?}");
         assert_eq!(ids(&commands[1]["body"]), 1, "{commands:?}");
     }
+}
+
+#[tokio::test]
+async fn a_file_that_arrives_while_its_request_is_sent_is_ready() {
+    let setup = movies().await;
+    let held = setup.fake.hold("POST /movie");
+    let (automation, sam) = (setup.automation.clone(), asker(SAM));
+    let asking = tokio::spawn(async move { automation.request(&sam, &ask(HEAT)).await.unwrap().request });
+    held.reached().await;
+    arrives(&setup, HEAT, 0).await;
+    drop(held);
+    let made = asking.await.unwrap();
+    assert_eq!(states(&setup, made).await, [(HEAT, "met".to_owned())]);
+
+    // Into its own library alone.
+    let setup = movies().await;
+    let held = setup.fake.hold("POST /movie");
+    let (automation, sam) = (setup.automation.clone(), asker(SAM));
+    let asking = tokio::spawn(async move { automation.request(&sam, &ask(HEAT)).await.unwrap().request });
+    held.reached().await;
+    arrives(&setup, HEAT, 0).await;
+    let elsewhere = "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+                     VALUES (?1, 'Another', 'movies', 1, 'en', 'US', 0, 0)";
+    sql(&setup, elsewhere, &[Uuid::from_u128(77)]).await;
+    sql(&setup, "UPDATE locations SET library_id = ?1", &[Uuid::from_u128(77)]).await;
+    drop(held);
+    let made = asking.await.unwrap();
+    assert_eq!(states(&setup, made).await, wanted(&[HEAT]));
+
+    // Of a season, the episode that came alone; one whose file is only missing isn't here.
+    let setup = shows().await;
+    let held = setup.fake.hold("POST /series");
+    let (automation, sam) = (setup.automation.clone(), asker(SAM));
+    let asking = tokio::spawn(async move { automation.request(&sam, &seasons(SHOW, &[2])).await.unwrap().request });
+    held.reached().await;
+    for e in [episode(2, 1), episode(2, 2)] {
+        arrives(&setup, e, 0).await;
+    }
+    goes_missing(&setup, episode(2, 2)).await;
+    drop(held);
+    let made = asking.await.unwrap();
+    assert_eq!(states(&setup, made).await, [(episode(2, 1), "met".to_owned()), (episode(2, 2), "wanted".to_owned())]);
+}
+
+/// What the service is asked to do, by name, after its first `sent`
+/// commands.
+fn asked_of(setup: &Setup, sent: usize) -> Vec<String> {
+    setup.fake.commands()[sent..].iter().map(|c| c["name"].as_str().unwrap().to_owned()).collect()
+}
+
+async fn read(setup: &Setup) {
+    setup.automation.read(setup.connection, false).await.unwrap();
+}
+
+/// Sam's movie came, and was deleted where Radarr didn't see it: the
+/// request, and how many commands Radarr was sent for it.
+async fn movie_deleted_outside(setup: &Setup) -> (Uuid, i64, usize) {
+    let made = asks(setup, &asker(SAM), &ask(HEAT)).await;
+    let movie = setup.fake.movies()[0]["id"].as_i64().unwrap();
+    setup.fake.give_movie_file(movie);
+    setup.fake.finish_commands();
+    arrives(setup, HEAT, 0).await;
+    leaves(setup, HEAT).await;
+    setup.fake.delete_movie_file(movie);
+    (made, movie, setup.fake.commands().len())
+}
+
+/// The same of season 2 of Sam's show, both its episodes.
+async fn season_deleted_outside(setup: &Setup) -> (Uuid, i64, usize) {
+    let made = asks(setup, &asker(SAM), &seasons(SHOW, &[2])).await;
+    let series = setup.fake.series()[0]["id"].as_i64().unwrap();
+    setup.fake.finish_commands();
+    for number in 1..=2 {
+        setup.fake.give_episode_file(series, 2, number);
+        arrives(setup, episode(2, number), 0).await;
+        leaves(setup, episode(2, number)).await;
+        setup.fake.delete_episode_file(series, 2, number);
+    }
+    (made, series, setup.fake.commands().len())
+}
+
+#[tokio::test]
+async fn a_movie_radarr_still_has_is_looked_for_once_its_rescan_has_finished() {
+    let mut setup = movies().await;
+    setup.fake.stop_monitoring_deleted();
+    let (made, movie, sent) = movie_deleted_outside(&setup).await;
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie"]);
+    assert_eq!(setup.fake.commands()[sent]["body"]["movieId"], movie);
+    // Radarr says it has the file until then: neither here nor on its way in.
+    read(&setup).await;
+    assert_eq!(states(&setup, made).await, [(HEAT, "searching".to_owned())]);
+    setup.restarted();
+    read(&setup).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie"]);
+
+    setup.fake.finish_commands();
+    read(&setup).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie", "MoviesSearch"]);
+    assert_eq!(setup.fake.movies()[0]["monitored"], true, "which Radarr stopped as it found it gone");
+    read(&setup).await;
+    assert_eq!(asked_of(&setup, sent).len(), 2, "once");
+    assert_eq!(states(&setup, made).await, [(HEAT, "searching".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_season_sonarr_still_has_is_looked_for_once_its_rescan_has_finished() {
+    let setup = shows().await;
+    setup.fake.stop_monitoring_deleted();
+    let (made, series, sent) = season_deleted_outside(&setup).await;
+    asks(&setup, &asker(SAM), &seasons(SHOW, &[2])).await;
+    // Another of the show it hasn't, asked for meanwhile, is looked for at once.
+    asks(&setup, &asker(ALEX), &seasons(SHOW, &[1])).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanSeries", "SeasonSearch"]);
+    assert_eq!(setup.fake.commands()[sent]["body"]["seriesId"], series);
+    read(&setup).await;
+    let searching = [2, 1].map(|n| (episode(2, n), "searching".to_owned()));
+    let mut found = states(&setup, made).await;
+    found.reverse();
+    assert_eq!(found, searching);
+
+    setup.fake.finish_commands();
+    read(&setup).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanSeries", "SeasonSearch", "SeasonSearch"]);
+    assert_eq!(setup.fake.commands()[sent + 2]["body"]["seasonNumber"], 2);
+    assert!((1..=2).all(|n| setup.fake.is_monitored(series, 2, n)), "which Sonarr stopped as it found them gone");
+}
+
+#[tokio::test]
+async fn what_cant_be_rescanned_is_looked_for_all_the_same() {
+    // It can't be asked to.
+    let setup = movies().await;
+    let (_, _, sent) = movie_deleted_outside(&setup).await;
+    setup.fake.refuse("POST /command", 0, 500);
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    assert_eq!(asked_of(&setup, sent), ["MoviesSearch"]);
+
+    // It fails, is forgotten, or never ends.
+    for ends in ["fails", "never"] {
+        let setup = movies().await;
+        let (made, _, sent) = movie_deleted_outside(&setup).await;
+        asks(&setup, &asker(SAM), &ask(HEAT)).await;
+        if ends == "fails" {
+            setup.fake.fail_commands();
+        } else {
+            setup.clock.advance(RESCAN_AT_MOST - Duration::from_secs(1));
+            read(&setup).await;
+            assert_eq!(asked_of(&setup, sent), ["RescanMovie"]);
+            setup.clock.advance(Duration::from_secs(1));
+        }
+        read(&setup).await;
+        assert_eq!(asked_of(&setup, sent), ["RescanMovie", "MoviesSearch"], "{ends}");
+        assert_eq!(states(&setup, made).await, [(HEAT, "importing".to_owned())], "as Radarr has it: {ends}");
+    }
+}
+
+/// The seasons looked for since the first `sent` commands.
+fn seasons_looked_for(setup: &Setup, sent: usize) -> Vec<i64> {
+    let commands = &setup.fake.commands()[sent..];
+    let searches = commands.iter().filter(|c| c["name"] == "SeasonSearch");
+    searches.map(|c| c["body"]["seasonNumber"].as_i64().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_search_that_fails_after_a_rescan_is_sent_again_without_what_was_sent() {
+    let setup = shows().await;
+    let (_, series, sent) = season_deleted_outside(&setup).await;
+    let made = asks(&setup, &asker(SAM), &seasons(SHOW, &[1, 2])).await;
+    read(&setup).await;
+    let states = states(&setup, made).await;
+    assert!(states.iter().all(|(_, state)| state == "searching"), "season 1 waits for it too: {states:?}");
+    setup.fake.finish_commands();
+    // Sonarr has read the show again meanwhile, and no longer lists one it had.
+    setup.fake.forget_episode(series, 2, 2);
+    setup.fake.refuse("POST /command", 1, 500);
+    read(&setup).await;
+    assert_eq!(seasons_looked_for(&setup, sent), [1]);
+    read(&setup).await;
+    assert_eq!(seasons_looked_for(&setup, sent), [1, 2]);
+    read(&setup).await;
+    assert_eq!(seasons_looked_for(&setup, sent), [1, 2]);
+}
+
+#[tokio::test]
+async fn a_search_never_taken_after_a_rescan_fails_so_it_can_be_asked_for_again() {
+    let setup = movies().await;
+    let (made, _, sent) = movie_deleted_outside(&setup).await;
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    setup.fake.finish_commands();
+    setup.fake.refuse("POST /command", 0, 400);
+    read(&setup).await;
+    assert_eq!(states(&setup, made).await, [(HEAT, "failed".to_owned())]);
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie", "MoviesSearch"]);
+
+    // Radarr says it has the file even then.
+    let setup = movies().await;
+    let (made, _, sent) = movie_deleted_outside(&setup).await;
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    setup.fake.fail_commands();
+    setup.fake.refuse("POST /command", 0, 400);
+    for _ in 0..2 {
+        read(&setup).await;
+        assert_eq!(states(&setup, made).await, [(HEAT, "failed".to_owned())], "not importing");
+    }
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie", "RescanMovie"]);
+
+    // Of a season, not an episode still to air, unless Sonarr had a file of it.
+    for had in [false, true] {
+        let setup = shows().await;
+        let (made, series, _) = season_deleted_outside(&setup).await;
+        if !had {
+            setup.fake.stop_having(series, 2, 2);
+        }
+        asks(&setup, &asker(SAM), &seasons(SHOW, &[2])).await;
+        sql(&setup, "UPDATE works SET date = NULL WHERE id = ?1", &[episode(2, 2)]).await;
+        setup.fake.finish_commands();
+        setup.fake.refuse("POST /command", 0, 400);
+        read(&setup).await;
+        let second = if had { "failed" } else { "wanted" };
+        assert_eq!(
+            states(&setup, made).await,
+            [(episode(2, 1), "failed".to_owned()), (episode(2, 2), second.to_owned())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_search_that_waits_for_a_rescan_goes_with_the_request() {
+    let setup = shows().await;
+    let (sams, series, sent) = season_deleted_outside(&setup).await;
+    asks(&setup, &asker(SAM), &seasons(SHOW, &[2])).await;
+    let alexs = asks(&setup, &asker(ALEX), &seasons(SHOW, &[1, 2])).await;
+    // Alex's waits for it too, and still does with Sam's gone.
+    setup.automation.remove_request(SAM, false, sams).await.unwrap();
+    setup.fake.finish_commands();
+    read(&setup).await;
+    assert_eq!(seasons_looked_for(&setup, sent), [1, 2]);
+
+    // Nobody's: nothing of it is looked for or monitored.
+    for e in [episode(2, 1), episode(2, 2)] {
+        arrives(&setup, e, 0).await;
+        leaves(&setup, e).await;
+    }
+    for number in 1..=2 {
+        setup.fake.give_episode_file(series, 2, number);
+        setup.fake.delete_episode_file(series, 2, number);
+    }
+    asks(&setup, &asker(ALEX), &seasons(SHOW, &[2])).await;
+    let sent = setup.fake.commands().len();
+    setup.automation.remove_request(ALEX, false, alexs).await.unwrap();
+    setup.fake.finish_commands();
+    read(&setup).await;
+    assert_eq!(asked_of(&setup, sent), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rescan_that_finishes_is_noticed_within_seconds() {
+    let mut setup = movies().await;
+    let (_, _, sent) = movie_deleted_outside(&setup).await;
+    setup.restarted_with(Timings { rescan: Duration::from_millis(20), ..Timings::default() });
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(setup.automation.clone().run(stopping));
+    asks(&setup, &asker(SAM), &ask(HEAT)).await;
+    let until = async |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..500 {
+            if done() {
+                return;
+            }
+            // Its clock runs as the wall's would.
+            setup.clock.advance(Duration::from_millis(500));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("{what}: {:?}", setup.fake.requests());
+    };
+    let asked = |call: &str| setup.fake.requests().iter().filter(|r| r.contains(call)).count();
+    until("looks at the rescan", &|| asked("GET /command/") > 3).await;
+    assert_eq!(asked_of(&setup, sent), ["RescanMovie"]);
+    let reads = asked("GET /queue");
+    until("goes on looking", &|| asked("GET /command/") > 6).await;
+    assert_eq!(asked("GET /queue"), reads, "without reading all Radarr has each time");
+    setup.fake.finish_commands();
+    until("looks for it", &|| asked_of(&setup, sent).len() == 2).await;
+    stop.send(true).unwrap();
+    running.await.unwrap();
 }

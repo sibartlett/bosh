@@ -1,12 +1,12 @@
 // Requests (specs/web.md#requests-and-the-calendar, DESIGN.md#requests), in
 // two pages. Requests (`/requests`) leads with Your requests, the
 // profile's own as a row of cards (what couldn't be got, what's on its way,
-// what's ready and not yet watched), then rows of titles that aren't here
+// what's ready and not yet watched, what has gone since), then rows of titles that aren't here
 // to request. All requests (`/requests/all`, and for administrators
 // Everyone's at `/requests/all/everyone`) lists every request, grouped as
-// Couldn't get, On the way, Ready to watch and Following; each row opens
-// its title and says what was asked, for which library, who asked and when,
-// and its state, with Play, Request again or Remove. A card that couldn't
+// Couldn't get, On the way, Ready to watch, Not here and Following; each row
+// opens its title and says what was asked, for which library, who asked and
+// when, and its state, with Play, Request, Request again or Remove. A card that couldn't
 // be got, and Needs attention in the bell, open All requests at the
 // request's line (`/requests/all/<id>`). A row of titles to request whose
 // list holds more than it shows has See all, its whole list as a grid (`/requests/list/<kind>`,
@@ -35,9 +35,12 @@ import {
 import {
   byReady,
   follows,
+  goneToAsk,
+  hasCome,
   namesOf,
   onYours,
   optionsQuery,
+  playsNow,
   placesFor,
   requestsListed,
   requestsQuery,
@@ -53,7 +56,16 @@ import {
 } from "./data";
 import { NotHereCardView } from "./NotHere";
 import { KNOWN_ROWS, listPath, outPart, RequestsList } from "./RequestsList";
-import { AgainButton, CardBar, RemoveRequest, RequestLine, StateBar } from "./Request";
+import {
+  AgainButton,
+  CardBar,
+  RemoveRequest,
+  RequestButton,
+  RequestLine,
+  StateBar,
+  useCanRequest,
+  type Subject,
+} from "./Request";
 import "./requests.css";
 
 /** `/requests/*`: Requests, or All requests and the line it was opened at. */
@@ -227,7 +239,7 @@ function Requests({ me, options, list }: { me: Me; options: RequestOptions | und
       {yours.length > 0 && (
         <Shelf className="rq-yours" title={t("yourRequests")} more={{ to: "/requests/all", label: t("all.link") }}>
           {yours.map((r) => (
-            <RequestCard key={r.id} request={r} me={me} options={options} />
+            <RequestCard key={r.id} request={r} requests={all} me={me} options={options} />
           ))}
         </Shelf>
       )}
@@ -300,16 +312,30 @@ function RequestPoster({ request: r, sizes }: { request: RequestView; sizes?: st
 }
 
 /**
+ * Request for what of `r` has gone, by all the `requests`, or null where
+ * it isn't offered: what it asks for, into the library that went to.
+ */
+function useGoneRequest(r: RequestView, requests: RequestView[], me: Me) {
+  const subject: Subject = { work: r.work, kind: r.kind, title: r.title, library: r.library, wentTo: r.library };
+  const can = useCanRequest(subject);
+  const gone = can ? goneToAsk(r, requests, me) : null;
+  return gone && { subject, direct: gone.seasons.length > 0 ? gone : undefined };
+}
+
+/**
  * A request as a card on Your requests: its state at its foot, a bar on
- * the poster while it's on its way, Play once ready, and "Couldn't get it",
- * which opens All requests at its line.
+ * the poster while it's on its way, Play once ready, Request once it has
+ * gone, and "Couldn't get it", which opens All requests at its line.
  */
 function RequestCard({
   request: r,
+  requests,
   me,
   options,
 }: {
   request: RequestView;
+  /** All of them, for what of this one can be asked for. */
+  requests: RequestView[];
   me: Me;
   options: RequestOptions | undefined;
 }) {
@@ -317,7 +343,10 @@ function RequestCard({
   const library = options?.libraries.find((p) => p.library === r.library)?.name;
   const words = stateWords(r, { admin: isAdmin(me), library });
   const to = `/works/${r.work}`;
-  const what = whatAsked(r);
+  const ask = useGoneRequest(r, requests, me);
+  const plays = playsNow(r);
+  // Play or Request at its foot: its caption says that some or all of it isn't here.
+  const said = (r.state === "gone" && ask) || (plays && r.gone.length > 0) ? words.head : null;
   return (
     <div className="rq-card" data-request={r.id}>
       <Link className="entry" to={to}>
@@ -326,10 +355,10 @@ function RequestCard({
           <CardBar request={r} />
         </span>
         <strong dir="auto">{r.title}</strong>{" "}
-        <small>{[r.year, what].filter((x) => x != null && x !== "").join(" · ")}</small>
-        <Unseen>{words.head}</Unseen>
+        <small>{[r.year, whatAsked(r), said].filter((x) => x != null && x !== "").join(" · ")}</small>
+        {!said && <Unseen>{words.head}</Unseen>}
       </Link>
-      {r.state === "available" ? (
+      {plays ? (
         <Link className="rq-small" to={to} aria-label={t("card.play", { title: r.title })}>
           <Icon name="play" />
           {t("row.play")}
@@ -345,6 +374,8 @@ function RequestCard({
             <NamesLine text={words.head} names={[library]} />
           </span>
         </Link>
+      ) : r.state === "gone" && ask ? (
+        <RequestButton {...ask} size="card" />
       ) : (
         <RequestLine request={r} library={library} />
       )}
@@ -353,13 +384,14 @@ function RequestCard({
 }
 
 /** All requests' groups, in order. */
-const GROUPS = ["failed", "going", "ready", "following"] as const;
+const GROUPS = ["failed", "going", "ready", "gone", "following"] as const;
 type Group = (typeof GROUPS)[number];
 
 /** The group a request is listed in. */
 function groupOf(r: RequestView): Group {
   if (r.state === "failed") return "failed";
   if (follows(r)) return "following";
+  if (r.state === "gone") return "gone";
   return r.state === "available" ? "ready" : "going";
 }
 
@@ -447,7 +479,7 @@ function AllRequests({
             </h2>
             <ul className="rq-rows" role="list">
               {rows.map((r) => (
-                <Row key={r.id} request={r} me={me} options={options} everyone={everyone} />
+                <Row key={r.id} request={r} requests={all} me={me} options={options} everyone={everyone} />
               ))}
             </ul>
           </section>
@@ -481,11 +513,14 @@ function useArrivedAt(line: string | undefined, drawn: boolean) {
 
 function Row({
   request: r,
+  requests,
   me,
   options,
   everyone,
 }: {
   request: RequestView;
+  /** All of them, for what of this one can be asked for. */
+  requests: RequestView[];
   me: Me;
   options: RequestOptions | undefined;
   everyone: boolean;
@@ -497,15 +532,17 @@ function Row({
   const to = `/works/${r.work}`;
   const what = [whatAsked(r), library ? t("row.where", { library }) : null].filter(Boolean).join(" · ");
   const who = everyone || r.by.length > 1 ? whoAndWhen(r, me) : t("row.requestedWhen", { when: ago(r.made) });
-  // Ready to watch says it in its heading: its line says since when.
-  const ready = r.state === "available" && !follows(r);
-  const since = ready && r.ready_at != null ? t("row.since", { when: ago(r.ready_at) }) : null;
+  const ask = useGoneRequest(r, requests, me);
+  const plays = playsNow(r);
+  // Ready to watch says it in its heading: its line says since when, after any of it that isn't here.
+  const since = plays && !follows(r) && r.ready_at != null ? t("row.since", { when: ago(r.ready_at) }) : null;
   // On Everyone's, who has watched it: it stays there until it goes, as the household's record.
   const saw = everyone ? r.by.filter((p) => watchedBy(r, p)) : [];
   const sawWords =
     saw.length === 0 ? null : r.by.length === 1 ? t("row.watched") : t("row.watchedBy", { names: namesOf(r, saw, me) });
   // "Since yesterday · Watched" under Ready to watch; elsewhere the state, then its line and who watched.
-  const head = since ? [since, sawWords].filter(Boolean).join(" · ") : words.head;
+  const partly = r.gone.length > 0 ? words.head : null;
+  const head = since ? [partly, since, sawWords].filter(Boolean).join(" · ") : words.head;
   const sub = since ? "" : [words.sub, sawWords].filter(Boolean).join(" · ");
   return (
     <li className="rq-row" data-request={r.id}>
@@ -543,12 +580,13 @@ function Row({
         )}
       </div>
       <div className="rq-row-actions">
-        {r.state === "available" && (
+        {plays && (
           <Link className={buttonClass("secondary", "min-h-9 px-3")} to={to}>
             <Icon name="play" />
             {t("row.play")}
           </Link>
         )}
+        {hasCome(r) && ask && <RequestButton {...ask} size="row" />}
         {r.state === "failed" && options?.may && (
           <AgainButton
             request={r}

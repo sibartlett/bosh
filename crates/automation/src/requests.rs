@@ -18,7 +18,7 @@ use tokio::sync::OwnedMutexGuard;
 use uuid::Uuid;
 
 use crate::titles::Prior;
-use crate::{Automation, AutomationError, WantChange};
+use crate::{Automation, AutomationError, WantChange, rescans};
 
 /// What a request may ask for of a show, besides some seasons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +112,8 @@ struct Sending {
     /// What it looks for instead of `parts`, where some of those are only
     /// gone for now, or needn't be looked for.
     search: Option<Vec<Part>>,
+    /// The episodes it wants, none of them here.
+    wanted: Vec<(u32, u32)>,
 }
 
 impl Sending {
@@ -123,6 +125,7 @@ impl Sending {
         self.parts.extend(parts_of(before));
         if !open.is_empty() {
             self.again.extend(&open);
+            self.wanted.extend(&open);
             self.parts.push(Part::Episodes(open.clone()));
             search.push(Part::Episodes(open));
         }
@@ -133,7 +136,7 @@ impl Sending {
 
 impl From<Vec<Part>> for Sending {
     fn from(parts: Vec<Part>) -> Self {
-        Self { parts, again: Vec::new(), search: None }
+        Self { parts, again: Vec::new(), search: None, wanted: Vec::new() }
     }
 }
 
@@ -236,7 +239,9 @@ impl Automation {
                 if !named.is_empty() {
                     parts.push(Part::Episodes(named));
                 }
-                (missing, failed.iter().any(|id| seen.contains(id)), Sending { parts, again, search })
+                let wanted =
+                    episodes.iter().filter(|e| missing.contains(&e.id)).map(|e| (e.season, e.number)).collect();
+                (missing, failed.iter().any(|id| seen.contains(id)), Sending { parts, again, search, wanted })
             }
         };
         if !failed_seen && !gone_seen && own.as_ref().is_some_and(|own| own.asked.covers(&target.asked)) {
@@ -490,9 +495,10 @@ impl Automation {
 
     /// Sends a request to its fulfiller: adds the title, monitoring and
     /// looking for what's asked, or, for one it has, monitors and looks for
-    /// that too, keeping first what it monitored before any request. The
-    /// title, and whether it added it; on failure, the same of the title it
-    /// touched, if any, to undo.
+    /// that too, keeping first what it monitored before any request; what it
+    /// still says it has a file of, once it has rescanned it. The title, and
+    /// whether it added it; on failure, the same of the title it touched, if
+    /// any, to undo.
     async fn send(
         &self,
         connection: Uuid,
@@ -501,7 +507,7 @@ impl Automation {
         sending: &Sending,
         root_folder: Option<String>,
     ) -> Result<(TitleId, bool), (RequestError, Option<(TitleId, bool)>)> {
-        let Sending { parts, again, search } = sending;
+        let Sending { parts, again, search, wanted } = sending;
         let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
         let title = match found {
             Some(title) => title,
@@ -541,29 +547,49 @@ impl Automation {
         crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
             .await
             .map_err(|e| touched(e.into()))?;
+        let listed = if again.is_empty() && !rescans::may_have(&title, wanted) {
+            Vec::new()
+        } else {
+            self.there(connection, fulfiller.episodes(title.id).await).await.map_err(touched)?
+        };
         if !again.is_empty() {
             // Those it lists: one it doesn't is monitored with its season once it does.
-            let listed = self.there(connection, fulfiller.episodes(title.id).await).await.map_err(touched)?;
             let again = again.iter().filter(|n| listed.iter().any(|e| (e.season, e.number) == **n)).copied().collect();
             self.monitor(connection, fulfiller, title.id, &Part::Episodes(again)).await.map_err(touched)?;
         }
         let search = search.as_ref().unwrap_or(parts);
-        self.monitor_and_search(connection, fulfiller, title.id, parts, search).await.map_err(touched)?;
+        self.monitor_all(connection, fulfiller, title.id, parts).await.map_err(touched)?;
+        if let Some(had) = rescans::had(&title, wanted, &listed)
+            && self.rescan(connection, fulfiller, title.id, had, search).await.map_err(|e| touched(e.into()))?
+        {
+            // Looked for once that's done.
+            return Ok((title.id, false));
+        }
+        self.search_all(connection, fulfiller, title.id, search).await.map_err(touched)?;
         Ok((title.id, false))
     }
 
-    async fn monitor_and_search(
+    async fn monitor_all(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         title: TitleId,
-        monitor: &[Part],
-        search: &[Part],
+        parts: &[Part],
     ) -> Result<(), RequestError> {
-        for part in monitor {
+        for part in parts {
             self.monitor(connection, fulfiller, title, part).await?;
         }
-        for part in search {
+        Ok(())
+    }
+
+    async fn search_all(
+        &self,
+        connection: Uuid,
+        fulfiller: &dyn Fulfiller,
+        title: TitleId,
+        parts: &[Part],
+    ) -> Result<(), RequestError> {
+        for part in parts {
             self.there(connection, fulfiller.search(title, part).await).await?;
         }
         Ok(())
@@ -648,7 +674,8 @@ impl Automation {
         if !named.is_empty() {
             parts.push(Part::Episodes(named));
         }
-        self.monitor_and_search(connection, fulfiller, title.id, &parts, &parts).await
+        self.monitor_all(connection, fulfiller, title.id, &parts).await?;
+        self.search_all(connection, fulfiller, title.id, &parts).await
     }
 
     /// The wants `merged` brought that `connection` is to get and hasn't
@@ -685,11 +712,22 @@ impl Automation {
     /// Fails the wants the service won't be asked for, so they can be asked
     /// for again.
     async fn fail_unsent(&self, connection: Uuid, unsent: &[Unsent]) -> Result<(), RequestError> {
-        let failed = WantProgress { state: "failed", note: None, progress: None, done_at: None };
+        Ok(self.fail_wants(connection, unsent.iter().map(|w| (w.want, w.since)), None).await?)
+    }
+
+    /// Fails `wants`, each with when it was made, where they still are as
+    /// they were read, and says `why`.
+    pub(crate) async fn fail_wants(
+        &self,
+        connection: Uuid,
+        wants: impl Iterator<Item = (Uuid, i64)>,
+        why: Option<&str>,
+    ) -> Result<(), AutomationError> {
+        let failed = WantProgress { state: "failed", note: why.map(str::to_owned), progress: None, done_at: None };
         let mut changed = Vec::new();
-        for want in unsent {
-            if self.inner.catalog.set_want_progress(connection, want.want, want.since, &failed).await? {
-                changed.push(want.want);
+        for (want, since) in wants {
+            if self.inner.catalog.set_want_progress(connection, want, since, &failed).await? {
+                changed.push(want);
             }
         }
         self.tell(&changed).await;

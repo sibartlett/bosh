@@ -1,17 +1,21 @@
 //! What requests did to Radarr's and Sonarr's titles
 //! (`automation_titles`), so removing the last of them undoes only that:
 //! whether a request added the title, and what it monitored before any
-//! request. Also episodes Sonarr didn't list yet when they were asked for,
-//! monitored once it does; and how far each connection's history is read.
+//! request. Also what's still to be looked for there: episodes Sonarr didn't
+//! list yet when they were asked for, monitored once it does, and what waits
+//! for a rescan ([`crate::rescans`]). And how far each connection's history
+//! is read.
 
 use std::collections::BTreeSet;
 
 use automation_api::{Title, TitleId};
 use db::Db;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::AutomationError;
+use crate::rescans::Rescan;
 
 /// What a title monitored before any request: never unmonitored by one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,14 +56,32 @@ impl Prior {
     }
 }
 
+/// What's still to be looked for of a title.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pending {
+    /// Episodes to monitor once the service lists them.
+    pub episodes: Vec<(u32, u32)>,
+    pub rescan: Option<Rescan>,
+}
+
+impl Pending {
+    /// Kept as the episodes alone before a rescan could be waited for.
+    fn from_json(text: &str) -> Self {
+        match serde_json::from_str(text) {
+            Ok(episodes) => Self { episodes, rescan: None },
+            Err(_) => serde_json::from_str(text).unwrap_or_default(),
+        }
+    }
+}
+
 /// A title requests have touched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Touched {
     /// A request added it.
     pub added: bool,
     pub prior: Prior,
-    /// Episodes to monitor once the service lists them.
-    pub pending: Vec<(u32, u32)>,
+    pub pending: Pending,
 }
 
 /// Keeps that requests touched `title` on `connection`, if it isn't kept:
@@ -98,7 +120,7 @@ pub async fn get(db: &Db, connection: Uuid, title: TitleId) -> Result<Option<Tou
     Ok(row.map(|r| Touched {
         added: r.added,
         prior: Prior::from_json(&r.prior),
-        pending: r.pending.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default(),
+        pending: r.pending.as_deref().map(Pending::from_json).unwrap_or_default(),
     }))
 }
 
@@ -114,27 +136,38 @@ pub async fn forget(db: &Db, connection: Uuid, title: TitleId) -> Result<(), Aut
 
 /// Keeps `episodes` to monitor once the service lists them.
 pub async fn pend(db: &Db, connection: Uuid, title: TitleId, episodes: &[(u32, u32)]) -> Result<(), AutomationError> {
-    let mut all = get(db, connection, title).await?.map(|t| t.pending).unwrap_or_default();
-    for episode in episodes {
-        if !all.contains(episode) {
-            all.push(*episode);
+    change_pending(db, connection, title, |pending| {
+        for episode in episodes {
+            if !pending.episodes.contains(episode) {
+                pending.episodes.push(*episode);
+            }
         }
-    }
-    set_pending(db, connection, title, &all).await
+    })
+    .await
 }
 
-/// The episodes still to monitor: none clears them.
-pub async fn set_pending(
+/// Changes what's still to be looked for of a title that's kept, as it is
+/// then: one forgotten has nothing.
+pub async fn change_pending(
     db: &Db,
     connection: Uuid,
     title: TitleId,
-    episodes: &[(u32, u32)],
+    change: impl FnOnce(&mut Pending),
 ) -> Result<(), AutomationError> {
-    let pending = (!episodes.is_empty()).then(|| json!(episodes).to_string());
     let mut tx = db.write().await?;
+    let kept = sqlx::query_scalar!(
+        "SELECT pending FROM automation_titles WHERE connection_id = ?1 AND title_id = ?2",
+        connection,
+        title
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(kept) = kept else { return Ok(()) };
+    let mut pending = kept.as_deref().map(Pending::from_json).unwrap_or_default();
+    change(&mut pending);
+    let pending = (pending != Pending::default()).then(|| json!(pending).to_string());
     sqlx::query!(
-        "INSERT INTO automation_titles (connection_id, title_id, added, pending) VALUES (?1, ?2, 0, ?3)
-         ON CONFLICT (connection_id, title_id) DO UPDATE SET pending = excluded.pending",
+        "UPDATE automation_titles SET pending = ?3 WHERE connection_id = ?1 AND title_id = ?2",
         connection,
         title,
         pending
@@ -145,8 +178,8 @@ pub async fn set_pending(
     Ok(())
 }
 
-/// The titles on `connection` with episodes still to monitor.
-pub async fn pending(db: &Db, connection: Uuid) -> Result<Vec<(TitleId, Vec<(u32, u32)>)>, AutomationError> {
+/// The titles on `connection` with something still to be looked for.
+pub async fn pending(db: &Db, connection: Uuid) -> Result<Vec<(TitleId, Pending)>, AutomationError> {
     let rows = sqlx::query!(
         r#"SELECT title_id AS "title!: i64", pending AS "pending!: String" FROM automation_titles
            WHERE connection_id = ?1 AND pending IS NOT NULL"#,
@@ -154,7 +187,7 @@ pub async fn pending(db: &Db, connection: Uuid) -> Result<Vec<(TitleId, Vec<(u32
     )
     .fetch_all(db.read())
     .await?;
-    Ok(rows.into_iter().map(|r| (r.title, serde_json::from_str(&r.pending).unwrap_or_default())).collect())
+    Ok(rows.into_iter().map(|r| (r.title, Pending::from_json(&r.pending))).collect())
 }
 
 /// Where the next read of `connection`'s history starts, if it was read.
@@ -180,6 +213,8 @@ pub async fn set_history_since(db: &Db, connection: Uuid, since: i64) -> Result<
 
 #[cfg(test)]
 mod tests {
+    use automation_api::Part;
+
     use super::*;
 
     #[test]
@@ -187,5 +222,16 @@ mod tests {
         let prior = Prior { monitored: true, seasons: [1, 3].into() };
         assert_eq!(Prior::from_json(&prior.to_json()), prior);
         assert!(Prior::from_json("not json").monitored, "unreadable: it may have been");
+    }
+
+    #[test]
+    fn whats_to_be_looked_for_is_read_as_it_was_kept_before() {
+        let episodes = vec![(1, 2), (2, 1)];
+        let before = Pending::from_json("[[1,2],[2,1]]");
+        assert_eq!(before, Pending { episodes: episodes.clone(), rescan: None });
+        let rescan = Some(Rescan::new(7, 9, [(2, 1)].into(), &[Part::Seasons(vec![2])]));
+        let both = Pending { episodes, rescan };
+        assert_eq!(Pending::from_json(&json!(both).to_string()), both);
+        assert_eq!(Pending::from_json("not json"), Pending::default());
     }
 }

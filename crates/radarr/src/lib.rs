@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use automation_api::{
-    Add, EpisodeState, Event, Fulfiller, FulfillerError, Kind, Part, QualityProfile, Queued, Result, RootFolder,
-    Searching, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId, TitleIds,
+    Add, CommandId, EpisodeState, Event, Fulfiller, FulfillerError, Kind, Part, QualityProfile, Queued, Result,
+    RootFolder, Searching, TEXT_AT_MOST, TITLES_AT_MOST, Title, TitleId, TitleIds,
 };
 use integrations::{
     BoxFuture, Config, ConnectionContext, Integration, Limits, Method, OpenError, Opened, Role, Secrets,
@@ -198,6 +198,14 @@ impl Fulfiller for Movies {
 
     fn search<'a>(&'a self, title: TitleId, _part: &'a Part) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move { self.client.command(&json!({ "name": "MoviesSearch", "movieIds": [title] })).await })
+    }
+
+    fn rescan(&self, title: TitleId) -> BoxFuture<'_, Result<CommandId>> {
+        Box::pin(async move { self.client.command_id(&json!({ "name": "RescanMovie", "movieId": title })).await })
+    }
+
+    fn running(&self, command: CommandId) -> BoxFuture<'_, Result<bool>> {
+        Box::pin(self.client.running(command))
     }
 
     fn remove(&self, title: TitleId) -> BoxFuture<'_, Result<()>> {
