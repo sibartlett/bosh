@@ -249,6 +249,7 @@ impl Playback {
                         access: request.limits.access.clone(),
                         entry: request.queued.entry,
                         from,
+                        named: request.queued.from.is_some(),
                         autoplayed: request.queued.autoplayed,
                         app: request.queued.app,
                         extra: session.extra,

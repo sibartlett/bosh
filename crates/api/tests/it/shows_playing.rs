@@ -775,6 +775,88 @@ async fn the_queue_carries_on_through_the_show() {
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e2]);
 }
 
+/// An episode played with nothing said of where from is played from its show
+/// (playback.md#the-queue), so what's next is there whatever started it: its
+/// address, another program, a remote.
+#[tokio::test]
+async fn an_episode_played_from_nowhere_named_carries_on_through_its_show() {
+    let s = server().await;
+    let [s1e1, s1e3, s1e5, s2e1, s0e1, s0e2] = [
+        s.episode(1, 1).await,
+        s.episode(1, 3).await,
+        s.episode(1, 5).await,
+        s.episode(2, 1).await,
+        s.episode(0, 1).await,
+        s.episode(0, 2).await,
+    ];
+    let session_of = |played: Value| played["session"].as_str().unwrap().to_owned();
+    let session = session_of(s.play(s1e1, json!({})).await);
+    let queue = s.queue(&session).await;
+    assert_eq!(queue["source"]["kind"], "show", "{queue}");
+    assert_eq!(queue["source"]["id"], s.show.to_string());
+    assert_eq!(works(&queue["source"]["next"]), [s1e3, s1e5, s2e1], "{queue}");
+    // The next, by its entry, keeps it, and so does the same one again.
+    let near = s.report(&session, LENGTH - 20_000).await;
+    assert_eq!(near["next"]["entry"]["work"], s1e3.to_string(), "{near}");
+    let body = json!({ "entry": near["next"]["entry"]["id"], "replaces": session, "autoplayed": true });
+    let session = session_of(s.play(s1e3, body).await);
+    let session = session_of(s.play(s1e3, json!({ "replaces": session, "start_ms": 1000 })).await);
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s1e5, s2e1]);
+
+    // From a playlist it's the playlist's, also again (a retry, a reload);
+    // from its show's page, the show's.
+    let playlist = s.playlist("Mine", &[s1e3, s0e1]).await;
+    let from = json!({ "from": { "kind": "playlist", "id": playlist, "at": 0 } });
+    let session = session_of(s.play(s1e3, from).await);
+    let session = session_of(s.play(s1e3, json!({ "replaces": session })).await);
+    let session = session_of({
+        s.report(&session, 1000).await;
+        s.play(s1e3, json!({})).await
+    });
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
+    let session = session_of(s.play(s1e3, json!({ "from": { "kind": "show", "id": s.show } })).await);
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s1e5, s2e1]);
+
+    // A playlist that's gone: its show's.
+    let from = json!({ "from": { "kind": "playlist", "id": Uuid::from_u128(77) } });
+    let session = session_of(s.play(s1e5, from).await);
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s2e1]);
+
+    // The last of the show here has none after it, and a special the next special.
+    let session = session_of(s.play(s2e1, json!({})).await);
+    assert!(works(&s.queue(&session).await["source"]["next"]).is_empty());
+    assert!(s.report(&session, LENGTH - 20_000).await["next"].is_null());
+    let session = session_of(s.play(s0e1, json!({})).await);
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e2]);
+}
+
+/// Play shuffled has no source, though the episode it starts with is played
+/// with nothing said of where from.
+#[tokio::test]
+async fn an_episode_play_shuffled_starts_with_has_no_source() {
+    let s = server().await;
+    let s1e1 = s.episode(1, 1).await;
+    let device: Uuid = DEVICE.parse().unwrap();
+    let session_of = |played: Value| played["session"].as_str().unwrap().to_owned();
+    let everything = Access::everything;
+    // To an idle player, then to one that plays.
+    let (first, undo) =
+        s.playback.queue_shuffled_for_device(SAM.profile, device, "Pixel", &[s.show], everything()).await.unwrap();
+    drop(undo);
+    let session = session_of(s.play(first, json!({})).await);
+    let queue = s.queue(&session).await;
+    assert!(queue["source"].is_null() && !works(&queue["next"]).is_empty(), "{queue}");
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let (first, undo) = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &[s.show]).await.unwrap();
+    drop(undo);
+    let session = session_of(s.play(first, json!({})).await);
+    assert!(s.queue(&session).await["source"].is_null());
+    // Another episode played from its page since is its show's again.
+    let other = if first == s1e1 { s.episode(1, 3).await } else { s1e1 };
+    let session = session_of(s.play(other, json!({})).await);
+    assert_eq!(s.queue(&session).await["source"]["kind"], "show");
+}
+
 /// A whole show in a playlist queues its next episode for the profile, in
 /// turn, as the queue's source and when the playlist is added; once that
 /// episode plays, the playlist carries on after the show

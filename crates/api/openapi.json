@@ -45366,7 +45366,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/FromBody",
-                "description": "What it's played from: a show, a playlist or a collection, whose\nnext titles follow Up next. Left out (and no `entry`), the queue has\nno source; Up next stays."
+                "description": "What it's played from: a show, a playlist or a collection, whose\nnext titles follow Up next. Left out (and no `entry`), an episode is\nplayed from its show, and a film from nothing; the title that plays\nalready keeps what it was played from. Up next stays."
               },
               {
                 "type": "null"

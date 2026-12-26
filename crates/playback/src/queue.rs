@@ -351,6 +351,9 @@ pub(crate) struct Queue {
     /// It was given what follows a title about to be sent to play, which may
     /// be the one playing ([`Playback::queue_to_follow`]).
     staged: bool,
+    /// The title Play shuffled is sending to play first, which starts it
+    /// with no source, an episode too.
+    leads: Option<Uuid>,
     source: Option<Source>,
     /// The profile's access as its session started: the limits, read
     /// again where they can be.
@@ -541,9 +544,11 @@ pub(crate) struct Takeover {
     pub access: Access,
     /// The entry it plays, when it plays one of the queue's.
     pub entry: Option<Uuid>,
-    /// What it was started from, with the source's title: `None` keeps the
-    /// queue's when it plays an entry, else leaves it with none.
+    /// What it was started from, with the source's title; where that isn't
+    /// `named`, an episode's own show ([`Queue::starts_from`]).
     pub from: Option<(SourceRef, String)>,
+    /// The request named what it was started from.
+    pub named: bool,
     /// It was started on its own, by autoplay.
     pub autoplayed: bool,
     /// A Jellyfin app plays it, which keeps its own queue.
@@ -665,6 +670,7 @@ impl Queues {
                     hidden: Vec::new(),
                     after_extra: false,
                     staged: false,
+                    leads: None,
                     interrupted: None,
                     stamp: 0,
                 });
@@ -731,6 +737,7 @@ impl Queues {
     fn take_back(&mut self, change: Change) -> Option<Uuid> {
         let queue = self.all.iter_mut().find(|q| q.key == change.key)?;
         queue.staged = false;
+        queue.leads = None;
         let changed = match change.replaced {
             Some(replaced) if replaced.version == queue.version => {
                 queue.next = replaced.next;
@@ -825,6 +832,7 @@ impl Queues {
                     hidden: Vec::new(),
                     after_extra: false,
                     staged: false,
+                    leads: None,
                     interrupted: None,
                     stamp: 0,
                 },
@@ -860,7 +868,7 @@ impl Queues {
             (false, _) => None,
         };
         queue.after_extra = takeover.extra;
-        queue.access = takeover.access;
+        queue.access = takeover.access.clone();
         queue.run = match (takeover.autoplayed, again && handed_over) {
             (true, _) => run.saturating_add(1),
             (false, true) => run,
@@ -903,30 +911,9 @@ impl Queues {
         // The entry named may be of another work than what plays (a work
         // merged meanwhile): what plays is what it is.
         if playing.work != takeover.work {
-            playing = Entry { work: takeover.work, title: takeover.title, ..playing };
+            playing = Entry { work: takeover.work, title: takeover.title.clone(), ..playing };
         }
-        // Played anew from somewhere (Play on another page) changes the
-        // source, and a title played on its own leaves none, but an extra or
-        // a trailer, which only interrupts it, and then the title it
-        // interrupted; Up next stays.
-        // The source moves on past one of its titles played, and not past
-        // one of Up next's.
-        match (takeover.entry, takeover.from) {
-            (None, Some((from, title))) => {
-                queue.source = Some(Source {
-                    kind: from.kind,
-                    id: from.id,
-                    title,
-                    last: Some((takeover.work, from.at)),
-                    last_with: Vec::new(),
-                    last_since: takeover.at_ms,
-                    shown: Vec::new(),
-                    shown_at: Vec::new(),
-                });
-            }
-            (None, None) if !again && !back && !takeover.extra => queue.source = None,
-            _ => {}
-        }
+        queue.starts_from(&mut takeover, again || back);
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
             source.last = Some((takeover.work, at));
             source.last_since = takeover.at_ms;
@@ -1636,7 +1623,9 @@ impl Playback {
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_of(profile, &access, &group, works, true).await?;
         let (first, rest) = titles.split_first().ok_or(QueueError::NotFound)?;
-        let undo = self.put_beside(session, changer, QueueKind::of(&first.kind), rest, None)?;
+        let kind = QueueKind::of(&first.kind);
+        let undo = self.put_beside(session, changer, kind, rest, None)?;
+        self.queues().queues.led_by(&undo, kind, first.id);
         self.staged(session);
         Ok((first.id, undo))
     }
@@ -1688,7 +1677,9 @@ impl Playback {
         let kind = QueueKind::of(&first.kind).ok_or(QueueError::NotQueueable)?;
         let added = self.entries_of(rest, profile, device_name);
         let now = self.now_elapsed();
-        let undo = self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, None)?;
+        let mut state = self.queues();
+        let undo = state.queues.put_by_kind(profile, None, device, &access, now, kind, added, None)?;
+        state.queues.led_by(&undo, Some(kind), first.id);
         Ok((first.id, undo))
     }
 
@@ -1937,6 +1928,7 @@ mod tests {
             access: Access::everything(),
             entry: None,
             from: None,
+            named: false,
             autoplayed: false,
             from_sessions: Vec::new(),
             app: false,
@@ -2018,7 +2010,7 @@ mod tests {
         let now = Duration::from_secs(1);
         let mut first = takeover(10, 1, 100);
         let collection = SourceRef { kind: SourceKind::Collection, id: Uuid::from_u128(50), at: None };
-        first.from = Some((collection, "Heat and more".into()));
+        (first.from, first.named) = (Some((collection, "Heat and more".into())), true);
         queues.take_over(first, now, ids());
         queues.of_mut(Uuid::from_u128(10)).unwrap().next = vec![entry(1, 101)];
         let mut again = takeover(11, 1, 200);
@@ -2035,7 +2027,7 @@ mod tests {
         let now = Duration::from_secs(1);
         let mut first = takeover(10, 1, 100);
         let collection = SourceRef { kind: SourceKind::Collection, id: Uuid::from_u128(50), at: Some(4) };
-        first.from = Some((collection, "Heat and more".into()));
+        (first.from, first.named) = (Some((collection, "Heat and more".into())), true);
         queues.take_over(first, now, ids());
         let mut trailer = takeover(11, 1, 200);
         trailer.extra = true;
@@ -2078,7 +2070,7 @@ mod tests {
         let now = Duration::from_secs(1);
         let mut first = takeover(10, 1, 100);
         let collection = SourceRef { kind: SourceKind::Collection, id: Uuid::from_u128(50), at: None };
-        first.from = Some((collection, "Heat and more".into()));
+        (first.from, first.named) = (Some((collection, "Heat and more".into())), true);
         first.autoplayed = true;
         queues.take_over(first, now, ids());
         // A step of Automatic, or a move to a cast: the same title, from
@@ -2104,7 +2096,7 @@ mod tests {
         let now = Duration::from_secs(1);
         let show = SourceRef { kind: SourceKind::Show, id: Uuid::from_u128(50), at: None };
         let mut first = takeover(10, 1, 100);
-        first.from = Some((show, "Severance".into()));
+        (first.from, first.named) = (Some((show, "Severance".into())), true);
         first.at_ms = 1000;
         queues.take_over(first, now, ids());
         let since = |queues: &Queues, session: u128| {
@@ -2203,7 +2195,7 @@ mod tests {
         let mut queues = Queues::default();
         let list = SourceRef { kind: SourceKind::Playlist, id: Uuid::from_u128(50), at: Some(3) };
         let from = Some((list, "Mine".to_owned()));
-        queues.take_over(Takeover { from, ..takeover(10, 7, 100) }, now, ids());
+        queues.take_over(Takeover { from, named: true, ..takeover(10, 7, 100) }, now, ids());
         queues.of_mut(Uuid::from_u128(10)).unwrap().next = vec![entry(1, 101), entry(2, 102)];
         queues.take_over_once_it_plays(next(12, 12, 10), now);
         let on = Takeover { entry: Some(Uuid::from_u128(1)), autoplayed: true, ..next(11, 7, 10) };

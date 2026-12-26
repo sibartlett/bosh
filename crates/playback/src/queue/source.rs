@@ -9,11 +9,55 @@ use catalog::{Access, ListKind, QueueTitle};
 use uuid::Uuid;
 
 use super::files::InTurn;
-use super::{QueueError, SOURCE_SHOWN, Source, SourceKind, queueable, today};
+use super::{
+    Queue, QueueError, QueueKind, QueueUndo, Queues, SOURCE_SHOWN, Source, SourceKind, Takeover, queueable, today,
+};
 use crate::sessions::Playback;
 
 /// Titles asked for at once at most.
 const PAGE_AT_MOST: usize = 500;
+
+impl Queue {
+    /// Its source once `takeover` plays; `carries_on`, the title that played
+    /// (another quality, a reload), or the one an extra interrupted.
+    ///
+    /// A title played from somewhere named (Play on another page) changes it.
+    /// One nothing is named for keeps it as it carries on or plays an entry,
+    /// and an extra or a trailer only interrupts it; else an episode's is its
+    /// show, unless Play shuffled sent it, and a film has none. Up next stays.
+    pub(super) fn starts_from(&mut self, takeover: &mut Takeover, carries_on: bool) {
+        let from = takeover.from.take();
+        let leads = if takeover.extra { None } else { self.leads.take() };
+        if takeover.entry.is_some() {
+            // An entry of a queue that's gone (forgotten, a restart) starts afresh.
+            if self.now.is_some() {
+                return;
+            }
+        } else if !takeover.named && (carries_on || takeover.extra) {
+            return;
+        }
+        self.source = from.filter(|_| takeover.named || leads != Some(takeover.work)).map(|(from, title)| Source {
+            kind: from.kind,
+            id: from.id,
+            title,
+            last: Some((takeover.work, from.at)),
+            last_with: Vec::new(),
+            last_since: takeover.at_ms,
+            shown: Vec::new(),
+            shown_at: Vec::new(),
+        });
+    }
+}
+
+impl Queues {
+    /// Play shuffled's change `undo` is for `first`, of `kind`, sent to play now.
+    pub(super) fn led_by(&mut self, undo: &QueueUndo, kind: Option<QueueKind>, first: Uuid) {
+        let changed = |q: &&mut Queue| Some(q.kind) == kind && undo.0.iter().any(|change| change.key == q.key);
+        if let Some(queue) = self.all.iter_mut().find(changed) {
+            queue.leads = Some(first);
+        }
+    }
+}
 
 impl Playback {
     /// The next titles of `source` after its last played, as `access` sees

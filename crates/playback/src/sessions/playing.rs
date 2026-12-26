@@ -61,6 +61,20 @@ impl Playback {
         title.map(|title| (from, title))
     }
 
+    /// The show of the episode `work`, as [`Playback::source_title`] gives
+    /// what a session was started from.
+    async fn own_show(
+        &self,
+        profile: Uuid,
+        access: &catalog::Access,
+        work: Uuid,
+    ) -> Option<(crate::queue::SourceRef, String)> {
+        let found = self.inner.catalog.queue_titles(access, &[work]).await.ok()?;
+        let id = found.first()?.show_id?;
+        let show = crate::queue::SourceRef { kind: crate::queue::SourceKind::Show, id, at: None };
+        self.source_title(profile, access, show).await
+    }
+
     /// Asks to play a work (playback.md#asking-to-play): chooses the copy,
     /// decides how it plays on the device, checks the limits, and starts
     /// its session, ending the device's previous one.
@@ -158,6 +172,14 @@ impl Playback {
         let from = match request.queued.from {
             Some(from) => self.source_title(who.profile, &request.limits.access, from).await,
             None => None,
+        };
+        // Nothing named, or nothing it sees: an episode's own show carries
+        // on after it (playback.md#the-queue). An app keeps its own queue.
+        let from = match from {
+            None if work.kind == "episode" && !request.queued.app => {
+                self.own_show(who.profile, &request.limits.access, work.id).await
+            }
+            from => from,
         };
         let mut why = Unplayable::SourceUnreadable;
         let mut no_stream = None;
