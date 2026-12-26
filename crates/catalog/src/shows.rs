@@ -661,20 +661,13 @@ pub(crate) async fn follow_copy(
         .await?;
     let others: Vec<Uuid> = others.iter().copied().filter(|w| *w != main.work).collect();
     let others_json = crate::ids_json(&others);
-    let left = sqlx::query!(
+    sqlx::query!(
         "DELETE FROM copies WHERE part_of = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
         copy,
         others_json
     )
     .execute(&mut **tx)
     .await?;
-    if left.rows_affected() > 0 {
-        // An episode out of the file may be what hid the rest of it, which
-        // no trigger sees.
-        sqlx::query!("DELETE FROM show_watch WHERE show_id = (SELECT root_id FROM works WHERE id = ?1)", main.work)
-            .execute(&mut **tx)
-            .await?;
-    }
     for &work in &others {
         let existing = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM copies WHERE part_of = ?1 AND work_id = ?2 LIMIT 1"#,

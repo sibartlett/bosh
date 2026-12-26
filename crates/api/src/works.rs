@@ -266,7 +266,7 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: &Access) -> Acc
         return access.clone();
     }
     let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
-    access.narrowed(shown.collect())
+    Access::new(Some(shown.collect()), access.rules().to_vec())
 }
 
 async fn home_features(

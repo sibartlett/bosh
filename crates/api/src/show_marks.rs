@@ -172,22 +172,29 @@ async fn mark(
             let Some(restores) = from_token(token) else {
                 return undo_unreadable();
             };
-            // Only episodes of the show (and season) it sees.
-            let mut seen: HashSet<Uuid> = match state.catalog.show_episodes(access, viewer.profile, show).await {
-                Ok(episodes) => {
-                    episodes.into_iter().filter(|e| season.is_none_or(|n| e.season == n)).map(|e| e.id).collect()
-                }
+            // Only episodes of the show (and season) it sees: those here, and
+            // those whose files went less than a day ago.
+            let episodes = async |access: &Access| {
+                let episodes = state.catalog.show_episodes(access, viewer.profile, show).await?;
+                let of_season = episodes.into_iter().filter(|e| season.is_none_or(|n| e.season == n));
+                Ok::<HashSet<Uuid>, catalog::CatalogError>(of_season.map(|e| e.id).collect())
+            };
+            let all = match episodes(&Access::everything()).await {
+                Ok(all) => all,
                 Err(err) => return internal(&err),
             };
-            // Of a show in no library it sees now, only those whose files
-            // were in one.
-            if !covers {
-                let named: Vec<Uuid> = restores.iter().map(|(e, _)| *e).filter(|e| seen.contains(e)).collect();
-                seen = match state.catalog.keeps_all(access, &named).await {
-                    Ok(kept) if !kept.is_empty() => kept,
-                    Ok(_) => return ApiError::not_found().into_response(),
+            let named: Vec<Uuid> = restores.iter().map(|(e, _)| *e).filter(|e| all.contains(e)).collect();
+            let mut seen = match state.catalog.keeps_all(access, &named).await {
+                Ok(kept) => kept,
+                Err(err) => return internal(&err),
+            };
+            if covers {
+                match episodes(access).await {
+                    Ok(here) => seen.extend(here),
                     Err(err) => return internal(&err),
-                };
+                }
+            } else if seen.is_empty() {
+                return ApiError::not_found().into_response();
             }
             // One gone for good, or hidden since, is left out: the rest go
             // back.

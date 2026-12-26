@@ -524,6 +524,32 @@ async fn an_episode_of_a_hidden_file_shows_by_a_file_of_its_own() {
     }
 }
 
+/// Undo of a season's mark has an episode seen by a file of its own, for the
+/// day that file's record is kept.
+#[tokio::test]
+async fn a_seasons_mark_is_undone_for_an_episode_whose_own_file_went() {
+    let s = server_with(&[SECOND]).await;
+    let [e1, e2, e3, _] = s.first_season().await;
+    s.limited().await;
+    s.sad(e1).await;
+    let watched = async || {
+        let data = s.catalog.people_data(KID.profile, &[e1, e2, e3]).await.unwrap();
+        [e1, e2, e3].map(|id| data.get(&id).is_some_and(|d| d.watched))
+    };
+    let uri = format!("/api/v1/shows/{}/seasons/1/watched", s.show);
+    let marked = s.put("kid", &uri, json!({ "watched": true })).await;
+    assert_eq!(watched().await, [false, true, true]);
+    let own = s.copy_of(e2, false).await;
+    let file: Uuid = sqlx::query_scalar("SELECT file_id FROM copy_parts WHERE copy_id = ?1")
+        .bind(own)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    s.catalog.files_missing(&[file]).await.unwrap();
+    s.put("kid", &uri, json!({ "watched": false, "restore": marked["undo"] })).await;
+    assert_eq!(watched().await, [false; 3]);
+}
+
 /// What plays ends once a label on another episode of its file hides it, as
 /// a title's own does; the same episode from a file of its own goes on.
 #[tokio::test]
