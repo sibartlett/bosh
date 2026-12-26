@@ -6,7 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
-import { me, serve, start, type Answer, type Route } from "../testing";
+import * as format from "../format";
+import * as subtitles from "../subtitles";
+import { inOtherWords, me, serve, start, type Answer, type Route } from "../testing";
 import { noteListening, streaming, takeOver, video } from "./testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -153,6 +155,48 @@ describe("the controls hide 3 seconds after they're last needed", () => {
     wait(10_000);
     expect(idle()).toBe(false);
   });
+});
+
+test("starting and seeking reuse track labels until the words or tracks change", async () => {
+  const audio = vi.spyOn(format, "audioLabel");
+  const text = vi.spyOn(subtitles, "subtitleLabel");
+  const counts = () => [audio.mock.calls.length, text.mock.calls.length];
+  const track = { id: 1, language: "eng", channels: 2, label_marks: [] };
+  const work = { title: "Heat", copies: [{ id: "c1", audio_tracks: [track] }] };
+  const captions = { id: 2, language: "eng", codec: "subrip", label_marks: ["hearing_impaired"] };
+  const sent = plays(
+    { ...direct, subtitle_tracks: [captions] },
+    {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: work }),
+    },
+  );
+  const { client } = start("/play/w1");
+  const film = await streaming();
+  Object.defineProperty(film, "readyState", { value: HTMLMediaElement.HAVE_CURRENT_DATA });
+  fireEvent.loadedData(film);
+  fireEvent.canPlay(film);
+  fireEvent.playing(film);
+  expect(counts()).toEqual([1, 1]);
+  fireEvent.keyDown(document.body, { key: "1" });
+  fireEvent.seeking(film);
+  fireEvent.seeked(film);
+  await waitFor(() => expect(sent.reports().at(-1)?.position_ms).toBe(600_001));
+  expect(counts()).toEqual([1, 1]);
+  expect(sent.asked()).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Audio and subtitles" }));
+  expect(screen.getByRole("radio", { name: "English Stereo" })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "English · SDH" })).toBeTruthy();
+  await inOtherWords("common", "subtitles.sdh", "Captions", () => {
+    expect(screen.getByRole("radio", { name: "English · Captions" })).toBeTruthy();
+  });
+  act(() => {
+    client.setQueryData(["work", "w1"], {
+      ...work,
+      copies: [{ id: "c1", audio_tracks: [{ ...track, language: "fre" }] }],
+    });
+  });
+  expect(await screen.findByRole("radio", { name: "French Stereo" })).toBeTruthy();
 });
 
 test("a seek made before the video is read is reported in whole milliseconds", async () => {

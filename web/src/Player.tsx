@@ -22,7 +22,7 @@
 // video and its reports (Playing.tsx), the codecs refused (refused.ts).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
@@ -859,7 +859,6 @@ export function PlayerPage(props: {
       )?.webkitEnterFullscreen?.();
   };
   const { pip, pipHeight, pipSize, pipOffered, togglePip } = usePip(handle, style);
-  const textTracks = decision?.subtitle_tracks ?? [];
   const toggleSubtitles = () => {
     if (!decision) return;
     if (decision.subtitles) {
@@ -869,6 +868,7 @@ export function PlayerPage(props: {
       say(t("player:ui.subtitlesOff"));
       return;
     }
+    const textTracks = decision.subtitle_tracks ?? [];
     const track =
       textTracks.find((t) => t.id === lastSubtitles.current) ??
       textTracks.find((t) => !t.picture && !t.forced) ??
@@ -1009,10 +1009,18 @@ export function PlayerPage(props: {
   }, [mini, card === null, decision === null]);
 
   const copy = info.data?.copies.find((c) => c.id === decision?.copy);
-  const audioTracks = (copy?.audio_tracks ?? []).map((t) => ({ id: t.id, label: audioLabel(t) }));
+  // The menus and the remote need the same labels through every media event.
+  // The formatters use the current language, so a change of words counts too.
+  const audioTracks = useMemo(
+    () => (copy?.audio_tracks ?? []).map((track) => ({ id: track.id, label: audioLabel(track) })),
+    [copy?.audio_tracks, t],
+  );
   const audioPlaying = decision?.audio ?? copy?.audio ?? null;
   const audioTrack = copy?.audio_tracks.find((t) => t.id === audioPlaying);
-  const subtitleTracks = textTracks.map((t) => ({ id: t.id, label: subtitleLabel(t) }));
+  const subtitleTracks = useMemo(
+    () => (decision?.subtitle_tracks ?? []).map((track) => ({ id: track.id, label: subtitleLabel(track) })),
+    [decision?.subtitle_tracks, t],
+  );
   // How it plays now: of several parts, the one playing says what it is and, joined, what it sends.
   const playsAt = media.known ? media.time : (decision?.start_ms ?? 0);
   const plays = decision && { ...decision, output: outputAt(decision, playsAt) };
