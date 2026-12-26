@@ -38,9 +38,9 @@ import {
   codeProblem,
   lockedFor,
   lockedWords,
-  ownTwoStepQuery,
   sendable,
   signInOptionsQuery,
+  useAppWorks,
   useCodeNowNeeded,
   useLockedFor,
 } from "../twoStep/data";
@@ -194,6 +194,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
             autoComplete="new-password"
             autoFocus
             value={next}
+            readOnly={set.isPending}
             error={problem}
             describedBy={rulesId}
             onChange={(event) => {
@@ -219,10 +220,7 @@ function PasswordPart({ me }: { me: Me }) {
   const name = me.account.name;
   // With two-step on, a change asks for the second step too: the app's code, a recovery code, or a passkey.
   const second = me.account.two_step;
-  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
-  const stopped = twoStep.data?.stopped ?? false;
-  // Passkeys only, or the app stopped: a recovery code in place of the app's.
-  const appWorks = !stopped && twoStep.data?.app_added != null;
+  const appWorks = useAppWorks(second);
   const step = usePasskeyStep(me.account.passkeys);
   const options = useQuery(signInOptionsQuery);
   const passwordOff = options.data?.password === false;

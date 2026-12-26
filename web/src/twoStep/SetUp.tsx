@@ -103,6 +103,7 @@ export function SetUpApp(props: {
             {t("twoStep.continue")}
           </Button>
         </div>
+        <p className="mt-6 text-sm [text-wrap:pretty] text-muted">{t("twoStep.jellyfinSignedOut")}</p>
       </>
     );
   if (codes)

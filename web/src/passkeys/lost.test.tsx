@@ -17,6 +17,7 @@ afterEach(() => {
 });
 
 const ADD = "POST /api/v1/account/passkeys";
+const RENAME = "PATCH /api/v1/account/passkeys/pk1";
 const LIST = "GET /api/v1/account/passkeys";
 const gone = {
   status: 422,
@@ -32,13 +33,14 @@ function listed() {
 }
 
 describe("naming one, in Account", () => {
-  async function naming(adding: Route, list: Route) {
+  async function naming(adding: Route, list: Route, more: Record<string, Route> = {}) {
     const browser = heldWindow();
     const sent = accountServer({}, [], {
       "POST /api/v1/account/passkeys/options": makingOptions,
       [ADD]: adding,
       [LIST]: list,
-      "PATCH /api/v1/account/passkeys/pk1": () => ({ status: 204 }),
+      [RENAME]: () => ({ status: 204 }),
+      ...more,
     });
     const { client } = start("/account/sign-in");
     await press("Add a passkey…");
@@ -84,7 +86,7 @@ describe("naming one, in Account", () => {
     await settled(client);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(sentTo(sent, ADD)).toHaveLength(1);
-    expect(sentTo(sent, "PATCH /api/v1/account/passkeys/pk1").map((s) => s.body)).toEqual([{ name: "MacBook Pro" }]);
+    expect(sentTo(sent, RENAME).map((s) => s.body)).toEqual([{ name: "MacBook Pro" }]);
   });
 
   test("one there before with its name isn't it: the browser's own is said not to be in the list", async () => {
@@ -125,6 +127,59 @@ describe("naming one, in Account", () => {
     expect(sentTo(sent, ADD)).toHaveLength(1);
   });
 
+  test("the new name's answer lost too, it's added all the same", async () => {
+    const it = held();
+    const { keys, list } = listed();
+    const { dialog, client, name, sent } = await naming(it.route, list, { [RENAME]: () => broken });
+    await press("Save", dialog);
+    await it.answer(broken);
+    await settled(client);
+    keys.push(macBook);
+    await userEvent.clear(name);
+    await userEvent.paste("MacBook Pro");
+    await press("Save", dialog);
+    await settled(client);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/Added MacBook\./)).toBeTruthy();
+    expect(sentTo(sent, ADD)).toHaveLength(1);
+  });
+
+  test("one of its name added on another device since the page was read isn't it", async () => {
+    const it = held();
+    const { keys, list } = listed();
+    let options = false;
+    const { dialog, client } = await naming(it.route, list, {
+      "POST /api/v1/account/passkeys/options": () => {
+        if (!options) keys.push(macBook);
+        options = true;
+        return makingOptions();
+      },
+    });
+    await press("Save", dialog);
+    await it.answer(broken);
+    await settled(client);
+    expect(within(dialog).getByText(MAYBE)).toBeTruthy();
+  });
+
+  test("two-step having come on with it, that's said, and where to make the codes its answer had", async () => {
+    const it = held();
+    const { keys, list } = listed();
+    let on = false;
+    const { dialog, client } = await naming(it.route, list, {
+      "GET /api/v1/account/two-step": () => ({
+        status: 200,
+        body: { on, required: on, stopped: false, recovery_codes_left: on ? 10 : 0, recovery_codes_due: false },
+      }),
+    });
+    await press("Save", dialog);
+    await it.sent();
+    keys.push(macBook);
+    on = true;
+    await it.answer(broken);
+    await settled(client);
+    expect(screen.getByText(/Added MacBook\..*so make new ones in Account → Sign-in\./)).toBeTruthy();
+  });
+
   test("turned down, the list isn't asked", async () => {
     const it = held();
     const { list } = listed();
@@ -145,7 +200,12 @@ describe("as two-step is set up on the way in", () => {
     const sent = accountServer(
       {},
       [],
-      { "POST /api/v1/account/passkeys/options": makingOptions, [ADD]: it.route, [LIST]: list },
+      {
+        "POST /api/v1/account/passkeys/options": makingOptions,
+        [ADD]: it.route,
+        [LIST]: list,
+        [RENAME]: () => ({ status: 204 }),
+      },
       meWith({ two_step_setup_needed: true }),
     );
     const { client } = start("/");
@@ -179,10 +239,26 @@ describe("as two-step is set up on the way in", () => {
     await settled(client);
     expect(screen.getByText(MAYBE)).toBeTruthy();
     keys.push(macBook);
+    const name = screen.getByRole("textbox");
+    await userEvent.clear(name);
+    await userEvent.paste("Work laptop");
     await press("Add the passkey");
     await settled(client);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Your passkey was added" })).toBeTruthy());
     expect(browser.windows).toHaveLength(1);
     expect(sentTo(sent, ADD)).toHaveLength(1);
+    expect(sentTo(sent, RENAME).map((s) => s.body)).toEqual([{ name: "Work laptop" }]);
+  });
+
+  test("the browser's window closed at the next try, the first one is still said", async () => {
+    const it = held();
+    const { client, browser } = await adding(it, listed().list);
+    await it.answer(broken);
+    await settled(client);
+    await press("Add the passkey");
+    await browser.opened(2);
+    await browser.close();
+    expect(await screen.findByText("No passkey was made")).toBeTruthy();
+    expect(screen.getByText(MAYBE)).toBeTruthy();
   });
 });

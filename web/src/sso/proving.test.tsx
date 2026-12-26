@@ -202,6 +202,33 @@ test("confirmed, and the unlink then failing, it isn't asked again: the code wor
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("back with the browser's Back, shown as it was left, it isn't asked again", async () => {
+  const it = held();
+  const { sent, client, dialog, answer } = await asked("link", { [CONFIRM]: it.route });
+  await paste(await codeIn(dialog), "111111");
+  await press("Continue", dialog);
+  await answer(it, confirmed);
+  expect(went).toHaveLength(1);
+  act(() => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(within(dialog).queryByLabelText("Your password")).toBeNull();
+  await press("Continue", dialog);
+  await settled(client);
+  expect(went).toHaveLength(2);
+  expect(sentTo(sent, CONFIRM)).toHaveLength(1);
+});
+
+test("confirmed too long ago by the time it's tried again, it's asked again", async () => {
+  const unlink = held();
+  const { dialog, answer } = await asked("unlink", { [CONFIRM]: () => confirmed, [UNLINK]: unlink.route });
+  await paste(await codeIn(dialog), "111111");
+  await press("Unlink", dialog);
+  await answer(unlink, broken);
+  await press("Unlink", dialog);
+  await answer(unlink, { status: 403, body: { code: "confirmation_required", message: "Confirm it's you first." } });
+  expect(await within(dialog).findByLabelText("Your password")).toBeTruthy();
+  expect((await codeIn(dialog)).value).toBe("");
+});
+
 test("the password refused is said at its field, and the code stays to be sent again", async () => {
   const it = held();
   const { dialog, password, answer } = await asked("unlink", { [CONFIRM]: it.route });

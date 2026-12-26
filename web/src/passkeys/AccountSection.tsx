@@ -45,13 +45,13 @@ import {
   useSent,
 } from "../ui";
 import {
+  renamePasskey,
   useUnanswered,
   ownPasskeysQuery,
   PASSKEYS_AT_MOST,
   turnedDown,
   usePasskeysWhere,
   working,
-  type OwnPasskeys,
   type Passkey,
 } from "./data";
 import { forgetPasskey, makePasskey } from "./webauthn";
@@ -289,12 +289,12 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
           twoStepOn={props.me.account.two_step}
           unkept={unkept}
           onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
-          onGone={(lost) => {
+          onGone={() => {
             // The server forgot the options: Try again starts over.
             unkept.current?.();
             unkept.current = null;
             setOptions(null);
-            setStage({ kind: "none", lost });
+            setStage({ kind: "none", lost: true });
           }}
         />
       )}
@@ -423,22 +423,21 @@ function NameForm(props: {
   /** Forgets it in the browser; none once the server may have it. */
   unkept: RefObject<(() => void) | null>;
   onAdded: (said: string, recoveryCodes: string[] | null) => void;
-  /** The server doesn't take it any more; `lost`, its answer to a Save before was, and it isn't in the list. */
-  onGone: (lost: boolean) => void;
+  /** The server doesn't take it any more, and it isn't in the list. */
+  onGone: () => void;
 }) {
-  const { t } = useTranslation("account");
+  const { t } = useTranslation(["account", "signin"]);
   const client = useQueryClient();
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
-  // To tell it from those there already, should its answer be lost.
-  const [before] = useState(() => client.getQueryData<OwnPasskeys>(ownPasskeysQuery.queryKey)?.passkeys ?? []);
-  const unanswered = useUnanswered(before);
+  const unanswered = useUnanswered();
   const found = async (named: string) => {
-    const passkey = await unanswered.added();
+    const passkey = await unanswered.added(named);
     if (!passkey) return null;
-    if (passkey.name !== named) await renamePasskey(passkey.id, named);
-    return { passkey: { ...passkey, name: named }, recovery_codes: null };
+    // Required since this page was read, the account's first turns two-step on, with codes only that answer had.
+    const on = !props.twoStepOn && (await ownTwoStepQuery.queryFn().catch(() => null))?.on;
+    return { passkey, recovery_codes: null, codesLost: !!on };
   };
   const readAgain = () => {
     for (const { queryKey } of [ownPasskeysQuery, ownTwoStepQuery, meQuery])
@@ -453,9 +452,10 @@ function NameForm(props: {
       const forget = props.unkept.current;
       props.unkept.current = null;
       try {
-        return await call(
+        const answer = await call(
           api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } }),
         );
+        return { ...answer, codesLost: false };
       } catch (error) {
         if (turnedDown(error)) props.unkept.current = forget;
         if (mayBeDone(error)) {
@@ -473,9 +473,13 @@ function NameForm(props: {
     },
     onSuccess: (answer) => {
       readAgain();
-      const on = props.twoStepOn || !!answer.recovery_codes;
+      const on = props.twoStepOn || !!answer.recovery_codes || answer.codesLost;
       props.onAdded(
-        `${t("passkeys.addedNow", { name: answer.passkey.name })} ${on ? t("passkeys.addedOn") : t("passkeys.addedOff")}`,
+        [
+          t("passkeys.addedNow", { name: answer.passkey.name }),
+          on ? t("passkeys.addedOn") : t("passkeys.addedOff"),
+          ...(answer.codesLost ? [t("signin:twoStep.codesLostLede")] : []),
+        ].join(" "),
         answer.recovery_codes ?? null,
       );
     },
@@ -483,7 +487,7 @@ function NameForm(props: {
       const gone = isGone(error);
       // Its answer lost, or that of the try before, it may be in the list all the same.
       if (gone || !turnedDown(error)) readAgain();
-      if (gone) props.onGone(unanswered.any());
+      if (gone) props.onGone();
     },
   });
   // Made in the browser, the server still to be told of it.
@@ -535,9 +539,6 @@ function NameForm(props: {
 /** Whether the server doesn't have what the passkey was made from any more: used already, or too long ago. */
 const isGone = (error: unknown) =>
   error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone";
-
-const renamePasskey = (id: string, name: string) =>
-  call(api.PATCH("/api/v1/account/passkeys/{id}", { params: { path: { id } }, body: { name } }));
 
 /** Renaming a passkey. */
 function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (said: string) => void }) {

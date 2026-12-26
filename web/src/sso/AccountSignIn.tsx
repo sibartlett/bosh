@@ -302,6 +302,7 @@ function AskAgain(props: {
       }
       const given = passkey ? { passkey } : second ? { code: sendable(code) } : {};
       const confirm = async () => {
+        done.current = false;
         await call(api.POST("/api/v1/auth/confirm", { body: { password: typed, ...given } }));
         done.current = true;
       };
@@ -312,6 +313,12 @@ function AskAgain(props: {
       if (!props.leaves && !throughProvider) props.onClose();
     },
     onError: (error) => {
+      // Too long ago by now: asked again.
+      if (error instanceof Failure && error.code === "confirmation_required") {
+        done.current = false;
+        setCode("");
+        return setProved(false);
+      }
       if (done.current) return setProved(true);
       codeNowNeeded(error);
       const wrongCode = codeProblem(error, !appWorks) ?? passkeyProblem(error);
@@ -324,7 +331,10 @@ function AskAgain(props: {
       } else if (error instanceof Failure && error.reason === "confirm_through_provider") setThroughProvider(true);
     },
   });
-  useShownAgain(go.reset);
+  useShownAgain(() => {
+    if (done.current) setProved(true);
+    go.reset();
+  });
   const held = useHeldOpen(go.isPending, props.onClose);
   const asking = go.isPending || step.busy;
   const [form, toError] = useErrorFocus({ error: go.error, isPending: asking, reset: go.reset });

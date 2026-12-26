@@ -4387,8 +4387,8 @@ signs in by itself whether two-step is on or not.
   "No passkey was made", with Try again. An answer to Save that's lost is
   looked for in the list: there, the passkey is added as usual; not there,
   the dialog says "Your browser made the passkey, but Bosh may not have it,
-  so it may not sign you in. Try again.", and once Bosh can't take that one
-  any more, "Your passkey wasn't added", with how to remove it from the
+  so it may not sign you in. Try again." Once Bosh can't take the one made
+  any more (it took over five minutes to name, say), "Your passkey wasn't added", with how to remove it from the
   device. As two-step is set up at sign-in, one found that way leads to
   "Your passkey was added" and where to make new recovery codes. **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last

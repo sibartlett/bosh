@@ -52,19 +52,17 @@ export function SecondStep(props: {
   const [problem, setProblem] = useState<string | undefined>();
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
-  // Left another way than Back (the browser's own, a remote's): whoever left isn't signed in after all.
-  const left = useRef(false);
-  useEffect(() => {
-    left.current = false;
-    return () => void (left.current = true);
-  }, []);
+  // Left another way than Back (the browser's own, a remote's), what's on its way is stopped.
+  const sending = useRef<AbortController>(null);
+  useEffect(() => () => sending.current?.abort(), []);
   const take = useSignIn(
     async (sent: { code: string } | { passkey: Record<string, unknown> }) => {
-      const view = await call(api.POST("/api/v1/auth/two-step", { body: sent }));
-      if (left.current) {
-        await call(api.POST("/api/v1/auth/sign-out"));
-        throw new Error("left before it was answered");
-      }
+      const { signal } = (sending.current = new AbortController());
+      const view = await call(api.POST("/api/v1/auth/two-step", { body: sent, signal })).finally(() => {
+        sending.current = null;
+        if (signal.aborted) return signOutLeft();
+      });
+      signal.throwIfAborted();
       const { recovery_codes_left, stopped: gone, return_to, ...me } = view;
       taken.current = { left: recovery_codes_left ?? undefined, stopped: gone, returnTo: return_to };
       return me;
@@ -260,6 +258,12 @@ export function SecondStep(props: {
       </BackTo>
     </>
   );
+}
+
+/** Answered just as they left, it may have signed them in all the same: whoever left is signed out. */
+async function signOutLeft() {
+  const { response } = await api.GET("/api/v1/me");
+  if (response.ok) await api.POST("/api/v1/auth/sign-out");
 }
 
 /** Something else to do, beside what's asked: off while it `waits`. */

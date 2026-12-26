@@ -38,7 +38,7 @@
     pkName: "bosh.example.com",
     awayName: "bosh.example.com", // Bosh’s address's name, which the firm offer names
     pkMade: 5, // passkeys made at that name, on every account
-    addOutcome: "ok", // ok | cancel: what the browser does when asked to make a passkey
+    addOutcome: "ok", // ok | cancel | lost: what the browser does when asked to make a passkey, or no answer to saving it
     // Others' second steps, for Settings → Users: an app, and how many passkeys.
     others: { jordan: { app: "on", passkeys: 1 }, grandad: { app: "off", passkeys: 0 } },
   };
@@ -377,6 +377,18 @@
 
   // The name a new passkey starts with: this browser and system, as Sessions name them.
   const guessName = () => "Chrome on a Mac";
+  // None was made, or the server doesn't have the one made: what to do, and Try again.
+  function noPasskey(title, line) {
+    A.redrawDialog(`<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Close</button><button type="button" class="btn primary" data-pk-again>Try again</button></div>`);
+    const again = A.dialogEl().querySelector("[data-pk-again]");
+    again.focus();
+    again.onclick = () => {
+      A.closeDialog();
+      K.addOutcome = "ok";
+      addPasskey();
+    };
+  }
   function addPasskey() {
     SO().confirmAccount(myAccount(), "Add a passkey?", "Next, your browser asks to make one.", "Continue", () => {
       A.openDialog(
@@ -388,17 +400,8 @@
       setTimeout(() => {
         const D = A.dialogEl();
         if (!D.open || !D.querySelector("#pk-wait")) return;
-        if (K.addOutcome === "cancel") {
-          A.redrawDialog(`<h2 id="adm-dialog-title">No passkey was made</h2><div class="dialog-lede"><p>The browser's window was closed, or timed out.</p></div>
-            <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Close</button><button type="button" class="btn primary" data-pk-again>Try again</button></div>`);
-          D.querySelector("[data-pk-again]").focus();
-          D.querySelector("[data-pk-again]").onclick = () => {
-            A.closeDialog();
-            K.addOutcome = "ok";
-            addPasskey();
-          };
-          return;
-        }
+        if (K.addOutcome === "cancel")
+          return noPasskey("No passkey was made", "The browser's window was closed, or timed out.");
         nameDialog(null);
       }, 1400);
     });
@@ -420,6 +423,19 @@
       ev.preventDefault();
       const v = input.value.trim();
       if (!v) return fieldError(input, "Give it a name.");
+      // No answer: it may have been added all the same. Saved again, Bosh can't take that one any more.
+      if (!p && K.addOutcome === "lost") {
+        if (D.querySelector("#pk-lost"))
+          return noPasskey(
+            "Your passkey wasn't added",
+            "Your browser made one, but Bosh doesn't have it, so it won't sign you in. Remove it from the device, in its saved passwords, then try again.",
+          );
+        D.querySelector("#pk-form .dialog-foot").insertAdjacentHTML(
+          "beforebegin",
+          `<div id="pk-lost" role="alert"><div class="notice problem">${svg("alert")}<p>Can't reach the server. Check that it's running, then try again.</p></div><p class="hint">Your browser made the passkey, but Bosh may not have it, so it may not sign you in. Try again.</p></div>`,
+        );
+        return;
+      }
       if (p) p.name = v;
       else K.passkeys.push({ id: `pk${Date.now()}`, name: v, added: "2026-11-24T20:05", last: "", at: K.pkName });
       A.closeDialog();
@@ -799,7 +815,7 @@
     <label>Your passkeys <select id="mock-sx-pk"><option value="0">None</option><option value="2" selected>Two</option><option value="10">Ten, the most</option></select></label>
     <label>Recovery codes left <select id="mock-sx-rc"><option value="8" selected>8</option><option value="2">2</option></select></label>
     <label>This browser's address <select id="mock-sx-at"><option value="name" selected>Passkeys' name (HTTPS)</option><option value="other">Another HTTPS name</option><option value="plain">Plain HTTP or an IP address</option></select></label>
-    <label>Making a passkey <select id="mock-sx-add"><option value="ok">The browser makes one</option><option value="cancel">Canceled, or timed out</option></select></label>
+    <label>Making a passkey <select id="mock-sx-add"><option value="ok">The browser makes one</option><option value="cancel">Canceled, or timed out</option><option value="lost">Made, but no answer to saving it</option></select></label>
     <label><input type="checkbox" id="mock-sx-away" checked> Bosh’s address is set</label>
     <label><input type="checkbox" id="mock-sx-req"> Two-step required of everyone</label>
     <label><input type="checkbox" id="mock-sx-pw" checked> Password sign-in on</label>

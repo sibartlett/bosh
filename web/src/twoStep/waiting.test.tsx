@@ -37,10 +37,12 @@ const off = (control: HTMLElement) =>
 /** Sign-in's second step, answered by `it`. */
 async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey", "recovery"]) {
   const browser = heldWindow();
-  let inNow = false;
+  const session = { on: false };
   const sent = signInServer({
     "GET /api/v1/me": () =>
-      inNow ? { status: 200, body: both } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
+      session.on
+        ? { status: 200, body: both }
+        : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "POST /api/v1/auth/sign-in": () => ({
       status: 401,
       body: { code: "two_step", message: "Confirm it's you.", details: { reason: "two_step", ways, stopped: false } },
@@ -48,11 +50,11 @@ async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey"
     "POST /api/v1/auth/two-step/passkey": ok(challenge),
     [TWO_STEP]: async (body, url) => {
       const answer = await it.route(body, url);
-      inNow = answer.status === 200;
+      if (answer.status === 200) session.on = true;
       return answer;
     },
     [SIGN_OUT]: () => {
-      inNow = false;
+      session.on = false;
       return { status: 200, body: {} };
     },
   });
@@ -61,8 +63,9 @@ async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey"
   await type("Password", "a long password");
   await press("Sign in");
   await screen.findByRole("heading", { name: "Two-step sign-in" });
-  return { sent, client, browser };
+  return { sent, client, browser, session };
 }
+const refusedStep = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
 const signedIn = { status: 200, body: { ...both, recovery_codes_left: null, stopped: false, return_to: null } };
 
 describe("sign-in's second step, sent", () => {
@@ -107,17 +110,33 @@ describe("sign-in's second step, sent", () => {
     await waitFor(() => expect(at.current).not.toMatch(/^\/sign-in/));
   });
 
-  test("left by the browser's Back, its answer signs out again, and nobody is in", async () => {
+  test.each([
+    ["before it's answered, it's stopped", false],
+    ["just as it's answered, they're signed out again", true],
+  ])("left by the browser's Back %s, and nobody is in", async (_, answered) => {
     const it = held();
-    const { sent, client } = await secondStep(it);
+    const { sent, client, session } = await secondStep(it);
+    const others = globalThis.fetch;
+    // As the browser: a request stopped has no answer.
+    vi.stubGlobal("fetch", (request: Request) =>
+      Promise.race([
+        others(request),
+        new Promise((_, refuse) =>
+          request.signal.addEventListener("abort", () => refuse(new DOMException("", "AbortError"))),
+        ),
+      ]),
+    );
     await paste(await screen.findByLabelText("Code from your app"), "111111");
     await press("Continue");
     await it.sent();
+    session.on = answered;
     act(() => at.navigate("/invite/ABCD-EFGH-JKLM-NPQR"));
     const here = at.current;
-    await it.answer(signedIn);
     await settled(client);
-    expect(sentTo(sent, SIGN_OUT)).toHaveLength(1);
+    expect(sentTo(sent, SIGN_OUT)).toHaveLength(answered ? 1 : 0);
+    expect(session.on).toBe(false);
+    await it.answer(refusedStep);
+    await settled(client);
     expect(at.current).toBe(here);
     expect(client.getQueryData(["me"])).toBeFalsy();
   });

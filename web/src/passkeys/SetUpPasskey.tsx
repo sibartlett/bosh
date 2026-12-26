@@ -27,11 +27,11 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
   // Closed as they go another way (the app instead, Sign out): a passkey made all the same isn't sent.
   const browser = usePasskeyWindow();
   const unanswered = useUnanswered();
-  const added = async () => ((await unanswered.added()) ? { recovery_codes: null } : null);
+  const added = async (named: string) => ((await unanswered.added(named)) ? { recovery_codes: null } : null);
   const add = useMutation({
     networkMode: "always",
     mutationFn: async (named: string) => {
-      const already = await added();
+      const already = await added(named);
       if (already) return already;
       const signal = browser.open();
       const options = await call(api.POST("/api/v1/account/passkeys/options", { body: {} }));
@@ -44,7 +44,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         if (mayBeDone(error)) {
           unanswered.note(named);
           // Not read either, why it wasn't answered is what's said.
-          const there = await added().catch(() => null);
+          const there = await added(named).catch(() => null);
           if (there) return there;
         }
         throw error;
@@ -90,11 +90,9 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
             {t("account:passkeys.noneLine")}
           </Notice>
         ) : (
-          <>
-            <Problem error={asError(failed)} />
-            {unanswered.any() && <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>}
-          </>
+          <Problem error={asError(failed)} />
         ))}
+      {failed && unanswered.any() && <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>}
       <div>
         <Button
           type="submit"
