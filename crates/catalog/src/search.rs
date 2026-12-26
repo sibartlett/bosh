@@ -1414,8 +1414,7 @@ pub fn fold(text: &str) -> Vec<String> {
 
 /// A Latin letter FTS5's tokenizer keeps as it is and people also write
 /// with plain ones, as search spells it. `search_names.words`, which the
-/// indexes read, spells them the same way: a letter here is one there too
-/// (20270640000000_catalog_drives_and_spellings.sql).
+/// indexes read, spells them the same way: a letter here is one there too.
 fn plain(c: char) -> Option<&'static str> {
     Some(match c {
         'œ' | 'Œ' => "oe",

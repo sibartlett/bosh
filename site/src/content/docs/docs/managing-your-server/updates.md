@@ -10,6 +10,10 @@ sidebar:
 These instructions cover development builds. A newer build may change
 the database in ways an older one can’t read.
 
+A build from before December 26, 2026 can’t be updated. Newer builds
+don’t open its data folder or restore its backups. Start the new build
+with an empty data folder and set it up again.
+
 1. [Make a backup](/docs/managing-your-server/backups/#make-a-backup)
    and keep a copy off the server. Keep the current build too.
 2. Note the data folder, media paths and startup options you use now.

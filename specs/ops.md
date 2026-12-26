@@ -567,8 +567,8 @@ how many are kept stay in Settings.
   `--without-keys` to go on without), backing up the present database
   first (`--no-backup-first` when it's damaged).
 - **A backup from a newer version** isn't restored; one from an older
-  version is migrated, as an upgrade is. Until the first release, a backup
-  from before the baseline schema reads as a newer version's, and isn't
+  version is migrated, as an upgrade is. A backup from a build before the
+  first release's baseline schema reads as a newer version's, and isn't
   restored ([practices.md](practices.md#the-database)).
 - After restoring, downloaded artwork and generated files are fetched or
   made again in the background as they're missing.
@@ -616,11 +616,11 @@ Then:
 - **Versions** are semantic ([practices.md](practices.md#versions)): a patch
   never migrates, so going back a patch is safe. The schema migrates forward
   only, at start, after the before-upgrade backup. Going back to an older
-  version is restoring that backup with the older version. Until the first
-  release, the schema starts from one baseline, squashed again just before
-  that release: a database from before the baseline isn't upgraded (the
-  server says so and doesn't start), so a server from before it starts
-  again from an empty data folder ([practices.md](practices.md#the-database)).
+  version is restoring that backup with the older version. The schema
+  starts from the first release's baseline: a database from a build before
+  it isn't upgraded (the server says so and doesn't start), so that server
+  starts again from an empty data folder
+  ([practices.md](practices.md#the-database)).
 - **The transcoder and the server** are the same release: neither keeps
   fields or fallbacks for another's. The server checks the transcoder's
   version and protocol version at connect; where either differs, the server shows Playback as

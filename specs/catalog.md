@@ -2078,7 +2078,7 @@ again.
   migration, and reviewed against Pley's 66 migrations as a list of what a
   media server ends up needing:
   the catalog's tables in the
-  [baseline](../crates/db/migrations/20270500000000_baseline.sql), whose
+  [baseline](../crates/db/migrations/20270700000000_baseline.sql), whose
   comments give the conventions every part's tables follow. From
   that review it also keeps:
   - each file's prober version, so a better prober reads again what an

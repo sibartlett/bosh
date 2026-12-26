@@ -56,7 +56,7 @@ pub enum DbError {
     )]
     Newer(i64),
     #[error(
-        "the database is from a build before this one's first schema (its step {0} came before it), which isn't \
+        "the database is from a build before the first release's schema (its step {0} came before it), which isn't \
          brought up to date: start again from an empty data folder"
     )]
     BeforeBaseline(i64),
@@ -376,353 +376,63 @@ mod tests {
         db.close().await;
     }
 
-    /// The crate's migrations before `version`, as a release before it
-    /// carried them.
-    async fn before(dir: &Path, version: i64) -> &'static Migrator {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        let mut steps: Vec<(String, String)> = std::fs::read_dir(&source)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name.split_once('_').and_then(|(v, _)| v.parse::<i64>().ok()).is_some_and(|v| v < version))
-            .map(|name| {
-                let sql = std::fs::read_to_string(source.join(&name)).unwrap();
-                (name, sql)
-            })
-            .collect();
-        steps.sort();
-        let steps: Vec<(&str, &str)> = steps.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
-        migrator(dir, &steps).await
-    }
-
-    /// A server from before pictures waited to be cleared away
-    /// (catalog.md#artwork) keeps every picture it names, and none is noted
-    /// as waiting: each wait starts at its first look.
+    /// A database from before the baseline, as the builds before the first
+    /// release made it, says so, and is left as it was.
     #[tokio::test]
-    async fn pictures_wait_from_the_first_look_after_an_upgrade() {
+    async fn a_database_from_before_the_baseline_is_refused_and_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_641_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut tx = db.write().await.unwrap();
-        sqlx::raw_sql(
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
-                 VALUES (X'01', 'movie', X'01', 'en', 'W', 'w', 'provider', 0);
-             INSERT INTO artwork (id, work_id, kind, source, blob, chosen)
-                 VALUES (X'02', X'01', 'poster', 'provider', 'blob:shown', 1);
-             INSERT INTO composed_covers (key, posters, blob, seen) VALUES ('k', '[\"shown\"]', 'blob:made', 5);
-             INSERT INTO candidate_posters (provider, file, blob) VALUES ('tmdb', 'a.jpg', 'candidate');",
-        )
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        assert_eq!(db.schema().await.unwrap(), Schema::Older);
-        db.migrate().await.unwrap();
-        let kept: Vec<String> = sqlx::query_scalar(
-            "SELECT blob FROM artwork UNION ALL SELECT posters FROM composed_covers
-             UNION ALL SELECT blob FROM composed_covers UNION ALL SELECT blob FROM candidate_posters",
-        )
-        .fetch_all(db.read())
-        .await
-        .unwrap();
-        assert_eq!(kept, ["blob:shown", "[\"shown\"]", "blob:made", "candidate"]);
-        // Every cover made until then was a collection's or a box set's.
-        let shape: String = sqlx::query_scalar("SELECT shape FROM composed_covers").fetch_one(db.read()).await.unwrap();
-        assert_eq!(shape, "poster");
-        let waiting: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM pictures_waiting").fetch_one(db.read()).await.unwrap();
-        assert_eq!(waiting, 0);
-        db.close().await;
-    }
-
-    /// Top Unwatched goes on Home once for a server from before RQ10, after
-    /// its library's Recently Added (catalog.md#built-in-collections); the
-    /// job's runs follow its new name; TMDB's lists are kept.
-    #[tokio::test]
-    async fn a_server_from_before_gets_top_unwatched_on_home_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_609_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut tx = db.write().await.unwrap();
-        let id = |n: u8| {
-            let mut id = vec![0u8; 16];
-            id[15] = n;
-            id
-        };
-        for (n, kind) in [(1u8, "movies"), (2, "shows"), (3, "movies"), (4, "music")] {
-            sqlx::query(
-                "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-                 VALUES (?1, 'L', ?2, ?3, 'en', 'US', 0, 0)",
-            )
-            .bind(id(n))
-            .bind(kind)
-            .bind(i64::from(n))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        }
-        // (collection, library, built-in, place on Home)
-        let collections: [(u8, u8, Option<&str>, Option<i64>); 8] = [
-            (10, 1, Some("recently_added"), Some(1)),
-            (11, 1, Some("top_unwatched"), None),
-            (20, 2, Some("recently_added"), Some(2)),
-            (21, 2, Some("top_unwatched"), None),
-            (30, 3, Some("recently_added"), None),
-            (31, 3, Some("top_unwatched"), None),
-            (40, 4, Some("top_unwatched"), None),
-            (50, 1, None, Some(3)),
+        let steps = [
+            ("20270500000000_baseline.sql", "CREATE TABLE works (id BLOB PRIMARY KEY);"),
+            ("20270648000000_accounts_proxies.sql", "INSERT INTO works (id) VALUES (X'01');"),
         ];
-        for (n, library, builtin, home) in collections {
-            sqlx::query(
-                "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, home_position, created, seq)
-                 VALUES (?1, ?2, ?3, 'C', 'c', 'smart', ?4, 0, 0)",
-            )
-            .bind(id(n))
-            .bind(id(library))
-            .bind(builtin)
-            .bind(home)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        }
-        sqlx::query("INSERT INTO schedule_runs (name, last_run) VALUES ('discover.lists', 5)")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO discover_lists (list, name) VALUES ('trending', NULL), ('genre_1', 'Drama')")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO discover_entries (list, position, kind, tmdb) VALUES ('trending', 0, 'movie', '7')")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE discover_state SET fetched = 9, asked = 9").execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
+        let old = migrator(&dir.path().join("old"), &steps).await;
+        let db = Db::open_with(&path, 2, old).await.unwrap();
+        db.migrate().await.unwrap();
         db.close().await;
 
         let db = open(&dir).await;
-        db.migrate().await.unwrap();
-        let home: Vec<(Vec<u8>, i64)> = sqlx::query_as(
-            "SELECT id, home_position FROM collections WHERE home_position IS NOT NULL ORDER BY home_position",
-        )
-        .fetch_all(db.read())
-        .await
-        .unwrap();
-        let order: Vec<(u8, i64)> = home.into_iter().map(|(id, at)| (id[15], at)).collect();
-        // Each after its library's Recently Added, or last with that off
-        // Home; never a music library's.
-        assert_eq!(order, [(10, 1), (11, 2), (20, 3), (21, 4), (50, 5), (31, 6)]);
-        let renamed: String = sqlx::query_scalar("SELECT name FROM schedule_runs").fetch_one(db.read()).await.unwrap();
-        assert_eq!(renamed, "tmdb.lists");
-        let kept: Vec<(String, String)> =
-            sqlx::query_as("SELECT list, tmdb FROM tmdb_list_entries").fetch_all(db.read()).await.unwrap();
-        assert_eq!(kept, [("trending".to_owned(), "7".to_owned())]);
-        let when: (Option<i64>, Option<i64>) =
-            sqlx::query_as("SELECT fetched, asked FROM tmdb_lists").fetch_one(db.read()).await.unwrap();
-        assert_eq!(when, (Some(9), Some(9)));
-        db.close().await;
-    }
-
-    /// A server (or a backup) from before WQ4: its download devices become
-    /// the account's devices, and the names given its browsers under
-    /// Account move into them (playback.md#an-accounts-devices).
-    #[tokio::test]
-    async fn a_server_from_before_keeps_one_name_per_device() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_613_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut tx = db.write().await.unwrap();
-        let id = |n: u8| {
-            let mut id = vec![0u8; 16];
-            id[15] = n;
-            id
-        };
-        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'sam', 0)")
-            .bind(id(1))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        // (device, own name, chosen, an app's)
-        let devices: [(u8, &str, Option<&str>, Option<&str>); 3] = [
-            (10, "Mac · Chrome", Some("Kitchen"), None),
-            (11, "iPhone · Bosh app", None, None),
-            (12, "iPad", None, Some("Swiftfin")),
-        ];
-        for (device, name, chosen, app) in devices {
-            sqlx::query(
-                "INSERT INTO download_devices (account_id, id, name, keeps, seen, chosen, app) VALUES (?1, ?2, ?3, 1, 5, ?4, ?5)",
-            )
-            .bind(id(1))
-            .bind(id(device))
-            .bind(name)
-            .bind(chosen)
-            .bind(app)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        }
-        let long = "A name longer than forty characters, well past it";
-        for (device, name) in [(10u8, "Studio"), (11, "Sam's phone"), (12, "Not an app's"), (13, long)] {
-            sqlx::query("INSERT INTO browser_names (account_id, id, name, named) VALUES (?1, ?2, ?3, 7)")
-                .bind(id(1))
-                .bind(id(device))
-                .bind(name)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-        }
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        db.migrate().await.unwrap();
-        type Row = (Vec<u8>, String, Option<String>, i64, bool);
-        let rows: Vec<Row> = sqlx::query_as("SELECT id, name, chosen, seen, keeps FROM account_devices ORDER BY id")
+        assert!(matches!(db.schema().await, Err(DbError::BeforeBaseline(20_270_500_000_000))));
+        let refused = db.migrate().await.unwrap_err();
+        assert!(refused.to_string().contains("start again from an empty data folder"), "{refused}");
+        let works: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works").fetch_one(db.read()).await.unwrap();
+        let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
             .fetch_all(db.read())
             .await
             .unwrap();
-        let rows: Vec<_> =
-            rows.into_iter().map(|(id, name, chosen, seen, keeps)| (id[15], name, chosen, seen, keeps)).collect();
-        let row = |n, name: &str, chosen: Option<&str>, seen, keeps| {
-            (n, name.to_owned(), chosen.map(str::to_owned), seen, keeps)
-        };
-        assert_eq!(
-            rows,
-            [
-                // Named in both: the name it had kept.
-                row(10, "Mac · Chrome", Some("Kitchen"), 5, true),
-                row(11, "iPhone · Bosh app", Some("Sam's phone"), 5, true),
-                // An app's is never a browser's.
-                row(12, "iPad", None, 5, true),
-                // Known only by its name: none of its own until it connects.
-                row(13, "", Some("A name longer than forty characters, wel"), 7, false),
-            ]
-        );
-        let gone: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'browser_names'")
-            .fetch_one(db.read())
-            .await
-            .unwrap();
-        assert_eq!(gone, 0);
+        assert_eq!((works, applied), (1, vec![20_270_500_000_000, 20_270_648_000_000]));
         db.close().await;
     }
 
-    /// Names already here are searched by the new spelling, and files
-    /// missing or there stay as they were
-    /// (20270640000000_catalog_drives_and_spellings.sql).
+    /// Search's indexes hold each name as search spells it
+    /// (catalog.md#search), and a name changed leaves nothing behind.
     #[tokio::test]
-    async fn names_already_here_are_spelled_as_search_spells_them() {
+    async fn names_are_kept_as_search_spells_them() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_640_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = migrated(&dir.path().join("bosh.db")).await;
         let mut tx = db.write().await.unwrap();
-        let id = |n: u8| {
-            let mut id = vec![0u8; 16];
-            id[15] = n;
-            id
-        };
-        for (sql, ids) in [
-            (
-                "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-                 VALUES (?, 'Films', 'movies', 0, 'fr', 'FR', 0, 1)",
-                &[1][..],
-            ),
-            (
-                "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?, ?, ?, '/f', 0)",
-                &[2, 1, 3],
-            ),
-        ] {
-            let query = ids.iter().fold(sqlx::query(sql), |query, n| query.bind(id(*n)));
-            query.execute(&mut *tx).await.unwrap();
-        }
-        // The first there, the second missing: hidden, and to be removed.
-        for (n, title, missing) in [(10u8, "Un c\u{153}ur en hiver", None), (11, "Die Stra\u{df}e", Some(5))] {
+        for (id, title) in [(0x0A, "Un c\u{153}ur en hiver"), (0x0B, "Die Stra\u{df}e")] {
             sqlx::query(
                 "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
                  VALUES (?1, 'movie', ?1, 'fr', ?2, ?2, 'provider', 1)",
             )
-            .bind(id(n))
+            .bind(vec![id])
             .bind(title)
             .execute(&mut *tx)
             .await
             .unwrap();
-            sqlx::query("INSERT INTO files (id, location_id, path, size, change_seq, added, missing_since) VALUES (?1, ?2, ?3, 1, 1, 0, ?4)")
-                .bind(id(n + 10))
-                .bind(id(2))
-                .bind(title)
-                .bind(missing)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-            sqlx::query("INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?2, 'scanned', 0, 1)")
-                .bind(id(n + 20))
-                .bind(id(n))
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-            sqlx::query("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 0, ?2)")
-                .bind(id(n + 20))
-                .bind(id(n + 10))
-                .execute(&mut *tx)
-                .await
-                .unwrap();
         }
-        for (n, name, folded) in
-            [(40u8, "Mads J\u{f8}rgensen", " mads j\u{f8}rgensen "), (41, "Zoe Saldana", " zoe saldana ")]
+        for (index, query, found) in
+            [("search_words", "coeur", 0x0A), ("search_words", "strasse", 0x0B), ("search_chars", "coeur", 0x0A)]
         {
-            sqlx::query(
-                "INSERT INTO people (id, name, sort_name, folded, language, seq) VALUES (?1, ?2, ?2, ?3, 'fr', 1)",
-            )
-            .bind(id(n))
-            .bind(name)
-            .bind(folded)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+            let sql = format!(
+                "SELECT DISTINCT n.id FROM {index} f JOIN search_names n ON n.rowid = f.rowid WHERE {index} MATCH ?"
+            );
+            let works: Vec<Vec<u8>> =
+                sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(query).fetch_all(&mut *tx).await.unwrap();
+            assert_eq!(works, [[found]], "{query} in {index}");
         }
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        db.migrate().await.unwrap();
-        for (query, found) in [("coeur", 10), ("strasse", 11)] {
-            let works: Vec<Vec<u8>> = sqlx::query_scalar(
-                "SELECT DISTINCT n.id FROM search_words f JOIN search_names n ON n.rowid = f.rowid WHERE search_words MATCH ?",
-            )
-            .bind(query)
-            .fetch_all(db.read())
-            .await
-            .unwrap();
-            assert_eq!(works, [id(found)], "{query}");
-        }
-        let chars: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT n.id) FROM search_chars f JOIN search_names n ON n.rowid = f.rowid WHERE search_chars MATCH 'coeur'")
-            .fetch_one(db.read())
-            .await
-            .unwrap();
-        assert_eq!(chars, 1);
-        let folded: Vec<String> =
-            sqlx::query_scalar("SELECT folded FROM people ORDER BY id").fetch_all(db.read()).await.unwrap();
-        assert_eq!(folded, [" mads jorgensen ", " zoe saldana "]);
-        let files: Vec<(Option<i64>, Option<Vec<u8>>)> =
-            sqlx::query_as("SELECT missing_since, drive_id FROM files ORDER BY id").fetch_all(db.read()).await.unwrap();
-        assert_eq!(files, [(None, None), (Some(5), None)]);
-        let hidden: Vec<Vec<u8>> =
-            sqlx::query_scalar("SELECT copy_id FROM hidden_copies").fetch_all(db.read()).await.unwrap();
-        assert_eq!(hidden, [id(31)]);
-        // The triggers are the new ones: a name changed leaves nothing behind.
-        let mut tx = db.write().await.unwrap();
-        sqlx::query("UPDATE works SET title = 'L\u{e6}ra', sort_title = 'L\u{e6}ra' WHERE id = ?")
-            .bind(id(10))
+        sqlx::query("UPDATE works SET title = 'L\u{e6}ra', sort_title = 'L\u{e6}ra' WHERE id = X'0A'")
             .execute(&mut *tx)
             .await
             .unwrap();
@@ -737,83 +447,6 @@ mod tests {
                 .unwrap();
         assert_eq!(found, ["Laera"]);
         tx.commit().await.unwrap();
-        let broken: Vec<(String,)> =
-            sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(db.read()).await.unwrap();
-        assert!(broken.is_empty(), "{broken:?}");
-        db.close().await;
-    }
-
-    /// A server (or a backup) from before DV1 keeps its devices and the
-    /// names given them, which the next naming comes after.
-    #[tokio::test]
-    async fn a_server_from_before_keeps_its_devices_names_older_than_any_since() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_642_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut tx = db.write().await.unwrap();
-        for sql in [
-            "INSERT INTO accounts (id, name, created) VALUES (X'01', 'sam', 0)",
-            "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen, remove_watched)
-             VALUES (X'01', X'0A', 'Mac · Chrome', 1, 5, 'Studio', 1)",
-            "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id)
-             VALUES (X'01', X'0B', 'Swiftfin · iPad', 0, 6, 'Swiftfin', 'ipad-1')",
-        ] {
-            sqlx::query(sql).execute(&mut *tx).await.unwrap();
-        }
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        db.migrate().await.unwrap();
-        type Row = (Vec<u8>, String, bool, i64, Option<String>, bool, Option<String>, Option<String>, i64);
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, name, keeps, seen, chosen, remove_watched, app, app_device_id, version
-             FROM account_devices ORDER BY id",
-        )
-        .fetch_all(db.read())
-        .await
-        .unwrap();
-        let some = |text: &str| Some(text.to_owned());
-        assert_eq!(
-            rows,
-            [
-                (vec![0x0A], "Mac · Chrome".into(), true, 5, some("Studio"), true, None, None, 0),
-                (vec![0x0B], "Swiftfin · iPad".into(), false, 6, None, false, some("Swiftfin"), some("ipad-1"), 0),
-            ]
-        );
-        let version: i64 =
-            sqlx::query_scalar("SELECT version FROM account_device_names").fetch_one(db.read()).await.unwrap();
-        assert_eq!(version, 0, "the next naming is 1");
-        db.close().await;
-    }
-
-    /// A server from before where HTTPS pages came from was kept
-    /// (accounts.md#password-sign-in) starts with none, its list as it was.
-    #[tokio::test]
-    async fn a_server_from_before_keeps_its_trusted_proxies_and_knows_no_https_pages() {
-        let dir = tempfile::tempdir().unwrap();
-        let older = before(&dir.path().join("older"), 20_270_645_000_000).await;
-        let db = Db::open_with(&dir.path().join("bosh.db"), 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut tx = db.write().await.unwrap();
-        sqlx::query("INSERT INTO proxies_trusted (network, added) VALUES ('127.0.0.1', 1)")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        assert_eq!(db.schema().await.unwrap(), Schema::Older);
-        db.migrate().await.unwrap();
-        let counts: (i64, i64) =
-            sqlx::query_as("SELECT (SELECT COUNT(*) FROM proxies_trusted), (SELECT COUNT(*) FROM proxies_https)")
-                .fetch_one(db.read())
-                .await
-                .unwrap();
-        assert_eq!(counts, (1, 0));
         db.close().await;
     }
 
@@ -1007,88 +640,6 @@ mod tests {
         let at = |step: &str| plan.iter().position(|s| s.starts_with(step));
         let (place, work, copy) = (at("SEARCH p "), at("SEARCH w "), at("CORRELATED SCALAR SUBQUERY"));
         assert!(place.is_some() && place < work && work < copy, "{plan:?}");
-        db.close().await;
-    }
-
-    /// A server from before close calls were kept per copy keeps each of a
-    /// movie's on its copies (not one the owner placed), and a show's on
-    /// the show (scanning.md#needs-a-match).
-    #[tokio::test]
-    async fn a_servers_close_calls_from_before_go_to_their_copies() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bosh.db");
-        let older = before(&dir.path().join("older"), 20_270_616_000_000).await;
-        let db = Db::open_with(&path, 2, older).await.unwrap();
-        db.migrate().await.unwrap();
-        let id = |n: u8| {
-            let mut id = vec![0u8; 16];
-            id[15] = n;
-            id
-        };
-        let mut tx = db.write().await.unwrap();
-        for (work, kind) in [(1u8, "movie"), (2, "show"), (3, "movie")] {
-            sqlx::query(
-                "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
-                 VALUES (?1, ?2, ?1, 'en', 'W', 'w', 'provider', 0)",
-            )
-            .bind(id(work))
-            .bind(kind)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-            sqlx::query(
-                "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen, asked_title, revisit)
-                 VALUES (?1, ?2, 'tmdb', 'votes', '{}', 'W', 1)",
-            )
-            .bind(id(work))
-            .bind(i64::from(work))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        }
-        // The movie's copies: two, and one the owner placed; the other movie has none.
-        for (copy, by_owner) in [(10u8, 0), (11, 0), (12, 1)] {
-            sqlx::query(
-                "INSERT INTO copies (id, work_id, origin, work_by_owner, added, seq) VALUES (?1, ?2, 'scanned', ?3, 0, 0)",
-            )
-            .bind(id(copy))
-            .bind(id(1))
-            .bind(by_owner)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        }
-        tx.commit().await.unwrap();
-        db.close().await;
-
-        let db = open(&dir).await;
-        db.migrate().await.unwrap();
-        // Each id's last byte, as the ids above are made: the close call,
-        // its copy or work, when it was decided, and whether it's revisited.
-        type Row = (i64, Option<i64>, Option<i64>, i64, bool);
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT unicode(substr(id, 16)), unicode(substr(copy_id, 16)), unicode(substr(work_id, 16)), decided, revisit
-             FROM match_close_calls ORDER BY id",
-        )
-        .fetch_all(db.read())
-        .await
-        .unwrap();
-        assert_eq!(rows, [(2, None, Some(2), 2, true), (10, Some(10), None, 1, true), (11, Some(11), None, 1, true)]);
-
-        // A copy that goes to another work leaves its close call behind.
-        let mut tx = db.write().await.unwrap();
-        sqlx::query("UPDATE copies SET work_id = ?1 WHERE id = ?2")
-            .bind(id(3))
-            .bind(id(10))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let left: Vec<i64> = sqlx::query_scalar("SELECT unicode(substr(id, 16)) FROM match_close_calls ORDER BY id")
-            .fetch_all(db.read())
-            .await
-            .unwrap();
-        assert_eq!(left, [2, 11]);
         db.close().await;
     }
 
