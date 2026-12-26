@@ -75,8 +75,7 @@ pub struct EpisodeListed {
     pub date: Option<String>,
     /// Milliseconds, from the provider.
     pub runtime: Option<i64>,
-    /// Its copies in the libraries the profile sees, and those that play
-    /// now.
+    /// Its copies that the profile gets, and those that play now.
     pub copies: i64,
     pub reachable: i64,
     /// Its newest copy's duration that's known, in milliseconds.
@@ -307,7 +306,7 @@ impl Catalog {
         };
         let libraries = access.libraries_json();
         let today = self.context.today();
-        let episodes = sqlx::query!(
+        let mut episodes: Vec<EpisodeListed> = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w."index" AS "number?: i64", w.title, w.summary, w.date, w.runtime,
                       (SELECT n.number FROM episode_numbers n WHERE n.work_id = w.id AND n."order" = 'absolute')
                         AS "absolute?: f64",
@@ -418,6 +417,13 @@ impl Catalog {
             duration: r.duration,
         })
         .collect();
+        let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
+        let seen = self.copies_seen(access, &ids).await?;
+        for episode in &mut episodes {
+            if let Some(copies) = seen.get(&episode.id) {
+                (episode.copies, episode.reachable) = *copies;
+            }
+        }
         Ok(Some((season, episodes)))
     }
 

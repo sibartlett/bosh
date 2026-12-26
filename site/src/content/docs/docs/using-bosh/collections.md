@@ -103,7 +103,7 @@ Bosh keeps Plex’s **Date added** when it’s earlier. A movie you added
 to Plex last year won’t appear in _New to you_ even if you imported it
 today.
 
-For a show, Bosh uses the most recently added episode. A movie you’ve
+For a show, Bosh uses the most recently added episode you can see. A movie you’ve
 requested has no date until a copy arrives.
 
 If the preview is empty, try a longer period. If you’re checking

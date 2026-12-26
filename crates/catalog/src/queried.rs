@@ -260,6 +260,10 @@ pub struct WorksQuery {
     /// Only the first this many in the order asked, the rest as if not
     /// found (a rule's limit): `total` counts no more.
     pub at_most: Option<u32>,
+    /// When shows and seasons came, as the profile sees them in `libraries`,
+    /// of those a rule read already ([`Catalog::shows_arrived`]); the rest
+    /// are read when they're sorted by it.
+    pub arrived: HashMap<Uuid, Option<i64>>,
 }
 
 /// A work a query found.
@@ -337,6 +341,35 @@ impl Catalog {
             keys.extend(self.query_works(access, &query).await?.items.into_iter().map(|w| (w.id, w.place())));
         }
         Ok(keys)
+    }
+
+    /// When each show and season `query` may find came, as `access` sees
+    /// them ([`Catalog::shows_arrived`]), bound to it; none when it isn't
+    /// sorted by that, or when their own rows say.
+    async fn arrived_seen(&self, access: &Access, query: &WorksQuery) -> Result<Option<String>, CatalogError> {
+        let by_arrival = query.sort == WorksSort::Added || query.then.iter().any(|(s, _)| *s == WorksSort::Added);
+        let kinds: Vec<&String> = query.kinds.iter().filter(|k| matches!(k.as_str(), "show" | "season")).collect();
+        if access.rules().is_empty() || !by_arrival || kinds.is_empty() {
+            return Ok(None);
+        }
+        let mut works = if let Some(only) = &query.only {
+            only.clone()
+        } else {
+            let kinds = serde_json::json!(kinds).to_string();
+            sqlx::query_scalar!(
+                r#"SELECT w.id AS "id!: Uuid" FROM works w WHERE w.kind IN (SELECT value FROM json_each(?1))"#,
+                kinds
+            )
+            .fetch_all(self.db.read())
+            .await?
+        };
+        let mut arrived = query.arrived.clone();
+        works.retain(|work| !arrived.contains_key(work));
+        if !works.is_empty() {
+            arrived.extend(self.shows_arrived(access, &works, query.libraries.as_deref()).await?);
+        }
+        let dates = arrived.into_iter().map(|(work, added)| (work.simple().to_string(), added.into()));
+        Ok(Some(serde_json::Value::Object(dates.collect()).to_string()))
     }
 
     /// The works `query` keeps that `access` sees, sorted and paged; with
@@ -425,6 +458,7 @@ impl Catalog {
         let (after_kind, after_int, after_real, after_text) = SortKey::binds(after.map(|a| &a.key));
         let (after_title, after_id) = (after.map(|a| a.sort_title.clone()), after.map(|a| a.id));
         let at_most = query.at_most.map(i64::from);
+        let arrived = self.arrived_seen(access, query).await?;
         let run = |offset: i64, limit: i64, after_kind: Option<&'static str>| {
             sqlx::query!(
                 r#"WITH sorts AS MATERIALIZED (
@@ -632,6 +666,9 @@ season_watch AS MATERIALIZED (
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
                  GROUP BY id),
+                 arrived AS MATERIALIZED (
+                 -- When shows and seasons came, for a profile that may not see every episode.
+                 SELECT unhex(key) AS id, value AS added FROM json_each(?41)),
                  found AS MATERIALIZED (
                  -- A row for each sort.
                  SELECT s.n, w.id, w.kind, w.title, w.sort_title, w.year,
@@ -674,9 +711,11 @@ season_watch AS MATERIALIZED (
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))))
-                       WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                           AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                                           AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                       WHEN 'added' THEN CASE WHEN ?41 IS NOT NULL AND w.kind IN ('show', 'season')
+                         THEN (SELECT ar.added FROM arrived ar WHERE ar.id = w.id)
+                         ELSE (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
+                                 AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))) END
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
                        WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
@@ -1136,7 +1175,8 @@ season_watch AS MATERIALIZED (
                 begun,
                 onwards,
                 as_many,
-                copies_in
+                copies_in,
+                arrived
             )
             .fetch_all(self.db.read())
         };

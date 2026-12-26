@@ -122,12 +122,9 @@ async fn shows_alone_are_listed_as_shows() {
     }
 }
 
-/// Each is where the newest of its episodes the profile sees puts it, and
-/// one with none to it isn't there.
-#[tokio::test]
-async fn shows_alone_go_by_the_episodes_a_profile_sees() {
-    let s = server().await;
-    let (token, user) = s.sign_in().await;
+/// Severance, whose newest episode came last and is labeled "Gore", its
+/// others first; and Bluey, between them.
+async fn arrived(s: &Server) -> Uuid {
     let [severance, bluey] = [work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await];
     for (show, sql) in [
         (severance, "UPDATE library_works SET added = 1000 + (kind = 'show') * 1000 WHERE root_id = ?1"),
@@ -137,20 +134,60 @@ async fn shows_alone_go_by_the_episodes_a_profile_sees() {
     }
     let newest = work(&s.db, "episode", "Half Loop").await;
     run(&s.db, "UPDATE library_works SET added = 2000 WHERE work_id = ?1", newest).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", newest).await;
+    severance
+}
+
+/// Every episode of `show` labeled "Gore".
+async fn all_gore(s: &Server, show: Uuid) {
+    run(
+        &s.db,
+        "INSERT OR IGNORE INTO work_tags (work_id, kind, value)
+         SELECT id, 'label', 'Gore' FROM works WHERE root_id = ?1 AND kind = 'episode'",
+        show,
+    )
+    .await;
+}
+
+/// Each is where the newest of its episodes the profile sees puts it, and
+/// one with none to it isn't there.
+#[tokio::test]
+async fn shows_alone_go_by_the_episodes_a_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = arrived(&s).await;
     let shows = async || {
         let latest = s.get(&token, "/Items/Latest?includeItemTypes=Series").await;
         names(latest.as_array().unwrap()).into_iter().map(str::to_owned).collect::<Vec<_>>()
     };
     assert_eq!(shows().await, ["Severance", "Bluey"]);
-    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", newest).await;
     limit(&s, &user, hiding("Gore")).await;
     assert_eq!(shows().await, ["Bluey", "Severance"]);
-    run(
-        &s.db,
-        "INSERT OR IGNORE INTO work_tags (work_id, kind, value)
-         SELECT id, 'label', 'Gore' FROM works WHERE root_id = ?1 AND kind = 'episode'",
-        severance,
-    )
-    .await;
+    all_gore(&s, severance).await;
     assert_eq!(shows().await, ["Bluey"]);
+}
+
+/// A show's date, and a library sorted by it, go by the newest of its
+/// episodes the profile sees; one with none to it has no date, and is last.
+#[tokio::test]
+async fn a_shows_date_created_is_the_newest_episodes_a_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = arrived(&s).await;
+    let uri = format!(
+        "/Items?ParentId={}&Recursive=true&IncludeItemTypes=Series&SortBy=DateCreated&SortOrder=Descending\
+         &Fields=DateCreated",
+        hex(s.library)
+    );
+    let dated = async || {
+        let item = |i: &serde_json::Value| (i["Name"].as_str().unwrap().to_owned(), i["DateCreated"].clone());
+        s.items(&token, &uri).await.iter().map(item).collect::<Vec<_>>()
+    };
+    let at = |name: &str, second: &str| (name.to_owned(), serde_json::json!(second));
+    let bluey = at("Bluey", "1970-01-01T00:00:01.5000000Z");
+    assert_eq!(dated().await, [at("Severance", "1970-01-01T00:00:02.0000000Z"), bluey.clone()]);
+    limit(&s, &user, hiding("Gore")).await;
+    assert_eq!(dated().await, [bluey.clone(), at("Severance", "1970-01-01T00:00:01.0000000Z")]);
+    all_gore(&s, severance).await;
+    assert_eq!(dated().await, [bluey, ("Severance".to_owned(), serde_json::Value::Null)]);
 }

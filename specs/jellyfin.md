@@ -709,6 +709,8 @@ finds none.
   collection, a box set or a playlist. What's alike by all of them comes by
   name, ascending whichever way they go, as in Jellyfin; inside a
   collection, a box set or a playlist, in the list's own order.
+  A show's or a season's `DateCreated`, and its place by it, go by the
+  newest episode the profile sees; with none it sees, it has no date.
   Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
   only the episodes the profile sees, in a library, a box set or by
   `Ids` alike; `DatePlayed` takes when progress was last saved too, and a

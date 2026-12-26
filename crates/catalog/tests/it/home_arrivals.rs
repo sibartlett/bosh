@@ -16,14 +16,14 @@ const SLIDES: usize = 6;
 
 impl Fixture {
     /// Film `n`, in the movies library since `added`.
-    async fn movie(&self, n: u32, added: i64) -> Uuid {
+    pub(crate) async fn movie(&self, n: u32, added: i64) -> Uuid {
         let film = self.film(n).await;
         self.exec("UPDATE library_works SET added = ?2 WHERE work_id = ?1", &[Id(&film), Int(added)]).await;
         film
     }
 
     /// `work` in `library`, playing, since `added`; with a copy.
-    async fn put(&self, library: Uuid, work: Uuid, added: i64) {
+    pub(crate) async fn put(&self, library: Uuid, work: Uuid, added: i64) {
         self.exec(
             "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
              SELECT ?1, id, parent_id, root_id, kind, 1, 1, ?3 FROM works WHERE id = ?2",
@@ -39,7 +39,7 @@ impl Fixture {
 
     /// Show `n` in the shows library, with an episode of season 1 that came
     /// at each of `added`, in order: it, and they.
-    async fn series(&self, n: u128, added: &[i64]) -> (Uuid, Vec<Uuid>) {
+    pub(crate) async fn series(&self, n: u128, added: &[i64]) -> (Uuid, Vec<Uuid>) {
         let show = Uuid::from_u128(1_000_000 + n * 1000);
         let season = Uuid::from_u128(show.as_u128() + 1);
         let mut works = vec![(show, "show", None, 0), (season, "season", Some(show), 1)];

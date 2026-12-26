@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use self::matching::Evaluation;
+use self::matching::{Evaluation, Matched};
 use crate::collections::holds;
 use crate::{Access, Catalog, CatalogError, Queried, WorksAfter, WorksQuery, WorksSort};
 
@@ -991,14 +991,15 @@ impl Catalog {
         profile: Uuid,
         rule: &SmartRule,
         scope: RuleScope,
-        matched: Option<HashSet<Uuid>>,
+        matched: Matched,
         offset: u32,
         limit: u32,
     ) -> Result<RuleFound, CatalogError> {
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
             libraries: scope.libraries(rule),
-            only: matched.map(|ids| ids.into_iter().collect()),
+            only: matched.works.map(|ids| ids.into_iter().collect()),
+            arrived: matched.arrived,
             profile: Some(profile),
             sort: rule.works_sort(),
             descending: rule.descending,
@@ -1060,7 +1061,7 @@ impl Catalog {
         rule: &SmartRule,
         scope: RuleScope,
         order: Option<(&str, bool)>,
-        matched: Option<HashSet<Uuid>>,
+        matched: Matched,
         offset: u32,
         limit: u32,
     ) -> Result<RuleFound, CatalogError> {
@@ -1265,7 +1266,9 @@ impl Catalog {
             let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
             query.only = Some(chosen.items.iter().map(|w| w.id).collect());
         } else {
-            query.only = self.matching(access, profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
+            let matched = self.matching(access, profile, rule, scope).await?;
+            query.only = matched.works.map(|ids| ids.into_iter().collect());
+            query.arrived = matched.arrived;
             query.at_most = (cap != u32::MAX).then_some(cap);
         }
         query.after = match after {
@@ -1284,15 +1287,14 @@ impl Catalog {
     }
 
     /// The works of the rule's kind that meet its conditions, before
-    /// access and scope; `None` for every work (a rule without
-    /// conditions).
+    /// access and scope.
     async fn matching(
         &self,
         access: &Access,
         profile: Uuid,
         rule: &SmartRule,
         scope: RuleScope,
-    ) -> Result<Option<HashSet<Uuid>>, CatalogError> {
+    ) -> Result<Matched, CatalogError> {
         Evaluation::new(self, access, profile, rule, scope).matched(rule).await
     }
 }

@@ -263,8 +263,8 @@ pub(crate) struct EpisodeInfo {
     /// Its newest copy's duration that's known.
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_ms: Option<i64>,
-    /// Its copies in the libraries the profile sees: none for one not
-    /// here (missing, or yet to air).
+    /// Its copies that the profile sees: none for one not here (missing,
+    /// or yet to air).
     copies: i64,
     /// Whether one of them plays now.
     available: bool,

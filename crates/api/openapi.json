@@ -38176,7 +38176,7 @@
           "copies": {
             "type": "integer",
             "format": "int64",
-            "description": "Its copies in the libraries the profile sees: none for one not\nhere (missing, or yet to air)."
+            "description": "Its copies that the profile sees: none for one not here (missing,\nor yet to air)."
           },
           "date": {
             "type": [
@@ -55932,7 +55932,7 @@
           "copies": {
             "type": "integer",
             "format": "int64",
-            "description": "How many copies it has in the libraries the profile sees; for a\nshow, how many of its episodes have one."
+            "description": "How many of its copies the profile sees; for a show, how many of\nits episodes have one."
           },
           "episode": {
             "oneOf": [

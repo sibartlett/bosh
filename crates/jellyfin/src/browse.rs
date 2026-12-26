@@ -681,6 +681,7 @@ async fn works_query(
         limit,
         after: None,
         at_most: None,
+        arrived: HashMap::new(),
     }))
 }
 

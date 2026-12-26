@@ -119,7 +119,8 @@ locations, its settings, and who may see it.
   with the titles. Other sorts break ties by title, then id. Release date
   falls back to year. Latest episode, offered in a library of shows, goes
   by the newest episode here that's out ([its rules](#smart-rules)). Date
-  added uses this library's arrival, a show's newest episode. Added and
+  added uses this library's arrival, a show's by the newest episode here
+  the profile sees ([Availability](#availability-and-wants)). Added and
   last watched use the server's time zone for jumps. Missing dates have no
   year stop. Random gives each profile a stable order for the day.
 - **Locations**: one or more, each a connection's `Source` and a root in it
@@ -378,8 +379,11 @@ A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
 (12 of 24 episodes). Built for shows: a season's and a show's row for a
 library count their episodes with a copy there and those reachable, and
-were added when their newest episode was. When two episodes merge across
-seasons, both seasons count their episodes again. A show's page counts each
+were added when their newest episode was. For a profile, a show or a season
+was added when the newest episode it sees in the libraries looked in was,
+in every list and for apps alike (`Catalog::shows_arrived`); with none it
+sees there, it has no date. When two episodes merge across seasons, both
+seasons count their episodes again. A show's page counts each
 season's episodes, those aired, those here in the libraries the profile
 sees, those aired with no copy there (missing), those that play now
 and those it has watched; a season's episodes are each here (a copy in
@@ -1267,10 +1271,13 @@ listed, so its works follow the library:
   [accounts.md](accounts.md#limits)): ascending is youngest first, and
   unrated comes last either way; ties by title. Date added, as a sort or a
   condition, is when a work came to the collection's own library, and for
-  a playlist the latest among the libraries it looks in; a show's is its
-  newest episode's. A work with no copy there, such as one only asked for,
-  has no date: no Date added condition keeps it, "not in the last 30 days"
-  included.
+  a playlist the latest among the libraries it looks in; a show's goes by the
+  newest episode there the profile sees. A work with no copy there, such
+  as one only asked for, has no date, and nor has a show whose episodes
+  there are all hidden from the profile. No Date added condition keeps a
+  work without a date, "not in the last 30 days" included. A rule sorted
+  by Date added also leaves out a show whose episodes there are all
+  hidden, whichever order it's listed in.
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
@@ -1562,7 +1569,7 @@ make again):
 
 | Collection | Rule | Starts on |
 |---|---|---|
-| Recently Added | Newest first by when the work arrived (a show by its newest episode's; earlier, when moving in brought when Plex had it: [moving-in.md](moving-in.md#the-librarys-care)), copies from source servers by when they reached this server | Home, and the library's home |
+| Recently Added | Newest first by when the work arrived (a show by the newest episode the profile sees, and one with none it sees is left out; earlier, when moving in brought when Plex had it: [moving-in.md](moving-in.md#the-librarys-care)), copies from source servers by when they reached this server | Home, and the library's home |
 | Recently Released | Released in the last year, newest first (a show by its first air date) | The library's home |
 | Top Rated | The providers' audience rating, highest first, with at least 100 votes | The library's home |
 | Top Unwatched | Top Rated, unwatched by the viewer | Home (from RQ9) |
@@ -2010,7 +2017,9 @@ since a number knows to read it again.
 - Artists, albums and tracks are exempt from age limits.
 - What a person sees of a work's copies, availability and counts is of
   the libraries they see: "available" means a copy in one of them plays
-  now, and the available filter and the counts agree with it. A work's
+  now, and the available filter and the counts agree with it. An
+  episode's count of copies leaves out a [file with others](#copies)
+  hidden from the profile. A work's
   page, playback and the Jellyfin-compatible API offer only those copies;
   a copy elsewhere answers as one that isn't there.
 - People are seen through their works: a person in no work a profile

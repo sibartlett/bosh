@@ -8,6 +8,7 @@ mod double_files;
 mod home_arrivals;
 mod home_rows;
 mod libraries;
+mod newest_seen;
 mod not_here;
 mod probed;
 mod queried;
