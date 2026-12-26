@@ -53,6 +53,7 @@ export function requests(
       watched: person(profile).watched(work),
       state: ready ? "available" : elapsed >= importingAfter ? "importing" : "downloading",
       progress: Math.min(1, elapsed / importingAfter),
+      plays: ready || undefined,
       ready_at: ready ? arrivesAt(made) : null,
       done_at: arrivesAt(made),
     };

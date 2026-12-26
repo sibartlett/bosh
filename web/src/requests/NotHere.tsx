@@ -269,13 +269,17 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   const { asked: before, offered, wentTo } = askedFor(requests, null, me);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
+  // Not one whose title has come and gone since: it can be asked for again.
+  const asked = (now?.state === "gone" ? null : now) ?? before ?? null;
+  // Asked for again, it's shown once the list has it anew.
+  const shown = !!asked;
   useLayoutEffect(() => {
-    if (!made || !pressed.current) return;
+    if (!made || !shown || !pressed.current) return;
     pressed.current = false;
     if (focusWithin(box.current)) box.current?.querySelector<HTMLElement>(focus)?.focus();
-  }, [made, focus]);
+  }, [made, shown, focus]);
   return {
-    asked: now ?? before ?? null,
+    asked,
     made,
     offered,
     wentTo,

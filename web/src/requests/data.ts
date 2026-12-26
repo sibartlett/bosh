@@ -203,9 +203,19 @@ export function useRequestsOf(work: string, me: Me | undefined): RequestView[] {
   return useShownRequests(me).filter((r) => r.work === work);
 }
 
+/** Whether all `r` asked for has come, here still or gone since. */
+export function hasCome(r: Pick<RequestView, "state">): boolean {
+  return r.state === "available" || r.state === "gone";
+}
+
+/** Whether some of `r` can be played now: it's all come, and its files can be reached. */
+export function playsNow(r: Pick<RequestView, "state" | "plays">): boolean {
+  return r.state === "available" && r.plays !== false;
+}
+
 /** The request whose state is shown, of `requests` not yet ready: the profile's own before anyone's. */
 function openOf(requests: RequestView[], me: Me | undefined): RequestView | undefined {
-  const open = requests.filter((r) => r.state !== "available");
+  const open = requests.filter((r) => !hasCome(r));
   return open.find((r) => r.profile === me?.profile.id) ?? open[0];
 }
 
@@ -246,6 +256,18 @@ export function askedFor(requests: RequestView[], season: number | null, me: Me 
       wentTo,
     };
   return { asked, offered: own.length === 0 || own.some(goneOf), wentTo };
+}
+
+/**
+ * What of `r` has gone and the profile can ask for, of its film (`seasons`
+ * empty) or show, by all the `requests` of it; null for nothing. For an
+ * administrator looking at someone else's, it's asked for as their own.
+ */
+export function goneToAsk(r: RequestView, requests: RequestView[], me: Me | undefined): { seasons: number[] } | null {
+  if (r.gone.length === 0) return null;
+  const others = requests.filter((other) => other.work === r.work);
+  const offered = r.gone.filter((g) => askedFor(others, g.season ?? null, me).offered);
+  return offered.length > 0 ? { seasons: offered.flatMap((g) => g.season ?? []) } : null;
 }
 
 /** The open request a work's card shows, if any: a card draws again only when its own changes. */
@@ -307,7 +329,8 @@ export function follows(r: Pick<RequestView, "episodes"> & Partial<Pick<RequestV
 
 /**
  * Your requests, the row on Requests: what couldn't be got, then what's on
- * its way, then what's ready and not yet watched, each newest first.
+ * its way, then what's ready and not yet watched, then what has gone, each
+ * newest first.
  * Following stays off it, unless it couldn't be got.
  */
 export function yourRow(requests: RequestView[], profile: string): RequestView[] {
@@ -315,8 +338,9 @@ export function yourRow(requests: RequestView[], profile: string): RequestView[]
   const byMade = (a: RequestView, b: RequestView) => b.made - a.made;
   return [
     ...own.filter((r) => r.state === "failed").sort(byMade),
-    ...own.filter((r) => r.state !== "failed" && r.state !== "available").sort(byMade),
+    ...own.filter((r) => r.state !== "failed" && !hasCome(r)).sort(byMade),
     ...own.filter((r) => r.state === "available").sort(byReady),
+    ...own.filter((r) => r.state === "gone").sort(byMade),
   ];
 }
 
@@ -370,13 +394,13 @@ export interface StateWords {
   /** The quiet line under it: "About 25 min left", "Waiting for a copy". */
   sub: string;
   tone: Tone;
-  icon: "clock" | "search" | "arrive" | "check" | "alert";
+  icon: "clock" | "search" | "arrive" | "check" | "alert" | "request";
 }
 
 /** What a request's state says, in the words DESIGN.md gives it. */
 export function stateWords(
   r: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library"> &
-    Partial<Pick<RequestView, "kind" | "seasons_waiting" | "wanted">>,
+    Partial<Pick<RequestView, "kind" | "seasons_waiting" | "wanted" | "gone" | "plays">>,
   opts: { admin: boolean; library?: string; date?: string | null; now?: number },
 ): StateWords {
   const now = opts.now ?? Date.now();
@@ -407,16 +431,16 @@ export function stateWords(
       return { head, short: t("requests:state.almost"), sub, tone: "go", icon: "arrive" };
     }
     case "available":
-      return {
-        head: t("requests:state.ready"),
-        short: t("requests:state.ready"),
-        sub: "",
-        tone: "done",
-        icon: "check",
-      };
+      // Its files can't be reached for now, as its page says.
+      if (r.plays === false) return plainly(t("requests:state.cantPlay"), "wait", "alert");
+      if (r.gone?.length) return plainly(t("requests:partlyHere"), "wait", "request");
+      return plainly(t("requests:state.ready"), "done", "check");
+    case "gone":
+      return plainly(t("requests:notHere"), "wait", "request");
     case "failed": {
       const why = r.failure ?? "";
-      const key = ["download_failed", "import_blocked", "ignored", "removed"].includes(why) ? why : "other";
+      const known = ["download_failed", "import_blocked", "ignored", "removed", "not_searched"];
+      const key = known.includes(why) ? why : "other";
       const sub = opts.admin
         ? t(`requests:failure.admin.${key as "other"}`)
         : t(`requests:failure.plain.${key as "other"}`);
@@ -439,6 +463,11 @@ export function stateWords(
       };
     }
   }
+}
+
+/** A state whose words are the same however much room there is, with no line under them. */
+function plainly(words: string, tone: Tone, icon: StateWords["icon"]): StateWords {
+  return { head: words, short: words, sub: "", tone, icon };
 }
 
 /** "About 25 min left". */
