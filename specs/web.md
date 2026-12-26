@@ -1663,6 +1663,12 @@ reports what it sees and does what the server answers.
   hasn't played, or, in one size, has played less than 5 s (the picture
   first, then the sound refused). Later the segment that failed may be one
   let go since, or another rendition's, so there it doesn't count.
+- **The code that plays a stream** (hls.js, and mpegts.js for Live TV) is
+  fetched as it's first needed. Where it doesn't come, the failure card says
+  whether the server can't be reached or that part of the player couldn't
+  load, as after an update of the server, which reloading the page mends.
+  Try again fetches it again and plays from the same place. It isn't tried
+  again by itself, as a stream that fails is.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it
@@ -1793,7 +1799,8 @@ reports what it sees and does what the server answers.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
-  browsing, until closed. All four corners are available to keep focus
+  browsing, until closed. Its Play is there from the start, and
+  `aria-disabled` until the server answers with something to play. All four corners are available to keep focus
   and restored cards visible. Back returns to the page that opened playback,
   restoring the initiating card and shelf position when available.
   When Continue Watching advances to another episode, focus returns to

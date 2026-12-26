@@ -46,6 +46,7 @@ import { MiniBar } from "./player/MiniBar";
 import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
 import { useHiding } from "./player/hiding";
+import { NotLoaded } from "./player/notLoaded";
 import { usePip } from "./player/pip";
 import { loadStyle, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -333,6 +334,14 @@ export function PlayerPage(props: {
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
   const failed = (position: number, d: Decision, why?: Failed) => {
+    if (why?.notLoaded !== undefined) {
+      setDecision(null);
+      setNext(null);
+      setHandle(null);
+      setError(new NotLoaded(why.notLoaded, position, d.copy));
+      void playEnded(me);
+      return;
+    }
     const copy = info.data?.copies.find((c) => c.id === d.copy);
     // A codec left out changes what's sent next, so it isn't the same
     // failure again and doesn't count: the server gets to AAC and H.264
@@ -728,7 +737,8 @@ export function PlayerPage(props: {
         owner={me?.server?.owner}
         onRetry={() => {
           failures.current = 0;
-          setAsk(ask ? { ...ask } : firstAsk(opened));
+          if (error instanceof NotLoaded) again(error.at, undefined, error.copy);
+          else setAsk(ask ? { ...ask } : firstAsk(opened));
         }}
         onBack={props.onClose}
       />
@@ -753,7 +763,7 @@ export function PlayerPage(props: {
 
   // ---- The controls hide while it plays ----
   const mayHide = !mini && !panel && !details && !help && !queueOpen && !blocked;
-  const { hovering, dragging, poke } = useHiding(mayHide, handle, media.paused, setIdle);
+  const { hovering, dragging, poke } = useHiding(mayHide, media.paused, setIdle);
 
   // ---- Doing what's asked ----
   const toggle = () => {
@@ -942,6 +952,9 @@ export function PlayerPage(props: {
     if (!mini) return;
     closeAll();
     setIdle(false);
+    // The bars went from under the pointer: nothing says it left them.
+    hovering.current = false;
+    dragging.current = false;
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
   }, [mini, keepable]);
@@ -1642,6 +1655,7 @@ export function PlayerPage(props: {
           title={title}
           line={cast.line}
           paused={paused}
+          waits={!cast.card && (!handle || (blocked && !starting))}
           share={share}
           onExpand={() => props.onExpand(title ?? undefined)}
           onToggle={toggle}
