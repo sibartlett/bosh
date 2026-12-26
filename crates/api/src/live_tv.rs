@@ -1135,14 +1135,12 @@ pub(crate) async fn refresh_guides(State(state): State<AppState>, headers: Heade
         tracing::error!("which lineups couldn't be read isn't known: {err}");
         None
     });
-    // The lineups first: one that's read asks for its guides itself, which
-    // adds nothing while they still wait.
     let guides = guides.into_iter().map(|guide| (live::GUIDE, guide.id.to_string()));
     let lineups = unread.into_iter().flatten().map(|lineup| (live::REFRESH, lineup.run.subject));
     // Each is asked whatever another's answer: only none asked fails.
     let mut asked = 0;
     let mut not_asked = 0;
-    for (kind, subject) in lineups.chain(guides) {
+    for (kind, subject) in guides.chain(lineups) {
         match state.jobs.queue(kind, &subject, jobs::Class::Waiting, true).await {
             Ok(()) => asked += 1,
             Err(err) => {

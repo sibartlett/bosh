@@ -552,9 +552,9 @@ impl Handler for Guides {
         "test.guides"
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
         let there = self.there.lock().unwrap().iter().map(|g| (*g).to_owned()).collect();
-        Box::pin(std::future::ready(Some(Sources::ByLastRun(there))))
+        Box::pin(std::future::ready(Ok(Some(Sources::ByLastRun(there)))))
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {

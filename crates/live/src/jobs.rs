@@ -183,10 +183,10 @@ fn due_summary(lineups: usize, guides: usize) -> String {
     format!("{} to refresh", due.into_iter().flatten().collect::<Vec<_>>().join(" and "))
 }
 
-/// What the jobs that read `sources` read; none when they can't be known
-/// now.
-fn sources_of(sources: Result<Vec<Uuid>, LiveError>) -> Option<Sources> {
-    Some(Sources::ByLastRun(sources.ok()?.iter().map(Uuid::to_string).collect()))
+/// What the jobs that read `sources` read.
+fn sources_of(sources: Result<Vec<Uuid>, LiveError>) -> Result<Option<Sources>, String> {
+    let sources = sources.map_err(|err| err.to_string())?;
+    Ok(Some(Sources::ByLastRun(sources.iter().map(Uuid::to_string).collect())))
 }
 
 struct Refresh(Live);
@@ -196,7 +196,7 @@ impl Handler for Refresh {
         REFRESH
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
         Box::pin(async move { sources_of(self.0.all_providers().await) })
     }
 
@@ -239,7 +239,7 @@ impl Handler for Guide {
         GUIDE
     }
 
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
         Box::pin(async move { sources_of(self.0.all_guides().await) })
     }
 

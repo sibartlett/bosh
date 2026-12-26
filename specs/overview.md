@@ -654,7 +654,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   stays until it's read again or removed, whichever others were read since (a
   canceled run changes nothing). A scan that finds nothing new isn't kept, so
   a folder is judged by what it keeps of its last scan: when that was, and how
-  many folders in it couldn't be read. One that's offline is said as that. A run of a kind that works through files (seek
+  many folders in it couldn't be read. One found offline is
+  said as that, though a scan that fails after is still a failure. A run of a kind that works through files (seek
   previews, probing) keeps which it did and which failed, with why (the
   first 10,000 done and 500 failed), and a kind that can try one of them again does so from
   the run, in Waiting; a scan's failures are folders that have just
@@ -686,7 +687,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   for is being made adds nothing.
 - **Kept 30 days**, removed by History's daily prune
   ([ops.md](ops.md#history-and-the-dashboards-numbers)); the one that says
-  a source couldn't be read, for as long as it can't.
+  which folder of a library's can't be read, for as long as it can't.
 
 ### Clients
 

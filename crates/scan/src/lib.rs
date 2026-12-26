@@ -1308,7 +1308,7 @@ impl Handler for Scanner {
     }
 
     /// The locations, each read by scans of its own.
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
         Box::pin(report::sources(&self.catalog))
     }
 

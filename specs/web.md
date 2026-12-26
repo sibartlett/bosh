@@ -2999,8 +2999,8 @@ confirmed web-client session:
   of each guide, lineup or location that couldn't be read, the latest first.
   A guide's or a lineup's run has its `connection`, as one that has both is
   one thing that failed. A location's that could be read but for some folders
-  says how many can't be now (`failed_now`); one offline isn't there, as
-  Settings → Libraries says that.
+  says how many can't be now (`failed_now`); one found offline isn't
+  there, as Settings → Libraries says that, unless its scan has failed since.
 - `GET /api/v1/jobs/runs?kind=&failures=true&after=&limit=`: the runs
   kept, newest first by when they ended, a listing
   ([api.md](api.md#listings)). `failures=true` leaves out runs whose

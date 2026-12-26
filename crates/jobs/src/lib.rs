@@ -219,9 +219,10 @@ pub trait Handler: Send + Sync + 'static {
     /// lineups, or the folders there are now. One that couldn't be read is
     /// said until it's read again or gone, whatever ran after it
     /// ([`KindSummary::failing`]). `None` for a kind that isn't one of
-    /// those, whose last run says how it stands.
-    fn sources<'a>(&'a self) -> BoxFuture<'a, Option<Sources>> {
-        Box::pin(std::future::ready(None))
+    /// those, whose last run says how it stands; an error when they can't be
+    /// known now.
+    fn sources<'a>(&'a self) -> BoxFuture<'a, Result<Option<Sources>, String>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 
     /// The job failed for good: record it on its subject (a file with
@@ -287,6 +288,9 @@ pub struct SourceState {
     /// How many things in it can't be read now. A run that failed at some
     /// stands while there are any.
     pub unread: u64,
+    /// Whether it's away, which is said elsewhere: what in it can't be read
+    /// isn't said until it's back.
+    pub away: bool,
 }
 
 /// What came of asking for an item to be tried again
@@ -839,12 +843,16 @@ impl Jobs {
 
     /// The last run of each source of `kind` that couldn't be read, the
     /// latest first; `None` for a kind that doesn't read
-    /// [sources](Handler::sources).
+    /// [sources](Handler::sources), or whose can't be known now.
     pub async fn unread_sources(&self, kind: &str) -> Result<Option<Vec<Failing>>, DbError> {
         let Some(handler) = self.inner.handlers.get(kind) else { return Ok(None) };
         match handler.sources().await {
-            Some(sources) => Ok(Some(runs::failing(&self.inner.db, kind, sources).await?)),
-            None => Ok(None),
+            Ok(Some(sources)) => Ok(Some(runs::failing(&self.inner.db, kind, sources).await?)),
+            Ok(None) => Ok(None),
+            Err(err) => {
+                tracing::warn!(kind, "which couldn't be read isn't known: {err}");
+                Ok(None)
+            }
         }
     }
 
@@ -1131,12 +1139,23 @@ impl Jobs {
     }
 
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
-    /// went. The one that says a [source](Handler::sources) couldn't be read
-    /// is kept while it can't. History's daily prune does it.
+    /// went. The one that says some things in a [source](Handler::sources)
+    /// can't be read is kept while they can't, as only the run that first
+    /// found each says so. None go while that isn't known. History's daily
+    /// prune does it.
     pub async fn prune_runs(&self) -> Result<u64, DbError> {
         let mut keep = Vec::new();
-        for kind in self.inner.handlers.keys() {
-            keep.extend(self.unread_sources(kind).await?.into_iter().flatten().map(|f| f.run.id));
+        for (kind, handler) in &self.inner.handlers {
+            match handler.sources().await {
+                Ok(Some(Sources::ByState(states))) => {
+                    keep.extend(runs::last_unread(&self.inner.db, kind, states).await?);
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(kind, "old runs are kept, as which couldn't be read isn't known: {err}");
+                    return Ok(0);
+                }
+            }
         }
         runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT)), &keep).await
     }
@@ -1227,7 +1246,10 @@ impl Jobs {
         let Some((kept, items)) = runs::items(&self.inner.db, run).await? else { return Ok(None) };
         let Some(handler) = self.inner.handlers.get(kept.kind.as_str()) else { return Err(RetryError::Not) };
         if !handler.retries_items() {
-            let Some(failing) = self.unread_sources(&kept.kind).await? else { return Err(RetryError::Not) };
+            let Some(sources) = handler.sources().await.map_err(RetryError::Handler)? else {
+                return Err(RetryError::Not);
+            };
+            let failing = runs::failing(&self.inner.db, &kept.kind, sources).await?;
             if item.is_some() {
                 return Ok(None);
             }

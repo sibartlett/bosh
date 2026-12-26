@@ -278,7 +278,8 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // Sources that couldn't be read, and don't wait to try again: the box says them first.
   const unread = failingSources(summaries, retrying);
   // The last run failed as a whole, and its box says why. One of folders it could read but for some says that itself.
-  const boxed = (retrying.length ? unread : failed).some((r) => r.id === run?.id && !r.failed_now);
+  const inBox = retrying.length ? unread : failed;
+  const boxed = inBox.some((r) => r.id === run?.id && !r.failed_now);
   const waiting = tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) });
   const fails =
     retrying.length > 0
@@ -308,7 +309,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
             }
           : undefined;
   // Several folders are only counted, so the last run says why its own failed.
-  const whySaid = boxed && !(counted(id) && failed.length > 1);
+  const whySaid = boxed && !(counted(id) && inBox.length > 1);
   const last = lastWords(run, summaries, data, whySaid, others);
   if (state("paused")) {
     const paused = data.jobs?.waiting.find((k) => jobKinds.includes(k.kind) && k.paused)?.paused;

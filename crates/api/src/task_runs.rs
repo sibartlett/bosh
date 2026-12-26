@@ -205,8 +205,8 @@ pub(crate) struct KindSummaryView {
     /// TV's guides, its lineups, and libraries' locations): the last run of
     /// each source that couldn't be read, the latest first, empty when all
     /// could. A source is here until it's read again or removed, whichever
-    /// others were read since; not a location that's offline, which its
-    /// library says. Left out for every other kind, whose `last_run` says it.
+    /// others were read since; one that's found offline isn't, as its
+    /// library says that, unless its scan has failed since. Left out for every other kind, whose `last_run` says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     failing: Option<Vec<RunView>>,
     /// Its last check that found nothing to do (RFC 3339): such checks

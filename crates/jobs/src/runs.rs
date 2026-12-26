@@ -655,7 +655,7 @@ async fn last_of_each(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<Ru
 /// since it was last read, or that couldn't read some things in it while any
 /// still can't be.
 async fn last_that_stands(db: &Db, kind: &str, source: &SourceState) -> Result<Option<Run>, DbError> {
-    let some = source.unread > 0;
+    let some = source.unread > 0 && !source.away;
     // The failures' partial index is used only where its condition is
     // written out, and before the kind's own (`+`): most sources have none.
     let row = sqlx::query_as!(
@@ -675,6 +675,18 @@ async fn last_that_stands(db: &Db, kind: &str, source: &SourceState) -> Result<O
     .fetch_optional(db.read())
     .await?;
     Ok(row.map(Run::from))
+}
+
+/// Of each of `sources` that has things that can't be read, away or not, the
+/// last run to say so.
+pub(crate) async fn last_unread(db: &Db, kind: &str, sources: Vec<SourceState>) -> Result<Vec<Uuid>, DbError> {
+    let mut last = Vec::new();
+    for source in sources.into_iter().filter(|s| s.unread > 0) {
+        // As if just read: no failure of the whole of it stands.
+        let source = SourceState { read: Some(i64::MAX), away: false, ..source };
+        last.extend(last_that_stands(db, kind, &source).await?.map(|run| run.id));
+    }
+    Ok(last)
 }
 
 /// Each kind's last check that found nothing to do.

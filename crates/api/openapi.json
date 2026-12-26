@@ -40657,7 +40657,7 @@
             "items": {
               "$ref": "#/components/schemas/RunView"
             },
-            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, its lineups, and libraries' locations): the last run of\neach source that couldn't be read, the latest first, empty when all\ncould. A source is here until it's read again or removed, whichever\nothers were read since; not a location that's offline, which its\nlibrary says. Left out for every other kind, whose `last_run` says it."
+            "description": "For a kind that reads each of its sources with runs of its own (Live\nTV's guides, its lineups, and libraries' locations): the last run of\neach source that couldn't be read, the latest first, empty when all\ncould. A source is here until it's read again or removed, whichever\nothers were read since; one that's found offline isn't, as its\nlibrary says that, unless its scan has failed since. Left out for every other kind, whose `last_run` says it."
           },
           "kind": {
             "type": "string"

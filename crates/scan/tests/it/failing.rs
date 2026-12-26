@@ -183,15 +183,38 @@ async fn a_scan_that_failed_is_said_until_its_folder_is_scanned() {
     t.jobs.stop();
 }
 
+/// Away when a month's runs go, it's said again once it's back.
+#[cfg(unix)]
 #[tokio::test]
-async fn a_folder_whose_connection_isnt_open_is_offline_not_a_failed_scan() {
+async fn a_folder_that_cant_be_read_is_said_again_when_its_drive_is_back() {
+    let t = scans().await;
+    let location = t.s.location;
+    t.film(location, "Heat (1995)");
+    t.film(location, "Ran (1985)");
+    t.scan(location).await;
+    let heat = t.s.media.path().join("Heat (1995)");
+    let _closed = crate::scan::Unreadable::make(&heat);
+    if std::fs::read_dir(&heat).is_ok() {
+        return; // Run as root: nothing is unreadable.
+    }
+    t.scan(location).await;
+    assert_eq!(t.failing().await, [(location, Some(1))]);
+    t.s.catalog.set_reachable(location, false).await.unwrap();
+    assert_eq!(t.failing().await, [], "offline is said of the folder");
+    t.s.clock.advance(jobs::RUNS_KEPT + Duration::from_secs(1));
+    t.jobs.prune_runs().await.unwrap();
+    t.scan(location).await;
+    assert_eq!(t.failing().await, [(location, Some(1))]);
+    t.jobs.stop();
+}
+
+#[tokio::test]
+async fn a_scan_that_fails_while_its_folder_is_offline_is_said() {
     let t = scans().await;
     t.film(t.s.location, "Heat (1995)");
     t.scan(t.s.location).await;
     t.s.connections.close_all().await;
     t.scan(t.s.location).await;
-    let runs = t.jobs.runs(&jobs::RunFilter::default(), 1).await.unwrap();
-    assert!(runs[0].outcome.is_failure(), "{runs:?}");
-    assert_eq!(t.failing().await, []);
+    assert_eq!(t.failing().await, [(t.s.location, None)]);
     t.jobs.stop();
 }
