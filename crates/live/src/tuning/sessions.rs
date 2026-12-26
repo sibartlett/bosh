@@ -32,6 +32,14 @@ impl State {
         self.sessions.values().any(|s| s.viewer.profile == profile && s.device == device && s.zap > zap)
             || self.played_zaps.get(&(profile, device)).is_some_and(|(played, _)| *played > zap)
     }
+
+    /// Whether a change of channel asked after `zap` on `profile`'s `device`
+    /// played, or is starting.
+    pub(super) fn overtaken(&self, profile: Uuid, device: Uuid, zap: u64) -> bool {
+        let starting = self.joining.values().filter_map(|j| j.viewer.as_ref());
+        self.later_zap(profile, device, zap)
+            || starting.into_iter().any(|j| j.viewer.profile == profile && j.device == device && j.zap > zap)
+    }
 }
 
 impl Tuning {
@@ -46,20 +54,12 @@ impl Tuning {
         // One thing at a time on a device: the channel it watched ends,
         // once this one plays, so a zap that fails leaves it playing.
         // Meanwhile it gives way as a session this replaces does: its
-        // connection counts as free when only it holds it. Zaps are
-        // numbered as they're asked, so of two at once on a device the
-        // later one asked stays, whichever plays first.
+        // connection counts as free when only it holds it. So does a
+        // channel still starting there. Zaps are numbered as they're asked,
+        // so of two at once on a device the later one asked stays,
+        // whichever plays first.
         let zap = inner.zaps.fetch_add(1, Ordering::SeqCst);
-        let on_device = {
-            let state = inner.state();
-            state
-                .sessions
-                .values()
-                .find(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device)
-                .map(|s| s.id)
-        };
-        let choosing = Watch { replaces: watch.replaces.or(on_device), ..watch.clone() };
-        let (tuner, joining) = inner.tuner_for(&choosing, &channel).await?;
+        let (tuner, joining) = inner.tuner_for(&watch, zap, &channel).await?;
         // Where its connection went to another channel meanwhile, that's why,
         // whatever it stopped at.
         self.start_session(watch, channel, zap, tuner, &joining)

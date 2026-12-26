@@ -56,7 +56,7 @@ impl Tuning {
     pub async fn record(&self, channel: Uuid) -> Result<Recording, TuneError> {
         let inner = &self.0;
         let row = inner.live.channel_row(channel).await?.ok_or(TuneError::NotFound)?;
-        let (tuner, _joining) = inner.tuner_with(&row, Holder::LocalRecording, None, None).await?;
+        let (tuner, _joining) = inner.tuner_with(&row, Holder::LocalRecording, None).await?;
         *inner.state().recordings.entry(tuner.id).or_default() += 1;
         let reader = tuner.buffer.reader(From::Live);
         Ok(Recording { inner: inner.clone(), tuner, reader: Some(reader) })

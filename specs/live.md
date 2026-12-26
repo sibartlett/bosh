@@ -851,10 +851,12 @@ Wave 2 settled these:
   channel that fails (offline, no connection free, no transcoder) leaves
   it playing; meanwhile its connection counts as free where only it
   holds it, and where that connection has to be let go for the new
-  channel, it ends then. Of two changes at once on a device, the one
-  asked later stays, whichever plays first, and even once it was stopped
-  (kept 5 minutes a device): the earlier is answered
-  `410` with `reason: replaced`. A film on the device ends the same way,
+  channel, it ends then. A channel the device asked for before, still
+  starting, gives way by itself too, before the one that plays where the
+  same provider holds both; one starting on another device, even the same
+  person's, doesn't. Of two changes at once on a device, the one asked
+  later stays, whichever plays first, and even once it was stopped (kept 5
+  minutes a device): the earlier is answered `410` with `reason: replaced`. A film on the device ends the same way,
   once the channel plays, so a channel that fails to start leaves the film
   playing; through the transcoder, as soon as the channel's tuner sends,
   before its HLS needs the slot the film's conversion holds (so a channel

@@ -356,7 +356,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 403, description = "The profile doesn't watch Live TV, or can't take that connection over", body = ApiError),
         (status = 404, description = "No such channel the profile sees", body = ApiError),
         (status = 409, description = "No connection free: `details.connections` says what holds each", body = ApiError),
-        (status = 410, description = "It didn't start: a later change of channel on the device played first, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)", body = ApiError),
+        (status = 410, description = "It didn't start: the device asked for another channel since, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
         (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
         (status = 503, description = "The server has no Live TV, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),

@@ -14952,7 +14952,7 @@
             }
           },
           "410": {
-            "description": "It didn't start: a later change of channel on the device played first, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)",
+            "description": "It didn't start: the device asked for another channel since, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)",
             "content": {
               "application/json": {
                 "schema": {

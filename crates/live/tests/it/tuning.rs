@@ -139,6 +139,10 @@ static SAYS_ASKED: AtomicUsize = AtomicUsize::new(0);
 /// The [`Says`] providers that fail when asked, by connection.
 static SAYS_FAILING: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
 
+/// The [`Says`] providers that don't answer till they're taken off, by
+/// connection.
+static SAYS_HELD: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
 /// Each ask of a [`Says`] provider's connections, by connection: a test's
 /// own, whatever others run beside it.
 static SAYS_ASKED_BY: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
@@ -216,6 +220,9 @@ impl LiveProvider for SaysProvider {
         let failing = SAYS_FAILING.lock().unwrap().contains(&self.id);
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(200)).await;
+            while SAYS_HELD.lock().unwrap().contains(&self.id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             if failing {
                 return Err(live_api::LiveError::Unavailable("down".into()));
             }
@@ -1675,24 +1682,21 @@ async fn a_channel_still_starting_gives_way_to_a_recording_and_to_its_own_viewer
     s.tuning.set_allowed(Arc::new(Access::default()));
     let sam = viewer(1, false, "Sam");
 
-    // Their own start is theirs to take: on another device told so, and on
-    // the same one given up for the channel asked for after.
-    for (device, reason) in [(2, "taken_over"), (1, "replaced")] {
-        let started = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
-        let Err(TuneError::NoConnectionFree(busy)) = s.watch(&sam, films, device).await else { panic!("free") };
-        assert!(busy[0].can_take_over, "only they hold it");
-        let mut taking = watch(&sam, films, device);
-        taking.take_over = Some(busy[0].connection);
-        let taken = s.tuning.watch(taking).await.unwrap();
-        for start in started {
-            match start.await.unwrap() {
-                Err(TuneError::Ended(why)) => assert_eq!(why.as_str(), reason),
-                other => panic!("{other:?}"),
-            }
+    // Their own start on another device is theirs to take, and told so.
+    let started = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&sam, films, 2).await else { panic!("free") };
+    assert!(busy[0].can_take_over, "only they hold it");
+    let mut taking = watch(&sam, films, 2);
+    taking.take_over = Some(busy[0].connection);
+    let taken = s.tuning.watch(taking).await.unwrap();
+    for start in started {
+        match start.await.unwrap() {
+            Err(TuneError::Ended(why)) => assert_eq!(why.as_str(), "taken_over"),
+            other => panic!("{other:?}"),
         }
-        s.tuning.leave(sam.profile, taken.session, true).unwrap();
-        until("every connection closed", || s.open("News") == 0 && s.open("Films") == 0).await;
     }
+    s.tuning.leave(sam.profile, taken.session, true).unwrap();
+    until("every connection closed", || s.open("News") == 0 && s.open("Films") == 0).await;
 
     let started = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
     let _recording = s.tuning.record(films).await.unwrap();
@@ -1701,6 +1705,112 @@ async fn a_channel_still_starting_gives_way_to_a_recording_and_to_its_own_viewer
             Err(TuneError::Ended(EndReason::Recording { channel })) => assert_eq!(channel.as_deref(), Some("Films")),
             other => panic!("{other:?}"),
         }
+    }
+}
+
+/// Whether a start gave way to a later change of channel on its device.
+fn gave_way(start: &Result<Watching, TuneError>) -> bool {
+    matches!(start, Err(TuneError::Ended(EndReason::Replaced)))
+}
+
+#[tokio::test]
+async fn a_devices_own_start_gives_way_to_the_channel_it_changes_to() {
+    let s = setup().await;
+    let entries = [("News", "news.uk"), ("Films", "films.uk"), ("Sport", "sport.uk")];
+    let p = s.provider("a", &entries).await;
+    s.limit(p, 1, 0).await;
+    let (news, films, sport) = (s.channel("News").await, s.channel("Films").await, s.channel("Sport").await);
+    let sam = viewer(1, false, "Sam");
+
+    // Two changes in a row, neither channel started: only the last plays, on
+    // the one connection.
+    let first = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await.remove(0);
+    let second = starting(&s, p, "Films", vec![watch(&sam, films, 1)]).await.remove(0);
+    let playing = s.watch(&sam, sport, 1).await.unwrap();
+    assert!(gave_way(&first.await.unwrap()) && gave_way(&second.await.unwrap()));
+    until("the others' connections closed", || s.open("News") + s.open("Films") == 0).await;
+    assert_eq!(s.tuning.sessions_of(sam.profile), [playing.session]);
+    assert_eq!((s.tuning.tuners(), s.tuning.in_use(p).len(), s.open("Sport")), (1, 1, 1));
+    s.tuning.leave(sam.profile, playing.session, true).unwrap();
+    until("the connection is back", || s.tuning.in_use(p).is_empty()).await;
+}
+
+#[tokio::test]
+async fn a_start_gives_way_only_to_its_own_device_and_only_when_no_one_else_holds_it() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    // The same account's other profile.
+    let other = Viewer { profile: Uuid::from_u128(999), ..sam.clone() };
+    let refused = async |who: &Viewer, device| {
+        let answer = s.watch(who, films, device).await.map(|w| w.session);
+        assert!(matches!(answer, Err(TuneError::NoConnectionFree(_))), "{} {device}: {answer:?}", who.profile);
+    };
+
+    let alone = starting(&s, p, "News", vec![watch(&sam, news, 1)]).await;
+    refused(&sam, 2).await;
+    refused(&other, 1).await;
+    refused(&kid, 1).await;
+    // Another starts it too: Sam's device no longer holds it alone.
+    let joined = starting(&s, p, "News", vec![watch(&kid, news, 2)]).await;
+    until("Kid waits for it too", || s.tuning.in_use(p)[0].viewers.len() == 2).await;
+    refused(&sam, 1).await;
+    s.mode("News", Mode::Play);
+    for start in alone.into_iter().chain(joined) {
+        start.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_start_that_finishes_just_as_it_gives_way_ends_with_its_connection() {
+    let s = setup().await;
+    let a = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(a, 1, 0).await;
+    // Films' other feed, whose provider is asked its connections once the
+    // first's are looked at.
+    let list = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"films.uk\",Films Two\n{}/s/FilmsTwo.ts\n", s.base);
+    let b = s.serve_as("says", "b", &list).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let first = starting(&s, a, "News", vec![watch(&sam, news, 1)]).await.remove(0);
+
+    SAYS_HELD.lock().unwrap().push(b);
+    let second = tokio::spawn({
+        let (tuning, asked) = (s.tuning.clone(), watch(&sam, films, 1));
+        async move { tuning.watch(asked).await }
+    });
+    until("News was looked at", || SAYS_ASKED_BY.lock().unwrap().contains(&b)).await;
+    s.mode("News", Mode::Play);
+    let first = first.await.unwrap().unwrap();
+    SAYS_HELD.lock().unwrap().retain(|held| *held != b);
+
+    let second = second.await.unwrap().unwrap();
+    assert!(matches!(s.tuning.state_of(sam.profile, first.session), Err(Gone::Ended(EndReason::Replaced))));
+    until("News's connection closed", || s.open("News") == 0).await;
+    assert_eq!(s.tuning.sessions_of(sam.profile), [second.session]);
+    assert_eq!((s.tuning.tuners(), s.tuning.in_use(a).len() + s.tuning.in_use(b).len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_start_gives_way_before_the_channel_the_device_still_watches() {
+    let s = setup().await;
+    let entries = [("News", "news.uk"), ("Films", "films.uk"), ("Sport", "sport.uk")];
+    let p = s.provider("a", &entries).await;
+    s.limit(p, 2, 0).await;
+    let (news, films, sport) = (s.channel("News").await, s.channel("Films").await, s.channel("Sport").await);
+    let sam = viewer(1, false, "Sam");
+    let watched = s.watch(&sam, news, 1).await.unwrap();
+    s.mode("Sport", Mode::Fail);
+    // Which of the two is found first isn't settled: tried a few times.
+    for _ in 0..8 {
+        let start = starting(&s, p, "Films", vec![watch(&sam, films, 1)]).await.remove(0);
+        // The channel it changes to isn't on air: News goes on.
+        assert!(matches!(s.watch(&sam, sport, 1).await, Err(TuneError::Offline)));
+        assert!(gave_way(&start.await.unwrap()));
+        assert_eq!(s.tuning.sessions_of(sam.profile), [watched.session]);
+        until("Films' connection closed", || s.open("Films") == 0).await;
     }
 }
 
