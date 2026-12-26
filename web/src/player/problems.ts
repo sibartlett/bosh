@@ -86,6 +86,15 @@ export function problemOf(error: Error): Problem {
   return { kind: "other", message: error.message };
 }
 
+/**
+ * A play request the server answered as for nothing there: Nothing here,
+ * unless the work is there to see, when it was the copy asked for that's
+ * gone, said in the server's words.
+ */
+export function visible(problem: Problem, workShown: boolean, error: Error): Problem {
+  return problem.kind === "nothing-here" && workShown ? { kind: "other", message: error.message } : problem;
+}
+
 /** The server's reasons, in words; something general, once, for those a newer server gives. */
 export function reasonWords(reasons: string[]): string[] {
   const said = (reason: string) => (i18n.exists(`player:reasons.${reason}`) ? (reason as Reason) : "other");

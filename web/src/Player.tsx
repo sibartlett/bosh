@@ -16,53 +16,43 @@
 //
 // Drawn on night over the whole window, with controls that hide while it
 // plays; left while it plays, it carries on small in a corner (player/layer).
+//
+// Here is what's asked, what plays, and what the controls, keys and remotes
+// do; each part that stands alone is in player/: the request (ask.ts), the
+// video and its reports (Playing.tsx), the codecs refused (refused.ts).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
-import { Measurer } from "./measure";
-import { joinedAt, outputAt, outputsRead, partAt, playsParts } from "./parts";
+import { joinedAt, outputAt, playsParts } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
+import { chose, firstAsk, play, type Ask } from "./player/ask";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { CastButton, CastPanel } from "./player/CastPanel";
-import { answers, decodeFailure, saysNothing, type Failed } from "./player/failures";
+import type { Failed } from "./player/failures";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import {
-  inIntro,
-  markersFrom,
-  nextFrom,
-  SkipIntro,
-  UpNext,
-  useSkipAlone,
-  useUpNext,
-  type Markers,
-  type Previews,
-} from "./player/markers";
+import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
-import { useBesideSubtitles } from "./player/beside";
-import { keepCuesClear, redrawCues } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
+import { useMediaSession, type SessionActions } from "./player/mediaSession";
+import { MiniBar } from "./player/MiniBar";
 import { useMoving } from "./player/moving";
-import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
+import { Playing, type StopNote } from "./player/Playing";
+import { useHiding } from "./player/hiding";
+import { usePip } from "./player/pip";
+import { loadStyle, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
-import { askToPlay, problemOf, type Problem } from "./player/problems";
+import { problemOf, visible } from "./player/problems";
+import { refuse, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
-import {
-  closePlayer,
-  forgetSession,
-  notePlaying,
-  notePosition,
-  noteSession,
-  openAddress,
-  type Opened,
-} from "./player/store";
+import { closePlayer, forgetSession, notePlaying, noteSession, openAddress, type Opened } from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
 import {
   browserCodes,
@@ -83,11 +73,8 @@ import {
   queueQuery,
   upcoming,
   type Entry,
-  type NextUp,
 } from "./queue/data";
 import { QIcon } from "./queue/icons";
-import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
-import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } from "./shell/events";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -105,30 +92,12 @@ import { BareButton, matches, usePageTitle } from "./ui";
 import { giveBack, modalOpen } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
-type CopyInfo = components["schemas"]["CopyInfo"];
 type Change = components["schemas"]["QualityChange"];
-type State = components["schemas"]["ReportState"];
 
-/** How often a playing player reports. */
-const REPORT_EVERY_MS = 10_000;
-/** How often a paused one does, so its session doesn't end. */
-const PAUSED_REPORT_EVERY_MS = 30_000;
-/** How often what's loaded is looked at, for Automatic. */
-const SAMPLE_EVERY_MS = 1_000;
-/** A wait for data is reported again this often while it goes on. */
-const WAITING_REPORT_EVERY_MS = 2_000;
-/** A stream made ready to take over that isn't ready by then isn't waited for. */
-const READY_WITHIN_MS = 20_000;
 /** A stream that fails is asked for again this many times, then the failure shown. */
 const RETRIES = 2;
-/** Played this far past where it or a part started, a stream's earlier failures are forgotten. */
-const RECOVERED_AFTER_MS = 30_000;
-/** The controls hide after this long playing with nothing touched. */
-const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
-/** Up next is kept this much before where a report's answer starts naming it (specs/playback.md#the-queue), give or take where the report was. */
-const NEXT_KEPT_MS = 1_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
 const KEPT_FOR_MS = 15_000;
 
@@ -138,105 +107,12 @@ function loweredFor(reason: string): string {
   return i18n.exists(key) ? t(key as `player:ui.loweredFor.${"network" | "device"}`) : reason;
 }
 
-/** A play request: from where, replacing which session, at what quality, with which audio and subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
-interface Ask {
-  start_ms?: number;
-  replaces?: string;
-  quality?: QualityName;
-  audio?: number;
-  /** The audio is the person's pick here, kept once the server takes it. */
-  audioPicked?: boolean;
-  subtitles?: number | null;
-  copy?: string;
-  beside?: boolean;
-  /** The queue's entry it plays, autoplayed or not (specs/playback.md#the-queue). */
-  entry?: string;
-  autoplayed?: boolean;
-  /** Played from a playlist, a collection or a show: the queue carries on with it. */
-  from?: NonNullable<Opened["from"]>;
-}
-
-/** Whether the page that opened the player chose where to start: else the player asks. */
-function chose(opened: Opened | null): boolean {
-  return !!opened && (typeof opened.start_ms === "number" || opened.resume === true);
-}
-
-/** The first request: what the page chose, or the resume point. */
-function firstAsk(opened: Opened | null): Ask {
-  if (!opened) return {};
-  const ask: Ask = {};
-  if (typeof opened.start_ms === "number") ask.start_ms = opened.start_ms;
-  if (typeof opened.copy === "string") ask.copy = opened.copy;
-  if (typeof opened.audio === "number") ask.audio = opened.audio;
-  if (typeof opened.subtitles === "number" || opened.subtitles === null) ask.subtitles = opened.subtitles;
-  // Taken from the queue: the session it follows, so the queue carries on.
-  if (typeof opened.replaces === "string") ask.replaces = opened.replaces;
-  if (typeof opened.entry === "string") ask.entry = opened.entry;
-  if (opened.autoplayed === true) ask.autoplayed = true;
-  if (opened.from && typeof opened.from.id === "string") ask.from = opened.from;
-  return ask;
-}
-
-/** Codecs this browser failed to decode in a work, by the server's names. */
-interface Refused {
-  work: string;
-  audio: string[];
-  video: string[];
-  /** Of `audio`, those left out though the browser didn't say whose track it refused. */
-  guessed: string[];
-  /** Where the furthest of them was, in ms: played past it without them, they're what was refused. */
-  guessedFrom: number;
-}
-
-/** hls.js's errors for a codec the browser won't take. */
-const REFUSED_CODEC: string[] = [
-  "bufferAddCodecError",
-  "bufferIncompatibleCodecsError",
-  "manifestIncompatibleCodecsError",
-];
-
-/** The last the server converts to: never left out, or nothing would be left to play. */
-const LAST_RESORT = { audio: "aac", video: "h264" } as const;
-
-/** Whether a stream's codec can be left out, for the server to convert to another. */
-function canLeaveOut(kind: "audio" | "video", codec: string | null | undefined): codec is string {
-  return !!codec && codec !== LAST_RESORT[kind];
-}
-
-/** The profile without the codecs this browser failed to decode: the server converts them instead. */
-export function withoutRefused(profile: DeviceProfile, refused: { audio: string[]; video: string[] }): DeviceProfile {
-  if (!refused.audio.length && !refused.video.length) return profile;
-  const kept = (codecs: string[]) => codecs.filter((c) => !refused.audio.includes(c));
-  return {
-    ...profile,
-    audio_decode: kept(profile.audio_decode),
-    audio_passthrough: kept(profile.audio_passthrough),
-    video: profile.video.filter((v) => !refused.video.includes(v.codec)),
-  };
-}
-
-/** A stream that stops this soon after it began to play may have refused a track as it got to it (the picture first, then the sound). */
-const JUST_PLAYED_MS = 5_000;
-
 /** How playing ended: played to the end, ended by the server, or failing too often. */
 interface Ended {
   at: number;
   why: "end" | "gone" | "failing";
   /** Ended by an administrator in Activity: who, and what they said. */
   stop?: StopNote;
-}
-
-/** An administrator's stop, as the report's refusal or the event stream says it. */
-export interface StopNote {
-  by: string;
-  message: string | null;
-}
-
-/** The stop in a refused report's details (`play.stoppedByAdministrator`), if it says one. */
-function stopOf(error: unknown): StopNote | undefined {
-  const details = (error as { details?: { stopped_by?: unknown; message?: unknown } } | undefined)?.details;
-  if (!details || typeof details.stopped_by !== "string") return undefined;
-  return { by: details.stopped_by, message: typeof details.message === "string" ? details.message : null };
 }
 
 /** Whether the pointer is coarse (a finger), where a tap shows the controls rather than pausing. */
@@ -399,36 +275,7 @@ export function PlayerPage(props: {
       setPart(null);
     }
     const same = asked.current?.work === work && asked.current.ask === ask ? asked.current.answer : null;
-    const answer =
-      same ??
-      askToPlay(
-        api.POST("/api/v1/play", {
-          body: {
-            work,
-            device: deviceId(),
-            profile: withoutRefused(deviceProfile(), refused.current),
-            start_ms: ask.start_ms ?? null,
-            replaces: ask.replaces ?? null,
-            keep_previous: !!ask.beside,
-            quality: ask.quality ?? null,
-            copy: ask.copy ?? null,
-            audio: ask.audio ?? null,
-            ...(ask.entry ? { entry: ask.entry } : {}),
-            ...(ask.autoplayed ? { autoplayed: true } : {}),
-            ...(ask.from
-              ? {
-                  from: {
-                    kind: ask.from.kind,
-                    id: ask.from.id,
-                    ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
-                  },
-                }
-              : {}),
-            // Left out, the subtitles chosen before; null, none.
-            ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
-          },
-        }),
-      );
+    const answer = same ?? play(work, ask, refused.current);
     asked.current = { work, ask, answer };
     answer.then(
       (decided) => {
@@ -491,7 +338,7 @@ export function PlayerPage(props: {
     // failure again and doesn't count: the server gets to AAC and H.264
     // however many it converted to on the way. A video codec is left out
     // once, and an audio codec once between two of them, so this ends.
-    if (!(why?.decode && refuse(d, why, copy, position))) failures.current += 1;
+    if (!(why?.decode && refuse(refused.current, d, why, copy, position, sourceAt(d, position)))) failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
@@ -508,50 +355,6 @@ export function PlayerPage(props: {
   const sourceAt = (d: Decision, at: number) =>
     // Of files played one after the other, the player knows which.
     (part && playsParts(d) ? d.parts[part.index] : joinedAt(d.parts, at))?.source ?? null;
-  /**
-   * A decoder refused what `d` sent it at `at`, as it is, copied or
-   * converted: that codec is left out of the profile for the rest of the
-   * work, and the server converts to another. The track the browser named,
-   * else the audio first, then the video; never AAC or H.264, the last the
-   * server converts to. Of several parts joined, those read by then, the
-   * furthest first: the next is read while this one plays. What the one
-   * playing sends too comes last, as it plays there. With the video left
-   * out, the audio left out on a guess before it wasn't it, and comes back.
-   * Whether there was one to leave out.
-   */
-  const refuse = (d: Decision, why: Failed, copy: CopyInfo | undefined, at: number): boolean => {
-    const r = refused.current;
-    const { track } = why;
-    const source = d.method === "direct" ? sourceAt(d, at) : null;
-    const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
-    const sent =
-      d.method === "direct"
-        ? [{ from: at, output: source ?? { audio: audioTrack, video: { codec: copy?.video_codec } } }]
-        : outputsRead(d, at, why.read ?? at);
-    const playing = sent.at(-1);
-    const candidates = sent.flatMap(({ from, output }) =>
-      (["audio", "video"] as const)
-        .filter((kind) => !track || kind === track)
-        .map((kind) => ({ kind, from, codec: output[kind]?.codec }))
-        .filter(({ kind, codec }) => output === playing?.output || codec !== playing?.output[kind]?.codec),
-    );
-    for (const { kind, from, codec } of candidates) {
-      if (!canLeaveOut(kind, codec) || r[kind].includes(codec)) continue;
-      if (kind === "audio") {
-        if (!track) {
-          r.guessedFrom = r.guessed.length ? Math.max(r.guessedFrom, from) : from;
-          r.guessed = [...r.guessed, codec];
-        }
-      } else {
-        r.audio = r.audio.filter((c) => !r.guessed.includes(c));
-        r.guessed = [];
-      }
-      r[kind] = [...r[kind], codec];
-      return true;
-    }
-    return false;
-  };
-
   /**
    * Plays at another quality, or with other audio or subtitles, from where
    * it is, the new stream made ready beside this one. False when it can't
@@ -707,26 +510,8 @@ export function PlayerPage(props: {
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const session = decision?.session ?? null;
   holds.current = session;
-  // Seek previews made while it plays, by the session they came for: shown
-  // from the seek bar's next look, unannounced.
-  const [madeSince, setMadeSince] = useState<{ session: string; previews: Previews } | null>(null);
-  useEffect(() => {
-    const made = (event: Event) => {
-      const note = (event as CustomEvent<PreviewsNote>).detail;
-      if (note?.session) setMadeSince({ session: note.session, previews: note.previews });
-    };
-    globalThis.addEventListener(PREVIEWS_EVENT, made);
-    return () => globalThis.removeEventListener(PREVIEWS_EVENT, made);
-  }, []);
-  const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
-  const markers: Markers = useMemo(
-    () =>
-      markersFrom(decision?.markers, decision?.chapters, length, previews, (n) =>
-        t("player:panels.chapterNumbered", { n }),
-      ),
-    [decision?.markers, decision?.chapters, length, previews, t],
-  );
+  const markers = useMarkers(decision, length);
   const live = !!decision && !ended && !error;
 
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
@@ -765,36 +550,7 @@ export function PlayerPage(props: {
   useEffect(() => {
     if (session && mine?.session === session && queue.data && mine.version !== queue.data.version) void queue.refetch();
   }, [session, mine?.session, mine?.version]);
-  // Up next as a report's answer names it, from the credits (else 30 seconds before the end).
-  const [nextUp, setNextUp] = useState<NextUp | null>(null);
-  // A report the server answers without working out what's next (one
-  // too soon after the last) leaves it out: Up next stays, counting on and
-  // Stay remembered, while it's still near the end and still what's next.
-  const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was &&
-    length > 0 &&
-    at >= nextFrom(markers, length) - NEXT_KEPT_MS &&
-    (queue.data || (queue.isPending && !queue.isError))
-      ? was
-      : null;
-  /**
-   * Up next as the queue read here now has it: changed since the server
-   * worked it out (Play next, a remove, another device), what's first now
-   * takes its place, counting as it did; nothing next, it goes. Passing
-   * through another entry, Stay on this one is kept.
-   */
-  const asQueued = (next: NextUp | null): NextUp | null => {
-    if (!next || !queue.data) return next;
-    const first = upcoming(queue.data);
-    if (!first) return null;
-    return first.entry.id === next.entry.id ? next : { ...next, entry: first.entry, from_source: first.fromSource };
-  };
-  useEffect(() => {
-    setNextUp((was) => {
-      const now = asQueued(was);
-      return now?.entry.id === was?.entry.id ? was : now;
-    });
-  }, [queue.data]);
+  const { nextUp, heardNext } = useNextUp(queue, markers, length);
   // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
   const touched = useRef(false);
   const autoplay = useAutoplay();
@@ -996,36 +752,8 @@ export function PlayerPage(props: {
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----
-  const hovering = useRef(false);
-  const dragging = useRef(false);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const canHide = useRef(false);
-  canHide.current =
-    !mini &&
-    !media.paused &&
-    !panel &&
-    !details &&
-    !help &&
-    !queueOpen &&
-    !blocked &&
-    !hovering.current &&
-    !dragging.current;
-  const poke = () => {
-    setIdle(false);
-    clearTimeout(hideTimer.current);
-    const wait = () => {
-      hideTimer.current = setTimeout(() => {
-        if (canHide.current) setIdle(true);
-        else if (handle && !handle.video.paused) wait();
-      }, HIDE_AFTER_MS);
-    };
-    wait();
-  };
-  useEffect(() => {
-    if (!media.paused) poke();
-    else setIdle(false);
-  }, [media.paused]);
-  useEffect(() => () => clearTimeout(hideTimer.current), []);
+  const mayHide = !mini && !panel && !details && !help && !queueOpen && !blocked;
+  const { hovering, dragging, poke } = useHiding(mayHide, handle, media.paused, setIdle);
 
   // ---- Doing what's asked ----
   const toggle = () => {
@@ -1077,48 +805,7 @@ export function PlayerPage(props: {
         handle?.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined
       )?.webkitEnterFullscreen?.();
   };
-  const [pip, setPip] = useState(false);
-  // The picture-in-picture window's height: subtitles are sized from it
-  // there, not from this window, which would fill a small one with them.
-  const [pipHeight, setPipHeight] = useState<number | null>(null);
-  const pipOffered = typeof document !== "undefined" && document.pictureInPictureEnabled === true;
-  useEffect(() => {
-    const video = handle?.video;
-    if (!video) return;
-    let window: PictureInPictureWindow | null = null;
-    const resized = () => setPipHeight(window?.height || null);
-    const enter = (event: Event) => {
-      setPip(true);
-      window?.removeEventListener("resize", resized);
-      window = (event as PictureInPictureEvent).pictureInPictureWindow ?? null;
-      window?.addEventListener("resize", resized);
-      resized();
-    };
-    const leave = () => {
-      setPip(false);
-      window?.removeEventListener("resize", resized);
-      window = null;
-      setPipHeight(null);
-    };
-    video.addEventListener("enterpictureinpicture", enter);
-    video.addEventListener("leavepictureinpicture", leave);
-    return () => {
-      video.removeEventListener("enterpictureinpicture", enter);
-      video.removeEventListener("leavepictureinpicture", leave);
-      // A new stream takes over in a new video, and the old one's window
-      // closes with it, unheard: the player's sizes come back.
-      if (window) leave();
-    };
-  }, [handle]);
-  const pipSize = pipHeight === null ? null : pipCueSize(style.size, pipHeight);
-  // The subtitle already showing takes its size there, and a style chosen meanwhile, at once.
-  useEffect(() => {
-    if (pipSize !== null && handle) redrawCues(handle.video);
-  }, [handle, pipSize, style]);
-  const togglePip = () => {
-    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
-    else void handle?.video.requestPictureInPicture?.().catch(() => undefined);
-  };
+  const { pip, pipHeight, pipSize, pipOffered, togglePip } = usePip(handle, style);
   const textTracks = decision?.subtitle_tracks ?? [];
   const toggleSubtitles = () => {
     if (!decision) return;
@@ -1230,10 +917,7 @@ export function PlayerPage(props: {
     gone.current = false;
     return () => void (gone.current = true);
   }, []);
-  const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
-  const seekToRef = useRef(seekTo);
-  seekToRef.current = seekTo;
-  sessionActions.current = {
+  const sessionActions: SessionActions = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
     pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
     seekbackward: () => seekBy(-10_000),
@@ -1249,44 +933,7 @@ export function PlayerPage(props: {
       }),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
-  useEffect(() => {
-    const session = globalThis.navigator?.mediaSession;
-    if (!session) return;
-    try {
-      if (typeof MediaMetadata !== "undefined")
-        session.metadata = new MediaMetadata({
-          title: title ?? "",
-          artwork: artwork ? [{ src: new URL(artwork, globalThis.location.origin).href }] : [],
-        });
-    } catch {
-      // A browser that refuses the picture keeps what it had.
-    }
-    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "nexttrack"];
-    for (const action of actions) {
-      try {
-        session.setActionHandler(action, () => sessionActions.current[action]?.());
-      } catch {
-        // An action the browser doesn't have.
-      }
-    }
-    try {
-      session.setActionHandler("seekto", (details) => {
-        if (typeof details.seekTime === "number") seekToRef.current(details.seekTime * 1000);
-      });
-    } catch {
-      // An action the browser doesn't have.
-    }
-    return () => {
-      for (const action of [...actions, "seekto" as const]) {
-        try {
-          session.setActionHandler(action, null);
-        } catch {
-          // As above.
-        }
-      }
-      session.metadata = null;
-    };
-  }, [title, artwork, handle]);
+  useMediaSession({ title, artwork, handle, actions: sessionActions, seekTo });
 
   // ---- Leaving, and the small player ----
   // Only what plays, or is starting, carries on small: anything else closes.
@@ -1373,7 +1020,7 @@ export function PlayerPage(props: {
     switch (command.type) {
       case "pause":
         if (!handle || (blocked && !starting)) return false;
-        sessionActions.current.pause?.();
+        sessionActions.pause?.();
         return true;
       case "resume":
         if (!handle || blocked) return false;
@@ -1502,7 +1149,7 @@ export function PlayerPage(props: {
               }}
               onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
-              onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
+              onNext={(said, at) => active && (cast.heard(), heardNext(said, at))}
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
@@ -1991,567 +1638,19 @@ export function PlayerPage(props: {
         </>
       )}
       {mini && (
-        <div className="p-mini-bar">
-          <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
-            <span className="sr-only">{t("player:ui.openThe")} </span>
-            <strong>{title ?? t("player:ui.playing")}</strong>
-            {cast.line && <small className="p-mini-said">{worded(cast.line)}</small>}
-          </button>
-          <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
-            <PIcon name={paused ? "play" : "pause"} />
-          </button>
-          <button
-            type="button"
-            className="p-button p-mini-expand"
-            aria-label={t("player:ui.open")}
-            title={t("player:ui.open")}
-            onClick={() => props.onExpand(title ?? undefined)}
-          >
-            <PIcon name="expand" />
-          </button>
-          <button
-            type="button"
-            className="p-button"
-            aria-label={t("player:ui.stopClose")}
-            title={t("player:ui.stopCloseShort")}
-            onClick={props.onClose}
-          >
-            <PIcon name="close" />
-          </button>
-          <span className="p-mini-progress" aria-hidden="true">
-            <span style={{ width: `${share}%` } as CSSProperties} />
-          </span>
-        </div>
+        <MiniBar
+          title={title}
+          line={cast.line}
+          paused={paused}
+          share={share}
+          onExpand={() => props.onExpand(title ?? undefined)}
+          onToggle={toggle}
+          onClose={props.onClose}
+        />
       )}
       <p className="sr-only" aria-live="polite">
         <span key={said.n}>{said.text}</span>
       </p>
     </section>
   );
-}
-
-/** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */
-function bufferedEnd(video: HTMLVideoElement): number | null {
-  const ranges = video.buffered;
-  for (let i = 0; i < ranges.length; i++) {
-    if (ranges.start(i) <= video.currentTime + 0.5 && ranges.end(i) >= video.currentTime) return ranges.end(i);
-  }
-  return ranges.length ? video.currentTime : null;
-}
-
-/**
- * The video, and its reports to the server while it plays. One being made
- * ready to take over (`active` false) loads, silent and out of sight,
- * says when it can play, and reports nothing until it takes over.
- */
-function Playing(props: {
-  decision: Decision;
-  active: boolean;
-  /** Where to take over from, in ms, once active. */
-  handoff: number | null;
-  /** Set, while active, to where it is. */
-  position: { current: () => number };
-  /** The volume and speed it takes on as it becomes the one playing. */
-  prefs: { current: { level: number; muted: boolean; rate: number } };
-  /** The subtitles' timing, in seconds. */
-  offset: number;
-  /** The seek bar and buttons, which subtitles keep clear of… */
-  controls: { current: HTMLElement | null };
-  /** …while they show. */
-  lifted: boolean;
-  /** The picture-in-picture window's height, while it plays in one. */
-  pip: number | null;
-  /** The work's picture, until the video's first comes. */
-  poster: string | null;
-  /** It's the one playing now: what the controls drive. */
-  onActive: (handle: Handle) => void;
-  /** A play over: `kept`, its last place was taken; else the server had ended it by then. */
-  onStopped: (kept: boolean) => void;
-  /** The part of several that plays, played as it is; null for a stream of one. */
-  onPart: (index: number | null) => void;
-  /** Played to its end, or ended by the server. */
-  onEnded: (position: number, why: "end" | "gone", stop?: StopNote) => void;
-  onFailed: (position: number, why?: Failed) => void;
-  /** It has got far enough that earlier failures don't count, said again in each part; `played` there, not sought. */
-  onRecovered: (played: boolean) => void;
-  /** Automatic stepped. */
-  onChange: (change: Change) => void;
-  /** What a report's answer says plays next, and where the report was. */
-  onNext: (next: NextUp | null, at: number) => void;
-  /** Someone touched the player since the last report: said in the next, and forgotten. */
-  touched: { current: boolean };
-  /** Made ready beside the one playing, it can play now. */
-  onReady: () => void;
-  /** Where the browser won't play it with sound, it waits for a press rather than play muted. */
-  waitsForPress: boolean;
-  /** The browser wouldn't play it with sound: it plays muted. */
-  onMuted: () => void;
-}) {
-  const { t } = useTranslation(["common", "player"]);
-  const { decision, active } = props;
-  const ref = useRef<HTMLVideoElement>(null);
-  // hls.js has attached and read the playlist: text tracks added now stay.
-  const [tracksReady, setTracksReady] = useState(false);
-  // A copy of several parts played as it is: the part playing.
-  const list = playsParts(decision);
-  const [part, setPart] = useState(() => (list ? partAt(decision.parts, decision.start_ms).index : 0));
-  useBesideSubtitles(
-    ref,
-    decision.subtitles?.delivery === "beside" ? (decision.subtitles.url ?? null) : null,
-    tracksReady,
-    list ? (decision.parts[part] ?? null) : null,
-    props.offset,
-  );
-  // Subtitles rise above the controls while they show, and go back down as they hide; those their file places go there.
-  useEffect(() => {
-    const video = ref.current;
-    if (!video || !active) return;
-    return keepCuesClear(video, props.controls.current, props.lifted, props.pip);
-  }, [active, props.lifted, props.controls, props.pip, tracksReady]);
-  // Moves the playhead to a time in the copy, in ms: into another part where it's there.
-  const seekTo = useRef<(ms: number, own?: boolean) => void>(() => {});
-  // Where it is, in ms, as the stream's own effect works it out.
-  const where = useRef<() => number>(() => decision.start_ms);
-  // The latest callbacks and props, so a new render doesn't start the video again.
-  const on = useRef(props);
-  on.current = props;
-
-  useEffect(() => {
-    if (active) on.current.onPart(list ? part : null);
-  }, [active, part]);
-
-  useEffect(() => {
-    const video = ref.current;
-    if (!video) return;
-    const url = new URL(decision.url, globalThis.location.origin).href;
-    const start = decision.start_ms / 1000;
-    const measurer = new Measurer();
-    let gone = false;
-    // Until it plays, the position is where it starts, not 0.
-    let started = false;
-    // Of several parts played as it is, the one in the video, whose start is added to its time.
-    const parts = playsParts(decision) ? decision.parts : null;
-    let current = parts ? partAt(parts, decision.start_ms).index : 0;
-    // Where in a part just opened it goes once its file is read, in ms: its time until then.
-    let pending: number | null = null;
-    let opened = 0;
-    // A seek made before the stream could take one (its file not read
-    // yet), in ms: it starts there instead, once read.
-    let early: number | null = null;
-    // Sought by the person, before or since it played, by any control.
-    let sought = false;
-    // Where the player itself put it last: where it starts, or takes over.
-    let placed = decision.start_ms;
-    // The furthest it had played, in ms, for the same reason as below.
-    let playedTo = decision.start_ms;
-    // The furthest it had loaded since it was last sought, in seconds: an error can leave the browser saying nothing of it.
-    let loadedTo = 0;
-    const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
-    const position = () =>
-      early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
-    where.current = position;
-    /** How far the stream has been read past where it plays, in ms: as the browser has it, else as it last said. */
-    const readTo = () => {
-      const at = position();
-      const end = parts ? null : (bufferedEnd(video) ?? loadedTo);
-      return end === null ? at : Math.max(at, end * 1000);
-    };
-    /** Plays part `index` from `offset` ms into it. */
-    const openPart = (index: number, offset: number) => {
-      if (!parts) return;
-      current = index;
-      setPart(index);
-      pending = offset;
-      const opening = ++opened;
-      video.src = new URL(parts[index]!.url!, globalThis.location.origin).href;
-      video.addEventListener(
-        "loadedmetadata",
-        () => {
-          // A part opened since is another's to place.
-          if (opening !== opened || pending === null) return;
-          // Where it was sought to meanwhile, if it was.
-          if (pending > 0) video.currentTime = pending / 1000;
-          pending = null;
-        },
-        { once: true },
-      );
-    };
-    seekTo.current = (ms: number, own = false) => {
-      if (own) placed = ms;
-      else sought = true;
-      if (!parts && video.readyState < HTMLMediaElement.HAVE_METADATA) {
-        early = ms;
-        return;
-      }
-      // Moved before it played, it plays from there.
-      started = true;
-      if (!parts) {
-        video.currentTime = ms / 1000;
-        return;
-      }
-      const at = partAt(parts, ms);
-      // Still opening, it goes there once read.
-      if (at.index === current && pending !== null) pending = at.offset;
-      else if (at.index === current) video.currentTime = at.offset / 1000;
-      else {
-        openPart(at.index, at.offset);
-        void video.play()?.catch(() => undefined);
-      }
-    };
-    const shown = () => on.current.active && !document.hidden;
-    // Said once, in the next report but a stop's, then forgotten.
-    const touch = (state: State) => {
-      if (state === "stopped" || !on.current.touched.current) return {};
-      on.current.touched.current = false;
-      return { touched: true };
-    };
-    const report = (state: State, keepalive = false) => {
-      if (gone || !on.current.active) return;
-      const measures =
-        (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
-      const at = position();
-      void api
-        .POST("/api/v1/playback/{id}/report", {
-          params: { path: { id: decision.session } },
-          body: { position_ms: at, state, ...measures, ...touch(state) },
-          keepalive,
-        })
-        .then(({ data, error, response }) => {
-          // The player may already have unmounted. The page behind it still
-          // needs the final position, even during the progress event throttle.
-          // What plays next here can have ended this one first.
-          if (state === "stopped" && (response.ok || (gone && response.status === 410)))
-            on.current.onStopped(response.ok);
-          if (response.status === 410 && !gone) {
-            gone = true;
-            video.pause();
-            on.current.onEnded(position(), "gone", stopOf(error));
-            return;
-          }
-          if (!response.ok || gone || !on.current.active) return;
-          if (data?.change) on.current.onChange(data.change);
-          on.current.onNext(data?.next ?? null, at);
-        })
-        .catch(() => undefined);
-    };
-
-    let destroy = () => {};
-    // This stream let go: a failure found out since is no one's to report.
-    let closed = false;
-    // Asking whether what failed answers, stopped once this is let go.
-    const asking = new AbortController();
-    const native = decision.method === "direct" || video.canPlayType("application/vnd.apple.mpegurl") !== "";
-    if (parts) {
-      const at = partAt(parts, decision.start_ms);
-      openPart(at.index, at.offset);
-      setTracksReady(true);
-    } else if (native) {
-      video.src = url;
-      setTracksReady(true);
-    } else {
-      let cancelled = false;
-      destroy = () => {
-        cancelled = true;
-      };
-      void import("hls.js").then(({ default: Hls }) => {
-        if (cancelled) return;
-        const hls = new Hls({
-          startPosition: start,
-          // No worker: the page's policy runs only the server's own scripts.
-          enableWorker: false,
-          // Automatic plays no size bigger than the player (specs/playback.md#several-sizes).
-          capLevelToPlayerSize: decision.quality.chosen === "auto",
-        });
-        // hls.js clears the video's text tracks on attaching and on loading the playlist.
-        let attached = false;
-        let parsed = false;
-        hls.on(Hls.Events.MEDIA_ATTACHED, () => {
-          attached = true;
-          if (parsed) setTracksReady(true);
-        });
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          parsed = true;
-          if (attached) setTracksReady(true);
-        });
-        hls.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal) {
-            // The browser refusing a codec, or the element saying it did
-            // (read before hls.js lets the element go, which clears it);
-            // not a stall or a broken segment. The buffer says whose, or,
-            // holding both ("audiovideo"), the element's message may.
-            const said = decodeFailure(video.error);
-            const decode = REFUSED_CODEC.includes(data.details) || said.decode;
-            const buffer = data.sourceBufferName ?? "";
-            const track = buffer === "audio" || buffer === "video" ? buffer : said.track;
-            const read = Math.max(readTo(), (data.frag?.start ?? 0) * 1000);
-            // Letting go of the element puts it back at 0.
-            const at = position();
-            hls.destroy();
-            on.current.onFailed(at, { decode, track, read });
-          }
-        });
-        hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
-          // How fast the network brought it: from its first byte, as the
-          // wait before is the transcoder's.
-          const stats = data?.frag?.stats;
-          if (stats && on.current.active) {
-            measurer.loaded(stats.loaded, stats.loading.end - Math.max(stats.loading.start, stats.loading.first));
-          }
-        });
-        hls.loadSource(url);
-        hls.attachMedia(video);
-        destroy = () => hls.destroy();
-      });
-    }
-
-    // Read: it goes where it was sought to meanwhile, else where it starts
-    // (hls.js starts there itself).
-    if (!parts) {
-      video.addEventListener(
-        "loadedmetadata",
-        () => {
-          if (early !== null) {
-            video.currentTime = early / 1000;
-            started = true;
-            early = null;
-          } else if (native && start > 0) video.currentTime = start;
-        },
-        { once: true },
-      );
-    }
-
-    // Made ready beside another: say when it can play, or that it didn't get there.
-    let readyBy: ReturnType<typeof setTimeout> | undefined;
-    const canPlay = () => {
-      if (on.current.active) return;
-      clearTimeout(readyBy);
-      on.current.onReady();
-    };
-    if (!on.current.active)
-      readyBy = setTimeout(() => !on.current.active && on.current.onFailed(position()), READY_WITHIN_MS);
-
-    const playing = () => {
-      started = true;
-      measurer.playing(performance.now());
-      report("playing");
-    };
-    // Where what it last recovered from began: the stream, then each part it comes to, which it may fail on anew.
-    let recovered = -1;
-    const timeupdate = () => {
-      if (!started) return;
-      const at = position();
-      playedTo = Math.max(playedTo, at);
-      const from = Math.max(decision.start_ms, joinedAt(decision.parts, at)?.start_ms ?? 0);
-      if (from !== recovered && at - from >= RECOVERED_AFTER_MS) {
-        recovered = from;
-        on.current.onRecovered(!sought);
-      }
-    };
-    // Stopped by an administrator in Activity, as the event stream says: at
-    // once, rather than at the next report.
-    const stopped = (event: Event) => {
-      const note = (event as CustomEvent<StoppedNote>).detail;
-      if (gone || note?.session !== decision.session) return;
-      gone = true;
-      video.pause();
-      on.current.onEnded(position(), "gone", { by: note.by, message: note.message });
-    };
-    globalThis.addEventListener(STOPPED_EVENT, stopped);
-    // A browser playing HLS itself says a stream failed here.
-    const failed = () => {
-      if (gone) return;
-      gone = true;
-      const why = decodeFailure(video.error);
-      const src = video.currentSrc || video.src;
-      const at = position();
-      // A stream is asked about only where it sends a codec to count it
-      // against, and what it had read is known: never sought, and not
-      // played or only just, in one size (another's segment may be the
-      // one that failed).
-      const stream = decision.method !== "direct";
-      const read = readTo();
-      const countable = outputsRead(decision, at, read).some(
-        ({ output }) => canLeaveOut("audio", output.audio?.codec) || canLeaveOut("video", output.video?.codec),
-      );
-      const justPlayed = Math.max(at, playedTo) - decision.start_ms < JUST_PLAYED_MS;
-      const known = !sought && (!started || (!decision.adaptive && justPlayed));
-      if (why.decode || !saysNothing(video.error) || !src || (stream && !(countable && known))) {
-        on.current.onFailed(at, { ...why, read });
-        return;
-      }
-      // Safari's silent refusal: a decoder's if what failed answers.
-      // Of several sizes, what it loaded ahead may be another's: only the start is asked about.
-      const to = decision.adaptive ? at : Math.max(at, loadedTo * 1000);
-      const loaded = stream ? { from: decision.start_ms, to, ahead: started || to > at } : null;
-      void answers(src, loaded, asking.signal).then((answered) => {
-        if (!closed) on.current.onFailed(at, { decode: answered, track: null, read });
-      });
-    };
-    const progress = () => (loadedTo = Math.max(loadedTo, bufferedEnd(video) ?? 0));
-    const paused = () => {
-      measurer.interrupted();
-      if (!video.ended) report("paused");
-    };
-    const seeking = () => {
-      // By the browser's own controls too, as in full screen on an iPhone.
-      if (started && Math.abs(position() - placed) >= 1_000) sought = true;
-      loadedTo = bufferedEnd(video) ?? 0;
-      measurer.interrupted();
-    };
-    const seeked = () => report(video.paused ? "paused" : "playing");
-    let waitReported = 0;
-    const waiting = () => {
-      // For want of data while it plays: not a seek's wait, nor the start's.
-      if (started && !video.seeking && !video.paused && shown()) {
-        const end = bufferedEnd(video);
-        measurer.waiting(performance.now(), end === null ? null : (end - video.currentTime) * 1000);
-      }
-      waitReported = performance.now();
-      report("buffering");
-    };
-    const ended = () => {
-      // A part that ends goes on to the next.
-      if (parts && current < parts.length - 1) {
-        openPart(current + 1, 0);
-        void video.play()?.catch(() => undefined);
-        return;
-      }
-      report("stopped");
-      gone = true;
-      on.current.onEnded(position(), "end");
-    };
-    const leaving = () => report("stopped", true);
-    video.addEventListener("canplay", canPlay);
-    video.addEventListener("playing", playing);
-    video.addEventListener("pause", paused);
-    video.addEventListener("seeking", seeking);
-    video.addEventListener("seeked", seeked);
-    video.addEventListener("waiting", waiting);
-    video.addEventListener("ended", ended);
-    video.addEventListener("timeupdate", timeupdate);
-    if (native) {
-      video.addEventListener("progress", progress);
-      video.addEventListener("error", failed);
-    }
-    globalThis.addEventListener("pagehide", leaving);
-    // Where it is, for switching profile, which takes its stop report.
-    const forgetPosition = notePosition(() =>
-      gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) },
-    );
-    let pausedFor = 0;
-    const every = setInterval(() => {
-      // Ended: the stop was reported, and the session is over.
-      if (video.ended || !on.current.active) return;
-      if (!video.paused) {
-        pausedFor = 0;
-        report(measurer.isWaiting ? "buffering" : "playing");
-        return;
-      }
-      pausedFor += REPORT_EVERY_MS;
-      if (pausedFor >= PAUSED_REPORT_EVERY_MS) {
-        pausedFor = 0;
-        report("paused");
-      }
-    }, REPORT_EVERY_MS);
-    const sample = setInterval(() => {
-      if (!on.current.active) return;
-      if (video.paused || video.seeking || video.ended || !shown()) {
-        measurer.interrupted();
-        return;
-      }
-      const now = performance.now();
-      measurer.sample(now, video.currentTime, bufferedEnd(video));
-      const quality = video.getVideoPlaybackQuality?.();
-      if (quality) measurer.framesSoFar(quality.totalVideoFrames, quality.droppedVideoFrames);
-      // A wait that goes on is said again, so a long one counts while it lasts.
-      if (measurer.isWaiting && now - waitReported >= WAITING_REPORT_EVERY_MS) {
-        waitReported = now;
-        report("buffering");
-      }
-    }, SAMPLE_EVERY_MS);
-    return () => {
-      clearInterval(every);
-      clearInterval(sample);
-      clearTimeout(readyBy);
-      video.removeEventListener("canplay", canPlay);
-      video.removeEventListener("playing", playing);
-      video.removeEventListener("pause", paused);
-      video.removeEventListener("seeking", seeking);
-      video.removeEventListener("seeked", seeked);
-      video.removeEventListener("waiting", waiting);
-      video.removeEventListener("ended", ended);
-      video.removeEventListener("timeupdate", timeupdate);
-      video.removeEventListener("progress", progress);
-      video.removeEventListener("error", failed);
-      globalThis.removeEventListener("pagehide", leaving);
-      globalThis.removeEventListener(STOPPED_EVENT, stopped);
-      forgetPosition();
-      leaving();
-      gone = true;
-      closed = true;
-      asking.abort();
-      destroy();
-      video.removeAttribute("src");
-      video.load();
-    };
-  }, [decision]);
-
-  // Taking over: from where the one before got to, at the person's volume
-  // and speed, and the controls drive it from now.
-  useEffect(() => {
-    const video = ref.current;
-    if (!video || !active) return;
-    on.current.position.current = () => where.current();
-    const prefs = on.current.prefs.current;
-    video.volume = prefs.level / 100;
-    // The default too: a part's new file starts at it.
-    video.defaultPlaybackRate = prefs.rate;
-    video.playbackRate = prefs.rate;
-    on.current.onActive({ video, position: () => where.current(), seek: (ms) => seekTo.current(ms) });
-    if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
-      seekTo.current(props.handoff, true);
-    }
-    // A browser that won't play sound without a gesture (Safari, once the
-    // press that asked to play is long past: a slow answer to it) plays it
-    // muted rather than stop, and says so; failing that, it shows its own
-    // play button.
-    const muted = () => {
-      video.muted = true;
-      on.current.onMuted();
-      void video.play()?.catch(() => undefined);
-    };
-    video.muted = prefs.muted || prefs.level === 0;
-    try {
-      void video.play()?.catch((err: unknown) => {
-        if (props.waitsForPress) return;
-        if (!video.muted && err instanceof DOMException && err.name === "NotAllowedError") muted();
-      });
-    } catch {
-      // An old browser's play() returns nothing and throws nothing on refusal.
-    }
-    // Only on taking over, not each time the handoff point changes.
-  }, [active]);
-
-  return (
-    <video
-      ref={ref}
-      autoPlay={active}
-      muted={!active}
-      playsInline
-      preload="auto"
-      poster={props.poster ?? undefined}
-      className={active ? undefined : "p-beside"}
-      aria-label={active ? t("player:ui.video") : undefined}
-      aria-hidden={!active}
-    />
-  );
-}
-
-/**
- * A play request the server answered as for nothing there: Nothing here,
- * unless the work is there to see, when it was the copy asked for that's
- * gone, said in the server's words.
- */
-function visible(problem: Problem, workShown: boolean, error: Error): Problem {
-  return problem.kind === "nothing-here" && workShown ? { kind: "other", message: error.message } : problem;
 }
