@@ -84,6 +84,8 @@ import {
   type SeasonShare,
 } from "./states";
 import { canceledWords, noneComing } from "./gone";
+import { Label } from "./Label";
+import { useDrawn } from "./useDrawn";
 import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
@@ -515,29 +517,6 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
   );
 }
 
-/** The control's words, or on a phone (`short`), or only the narrowest (`narrow`), fewer where there are any: its name has them in full. */
-function Label(props: { text: string; short?: string; narrow?: string; children?: ReactNode }) {
-  const { text, short, narrow, children } = props;
-  return (
-    <span>
-      {short ? (
-        <>
-          <span className="dl-full">{text}</span>
-          <span className="dl-short">{short}</span>
-        </>
-      ) : narrow ? (
-        <>
-          <span className="dl-wide">{text}</span>
-          <span className="dl-narrow">{narrow}</span>
-        </>
-      ) : (
-        text
-      )}
-      {children}
-    </span>
-  );
-}
-
 /** A control and its menu. */
 function ControlMenu(props: {
   subject: Subject;
@@ -553,11 +532,13 @@ function ControlMenu(props: {
   const { t } = useTranslation("downloads");
   const { subject, of } = props;
   const menu = useControlMenu<Seen>();
+  const narrow = useRef<HTMLSpanElement>(null);
   const taken = of.filter((s) => s.shown !== "removing").map((s) => s.download.device);
   const said = controlWords(of, props.devices, props.here.free);
   const w = said?.words ?? null;
   const named = subject.kind === "episode" ? `${subject.show} ${subject.title}` : subject.title;
   const label = w ? `${w.label}${w.pct !== null ? `, ${w.pct}%` : ""}: ${named}` : t("downloadThe", { title: named });
+  const asRead = useDrawn(narrow, w?.narrow) ? `${w?.narrow}, ${label}` : label;
   return (
     <>
       <button
@@ -566,13 +547,13 @@ function ControlMenu(props: {
         className={`${props.className}${said ? ` is-${said.shown}` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={menu.open}
-        aria-label={label}
+        aria-label={asRead}
         title={props.round ? (w?.label ?? t("download")) : undefined}
         onClick={menu.toggle}
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
-          <Label text={w?.label ?? t("download")} short={w?.short} narrow={w?.narrow}>
+          <Label text={w?.label ?? t("download")} short={w?.short} narrow={w?.narrow} drawn={narrow}>
             {w?.pct != null && <span className="dl-pct"> {w.pct}%</span>}
           </Label>
         )}
@@ -1502,6 +1483,8 @@ export function EndButton(props: {
       disabled={props.busy}
       aria-disabled={props.ending || undefined}
       onClick={props.onClick}
+      // Its row gone, focus may be on the next one's: a key still held isn't a press of that.
+      onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
     >
       <Icon name={props.icon} />
     </button>

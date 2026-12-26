@@ -2819,7 +2819,8 @@ Downloads**, its states by `?dl=…`).
   narrowest phones (360px and under, or wider with Larger text)
   "Downloading" and "Downloaded" would both be cut to "Downloa…", and
   "Needs room" to "Needs ro…", so they're **Coming**, **On device** and
-  **No room** there, at the same text size.
+  **No room** there, at the same text size, and the control's name starts
+  with that word, so it can be asked for by what's read on it.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which

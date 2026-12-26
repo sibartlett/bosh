@@ -528,13 +528,16 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     if (document.activeElement?.closest(".dl-row")) canceling.current = { id, scrollY: window.scrollY };
     const canceled = await cancelOneComing(s.download, !!s.owner).catch((error: Error) => error);
     const arrived = canceled === "arrived";
+    const settled = () => {
+      if (canceling.current?.id === id) canceling.current = null;
+    };
+    if (!arrived) settled();
     // The next profile's page, by now: neither said nor shown to it.
-    if (movedOnFrom(by)) return;
-    if (!arrived && canceling.current?.id === id) canceling.current = null;
+    if (movedOnFrom(by)) return settled();
     announce(canceled instanceof Error ? canceled.message : canceledWords(canceled, { title, device: t("forThis") }));
     // Read again, as the page may not have heard that it's here.
     const read = arrived ? readHere(myProfile, access.me?.account.id) : undefined;
-    return { listed: Promise.all([read, client.invalidateQueries({ queryKey: ["downloads"] })]) };
+    return { listed: Promise.all([read, client.invalidateQueries({ queryKey: ["downloads"] })]).finally(settled) };
   };
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
@@ -743,8 +746,8 @@ function useEnd(end: () => Ended | undefined): [() => void, boolean] {
 /** The one whose × was pressed as it came, and where the page was scrolled to then. */
 type Canceling = { id: string; scrollY: number };
 
-/** How long after the trash can takes focus from × a press is still one of ×: pressed twice, or its key held. */
-const SAME_PRESS_MS = 1000;
+/** How long after the trash can takes focus from × a press is still the second of two on ×. */
+const PRESSED_TWICE_MS = 500;
 
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
 function HereRow(props: {
@@ -774,7 +777,7 @@ function HereRow(props: {
   const [remove, removing] = useEnd(() => props.onRemove(k, info));
   const row = useRef<HTMLLIElement>(null);
   const { canceling } = props;
-  const tookFocus = useRef(-SAME_PRESS_MS);
+  const tookFocus = useRef(-PRESSED_TWICE_MS);
   useLayoutEffect(() => {
     const pressed = canceling.current;
     if (pressed?.id !== k.id) return;
@@ -786,11 +789,7 @@ function HereRow(props: {
     tookFocus.current = performance.now();
   }, [canceling, k.id]);
   // The trash can doesn't ask: a second press of × mustn't remove what the first left.
-  const press = () => {
-    const now = performance.now();
-    if (now - tookFocus.current < SAME_PRESS_MS) tookFocus.current = now;
-    else remove();
-  };
+  const press = () => performance.now() - tookFocus.current >= PRESSED_TWICE_MS && remove();
   return (
     <Row
       ref={row}

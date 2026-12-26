@@ -389,6 +389,18 @@ describe("a film's Download menu", () => {
     forgetShellShown();
   });
 
+  test("on the narrowest phones the control's name starts with the fewer words read on it", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.className === "dl-narrow" ? 50 : 0;
+    });
+    onTestFinished(() => width.mockRestore());
+    signedIn([download("x1", IPAD, "collecting")]);
+    start("/works/w1");
+    expect(await screen.findByRole("button", { name: "Coming, Downloading on iPad, 0%: Tenet" })).toBeTruthy();
+  });
+
   test("a row per device: its name, its state under it, its actions as icon buttons named in full, then Download to another device", async () => {
     signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "converting", { progress: 0.5 })]);
     const user = userEvent.setup();

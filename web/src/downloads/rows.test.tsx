@@ -3,7 +3,7 @@
 // kept here, away from home too.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { forgetTakenUp, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from "../askedAs";
@@ -397,15 +397,14 @@ test("× pressed twice, or its key held, doesn't go on to remove what the first 
   await userEvent.keyboard("{Enter}");
   const remove = await trash();
   await waitFor(() => expect(document.activeElement).toBe(remove));
-  // Held for a second and a half.
-  for (const at of [5200, 5900, 6500]) {
-    now.mockReturnValue(at);
-    await userEvent.keyboard("{Enter}");
-  }
+  now.mockReturnValue(5400);
+  await userEvent.keyboard("{Enter}");
+  // Held, however late its key starts to repeat.
+  now.mockReturnValue(7000);
+  expect(fireEvent.keyDown(remove, { key: "Enter", repeat: true })).toBe(false);
   expect(stored.kept.get("x4")?.state).toBe("on_device");
   expect(canceled).toEqual([]);
-  // One of its own, after.
-  now.mockReturnValue(7600);
+  // One of its own.
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(said()).toBe("Removed Ronin."));
   now.mockRestore();
