@@ -77,8 +77,6 @@ const ignore = () => {};
 
 /** Why Stop didn't stop the device, for the remote of the channel it changed to all the same. */
 let untold: string | null = null;
-/** The channel a device changed to, still to be read out: the remote of the one before goes, its words with it. */
-let changedTo: { channel: string; said: string } | null = null;
 
 /** A channel up or down: from the one the device plays, or from one it couldn't play (`from`), whatever plays there. */
 interface Step {
@@ -203,6 +201,14 @@ export default function CastRemote(props: {
   const sayHere = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
   /** Over a dialog, the remote behind isn't heard. */
   const say = (text: string) => (modalOpen() ? sayOver(text) : sayHere(text));
+  /** What's said as this remote goes, which its own words and dialogs go with: over what's open then. */
+  const farewell = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (farewell.current) sayOver(farewell.current);
+    },
+    [],
+  );
 
   // ---- Stopping the device ----
   // The remote may have been left or opened by the time a cast or Stop is answered.
@@ -443,7 +449,7 @@ export default function CastRemote(props: {
             session.current = answer.session;
             setPhase({ kind: "playing" });
           } else {
-            changedTo = { channel: answer.channel.id, said: plays };
+            farewell.current = plays;
             latest.current.onSwitch(answer.channel.id, {
               name: answer.channel.name,
               number: answer.channel.number,
@@ -558,10 +564,7 @@ export default function CastRemote(props: {
   };
   useEffect(() => {
     if (untold) tellWhy(untold);
-    // Over what's open by now: a dialog of the remote's before may have gone with it.
-    else if (changedTo?.channel === channel) sayOver(changedTo.said);
     untold = null;
-    changedTo = null;
   }, []);
   /** This browser's own session, handed over for the cast to end, which isn't made. */
   const endReplaced = () => {
@@ -620,8 +623,7 @@ export default function CastRemote(props: {
     if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   };
   const closeStopped = () => {
-    // Not here: this remote goes before it's heard.
-    sayOver(t("cast.said.stopped", { name, device }));
+    farewell.current = t("cast.said.stopped", { name, device });
     closeNow();
   };
   const stopHere = () => {

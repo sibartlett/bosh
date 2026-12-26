@@ -399,7 +399,8 @@ impl Casting {
             if from.is_some()
                 && let Some((session, channel)) = self.stays_on(key, profile, next, &asked)
             {
-                self.take_connections(key, profile, &asked).await;
+                // To the end, should whoever pressed go away.
+                let _ = tokio::spawn(self.take_connections(key, profile, &asked)).await;
                 // Unless its connection went to the one before this.
                 if !self.viewer_ended(session) {
                     return Ok(ChannelStarted { session, device: self.device(key).await?, channel });
@@ -788,7 +789,7 @@ impl Casting {
             loaded
         };
         if let Some(player) = stopping {
-            self.stop_player(player, &device, cast_id).await;
+            self.stop_loaded(player, &device, cast_id, asked).await;
         }
         let (player, events) = match loaded {
             Ok(loaded) => loaded,

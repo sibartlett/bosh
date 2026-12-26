@@ -529,14 +529,17 @@ impl Casting {
         profile: Uuid,
         asked: &Noted,
     ) -> impl Future<Output = ()> + Send + use<> {
-        let (mut any, mut tuned) = (false, Vec::new());
-        for (_, before) in earlier(&self.state(), key, profile, asked.id).filter(|(_, a)| a.channel) {
-            before.ours.cancel();
-            any = true;
-            tuned.extend(before.session);
-        }
+        let mut any = false;
+        let plays = {
+            let state = self.state();
+            for (_, before) in earlier(&state, key, profile, asked.id).filter(|(_, a)| a.channel) {
+                before.ours.cancel();
+                any = true;
+            }
+            channels::on_device(&state, key, profile).map(|(session, _)| session)
+        };
         let tuning = self.inner.tuning.get().filter(|_| any).zip(asked.zap);
-        let gone = tuning.map(|(tuning, zap)| tuning.give_way(profile, menu::target_id(key), zap, &tuned));
+        let gone = tuning.map(|(tuning, zap)| tuning.give_way(profile, menu::target_id(key), zap, plays));
         async move {
             if let Some(gone) = gone {
                 gone.await;
@@ -600,6 +603,24 @@ impl Casting {
         if !self.newer_starting(&key, cast_id) {
             return player.stop().await;
         }
+        self.leave_open(player, device, cast_id).await;
+    }
+
+    /// As [`Self::stop_player`], for the cast `asked`, given up as it loaded:
+    /// another only asked for there, which this may have given way to, is to
+    /// find the player open too.
+    pub(crate) async fn stop_loaded(&self, player: Player, device: &Found, cast_id: u64, asked: &Noted) {
+        let key = device.key();
+        let coming =
+            self.state().asked_for.iter().any(|(id, a)| *id != asked.id && a.key == key && !a.ours.is_cancelled());
+        if coming {
+            self.leave_open(player, device, cast_id).await;
+        } else {
+            self.stop_player(player, device, cast_id).await;
+        }
+    }
+
+    async fn leave_open(&self, player: Player, device: &Found, cast_id: u64) {
         let left_open = player.stop_stream().await.map(|session| Launched::Loaded(session.to_owned()));
         player.leave();
         if let Some(launched) = left_open {
@@ -831,7 +852,7 @@ impl Casting {
             }
         };
         if let Some(player) = stopping {
-            self.stop_player(player, &device, cast_id).await;
+            self.stop_loaded(player, &device, cast_id, asked).await;
         }
         if tried.is_err() {
             let session = started.lock().unwrap_or_else(PoisonError::into_inner).take();

@@ -154,17 +154,19 @@ fn quality_fit(quality: Option<Quality>, max_height: Option<u32>) -> u32 {
 impl Tuning {
     /// What `profile` asked for on `device` before `asked` ([`Tuning::asks`]),
     /// and hasn't started yet, gives way to it, as to a later channel that
-    /// plays: something else is to play there, a film even. So do the sessions
-    /// of `tuned`, which the device still loads: they end at once. Ready once
+    /// plays: something else is to play there, a film even. So do its sessions
+    /// there, at once, but `plays`, which the device still plays. Ready once
     /// their connections are let go.
     pub fn give_way(
         &self,
         profile: Uuid,
         device: Uuid,
         asked: u64,
-        tuned: &[Uuid],
+        plays: Option<Uuid>,
     ) -> impl Future<Output = ()> + Send + use<> {
         let inner = self.0.clone();
+        let own = Own { session: None, profile, device, zap: asked };
+        let ends = |s: &Session| own.watches(s) && Some(s.id) != plays;
         let mut tuners: Vec<Arc<Tuner>> = {
             let mut state = inner.state();
             let now = inner.now();
@@ -172,18 +174,15 @@ impl Tuning {
             if last.0 < asked {
                 *last = (asked, now);
             }
-            tuned.iter().filter_map(|id| state.sessions.get(id)).map(|s| s.tuner.clone()).collect()
+            state.sessions.values().filter(|s| ends(s)).map(|s| s.tuner.clone()).collect()
         };
-        for session in tuned {
-            self.replaced(profile, *session);
-        }
+        inner.end_where(ends, &EndReason::Replaced);
         async move {
             // One choosing its tuner now is among those starting once it has.
             let _starting = inner.starting.lock().await;
             {
                 let mut state = inner.state();
                 let State { joining, tuners: running, .. } = &mut *state;
-                let own = Own { session: None, profile, device, zap: asked };
                 let starts = |j: &Joiner| j.taken.is_none() && j.viewer.as_ref().is_some_and(|v| own.starts(v));
                 for joiner in joining.values_mut().filter(|j| starts(j)) {
                     joiner.taken = Some(EndReason::Replaced);

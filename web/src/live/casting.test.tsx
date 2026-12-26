@@ -2534,6 +2534,29 @@ test("a change that works under a dialog of the remote's, which goes with it, is
   expect(spoken()).toBe("");
 });
 
+test("Stop answered under a dialog of the remote's, which goes with it, is still read out", async () => {
+  const sockets = remoteSockets();
+  const stops = starting();
+  signedIn({
+    ...ruleRoutes,
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/cast/channel": () => started(),
+    "DELETE /api/v1/live/sessions/c1": stops.handler,
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  await screen.findByText("Playing on");
+  // Not by a command: the answer is the server's.
+  act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
+  const options = await screen.findByRole("dialog", { name: "Record" });
+  await stops.answer({ status: 204 });
+  await waitFor(() => expect(options.isConnected).toBe(false));
+  await waitFor(() => expect(announced()).toBe("Stopped Seven on Kitchen TV."));
+});
+
 test("a change refused under a dialog over the whole remote is read out over it, once", async () => {
   const { change, options } = await changingUnderOptions();
   await change.answer(refused);
