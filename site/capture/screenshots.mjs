@@ -63,9 +63,26 @@ const features = [
     height: 780,
     path: "sign-in",
     title: "Sign in to Bosh Demo",
+    // Show a signed-out browser on the sample household’s tailnet.
+    replies: {
+      "/api/v1/me": { status: 401, body: { code: "unauthorized", message: "Sign in" } },
+      "/api/v1/auth/sso": {
+        body: {
+          ways: [
+            { provider: "demo", kind: "oidc", name: "Authentik", address: "https://bosh.example.com", here: true },
+          ],
+        },
+      },
+      "/api/v1/auth/tailscale/device": {
+        body: { state: "linked", login: "alex@example.com", account: { profile: "demo-profile", name: "Alex" } },
+      },
+    },
     async subject(page) {
-      await page.getByRole("button", { name: /Continue as Alex/ }).waitFor();
+      const alex = page.getByRole("button", { name: /Continue as Alex/ });
       await page.getByRole("link", { name: "Sign in with Authentik" }).waitFor();
+      // The page starts on the first way in; leave it unmarked.
+      await alex.and(page.locator(":focus")).waitFor();
+      await alex.blur();
     },
   },
   ...pair(
@@ -113,7 +130,69 @@ async function highlight(locator) {
   });
 }
 
+/** Bosh’s address part way through a change to `way`, its `address` typed. */
+const addressGuide = (name, way, address) => ({
+  name,
+  path: "settings/network/address",
+  title: "Address",
+  width: 1000,
+  height: 1200,
+  light: true,
+  async subject(page) {
+    const section = page.getByRole("region", { name: "Only at home" });
+    await section.getByRole("radio", { name: way }).check();
+    const field = section.getByRole("textbox", { name: "Bosh’s address" });
+    await field.fill(address);
+    await field.blur();
+    return section;
+  },
+});
+
 const guides = [
+  addressGuide("tailscale", /^Tailscale(?! Funnel)/, "bosh.example.ts.net"),
+  addressGuide("caddy-home", /^HTTPS at home only/, "bosh.home.arpa"),
+  {
+    name: "authentik-group",
+    path: "settings/users/sign-in",
+    title: "Users",
+    width: 1000,
+    height: 1200,
+    light: true,
+    replies: {
+      "/api/v1/sign-in/providers/oidc": {
+        body: {
+          stranded: [],
+          provider: {
+            id: "demo",
+            kind: "oidc",
+            name: "Authentik",
+            enabled: true,
+            issuer: "https://auth.example.com/application/o/bosh/",
+            client_id: "bosh",
+            has_secret: true,
+            address: "https://bosh.example.com",
+            redirect: "https://bosh.example.com/api/v1/auth/sso/callback",
+            new_accounts: {
+              who: "group",
+              group: "bosh-viewers",
+              starting: { libraries: null, age_limit: null, home: false },
+            },
+            admin_group: null,
+            sign_out_there: false,
+            state: { state: "working", at: "2026-12-07T19:20:00Z" },
+            linked: 1,
+            without_password: [],
+            only_way_in_for: [],
+          },
+        },
+      },
+    },
+    async subject(page) {
+      const section = page.getByRole("region", { name: "New accounts" });
+      await section.getByRole("radio", { name: /^People in a group/, checked: true }).waitFor();
+      return section;
+    },
+  },
   {
     name: "now-playing",
     path: "activity",
@@ -268,6 +347,8 @@ async function serveCapture(useBuiltDemo, offline) {
     seed = await Bun.build({
       entrypoints: [fileURLToPath(new URL("./seed-downloads.ts", import.meta.url))],
       target: "browser",
+      // Vite fills this in with the client's words. The seed only stores files, so it needs none.
+      define: { "import.meta.glob": "Object" },
     });
     if (!seed.success) throw new Error("Could not build the offline screenshot fixture.");
   }
@@ -305,7 +386,7 @@ async function serveCapture(useBuiltDemo, offline) {
 }
 
 async function takeScreenshot(browser, capture, fixture, directory, encoder) {
-  const { name, width, height, path, title, casting, otherDevices, offline, clip } = capture;
+  const { name, width, height, path, title, casting, otherDevices, offline, clip, light, replies } = capture;
   const base = offline ? fixture.origin : fixture.demo;
   const page = await browser.newPage({
     viewport: { width, height },
@@ -343,28 +424,15 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
         },
       );
     }
-    if (name === "features-sign-in") {
-      // Show a signed-out browser on the sample household’s tailnet.
-      await page.addInitScript(() => {
+    if (light) await page.addInitScript(() => localStorage.setItem("bosh-theme", "light"));
+    if (replies) {
+      // Answer these in place of the demo’s own sample responses.
+      await page.addInitScript((replies) => {
         window.boshCaptureTransport = (transport) => async (request, options) => {
-          switch (new URL(request.url).pathname) {
-            case "/api/v1/me":
-              return Response.json({ code: "unauthorized", message: "Sign in" }, { status: 401 });
-            case "/api/v1/auth/sso":
-              return Response.json({
-                ways: [{ provider: "demo", kind: "oidc", name: "Authentik", address: location.origin, here: true }],
-              });
-            case "/api/v1/auth/tailscale/device":
-              return Response.json({
-                state: "linked",
-                login: "alex@example.com",
-                account: { profile: "demo-profile", name: "Alex" },
-              });
-            default:
-              return transport(request, options);
-          }
+          const reply = replies[new URL(request.url).pathname];
+          return reply ? Response.json(reply.body, { status: reply.status ?? 200 }) : transport(request, options);
         };
-      });
+      }, replies);
     } else if (offline) {
       await page.addInitScript(
         (usage) => {
