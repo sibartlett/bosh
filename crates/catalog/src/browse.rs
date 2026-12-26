@@ -578,9 +578,10 @@ impl Catalog {
             r#"SELECT v.root_id AS "show!: Uuid", SUM(v.copies > 0) AS "copies!: i64",
                       SUM(v.reachable > 0 AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?4)))
                           AS "reachable!: i64"
-               FROM library_works v JOIN works w ON w.id = v.work_id
-               WHERE v.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.kind = 'episode'
-                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+               FROM libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
+                 ON v.library_id = b.id AND v.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.kind = 'episode'
+               CROSS JOIN works w ON w.id = v.work_id
+               WHERE (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))

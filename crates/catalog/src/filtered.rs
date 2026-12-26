@@ -256,10 +256,12 @@ watch AS MATERIALIZED (
                         EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.reachable > 0
                                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                       ELSE
-                        EXISTS (SELECT 1 FROM library_works v JOIN works w ON w.id = v.work_id
-                                WHERE v.root_id = lw.work_id AND v.kind = 'episode' AND v.reachable > 0
-                                  AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?10))
-                                  AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                        -- Seek to this show's episodes in each library the profile sees.
+                        EXISTS (SELECT 1 FROM libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
+                                  ON v.library_id = b.id AND v.root_id = lw.work_id AND v.kind = 'episode'
+                                CROSS JOIN works w ON w.id = v.work_id
+                                WHERE v.reachable > 0 AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?10))
+                                  AND (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
                                   AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))

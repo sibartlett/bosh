@@ -235,8 +235,10 @@ impl Catalog {
         let today = self.context.today();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let silent = crate::ids_json(&self.silent_episodes(access, Some(&[show]), None).await?);
+        // Check each episode once for all the counts. Keep a season even
+        // when the profile sees none of its episodes.
         Ok(sqlx::query!(
-            r#"WITH seen AS (
+            r#"WITH seen AS MATERIALIZED (
                    SELECT w.id, w.parent_id, w.date,
                           (w.date IS NULL OR w.date <= ?4) AS aired,
                           EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
@@ -275,18 +277,17 @@ impl Catalog {
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL)))))
-               SELECT s.id AS "id!: Uuid", s."index" AS "number!: i64", s.title, s.summary,
-                      coalesce(s.date, (SELECT MIN(e.date) FROM seen e WHERE e.parent_id = s.id)) AS "date?: String",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id) AS "episodes!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired) AS "aired!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.copied) AS "copied!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.reachable) AS "reachable!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND NOT e.copied)
-                        AS "missing!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.watched) AS "watched!: i64",
-                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND e.copied AND NOT e.watched)
-                        AS "left!: i64"
-               FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season' AND s."index" IS NOT NULL
+               SELECT s.id AS "id!: Uuid", s."index" AS "number!: i64", s.title AS "title!", s.summary,
+                      coalesce(s.date, MIN(e.date)) AS "date?: String",
+                      COUNT(e.id) AS "episodes!: i64",
+                      COUNT(*) FILTER (WHERE e.aired) AS "aired!: i64",
+                      COUNT(*) FILTER (WHERE e.copied) AS "copied!: i64",
+                      COUNT(*) FILTER (WHERE e.reachable) AS "reachable!: i64",
+                      COUNT(*) FILTER (WHERE e.aired AND NOT e.copied) AS "missing!: i64",
+                      COUNT(*) FILTER (WHERE e.watched) AS "watched!: i64",
+                      COUNT(*) FILTER (WHERE e.aired AND e.copied AND NOT e.watched) AS "left!: i64"
+               FROM works s LEFT JOIN seen e ON e.parent_id = s.id
+               WHERE s.parent_id = ?1 AND s.kind = 'season' AND s."index" IS NOT NULL
                  AND EXISTS (SELECT 1 FROM works w WHERE w.id = s.id
                    AND (?5 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -316,6 +317,8 @@ impl Catalog {
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL)))))
+               -- Group in works_children order, one row per season even for a repeated number.
+               GROUP BY s."index", s.rowid
                ORDER BY s."index" = 0, s."index""#,
             show,
             libraries,

@@ -5,13 +5,13 @@
 
 use catalog::{
     Access, Catalog, EpisodeGuess, FileFacts, Guess, LibraryChanges, NewLibrary, NewLocation, NewPart, Search,
-    ShowOwnFacts,
+    ShowOwnFacts, WorksFilter,
 };
 use uuid::Uuid;
 
 use crate::newest_seen::limited;
 use crate::tmdb_lists::Bind::{Id, Text};
-use crate::tmdb_lists::{Fixture, fixture};
+use crate::tmdb_lists::{ALEX, Fixture, LIBRARY as OTHER, OTHER as SHOWS, fixture};
 
 impl Fixture {
     /// The first, last and next dates of `show`, as `access` has them.
@@ -55,6 +55,28 @@ async fn a_shows_dates_are_of_the_episodes_a_profile_sees() {
     f.exec("UPDATE works SET date = NULL WHERE id = ?1", &[Id(&show)]).await;
     assert_eq!(f.aired(&limited(), show).await, of(["", "", ""]));
     assert_eq!(f.aired(&all, show).await, of(["", "", "2027-01-01"]));
+}
+
+#[tokio::test]
+async fn available_and_the_shows_card_look_in_every_library_the_profile_sees() {
+    let f = fixture().await;
+    let (first, episodes) = f.series(1, &[1, 2]).await;
+    let (second, _) = f.series(2, &[3]).await;
+    // One episode plays only elsewhere. The other is here but hidden.
+    f.exec("UPDATE library_works SET reachable = 0 WHERE work_id = ?1", &[Id(&episodes[0])]).await;
+    f.put(OTHER, first, 1).await;
+    f.put(OTHER, episodes[0], 1).await;
+    f.scary(episodes[1]).await;
+    let filter = WorksFilter { available: true, ..WorksFilter::default() };
+    let available = async |access: &Access| {
+        let page = f.catalog.library_works_filtered(access, SHOWS, None, 10, &filter).await.unwrap();
+        page.items.into_iter().map(|w| (w.id, w.reachable)).collect::<Vec<_>>()
+    };
+    assert_eq!(available(&limited()).await, [(first, 1), (second, 1)]);
+    let here = limited().narrowed(vec![SHOWS]);
+    assert_eq!(available(&here).await, [(second, 1)]);
+    let cards = f.catalog.work_summaries(&here, &[first, second]).await.unwrap();
+    assert_eq!((cards[&first].copies, cards[&first].reachable), (1, 0));
 }
 
 /// A library of shows, filled as a scan does.
@@ -121,6 +143,32 @@ impl Scanned {
         updated.sort();
         (added, updated, unlisted)
     }
+}
+
+#[tokio::test]
+async fn a_visible_season_keeps_its_place_even_with_no_visible_episodes() {
+    let s = Scanned::new().await;
+    let [hidden, first, show] = s.found("Low Water", 1, 1).await;
+    let [seen, second, _] = s.found("Low Water", 2, 1).await;
+    let [later, _, _] = s.found("Low Water", 2, 2).await;
+    let [_, third, _] = s.found("Low Water", 3, 1).await;
+    let [_, specials, _] = s.found("Low Water", 0, 1).await;
+    s.f.scary(hidden).await;
+    s.f.scary(third).await;
+    s.f.watched(seen, s.f.now_ms()).await;
+    s.f.exec("UPDATE works SET date = '2027-01-01' WHERE id = ?1", &[Id(&later)]).await;
+    s.f.exec("UPDATE works SET date = '2020-01-01' WHERE id = ?1", &[Id(&hidden)]).await;
+
+    let seasons = s.catalog().show_seasons(&limited(), ALEX, show).await.unwrap();
+    assert_eq!(seasons.iter().map(|s| s.id).collect::<Vec<_>>(), [first, second, specials]);
+    let empty = &seasons[0];
+    assert_eq!(empty.date, None);
+    assert_eq!((empty.episodes, empty.aired, empty.copied, empty.reachable), (0, 0, 0, 0));
+    assert_eq!((empty.missing, empty.watched, empty.left), (0, 0, 0));
+    let next = &seasons[1];
+    assert_eq!(next.date.as_deref(), Some("2027-01-01"));
+    assert_eq!((next.episodes, next.aired, next.copied, next.reachable), (2, 1, 2, 2));
+    assert_eq!((next.missing, next.watched, next.left), (0, 1, 0));
 }
 
 fn sorted<const N: usize>(mut works: [Uuid; N]) -> Vec<Uuid> {
