@@ -195,20 +195,17 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
     }
 }
 
-/// A cast's failure, for people.
+/// Why a cast failed, for people. Whoever sent it is told that it can't play
+/// there, and then this.
 pub fn said(err: &CastError) -> Text {
     match err {
         CastError::NotFound => Text::new("casting.said.notFound"),
         CastError::NotCastable => Text::new("casting.notCastable"),
         CastError::PairingNeeded { .. } => Text::new("casting.said.pairingNeeded"),
         CastError::Unreachable => Text::new("casting.said.unreachable"),
-        CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
-        CastError::Superseded => {
-            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.replaced"))
-        }
-        CastError::Stopped => {
-            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.stopped"))
-        }
+        CastError::Failed(why) => Text::new(why),
+        CastError::Superseded => Text::new("casting.failed.replaced"),
+        CastError::Stopped => Text::new("casting.failed.stopped"),
         CastError::TooMany(_) => Text::new("casting.tooManyTries"),
         CastError::KeepsVolume => Text::new("casting.keepsVolume"),
         CastError::WrongPin | CastError::Invalid(_) => Text::new("casting.said.tryAgain"),
@@ -393,7 +390,12 @@ impl Casting {
         }
         let mut state = self.state();
         if state.problems.len() < KNOWN_AT_MOST || state.problems.contains_key(key) {
-            state.problems.insert(key.to_owned(), said(err));
+            // Under the device's name, with nothing before it.
+            let why = match err {
+                CastError::Failed(_) => Text::new("casting.said.didntPlay").with_words("why", said(err)),
+                err => said(err),
+            };
+            state.problems.insert(key.to_owned(), why);
             changed(&state, key);
         }
     }

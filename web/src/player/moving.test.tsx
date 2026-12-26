@@ -288,7 +288,7 @@ test("a device chosen takes what plays from where it is, and the page it was ope
 });
 
 test("a device that doesn't play it leaves it playing here, says why, and can be chosen again", async () => {
-  const why = "It didn't play: it didn't answer.";
+  const why = "The device didn't answer.";
   const { cast } = await playing(undefined, {
     [CAST]: () => ({ status: 503, body: { code: "cast_failed", message: why } }),
   });
