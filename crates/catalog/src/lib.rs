@@ -52,6 +52,7 @@ mod ranks;
 pub mod ratings;
 mod related;
 mod requested;
+mod requests_again;
 mod requests_merged;
 mod rules;
 mod run_time;
@@ -161,6 +162,7 @@ pub use requested::{
     REQUEST_STATES, ReleasedRequest, RequestParts, RequestRow, Requestable, RequestsAfter, RequestsFilter,
     SavedRequest, WantListed, WantOn, WantProgress, WantsFilter,
 };
+pub use requests_again::RequestGone;
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
     RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SHOW_SORTS, SmartRule, UNITS, rule_fields,

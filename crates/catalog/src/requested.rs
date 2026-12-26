@@ -82,6 +82,9 @@ pub struct EpisodeOf {
     pub date: Option<String>,
     /// It has a copy, in any library.
     pub here: bool,
+    /// It isn't here as its file is missing, which its record is still kept
+    /// for.
+    pub held: bool,
 }
 
 /// What of a show a request asks for; a movie's is always [`Asked::all`].
@@ -494,7 +497,8 @@ impl Catalog {
             r#"SELECT e.id AS "id!: Uuid", COALESCE(n.season, s."index") AS "season?: i64",
                       COALESCE(n.number, e."index") AS "number?: f64", e.date,
                       EXISTS (SELECT 1 FROM visible_copies c WHERE c.work_id = e.id)
-                        AS "here!: bool"
+                        AS "here!: bool",
+                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id) AS "copied!: bool"
                FROM works e
                LEFT JOIN episode_numbers n ON n.work_id = e.id AND n."order" = 'aired'
                LEFT JOIN works s ON s.id = e.parent_id AND s.kind = 'season'
@@ -512,7 +516,14 @@ impl Catalog {
                     reason = "checked whole and in range"
                 )]
                 let number = r.number.filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX))? as u32;
-                Some(EpisodeOf { id: r.id, season: u32::try_from(r.season?).ok()?, number, date: r.date, here: r.here })
+                Some(EpisodeOf {
+                    id: r.id,
+                    season: u32::try_from(r.season?).ok()?,
+                    number,
+                    date: r.date,
+                    here: r.here,
+                    held: r.copied && !r.here,
+                })
             })
             .collect();
         episodes.sort_by_key(|e| (e.season, e.number));

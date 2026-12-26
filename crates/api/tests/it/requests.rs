@@ -828,6 +828,8 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
         |r: &Value| json!([r["wanted"], r["here"], r["state"], r["failure"], r["progress"], r["seasons_waiting"]]);
     let whole = json!([3, 1, "failed", "ignored", null, true]);
     assert_eq!(told(&s.listed("").await[0]), whole);
+    // The one that came has no copy any more: to ask for again.
+    assert_eq!(s.listed("").await[0]["gone"], json!([{ "season": 1, "waiting": true }]));
 
     // Season 2 hidden, then season 1's second episode: what's left is what it's told.
     s.hide(&[EPISODES[2]]).await;
@@ -841,12 +843,14 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
     assert_eq!((&ready[0]["watched"], &s.options().await["requests"]), (&json!(false), &json!(true)));
     s.watched(MEMBER, EPISODES[0]).await;
     assert_eq!(s.listed("").await[0]["watched"], true, "every one it sees");
+    assert_eq!(s.listed("").await[0]["gone"], json!([{ "season": 1, "waiting": false }]));
     assert_eq!(s.options().await["requests"], false);
 
     // None of its episodes seen: listed, so it can still be removed, with nothing said of them.
     s.hide(&[EPISODES[0]]).await;
     let none = &s.listed("?state=requested").await[0];
     assert_eq!(told(none), json!([0, 0, "requested", null, null, false]));
+    assert_eq!(none["gone"], json!([]));
     assert_eq!(none["watched"], false);
     assert!(none.get("ready_at").is_none());
     assert_eq!(s.options().await["requests"], true);
@@ -917,6 +921,22 @@ impl Server {
 }
 
 /// Two share a request and see different episodes of it.
+#[tokio::test]
+async fn a_film_that_has_gone_is_asked_for_again_on_the_request_there_is() {
+    let s = server().await;
+    s.ready().await;
+    let made = json(s.request(json!({ "work": HEAT })).await).await;
+    assert_eq!(made["gone"], json!([]), "on its way");
+    assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::CONFLICT, json!("already_here")));
+    s.arrived(HEAT, 7000).await;
+    let gone = &s.listed("").await[0];
+    assert_eq!((&gone["state"], &gone["gone"]), (&json!("available"), &json!([{ "season": null, "waiting": false }])));
+
+    let again = json(s.request(json!({ "work": HEAT })).await).await;
+    assert_eq!((&again["id"], &again["state"], &again["gone"]), (&made["id"], &json!("requested"), &json!([])));
+    assert_eq!(s.listed("").await.len(), 1);
+}
+
 #[tokio::test]
 async fn a_shared_request_is_ready_and_told_of_for_each_by_the_episodes_it_sees() {
     let s = server().await;

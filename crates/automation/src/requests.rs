@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use automation_api::{Add, Fulfiller, FulfillerError, Kind, Part, Title, TitleId, TitleIds};
 use catalog::{
-    Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable, WantProgress,
+    Access, Asked, EpisodeOf, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable,
+    WantProgress,
 };
 use integrations::Health;
 use tokio::sync::OwnedMutexGuard;
@@ -113,17 +114,34 @@ impl Automation {
         let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
         // Of all it asks for, whoever sees it: a request is sent and wanted
         // whole.
-        let failed: HashSet<Uuid> = match &own {
-            Some(own) => {
-                let theirs = self.inner.catalog.requests_wants(&[own.id], &catalog::Access::everything()).await?;
-                theirs.into_values().flatten().filter(|w| w.state == "failed").map(|w| w.work).collect()
+        let (mut failed, mut going) = (HashSet::new(), HashSet::new());
+        // What its profile sees of it that came and has gone, or was never
+        // got: asked for on purpose, it's wanted anew.
+        let mut gone = Vec::new();
+        if let Some(own) = &own {
+            let theirs = self.inner.catalog.requests_wants(&[own.id], &catalog::Access::everything()).await?;
+            for want in theirs.into_values().flatten() {
+                if want.state == "failed" {
+                    failed.insert(want.work);
+                } else if want.ended.is_none() {
+                    going.insert(want.work);
+                }
             }
-            None => HashSet::new(),
-        };
+            gone =
+                self.inner.catalog.requests_gone(&[own.id], &asker.access).await?.remove(&own.id).unwrap_or_default();
+        }
+        let gone_seen = gone.iter().any(|g| match g.season {
+            Some(season) => u32::try_from(season).is_ok_and(|s| target.asked.asks_season(s)),
+            None => true,
+        });
+        let again = own.as_ref().is_some_and(|own| own.asked.covers(&target.asked));
         // The whole show, or what's to come of it, asked for again asks for
         // all of the request that failed: what neither brings now (seasons
         // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
+        // Asked again, what's only gone for now isn't looked for: the rest is
+        // asked for by number, as a season's search would look for it too.
+        let mut around = None;
         // And whether one its profile sees failed: only then is it asked again.
         let (wants, failed_seen) = match target.kind {
             Kind::Movies => {
@@ -142,7 +160,8 @@ impl Automation {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
                 }
                 let mut missing = Vec::new();
-                for e in episodes.iter().filter(|e| !e.here) {
+                let held = |e: &EpisodeOf| again && e.held && !failed.contains(&e.id);
+                for e in episodes.iter().filter(|e| !e.here && !held(e)) {
                     if target.asked.asks_for(e.season, e.date.as_deref(), &today) {
                         missing.push(e.id);
                     } else if failed.contains(&e.id) && (target.asked.all || target.asked.coming) {
@@ -155,13 +174,14 @@ impl Automation {
                 if !missing.iter().any(|id| seen.contains(id)) && !(target.asked.coming && target.work.running()) {
                     return Err(RequestError::AlreadyHere);
                 }
+                if episodes.iter().any(|e| held(e) && target.asked.asks_season(e.season)) {
+                    let unsent = episodes.iter().filter(|e| missing.contains(&e.id) && !going.contains(&e.id));
+                    around = Some(unsent.map(|e| (e.season, e.number)).collect());
+                }
                 (missing, failed.iter().any(|id| seen.contains(id)))
             }
         };
-        if let Some(own) = &own
-            && own.asked.covers(&target.asked)
-            && !failed_seen
-        {
+        if again && !failed_seen && !gone_seen {
             return Err(RequestError::AlreadyHere);
         }
         // Asked again, it goes where it went, while that connection is
@@ -179,10 +199,16 @@ impl Automation {
         if ids.tmdb.is_none() && (target.kind == Kind::Movies || ids.tvdb.is_none()) {
             return Err(RequestError::Invalid { field: "work", why: "requests.invalid.unidentified" });
         }
-        let mut parts = parts_of(&target.asked);
-        if !named.is_empty() {
-            parts.push(Part::Episodes(named));
-        }
+        let parts = match around {
+            Some(unsent) => vec![Part::Episodes(unsent)],
+            None => {
+                let mut parts = parts_of(&target.asked);
+                if !named.is_empty() {
+                    parts.push(Part::Episodes(named));
+                }
+                parts
+            }
+        };
         let sent = self.send(connection, fulfiller.as_ref(), &ids, &parts, root_folder).await;
         let saved = match sent {
             Ok(title) => {
@@ -431,7 +457,9 @@ impl Automation {
                         crate::titles::keep(&self.inner.db, connection, added.id, true, &Prior::default())
                             .await
                             .map_err(|e| (e.into(), Some((added.id, true))))?;
-                        for part in parts.iter().skip(1) {
+                        // Added without its episodes, if those are all it's for.
+                        let sent = usize::from(!matches!(add.part, Part::Episodes(_)));
+                        for part in parts.iter().skip(sent) {
                             // Its episodes aren't listed yet: monitored and
                             // looked for once they are.
                             let asked = match part {

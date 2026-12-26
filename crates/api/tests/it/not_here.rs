@@ -493,6 +493,17 @@ async fn a_title_that_isnt_here_is_requested_by_its_tmdb_id() {
     let page = s.send("owner", Method::GET, "/api/v1/not-here/movie/501", None).await;
     assert_eq!(page.status(), StatusCode::CONFLICT, "here now");
 
+    // Here by its request alone: refused while it's on its way, and asked
+    // for again by that work once it came and went.
+    let (status, going) = code(request("owner", json!({ "tmdb": "501", "kind": "movie" })).await).await;
+    assert_eq!((status, &going["details"]["work"]), (StatusCode::CONFLICT, &json!(work)));
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE wants SET state = 'met', ended = 7000").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, again) = code(request("owner", json!({ "tmdb": "501", "kind": "movie" })).await).await;
+    assert_eq!((status, &again["id"]), (StatusCode::CREATED, &made["id"]), "{again}");
+    assert_eq!(again["state"], "requested");
+
     let remove = format!("/api/v1/requests/{}", made["id"].as_str().unwrap());
     assert_eq!(s.send("owner", Method::DELETE, &remove, None).await.status(), StatusCode::NO_CONTENT);
     let page = s.ok("owner", Method::GET, "/api/v1/not-here/movie/501", None).await;
