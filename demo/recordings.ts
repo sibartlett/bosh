@@ -12,7 +12,7 @@ import { lineup } from "./schedule";
 type Schema = components["schemas"];
 type Rule = Schema["Rule"];
 type Recording = Schema["RecordingView"];
-type Program = Pick<Schema["ProgramView"], "title" | "start" | "stop" | "new">;
+type Program = Pick<Schema["ProgramView"], "title" | "start" | "stop" | "new" | "movie">;
 
 /** Started longer after its time than this, a recording is missing its beginning, as on the server. */
 const lateAfter = 60_000;
@@ -44,7 +44,11 @@ export function demoRecordings(
     start: item.program_start - rule.padding_before * 1000,
     stop: item.program_stop + rule.padding_after * 1000,
   });
-  const make = (rule: Rule, device: Pick<typeof channel, "id" | "name">, program: Omit<Program, "new">): Recording => ({
+  const make = (
+    rule: Rule,
+    device: Pick<typeof channel, "id" | "name">,
+    program: Omit<Program, "new" | "movie">,
+  ): Recording => ({
     ...owner,
     id: newUuid(),
     rule: rule.id,
