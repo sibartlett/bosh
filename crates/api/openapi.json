@@ -52624,7 +52624,7 @@
                   "string",
                   "null"
                 ],
-                "description": "When the next episode it sees airs, after today."
+                "description": "When the next episode the profile sees airs, after today."
               },
               "origin": {
                 "type": "string",

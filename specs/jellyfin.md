@@ -1477,8 +1477,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   episodes there it sees that changed since it was last told of the
   library, or since it connected, at most 500, those that first had a copy
   there since then as `ItemsAdded` (a show or a season: the first episode
-  there the profile sees) and the library as `FoldersAddedTo`, the rest as `ItemsUpdated`,
-  both told apart by the catalog's change number rather than the clock
+  there the profile sees) and the library as `FoldersAddedTo`, the rest as
+  `ItemsUpdated`, both told apart by the catalog's change number rather than the clock
   ([catalog.md](catalog.md#changes)), so a scan written after the app was
   last told adds what it found, whenever it began; the library itself
   updated when none did, or when something left it, a title there its

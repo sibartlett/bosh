@@ -1982,9 +1982,10 @@ since a number knows to read it again.
 
 What changed in a library is told to a profile by the episodes it sees
 (`Catalog::library_changes`): a show or a season is added with the first
-episode there it sees, and updated when it changed itself or with one it sees. When
-the last to change with it are only episodes the profile doesn't see, or it
-sees none of those there, it isn't named: the library is read again.
+episode there it sees, and updated when it changed itself or with one it
+sees. When the last to change with it are only episodes the profile doesn't
+see, or it sees none of those there, it isn't named: the library is read
+again.
 
 ## Access
 

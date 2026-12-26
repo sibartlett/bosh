@@ -81,7 +81,7 @@ pub(crate) struct ShowDetail {
     first_aired: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_aired: Option<String>,
-    /// When the next episode it sees airs, after today.
+    /// When the next episode the profile sees airs, after today.
     #[serde(skip_serializing_if = "Option::is_none")]
     next_aired: Option<String>,
     /// Whether one of its episodes plays now.
