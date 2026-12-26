@@ -917,8 +917,11 @@ times watched and last watched, and the Jellyfin-compatible API's
   Both are checks: a run that changed nothing isn't kept as a run, and
   one that did is in Activity → Tasks' History as "Counting what's been
   watched". A daily pass that's stopped goes on, next time, after the
-  last show it finished. A show with none kept is worked out as it's
-  read.
+  last show it finished. Each write covers at most 200 shows and
+  about 5,000 episodes. A longer show gets a write of its own. Reads
+  use the saved counts where they still apply, including a count of
+  zero, and count the remaining shows in the same query without
+  waiting for upkeep.
 - Built: `catalog::watch_state` (the rule's query, `WATCH_SQL`, which
   every query that reads it has, a test holding them alike), the job, and
   a test that runs a long random sequence of these changes and checks

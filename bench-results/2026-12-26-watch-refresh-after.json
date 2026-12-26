@@ -1,0 +1,719 @@
+{
+  "revision": "6833cc17f54d9099c599e73caedb9b52374e91f8",
+  "workload": "refresh-v1",
+  "system": "Darwin",
+  "arch": "arm64",
+  "cases": {
+    "1000": {
+      "peak_MiB": [
+        22.78
+      ],
+      "aired_restricted_cpu_ms": [
+        4.778,
+        4.723,
+        4.387,
+        4.384,
+        4.393,
+        4.424
+      ],
+      "aired_restricted_upkeep_cpu_ms": [
+        2.457
+      ],
+      "aired_unrestricted_cpu_ms": [
+        2.891,
+        2.845,
+        2.6,
+        2.559,
+        2.583,
+        2.594
+      ],
+      "aired_unrestricted_upkeep_cpu_ms": [
+        1.789
+      ],
+      "fresh_restricted_cpu_ms": [
+        3.316,
+        3.282,
+        3.249,
+        3.237,
+        3.249,
+        3.253
+      ],
+      "fresh_restricted_upkeep_cpu_ms": [
+        0.443
+      ],
+      "fresh_unrestricted_cpu_ms": [
+        2.132,
+        2.084,
+        1.974,
+        1.951,
+        1.984,
+        1.975
+      ],
+      "fresh_unrestricted_upkeep_cpu_ms": [
+        0.428
+      ],
+      "missing_restricted_cpu_ms": [
+        15.561,
+        12.254,
+        11.712,
+        11.716,
+        11.69,
+        11.725
+      ],
+      "missing_restricted_upkeep_cpu_ms": [
+        13.851
+      ],
+      "missing_unrestricted_cpu_ms": [
+        9.839,
+        7.453,
+        7.355,
+        7.418,
+        7.373,
+        7.322
+      ],
+      "missing_unrestricted_upkeep_cpu_ms": [
+        11.047
+      ],
+      "play_restricted_cpu_ms": [
+        3.415,
+        3.429,
+        3.239,
+        3.229,
+        3.254,
+        3.259
+      ],
+      "play_restricted_upkeep_cpu_ms": [
+        0.466
+      ],
+      "play_unrestricted_cpu_ms": [
+        5.339,
+        3.508,
+        1.995,
+        1.992,
+        1.974,
+        1.991
+      ],
+      "play_unrestricted_upkeep_cpu_ms": [
+        1.059
+      ],
+      "remove_cpu_ms": [
+        3.002
+      ],
+      "resume_cpu_ms": [
+        0.458
+      ],
+      "scan_restricted_cpu_ms": [
+        4.558,
+        4.502,
+        4.086,
+        4.103,
+        4.079,
+        4.097
+      ],
+      "scan_restricted_upkeep_cpu_ms": [
+        2.119
+      ],
+      "scan_unrestricted_cpu_ms": [
+        2.687,
+        2.685,
+        2.364,
+        2.322,
+        2.299,
+        2.329
+      ],
+      "scan_unrestricted_upkeep_cpu_ms": [
+        1.515
+      ],
+      "aired_restricted_wall_ms": [
+        4.676,
+        4.669,
+        4.308,
+        4.302,
+        4.35,
+        4.385
+      ],
+      "aired_restricted_upkeep_wall_ms": [
+        2.442
+      ],
+      "aired_unrestricted_wall_ms": [
+        2.818,
+        2.772,
+        2.486,
+        2.487,
+        2.495,
+        2.48
+      ],
+      "aired_unrestricted_upkeep_wall_ms": [
+        1.78
+      ],
+      "fresh_restricted_wall_ms": [
+        3.234,
+        3.241,
+        3.169,
+        3.158,
+        3.162,
+        3.172
+      ],
+      "fresh_restricted_upkeep_wall_ms": [
+        0.442
+      ],
+      "fresh_unrestricted_wall_ms": [
+        2.002,
+        1.972,
+        1.858,
+        1.839,
+        1.867,
+        1.858
+      ],
+      "fresh_unrestricted_upkeep_wall_ms": [
+        0.427
+      ],
+      "missing_restricted_wall_ms": [
+        15.465,
+        12.158,
+        11.627,
+        11.628,
+        11.606,
+        11.642
+      ],
+      "missing_restricted_upkeep_wall_ms": [
+        13.54
+      ],
+      "missing_unrestricted_wall_ms": [
+        9.68,
+        7.325,
+        7.279,
+        7.295,
+        7.249,
+        7.248
+      ],
+      "missing_unrestricted_upkeep_wall_ms": [
+        10.709
+      ],
+      "play_restricted_wall_ms": [
+        3.359,
+        3.351,
+        3.161,
+        3.187,
+        3.176,
+        3.173
+      ],
+      "play_restricted_upkeep_wall_ms": [
+        0.466
+      ],
+      "play_unrestricted_wall_ms": [
+        5.213,
+        3.389,
+        1.876,
+        1.877,
+        1.863,
+        1.89
+      ],
+      "play_unrestricted_upkeep_wall_ms": [
+        1.058
+      ],
+      "remove_wall_ms": [
+        3.002
+      ],
+      "resume_wall_ms": [
+        0.466
+      ],
+      "scan_restricted_wall_ms": [
+        4.502,
+        4.474,
+        4.066,
+        4.038,
+        4.059,
+        4.033
+      ],
+      "scan_restricted_upkeep_wall_ms": [
+        2.111
+      ],
+      "scan_unrestricted_wall_ms": [
+        2.618,
+        2.58,
+        2.253,
+        2.269,
+        2.214,
+        2.228
+      ],
+      "scan_unrestricted_upkeep_wall_ms": [
+        1.508
+      ]
+    },
+    "10000": {
+      "peak_MiB": [
+        85.72
+      ],
+      "aired_restricted_cpu_ms": [
+        51.794,
+        50.439,
+        49.531,
+        49.441,
+        49.474,
+        49.472
+      ],
+      "aired_restricted_upkeep_cpu_ms": [
+        36.457
+      ],
+      "aired_unrestricted_cpu_ms": [
+        31.528,
+        31.506,
+        31.032,
+        31.52,
+        31.629,
+        31.552
+      ],
+      "aired_unrestricted_upkeep_cpu_ms": [
+        25.787
+      ],
+      "fresh_restricted_cpu_ms": [
+        33.934,
+        34.355,
+        33.417,
+        33.435,
+        33.262,
+        33.441
+      ],
+      "fresh_restricted_upkeep_cpu_ms": [
+        4.427
+      ],
+      "fresh_unrestricted_cpu_ms": [
+        22.29,
+        22.131,
+        20.662,
+        20.596,
+        20.585,
+        20.557
+      ],
+      "fresh_unrestricted_upkeep_cpu_ms": [
+        4.255
+      ],
+      "missing_restricted_cpu_ms": [
+        130.719,
+        127.552,
+        125.774,
+        126.193,
+        125.752,
+        125.43
+      ],
+      "missing_restricted_upkeep_cpu_ms": [
+        155.353
+      ],
+      "missing_unrestricted_cpu_ms": [
+        85.022,
+        81.158,
+        81.122,
+        81.248,
+        81.316,
+        81.238
+      ],
+      "missing_unrestricted_upkeep_cpu_ms": [
+        111.49
+      ],
+      "play_restricted_cpu_ms": [
+        35.59,
+        35.578,
+        33.571,
+        33.59,
+        33.521,
+        33.68
+      ],
+      "play_restricted_upkeep_cpu_ms": [
+        4.571
+      ],
+      "play_unrestricted_cpu_ms": [
+        26.07,
+        23.851,
+        20.635,
+        20.705,
+        20.607,
+        20.671
+      ],
+      "play_unrestricted_upkeep_cpu_ms": [
+        4.999
+      ],
+      "remove_cpu_ms": [
+        45.095
+      ],
+      "resume_cpu_ms": [
+        0.365
+      ],
+      "scan_restricted_cpu_ms": [
+        47.772,
+        47.894,
+        47.099,
+        46.843,
+        47.337,
+        47.41
+      ],
+      "scan_restricted_upkeep_cpu_ms": [
+        32.466
+      ],
+      "scan_unrestricted_cpu_ms": [
+        29.763,
+        29.225,
+        28.092,
+        27.964,
+        27.988,
+        28.082
+      ],
+      "scan_unrestricted_upkeep_cpu_ms": [
+        22.132
+      ],
+      "aired_restricted_wall_ms": [
+        50.986,
+        49.692,
+        48.722,
+        48.575,
+        48.62,
+        48.597
+      ],
+      "aired_restricted_upkeep_wall_ms": [
+        37.686
+      ],
+      "aired_unrestricted_wall_ms": [
+        30.457,
+        30.39,
+        29.936,
+        30.484,
+        30.605,
+        30.528
+      ],
+      "aired_unrestricted_upkeep_wall_ms": [
+        25.554
+      ],
+      "fresh_restricted_wall_ms": [
+        33.187,
+        33.558,
+        32.559,
+        32.584,
+        32.406,
+        32.572
+      ],
+      "fresh_restricted_upkeep_wall_ms": [
+        4.426
+      ],
+      "fresh_unrestricted_wall_ms": [
+        21.223,
+        21.088,
+        19.569,
+        19.528,
+        19.511,
+        19.491
+      ],
+      "fresh_unrestricted_upkeep_wall_ms": [
+        4.254
+      ],
+      "missing_restricted_wall_ms": [
+        129.761,
+        126.645,
+        124.885,
+        125.236,
+        124.768,
+        124.527
+      ],
+      "missing_restricted_upkeep_wall_ms": [
+        156.472
+      ],
+      "missing_unrestricted_wall_ms": [
+        83.789,
+        79.919,
+        79.935,
+        79.971,
+        80.058,
+        80.031
+      ],
+      "missing_unrestricted_upkeep_wall_ms": [
+        106.926
+      ],
+      "play_restricted_wall_ms": [
+        34.719,
+        34.74,
+        32.722,
+        32.75,
+        32.647,
+        32.837
+      ],
+      "play_restricted_upkeep_wall_ms": [
+        4.57
+      ],
+      "play_unrestricted_wall_ms": [
+        24.884,
+        22.868,
+        19.515,
+        19.619,
+        19.578,
+        19.553
+      ],
+      "play_unrestricted_upkeep_wall_ms": [
+        4.999
+      ],
+      "remove_wall_ms": [
+        50.669
+      ],
+      "resume_wall_ms": [
+        0.363
+      ],
+      "scan_restricted_wall_ms": [
+        47.118,
+        47.174,
+        46.362,
+        46.103,
+        46.651,
+        46.685
+      ],
+      "scan_restricted_upkeep_wall_ms": [
+        33.753
+      ],
+      "scan_unrestricted_wall_ms": [
+        28.796,
+        28.324,
+        27.129,
+        26.981,
+        27.068,
+        27.095
+      ],
+      "scan_unrestricted_upkeep_wall_ms": [
+        21.886
+      ]
+    },
+    "50000": {
+      "peak_MiB": [
+        181.88
+      ],
+      "aired_restricted_cpu_ms": [
+        260.953,
+        260.012,
+        260.062,
+        259.719,
+        259.57,
+        259.22
+      ],
+      "aired_restricted_upkeep_cpu_ms": [
+        209.389
+      ],
+      "aired_unrestricted_cpu_ms": [
+        165.041,
+        164.46,
+        164.419,
+        164.467,
+        164.333,
+        165.055
+      ],
+      "aired_unrestricted_upkeep_cpu_ms": [
+        164.628
+      ],
+      "fresh_restricted_cpu_ms": [
+        183.882,
+        184.324,
+        184.507,
+        184.44,
+        184.338,
+        184.367
+      ],
+      "fresh_restricted_upkeep_cpu_ms": [
+        26.404
+      ],
+      "fresh_unrestricted_cpu_ms": [
+        118.025,
+        117.261,
+        118.36,
+        120.6,
+        119.996,
+        119.386
+      ],
+      "fresh_unrestricted_upkeep_cpu_ms": [
+        24.565
+      ],
+      "missing_restricted_cpu_ms": [
+        651.553,
+        648.782,
+        647.482,
+        648.948,
+        647.696,
+        647.879
+      ],
+      "missing_restricted_upkeep_cpu_ms": [
+        822.516
+      ],
+      "missing_unrestricted_cpu_ms": [
+        427.102,
+        420.846,
+        421.522,
+        420.183,
+        419.831,
+        420.016
+      ],
+      "missing_unrestricted_upkeep_cpu_ms": [
+        586.955
+      ],
+      "play_restricted_cpu_ms": [
+        184.47,
+        185.158,
+        184.851,
+        184.584,
+        184.698,
+        184.541
+      ],
+      "play_restricted_upkeep_cpu_ms": [
+        26.775
+      ],
+      "play_unrestricted_cpu_ms": [
+        121.481,
+        119.44,
+        118.048,
+        118.035,
+        117.997,
+        117.861
+      ],
+      "play_unrestricted_upkeep_cpu_ms": [
+        25.393
+      ],
+      "remove_cpu_ms": [
+        300.26
+      ],
+      "resume_cpu_ms": [
+        0.435
+      ],
+      "scan_restricted_cpu_ms": [
+        244.875,
+        244.295,
+        244.279,
+        243.998,
+        244.597,
+        244.606
+      ],
+      "scan_restricted_upkeep_cpu_ms": [
+        191.982
+      ],
+      "scan_unrestricted_cpu_ms": [
+        151.396,
+        152.849,
+        152.336,
+        150.001,
+        149.845,
+        149.66
+      ],
+      "scan_unrestricted_upkeep_cpu_ms": [
+        137.129
+      ],
+      "aired_restricted_wall_ms": [
+        256.832,
+        255.685,
+        255.713,
+        255.353,
+        255.235,
+        254.948
+      ],
+      "aired_restricted_upkeep_wall_ms": [
+        211.33
+      ],
+      "aired_unrestricted_wall_ms": [
+        159.634,
+        158.88,
+        158.762,
+        158.877,
+        158.69,
+        159.594
+      ],
+      "aired_unrestricted_upkeep_wall_ms": [
+        167.448
+      ],
+      "fresh_restricted_wall_ms": [
+        179.584,
+        179.968,
+        180.101,
+        180.046,
+        179.96,
+        179.965
+      ],
+      "fresh_restricted_upkeep_wall_ms": [
+        26.403
+      ],
+      "fresh_unrestricted_wall_ms": [
+        112.49,
+        111.746,
+        112.859,
+        115.097,
+        114.504,
+        113.872
+      ],
+      "fresh_unrestricted_upkeep_wall_ms": [
+        24.563
+      ],
+      "missing_restricted_wall_ms": [
+        647.501,
+        644.692,
+        643.212,
+        644.766,
+        643.525,
+        643.756
+      ],
+      "missing_restricted_upkeep_wall_ms": [
+        809.718
+      ],
+      "missing_unrestricted_wall_ms": [
+        421.707,
+        415.6,
+        416.1,
+        414.844,
+        414.451,
+        414.652
+      ],
+      "missing_unrestricted_upkeep_wall_ms": [
+        569.574
+      ],
+      "play_restricted_wall_ms": [
+        180.199,
+        180.775,
+        180.459,
+        180.272,
+        180.31,
+        180.312
+      ],
+      "play_restricted_upkeep_wall_ms": [
+        26.772
+      ],
+      "play_unrestricted_wall_ms": [
+        116.107,
+        113.878,
+        112.505,
+        112.531,
+        112.481,
+        112.362
+      ],
+      "play_unrestricted_upkeep_wall_ms": [
+        25.39
+      ],
+      "remove_wall_ms": [
+        332.304
+      ],
+      "resume_wall_ms": [
+        0.442
+      ],
+      "scan_restricted_wall_ms": [
+        241.202,
+        240.597,
+        240.584,
+        240.248,
+        240.842,
+        240.881
+      ],
+      "scan_restricted_upkeep_wall_ms": [
+        194.63
+      ],
+      "scan_unrestricted_wall_ms": [
+        146.359,
+        147.188,
+        147.34,
+        145.052,
+        144.917,
+        144.742
+      ],
+      "scan_unrestricted_upkeep_wall_ms": [
+        136.532
+      ]
+    }
+  }
+}
