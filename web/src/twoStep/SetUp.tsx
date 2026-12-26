@@ -92,6 +92,19 @@ export function SetUpApp(props: {
   const app = useNewApp(!passkey);
   const [codes, setCodes] = useState<string[] | null>(null);
   const passkeyOffered = !props.offered && !!where?.usable;
+  // A passkey added, though the answer with its codes was lost.
+  if (codes?.length === 0)
+    return (
+      <>
+        <Title>{t("twoStep.codesLostTitle")}</Title>
+        <Lede>{t("twoStep.codesLostLede")}</Lede>
+        <div className="mt-8">
+          <Button kind="primary" autoFocus onClick={props.onKept} className="min-h-12 px-6 text-base max-wide:w-full">
+            {t("twoStep.continue")}
+          </Button>
+        </div>
+      </>
+    );
   if (codes)
     return (
       <>
@@ -254,6 +267,7 @@ export function AppForm(props: {
           name="password"
           autoComplete="current-password"
           value={password}
+          readOnly={finish.isPending}
           error={problems.password}
           onChange={(event) => {
             setPassword(event.target.value);

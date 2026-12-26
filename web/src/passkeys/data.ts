@@ -82,6 +82,18 @@ export function working(own: OwnPasskeys | undefined): Passkey[] {
 }
 
 /**
+ * One sent to be added as one of `names`, whose answer was lost: it as the
+ * server has it, or none. Those `before` it aren't it. Fails where the list
+ * can't be read, as it isn't known then.
+ */
+export async function addedAllTheSame(names: string[], before: Passkey[]) {
+  // Asked now, not joined to a read on its way since before it was sent.
+  return working(await ownPasskeysQuery.queryFn()).find(
+    (p) => names.includes(p.name) && !before.some((b) => b.id === p.id),
+  );
+}
+
+/**
  * Whether the server answered that a passkey sent to be added wasn't, so
  * the browser may forget it. Not one whose answer was lost, or came once
  * the page had another profile: it may have been.

@@ -3,20 +3,21 @@
 // with, then Add the passkey, which asks the browser to make it; then the
 // recovery codes. Loaded once chosen, with Account's words for naming it.
 import { useMutation } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { api, call } from "../api";
+import { api, call, mayBeDone } from "../api";
 import { fieldError } from "../settings/common";
 import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { guessName } from "./AccountSection";
-import { turnedDown } from "./data";
+import { addedAllTheSame, turnedDown } from "./data";
 import { canceled, forgetPasskey, makePasskey } from "./webauthn";
 import { usePasskeyWindow } from "./window";
 
 /**
  * Required, with a passkey in place of the app: its name (this browser and
  * system to start with), then Add the passkey, which asks the browser to
- * make it; then the recovery codes.
+ * make it; then the recovery codes: none where the answer with them was
+ * lost, though the passkey was added.
  */
 export default function SetUpPasskey(props: { className?: string; onSet: (codes: string[]) => void }) {
   const { t } = useTranslation(["signin", "account"]);
@@ -25,8 +26,15 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
   const sent = useSent({ name });
   // Closed as they go another way (the app instead, Sign out): a passkey made all the same isn't sent.
   const browser = usePasskeyWindow();
+  /** The names those made were sent with, for want of an answer: one of them may have been added all the same. */
+  const unanswered = useRef<string[]>([]);
+  const added = async () =>
+    unanswered.current.length > 0 && (await addedAllTheSame(unanswered.current, [])) ? { recovery_codes: null } : null;
   const add = useMutation({
+    networkMode: "always",
     mutationFn: async (named: string) => {
+      const already = await added();
+      if (already) return already;
       const signal = browser.open();
       const options = await call(api.POST("/api/v1/account/passkeys/options", { body: {} }));
       const credential = await makePasskey(options, signal);
@@ -35,6 +43,12 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       } catch (error) {
         // Another try makes another.
         if (turnedDown(error)) forgetPasskey(options, credential);
+        if (mayBeDone(error)) {
+          unanswered.current.push(named);
+          // Not read either, why it wasn't answered is what's said.
+          const there = await added().catch(() => null);
+          if (there) return there;
+        }
         throw error;
       }
     },
@@ -78,7 +92,12 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
             {t("account:passkeys.noneLine")}
           </Notice>
         ) : (
-          <Problem error={asError(failed)} />
+          <>
+            <Problem error={asError(failed)} />
+            {unanswered.current.length > 0 && (
+              <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>
+            )}
+          </>
         ))}
       <div>
         <Button
