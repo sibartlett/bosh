@@ -21,6 +21,9 @@ const STRAYS_PX = 22;
 /** The longest a held key goes without saying so again, before it starts to repeat. */
 const HOLDS_MS = 1000;
 
+/** How long after a button went the page may yet move focus on from it. */
+const MOVES_MS = 1000;
+
 type Press = {
   /** What was pressed; null once it has gone, so the page it was on can too. */
   el: Element | null;
@@ -38,7 +41,7 @@ let last: Press | null = null;
 let held: { key: string; on: Element | null; heard: number; ignored?: boolean } | null = null;
 /** Whether keys are heard being let go: some remotes never say. */
 let letsGo = false;
-/** Whether a key that can move focus is down, so it's someone's own doing if it moves. */
+/** Whether a key that can move focus is being answered, so it's someone's own doing if it moves. */
 let moving = false;
 
 const presses = (key: string) => key === "Enter" || key === " ";
@@ -96,6 +99,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (!(el instanceof Element) || ["Shift", "Control", "Alt", "Meta"].includes(key)) return;
   moving = !presses(key);
   if (moving) {
+    setTimeout(() => (moving = false));
     held = null;
     // Tab, an arrow, Back: a press now is of what's chosen. What was pressed may yet have focus as it goes.
     changes();
@@ -125,7 +129,6 @@ function onKeyDown(event: KeyboardEvent) {
 
 function onKeyUp(event: KeyboardEvent) {
   letsGo = true;
-  moving = false;
   if (!presses(event.key)) return;
   // Firefox presses a button as Space is let go, whatever became of its going down.
   if (held?.ignored) ignore(event);
@@ -138,8 +141,10 @@ function onClick(event: MouseEvent) {
   const { detail, clientX: x, clientY: y } = event;
   // A key's click and a controller's have no count; a link's in Firefox has, but no place.
   const at = detail && (x || y || held?.on !== el) ? { x, y } : null;
-  // The page's own, on something without focus, isn't a press.
-  if (!at && el !== document.activeElement) return;
+  // Nor has the page's own, which isn't a press, or a form's on its button.
+  if (!at && (el !== document.activeElement || !(event.isTrusted || madeByPad(event)))) return;
+  // A label's on what it names is still where the label was pressed.
+  if (!at && last?.at && last.el instanceof HTMLLabelElement && last.el.control === el) return;
   if (forTheLast(el, at)) ignore(event);
   else note(el, at);
 }
@@ -148,7 +153,11 @@ function onFocus(event: FocusEvent) {
   changes();
   if (last?.el) last.left = moving && event.target !== last.el;
   // Moved on by the page, after what a key pressed went: that's when it can be seen. A pointer moves focus itself.
-  else if (last && !last.at) last.went = performance.now();
+  else if (last && !last.at) {
+    const now = performance.now();
+    if (now - last.went < MOVES_MS) last.went = now;
+    else forget();
+  }
 }
 
 /** Off to another window, where a key can be let go unheard: it's all over by the time they're back. */

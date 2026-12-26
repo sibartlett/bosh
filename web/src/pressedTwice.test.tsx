@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SEEN_MS, startPresses, stopPresses } from "./pressedTwice";
+import { padClick, padPress } from "./shell/tv";
 
 let now = 1000;
 beforeEach(() => {
@@ -322,7 +323,7 @@ test("a second quick Enter doesn't send the form whose field took focus", async 
 test("a controller's press, which has no key, is a press as a key's is", () => {
   render(<List />);
   screen.getByText("Heat").focus();
-  const press = () => fireEvent(document.activeElement!, new MouseEvent("click", { bubbles: true, cancelable: true }));
+  const press = () => act(() => padClick(document.activeElement as HTMLElement));
   press();
   now += 100;
   press();
@@ -330,6 +331,59 @@ test("a controller's press, which has no key, is a press as a key's is", () => {
   now += SEEN_MS;
   press();
   expect(left()).toEqual(["Alien", "Jaws"]);
+});
+
+test("an arrow of a controller's, which is never let go, doesn't make the page's own move someone's", async () => {
+  const [cancel, trash] = pair();
+  padClick(cancel);
+  padPress("ArrowDown");
+  await new Promise((done) => setTimeout(done));
+  trash.focus();
+  cancel.remove();
+  const pressed = vi.fn();
+  trash.onclick = pressed;
+  padClick(trash);
+  expect(pressed).not.toHaveBeenCalled();
+});
+
+test("what the page focuses and presses itself, as Moving in opens its folders, is pressed", () => {
+  const [fix, folders] = pair();
+  const opened = vi.fn();
+  folders.onclick = opened;
+  fireEvent.keyDown(fix, { key: "Enter" });
+  fix.remove();
+  folders.focus();
+  folders.click();
+  expect(opened).toHaveBeenCalledOnce();
+});
+
+test("a press with no key heard, as a screen reader's, waits for nothing long gone", async () => {
+  const [cancel, trash] = pair();
+  padClick(cancel);
+  cancel.remove();
+  await Promise.resolve();
+  now += 60_000;
+  const pressed = vi.fn();
+  trash.onclick = pressed;
+  trash.focus();
+  padClick(trash);
+  expect(pressed).toHaveBeenCalledOnce();
+});
+
+test("a label pressed twice doesn't tick what slides under it", () => {
+  function Ticks() {
+    const [rows, setRows] = useState(["Heat", "Ronin", "Alien"]);
+    return rows.map((name) => (
+      <label key={name}>
+        <input type="checkbox" onChange={() => setRows((was) => was.filter((n) => n !== name))} />
+        {name}
+      </label>
+    ));
+  }
+  render(<Ticks />);
+  fireEvent.click(screen.getByText("Heat"), { detail: 1, clientX: 5, clientY: 20 });
+  fireEvent.click(screen.getByText("Ronin"), { detail: 1, clientX: 5, clientY: 20 });
+  expect(screen.getAllByRole("checkbox")).toHaveLength(2);
 });
 
 test("a second quick click is ignored on what slid under the pointer, not on something else pointed at", async () => {

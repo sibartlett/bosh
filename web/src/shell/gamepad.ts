@@ -5,7 +5,7 @@
 // controller input turns TV mode on for the tab, as `?tv` does.
 import { openPlayer, playOnOK, showPlayerControls, playerCommand, type PlayerButton } from "../navigation/player";
 import { pressSubmit } from "../ui/pressSubmit";
-import { focusIsNowhere, focusPageStart, padPress, turnOnTv } from "./tv";
+import { focusIsNowhere, focusPageStart, padClick, padPress, turnOnTv } from "./tv";
 
 type Press = "up" | "down" | "left" | "right" | "a" | "b" | PlayerButton | "start";
 
@@ -132,7 +132,7 @@ function ok() {
   }
   // A control of our own (the seek bar, a row's cell) takes OK as Enter.
   if (!here.matches("a[href], button, summary, input, label") && padPress("Enter").defaultPrevented) return;
-  here.click();
+  padClick(here);
 }
 
 function act(press: Press, repeat: boolean) {
