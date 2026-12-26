@@ -105,6 +105,9 @@ pub(crate) struct RequestView {
     /// Whether it still waits for a copy of an episode that's out, of
     /// `seasons` or of the whole show, not only for what's still to air.
     seasons_waiting: bool,
+    /// What it asks for that isn't here and that it doesn't want any more,
+    /// as it came and has gone: to ask for again.
+    gone: Vec<RequestGoneView>,
     /// Whether its profile has watched all it asked for: the film, or
     /// every episode of the seasons asked for. Never for a whole show or
     /// its coming episodes. A watched request leaves the profile's own
@@ -119,6 +122,17 @@ pub(crate) struct RequestView {
     /// its order.
     #[serde(skip_serializing_if = "Option::is_none")]
     ready_at: Option<i64>,
+}
+
+/// A film, or a season's episodes that are out or have no date, to ask for
+/// again: asking for them wants them anew on the request there is. Not one
+/// whose file is only missing for now.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RequestGoneView {
+    /// `null` for a film.
+    season: Option<i64>,
+    /// Whether the request still has others of the season on their way.
+    waiting: bool,
 }
 
 /// A page of the profile's requests, or everyone's.
@@ -358,7 +372,8 @@ struct Title {
 /// Requests a title that isn't here (automation.md#titles-that-arent-here).
 /// Refused for a profile not shown such titles before anything is matched
 /// against works, so the answer says nothing of what the server holds;
-/// one that's here answers `already_here` with its work. Else its work is
+/// one that's here answers `already_here` with its work, unless it's here
+/// by a request alone: its work is then requested. Else its work is
 /// made from the reference in the library the request goes to, matched to
 /// TMDB's id at once (a show's seasons and episodes with it), and
 /// requested; a request that fails takes back the work it made.
@@ -384,6 +399,17 @@ async fn request_title(
     }
     let failed = |err: &catalog::CatalogError| Box::new(crate::works::internal(err));
     if let Some(work) = state.catalog.work_by_tmdb(kind, &title.tmdb).await.map_err(|err| failed(&err))? {
+        // A card or a box set can still ask by TMDB's id for a work whose
+        // last file has gone.
+        if !state.catalog.on_record(work).await.map_err(|err| failed(&err))? {
+            let Title { seasons, episodes, library, .. } = title;
+            let ask = ::automation::Ask { work, seasons, episodes, library };
+            let requested = automation.request(asker, &ask).await;
+            use ::automation::RequestError::{AlreadyHere, NotFound};
+            if !matches!(requested, Err(AlreadyHere | NotFound)) {
+                return Ok(requested);
+            }
+        }
         return Err(Box::new(
             ApiError::new(ErrorCode::AlreadyHere, "requests.alreadyHere")
                 .with_details(serde_json::json!({ "work": work }))
@@ -761,6 +787,7 @@ async fn views(
         rows.iter().map(|row| (row.id, row.profile)).collect()
     };
     let watched = state.catalog.requests_watched(&asking, access).await.map_err(failed)?;
+    let mut gone = state.catalog.requests_gone(&rows, access).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -793,6 +820,12 @@ async fn views(
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
                 here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
                 seasons_waiting: seasons_waiting(&row.asked, theirs),
+                gone: gone
+                    .remove(&row.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|g| RequestGoneView { season: g.season, waiting: g.waiting })
+                    .collect(),
                 watched: watched.contains(&(row.id, row.profile)),
                 watched_by: all.then_some(watched_by),
                 ready_at: (going.state == "available").then(|| ready_at(theirs)).flatten(),

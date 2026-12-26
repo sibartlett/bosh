@@ -76,7 +76,7 @@ fn series_with_specials(now: i64) -> FakeSeries {
 }
 
 /// A second Sonarr, which the library's requests go to from now on.
-async fn next_sonarr(setup: &Setup) -> (FakeServarr, Uuid) {
+pub(crate) async fn next_sonarr(setup: &Setup) -> (FakeServarr, Uuid) {
     let fake = FakeServarr::sonarr(crate::KEY, setup.now, vec![series_with_specials(setup.now)]).await;
     let second = crate::second_service(setup, fake, "sonarr").await;
     goes_to(setup, TV, second.1).await;
@@ -100,11 +100,11 @@ async fn merge_shows(setup: &Setup) {
     merge(setup, TOO, ("tvdb", "81189"), SHOW).await;
 }
 
-fn coming(work: Uuid) -> Ask {
+pub(crate) fn coming(work: Uuid) -> Ask {
     Ask { episodes: Some(EpisodesAsked::Coming), ..ask(work) }
 }
 
-fn seasons(work: Uuid, seasons: &[u32]) -> Ask {
+pub(crate) fn seasons(work: Uuid, seasons: &[u32]) -> Ask {
     Ask { seasons: Some(seasons.to_vec()), ..ask(work) }
 }
 

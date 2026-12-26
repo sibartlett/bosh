@@ -198,18 +198,65 @@ export function useShownRequests(me: Me | undefined): RequestView[] {
   return useQuery(shownRequestsQuery(me, useRequestOptions())).data?.requests ?? [];
 }
 
-/** A work's open requests (not yet ready), the profile's own first. */
-export function openRequestsOf(requests: RequestView[], work: string, me: Me | undefined): RequestView[] {
-  const open = requests.filter((r) => r.work === work && r.state !== "available");
-  const own = me?.profile.id;
-  return [...open.filter((r) => r.profile === own), ...open.filter((r) => r.profile !== own)];
+/** Those of {@link useShownRequests} for one work. */
+export function useRequestsOf(work: string, me: Me | undefined): RequestView[] {
+  return useShownRequests(me).filter((r) => r.work === work);
+}
+
+/** The request whose state is shown, of `requests` not yet ready: the profile's own before anyone's. */
+function openOf(requests: RequestView[], me: Me | undefined): RequestView | undefined {
+  const open = requests.filter((r) => r.state !== "available");
+  return open.find((r) => r.profile === me?.profile.id) ?? open[0];
+}
+
+/** What can be asked for of a film (`season` null) or a season, by who asked for it before. */
+export interface AskedFor {
+  /** The request whose state it shows: open, with some of it still to come. */
+  asked: RequestView | undefined;
+  /** Whether Request is offered for what of it isn't here, beside `asked` where there's one. */
+  offered: boolean;
+  /** The library the profile's request for what has gone (any of a show's, `season` null) went to. */
+  wentTo?: string;
+}
+
+/**
+ * What `requests` for a work, the profile's own or (for an administrator)
+ * anyone's, come to for its film or `season`. One the profile asked for is
+ * offered again once it has gone (the request's `gone`), and not while its
+ * file is only missing for now.
+ */
+export function askedFor(requests: RequestView[], season: number | null, me: Me | undefined): AskedFor {
+  const covering = requests.filter(
+    (r) => season === null || (r.episodes === "all" && season !== SPECIALS) || r.seasons.includes(season),
+  );
+  const isOwn = (r: RequestView) => r.profile === me?.profile.id;
+  const goneOf = (r: RequestView) => r.gone.find((g) => g.season === season);
+  const asked = openOf(
+    covering.filter((r) => goneOf(r)?.waiting !== false),
+    me,
+  );
+  const own = covering.filter(isOwn);
+  const beside = (r: RequestView) => r.episodes !== "seasons" && season !== null && r.seasons.includes(season);
+  const wentTo = own.find((r) => (season === null ? r.gone.length > 0 : goneOf(r)))?.library;
+  // Request again brings back what has gone too, but of the seasons asked for beside the show or its coming episodes.
+  if (asked)
+    return {
+      asked,
+      offered: isOwn(asked) && !!goneOf(asked) && (asked.state !== "failed" || beside(asked)),
+      wentTo,
+    };
+  return { asked, offered: own.length === 0 || own.some(goneOf), wentTo };
 }
 
 /** The open request a work's card shows, if any: a card draws again only when its own changes. */
 export function useOpenRequest(work: string, me: Me | undefined): RequestView | undefined {
   return useQuery({
     ...shownRequestsQuery(me, useRequestOptions()),
-    select: (data) => openRequestsOf(data.requests, work, me)[0],
+    select: (data) =>
+      openOf(
+        data.requests.filter((r) => r.work === work),
+        me,
+      ),
   }).data;
 }
 

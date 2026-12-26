@@ -49707,6 +49707,27 @@
           }
         }
       },
+      "RequestGoneView": {
+        "type": "object",
+        "description": "A film, or a season's episodes that are out or have no date, to ask for\nagain: asking for them wants them anew on the request there is. Not one\nwhose file is only missing for now.",
+        "required": [
+          "waiting"
+        ],
+        "properties": {
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` for a film."
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "Whether the request still has others of the season on their way."
+          }
+        }
+      },
       "RequestLines": {
         "type": "object",
         "description": "One request's lines from both logs.",
@@ -49832,6 +49853,7 @@
           "wanted",
           "here",
           "seasons_waiting",
+          "gone",
           "watched"
         ],
         "properties": {
@@ -49861,6 +49883,13 @@
               "null"
             ],
             "description": "Why it failed: `download_failed`, `import_blocked`, `ignored`,\n`removed` (taken out of Radarr or Sonarr)."
+          },
+          "gone": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestGoneView"
+            },
+            "description": "What it asks for that isn't here and that it doesn't want any more,\nas it came and has gone: to ask for again."
           },
           "here": {
             "type": "integer",

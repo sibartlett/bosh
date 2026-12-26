@@ -228,16 +228,19 @@ impl Catalog {
     /// itself is kept while one is there ([`Self::arrived_for`]).
     pub async fn forget_wants(&self, before: i64) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        // Some seasons' request, and any of an ended show, keeps its met
-        // wants, so it reads the same till it goes (`forget_requests`),
-        // whichever of its episodes a profile sees.
+        // Only a request that follows a running show lets go of its met
+        // wants. Any other keeps them till it goes itself
+        // (`forget_requests`), so it reads the same, whichever of its
+        // episodes a profile sees. Live TV calls this too, at its own hour,
+        // so it can't count on those requests having gone first.
         sqlx::query!(
             "DELETE FROM want_requests
              WHERE EXISTS (SELECT 1 FROM wants d WHERE d.id = want_id AND d.state = 'met' AND d.ended < ?1)
                AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id
                                JOIN works w ON w.id = r.work_id
                                WHERE wr.want_id = want_requests.want_id
-                                 AND (r.episodes = 'seasons' OR w.status IN ('ended', 'canceled')))",
+                                 AND NOT (w.kind = 'show' AND r.episodes <> 'seasons'
+                                          AND IFNULL(w.status, '') NOT IN ('ended', 'canceled')))",
             before
         )
         .execute(&mut *tx)

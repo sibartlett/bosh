@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM want_requests\n             WHERE EXISTS (SELECT 1 FROM wants d WHERE d.id = want_id AND d.state = 'met' AND d.ended < ?1)\n               AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN requests r ON r.id = wr.request_id\n                               JOIN works w ON w.id = r.work_id\n                               WHERE wr.want_id = want_requests.want_id\n                                 AND NOT (w.kind = 'show' AND r.episodes <> 'seasons'\n                                          AND IFNULL(w.status, '') NOT IN ('ended', 'canceled')))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "368b6ea3bf808dd845557f5f5ad208e55943f55775deff2ddb12c64c2124e24a"
+}

@@ -28,6 +28,7 @@ import {
 } from "../ui";
 import { Sheet, WorkHero } from "../work";
 import {
+  askedFor,
   notHerePath,
   notHereQuery,
   REQUESTS,
@@ -73,7 +74,7 @@ export function NotHereCardView({
   const { t } = useTranslation("requests");
   // Request pressed: once it gives way to the request's state, the poster
   // takes the focus it had (or lost while busy), so a remote stays here.
-  const { asked, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
+  const { asked, offered, wentTo, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
   const year = card.year ?? null;
   // Its state is under the card, and a part ("Out 12 March") takes Not here's place.
   const unseen = asked ? stateWords(asked, { admin: false }).short : part != null && !plain && t("notHere");
@@ -95,12 +96,15 @@ export function NotHereCardView({
       {asked ? (
         <RequestLine request={asked} />
       ) : (
-        <RequestButton
-          subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title }}
-          size="card"
-          show={card.kind === "show" ? { seasons: [] } : undefined}
-          {...ask}
-        />
+        // What a show's request leaves to ask for is by season, on its page.
+        (offered || card.kind === "show") && (
+          <RequestButton
+            subject={{ tmdb: card.tmdb, kind: card.kind, title: card.title, wentTo }}
+            size="card"
+            show={card.kind === "show" ? { seasons: [] } : undefined}
+            {...ask}
+          />
+        )
       )}
     </div>
   );
@@ -240,13 +244,13 @@ function BackLink() {
 export function MissingFilmRequest({ tmdb, title }: { tmdb: string; title: string }) {
   // Request gives way to the state line, which takes its focus (or the
   // focus lost while it was busy), so it isn't left on the page.
-  const { asked, made, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
+  const { asked, made, offered, wentTo, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
   return (
     <div ref={box} className="contents" onClickCapture={onClickCapture}>
       {asked ? (
         <RequestLine request={asked} focusable={!!made} />
       ) : (
-        <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" {...ask} />
+        offered && <RequestButton subject={{ tmdb, kind: "movie", title, wentTo }} size="card" {...ask} />
       )}
     </div>
   );
@@ -264,7 +268,8 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   const me = useMe();
   const [made, setMade] = useState<RequestView | null>(null);
   const now = useRequestNow(made, me);
-  const before = useShownRequests(me).find((r) => r.kind === kind && r.state !== "available" && r.tmdb === tmdb);
+  const requests = useShownRequests(me).filter((r) => r.kind === kind && r.tmdb === tmdb);
+  const { asked: before, offered, wentTo } = askedFor(requests, null, me);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useLayoutEffect(() => {
@@ -275,6 +280,8 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   return {
     asked: now ?? before ?? null,
     made,
+    offered,
+    wentTo,
     box,
     onClickCapture: (e: MouseEvent) => {
       if ((e.target as Element).closest(".rq-control")) pressed.current = true;

@@ -10,26 +10,28 @@ use uuid::Uuid;
 
 use crate::requests::{hidden, set_wants};
 use crate::requests_merged::monitored;
-use crate::{ALEX, DAY, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, season_of, shows, sql, states};
+use crate::{
+    ALEX, DAY, HEAT, SAM, SHOW, Setup, arrives, ask, asker, episode, leaves, movies, season_of, shows, sql, states,
+};
 
 /// The rest of [`shows`]'s episodes: the first is here already.
 const MISSING: [(u32, u32); 3] = [(1, 2), (2, 1), (2, 2)];
 
-async fn status(setup: &Setup, status: &str) {
+pub(crate) async fn status(setup: &Setup, status: &str) {
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query("UPDATE works SET status = ?2 WHERE id = ?1").bind(SHOW).bind(status).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 }
 
 /// The hourly upkeep, once automation's clock is `days` from the start.
-async fn upkeep_on(setup: &Setup, days: i64) {
+pub(crate) async fn upkeep_on(setup: &Setup, days: i64) {
     let at = u64::try_from(setup.now + days * DAY).unwrap();
     setup.clock.set(std::time::UNIX_EPOCH + Duration::from_millis(at));
     setup.automation.forget().await;
 }
 
 /// A third season is listed, with one episode: that one.
-async fn third_season(setup: &Setup, date: Option<&str>) -> Uuid {
+pub(crate) async fn third_season(setup: &Setup, date: Option<&str>) -> Uuid {
     let mut tx = setup.db.write().await.unwrap();
     crate::work(&mut tx, season_of(3), "season", Some(SHOW), SHOW, Some(3), None).await;
     crate::work(&mut tx, episode(3, 1), "episode", Some(season_of(3)), SHOW, Some(1), date).await;
@@ -351,4 +353,22 @@ async fn an_open_page_is_told_once_as_a_request_leaves_by_itself() {
     assert_eq!(told(40).await, [removed(SAM), removed(ALEX)]);
     assert!(left(&setup).await.is_empty());
     assert!(told(41).await.is_empty());
+}
+
+/// Live TV forgets old wants too, at its own hour.
+#[tokio::test]
+async fn a_movies_request_stays_ready_until_its_let_go_whoever_forgets_old_wants() {
+    let setup = movies().await;
+    let made = setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap().request;
+    arrives(&setup, HEAT, 1).await;
+    let before = setup.now + 2 * DAY;
+    setup.catalog.forget_wants(before).await.unwrap();
+    assert_eq!(
+        states(&setup, made, &Access::everything()).await,
+        [(HEAT, "met".to_owned())],
+        "Ready to watch, not Requested"
+    );
+    assert_eq!(setup.catalog.forget_requests(before, &[]).await.unwrap().len(), 1);
+    setup.catalog.forget_wants(before).await.unwrap();
+    assert!(setup.wants().await.is_empty());
 }

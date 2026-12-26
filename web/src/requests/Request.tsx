@@ -31,25 +31,29 @@ import {
 import "./requests.css";
 
 /** What's requested: a work here, or a title that isn't. */
-export type Subject =
-  | { work: string; kind: string; title: string; library?: string | null }
-  | { tmdb: string; kind: string; title: string };
+export type Subject = ({ work: string; library?: string | null } | { tmdb: string; library?: undefined }) & {
+  kind: string;
+  title: string;
+  /** The library the profile's request for what has gone went to: asked for again, it goes there. */
+  wentTo?: string;
+};
 
 /** For a show: what the choice offers. */
 export interface ShowChoice {
   /** A show here: its seasons with episodes missing, each with how many and whether all are. */
   missing?: { number: number; missing: number; all: boolean }[];
+  /** Coming episodes aren't offered: the profile's request follows the show already, or the choice is for another library. */
+  withoutComing?: boolean;
   /** A show that isn't here: its seasons. */
   seasons?: number[];
 }
 
-/** The libraries a subject can go to: for a show here, those holding it, when any can take it. */
+/** The libraries a subject can go to: the one it's asked for again into, or a show here is in, when that can take it. */
 export function usePlaces(subject: Subject): RequestPlace[] {
   const options = useRequestOptions();
   const places = placesFor(options, subject.kind);
-  const library = "work" in subject ? subject.library : null;
-  const holding = places.filter((p) => p.library === library);
-  return holding.length > 0 ? holding : places;
+  const one = [subject.wentTo, subject.library].map((id) => places.filter((p) => p.library === id));
+  return one.find((of) => of.length > 0) ?? places;
 }
 
 /** Whether Request is offered for the subject: the profile may, and a library takes it. */
@@ -260,7 +264,7 @@ function Choice(props: {
           ) : (
             option("all", t("choice.all"), t("choice.allLine"))
           )}
-          {option("coming", t("choice.coming"), t("choice.comingLine"))}
+          {!props.show?.withoutComing && option("coming", t("choice.coming"), t("choice.comingLine"))}
           {missing.length === 0 && seasons.length > 1 && (
             <>
               {option("some", t("choice.some"))}
