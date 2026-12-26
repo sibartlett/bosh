@@ -5521,7 +5521,11 @@ up** (by day, each day headed with its date), **Recorded**
   title and episode, the channel and time, the rule; Recording now has the
   filled mark, one to come a ring.
 - **Rules**: one row a rule, its poster, kind ("Every episode · new only"),
-  channel, keep and priority, and whose (administrators see everyone's).
+  channel, keep and priority, and whose (administrators see everyone's);
+  then when it records next, or Now. One whose library was removed
+  (`#live/recordings/rules/state-library-removed`) says **Records nothing**
+  there, over **Library removed** in `caution` with the alert icon, as a
+  recording that failed does; its dialog says what to do.
 - **Recorded**: what ended in the last 30 days, the latest first, by day,
   in the scheduled row's shape: the time, the channel's plate, the title
   (a link to its work once recorded), the episode, channel and whose (for

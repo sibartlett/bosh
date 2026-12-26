@@ -50378,6 +50378,7 @@
           "profile",
           "profile_name",
           "library",
+          "movie",
           "kind",
           "title",
           "padding_before",
@@ -50430,6 +50431,10 @@
             "type": "string",
             "format": "uuid",
             "description": "The library its recordings go into."
+          },
+          "movie": {
+            "type": "boolean",
+            "description": "Whether it records a movie, into a movies library; else into a shows\nlibrary. Known still where its library was removed."
           },
           "next": {
             "type": [

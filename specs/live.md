@@ -1056,8 +1056,10 @@ the routes in `crates/api/src/live_recordings.rs`.
   `keep_latest`: two people changing different things both keep theirs, and
   of two changing the same thing the later one stays.
   A rule whose library was removed stays, records nothing, and says why
-  with `reason: library_gone` until it's given another library. The client
-  shows none chosen, and asks for one before it saves any other change.
+  with `reason: library_gone` until it's given another library. The Rules
+  list says so, and its dialog shows none chosen, and asks for one before it
+  saves any other change. A rule says whether it records a `movie`, whether
+  or not its library is there, so only libraries it can go into are offered.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
   each scheduled recording wants its work, with the rule as its reason. A
   copy arriving meets every want of the work (from a recording or a scan);
@@ -1066,7 +1068,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   listings never show works with nothing to play. Radarr, Sonarr and
   requests are left out.
 - **The schedule** (`/live/schedule`, at most 15 days at a time) is worked
-  out when a rule changes, after each guide refresh, and every 5 minutes.
+  out when a rule changes, as a library is removed, after each guide
+  refresh, and every 5 minutes.
   Where it can't be (the database busy), what changed is kept all the same,
   and it's tried again at once, then every 10 seconds. A rule added or
   changed, and a recording stopped, answers from what its own write knows,

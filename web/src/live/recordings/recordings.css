@@ -406,6 +406,7 @@
   color: var(--color-ink-soft);
 }
 .lv-sstate .lv-icon,
+.lv-failed .lv-icon,
 .lv-will-miss .lv-icon {
   width: 14px;
   height: 14px;

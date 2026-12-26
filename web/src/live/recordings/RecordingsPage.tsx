@@ -801,6 +801,14 @@ function Recorded({ query, items, context }: { query: RecordedQuery; items: Reco
   );
 }
 
+/** What's wrong with a recording, or a rule. */
+const FailedMark = ({ children }: { children: ReactNode }) => (
+  <span className="lv-failed">
+    <Icon name="alert" className="lv-icon" />
+    {children}
+  </span>
+);
+
 function RecordedRow({ recording: r, context }: { recording: Recording; context: Context }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -832,10 +840,7 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
   else
     state = (
       <>
-        <span className="lv-failed">
-          <Icon name="alert" className="lv-icon" />
-          {r.state === "missed" ? t("rec.missed") : t("rec.failed")}
-        </span>
+        <FailedMark>{r.state === "missed" ? t("rec.missed") : t("rec.failed")}</FailedMark>
         <small>{reasonWords(r.reason)}</small>
       </>
     );
@@ -958,6 +963,11 @@ function Rules(props: {
                     <>
                       <small>{t("rec.nowLabel")}</small>
                       <RecordMark now>{t("rec.recordingNow")}</RecordMark>
+                    </>
+                  ) : rule.reason === "library_gone" ? (
+                    <>
+                      <small>{t("rec.recordsNothing")}</small>
+                      <FailedMark>{t("rec.libraryGone")}</FailedMark>
                     </>
                   ) : (
                     <>

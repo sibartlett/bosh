@@ -12,7 +12,8 @@
 //         #live/program/<id>         a program's detail, over the guide
 //         #live/recordings[/recorded|/rules]  the schedule, what was recorded, or the rules
 //         #live/rule/<id|new-<program>|series-<program>>  a rule's editor
-//         #live/rule/<id>/state-library-removed           one whose library was removed
+//         #live/recordings/rules/state-library-removed    the rules, one whose library was removed
+//         #live/rule/<id>/state-library-removed           that rule
 //         #live/watch/<channel>[/state-<name>]           the live player
 (() => {
   const esc = escapeText;
@@ -2351,13 +2352,13 @@
 
   /* ---------- Recordings: the schedule and the rules ---------- */
 
-  function recordingsPage(sub) {
+  function recordingsPage(sub, gone) {
     const all = scheduled();
     const vis = all.filter((x) => seesRule(x.r));
     const k = conflict();
     const tabs = `<nav class="section-links lv-subtabs" aria-label="Recordings"><a href="#live/recordings"${sub ? "" : ' aria-current="page"'}>Coming up<small>${vis.length}</small></a><a href="#live/recordings/recorded"${sub === "recorded" ? ' aria-current="page"' : ""}>Recorded<small>${RECORDED.filter((x) => seesRule({ by: x.by })).length}</small></a><a href="#live/recordings/rules"${sub === "rules" ? ' aria-current="page"' : ""}>Rules<small>${RULES.filter(seesRule).length}</small></a></nav>`;
     if (sub === "rules")
-      return `${head("recordings")}${tabs}${S.flash ? `<p class="lv-notice good" role="status">${icon("check")}<span>${S.flash}</span></p>` : ""}${rulesList()}`;
+      return `${head("recordings")}${tabs}${S.flash ? `<p class="lv-notice good" role="status">${icon("check")}<span>${S.flash}</span></p>` : ""}${rulesList(gone)}`;
     if (sub === "recorded")
       return `${head("recordings")}${tabs}${S.flash ? `<p class="lv-notice good" role="status">${icon("check")}<span>${S.flash}</span></p>` : ""}${recordedList()}`;
     const days = [...new Set(vis.map((x) => x.d))];
@@ -2466,7 +2467,8 @@
       .join("")}
       <p class="lv-guide-foot">Recordings go into your libraries, on their episode or movie. ${mock.admin ? "Members see their own here." : "Other people’s recordings aren’t listed."}</p>`;
   }
-  function rulesList() {
+  // `gone`: the first's library was removed, so it records nothing.
+  function rulesList(gone) {
     const list = RULES.filter(seesRule);
     const keepText = (r) =>
       r.keep === "all" ? "Keeps all" : r.keep === "latest" ? `Keeps the latest ${r.keepN}` : "Keeps each until watched";
@@ -2475,6 +2477,7 @@
       ? `<ul class="lv-rules">${list
           .map((r) => {
             const n = next(r);
+            const removed = gone && r === list[0];
             const wk = r.work && (r.work.startsWith("show") ? showOf(r.work) : null);
             const f = r.work && filmOf(r.work);
             return `<li class="lv-rrow"><a class="lv-rmain" href="#live/rule/${r.id}">
@@ -2482,7 +2485,7 @@
         <span class="lv-swhat"><strong dir="auto">${esc(r.title)}</strong><small>${r.kind === "series" ? (r.episodes === "new" ? "New episodes" : "Every episode") : r.kind === "movie" ? "The movie, at any airing" : "One program"} · ${r.channel === "any" ? "Any channel" : esc(chLabel(chById(r.channel)))}</small>
           <small>${[r.before || r.after ? `${r.before} min early, ${r.after} late` : "On time", keepText(r), mock.admin && !mine(r) ? esc(possessive(nameOf(r.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-rpri pri-${r.priority}">${r.priority === "normal" ? "" : icon("priority")}${PRI[r.priority]}</span>
-        <span class="lv-rnext">${n ? (n.d === 0 && n.p.at <= NOW && NOW < n.p.at + n.p.len ? `<small>Now</small>${recMark("Recording")}` : `<small>Next</small>${dayLabel(n.d)}, ${clock(n.p.at)}`) : "<small>Next</small>Not in the guide yet"}</span>${icon("right", "lv-go")}</a></li>`;
+        <span class="lv-rnext">${removed ? `<small>Records nothing</small><span class="lv-failed">${icon("alert")}Library removed</span>` : n ? (n.d === 0 && n.p.at <= NOW && NOW < n.p.at + n.p.len ? `<small>Now</small>${recMark("Recording")}` : `<small>Next</small>${dayLabel(n.d)}, ${clock(n.p.at)}`) : "<small>Next</small>Not in the guide yet"}</span>${icon("right", "lv-go")}</a></li>`;
           })
           .join("")}</ul>
       <p class="lv-guide-foot">To add a rule, open a program in the guide and choose Record or Record series.</p>`
@@ -3806,13 +3809,13 @@
         return;
       }
       lastLive = location.hash;
-      view.innerHTML = recordingsPage(a);
+      view.innerHTML = recordingsPage(a, parts[3] === "state-library-removed");
       S.flash = "";
       return;
     }
     if (sub === "rule") {
       if (!view.querySelector(".lv-head")) {
-        view.innerHTML = recordingsPage("rules");
+        view.innerHTML = recordingsPage("rules", parts[3] === "state-library-removed");
         S.flash = "";
       }
       const [kind, pid] = a.startsWith("new-")
@@ -4329,6 +4332,7 @@
     <a href="#live/recordings">Recordings coming up, with a conflict</a>
     <a href="#live/recordings/recorded">What was recorded</a>
     <a href="#live/recordings/rules">Recording rules</a>
+    <a href="#live/recordings/rules/state-library-removed">Recording rules: one whose library was removed</a>
     <a href="#live/rule/r-silo">A series rule</a>
     <a href="#live/rule/r-silo/state-library-removed">A rule whose library was removed</a>
     <hr>

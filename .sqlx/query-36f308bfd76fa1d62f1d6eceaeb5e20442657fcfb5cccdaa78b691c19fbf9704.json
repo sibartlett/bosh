@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r JOIN profiles p ON p.id = r.profile_id\n               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
+  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      r.library_id AS \"library: Uuid\", r.kind, r.program_key,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r JOIN profiles p ON p.id = r.profile_id\n               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "title",
+        "name": "program_key",
         "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "program_key"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "only_channel: Uuid",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "padding_before",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "padding_after",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "keep",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "keep_count",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "priority",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "created",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,13 +159,13 @@
       },
       {
         "name": "channel_name",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "name": "next: i64",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -168,6 +179,7 @@
       false,
       false,
       false,
+      true,
       false,
       true,
       false,
@@ -180,5 +192,5 @@
       true
     ]
   },
-  "hash": "a27b99c309f143d0d29d7f700816e08d19eb8b4fc3cc0ce0e189b3effa34655e"
+  "hash": "36f308bfd76fa1d62f1d6eceaeb5e20442657fcfb5cccdaa78b691c19fbf9704"
 }

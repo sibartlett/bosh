@@ -35,6 +35,7 @@ use uuid::Uuid;
 pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring, SCHEDULE_AT_MOST};
 pub use brought::{RuleMatch, WantedRule};
 pub use plan::{Airing, Capacity, Placed, Wanted, place};
+use programs::is_movie_key;
 pub use programs::{same_series, title_key};
 
 use crate::tuning::Tuning;
@@ -185,6 +186,9 @@ pub struct Rule {
     pub profile_name: String,
     /// The library its recordings go into.
     pub library: Uuid,
+    /// Whether it records a movie, into a movies library; else into a shows
+    /// library. Known still where its library was removed.
+    pub movie: bool,
     pub kind: RuleKind,
     /// The program's or series' title, as the guide has it.
     pub title: String,
@@ -715,6 +719,27 @@ impl Recordings {
         self.0.woken.notify_one();
     }
 
+    /// `library` was removed: what was to be recorded into it goes from the
+    /// schedule, and the profiles whose rules did are told, though nothing
+    /// was to come: their rules say so.
+    pub async fn library_removed(&self, library: Uuid) {
+        let profiles = sqlx::query_scalar!(
+            r#"SELECT DISTINCT profile_id AS "p: Uuid" FROM live_rules WHERE library_id = ?1"#,
+            library
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!("whose rules a removed library leaves can't be read: {err}");
+            self.reschedule_soon();
+            Vec::new()
+        });
+        if !profiles.is_empty() {
+            self.schedule_or_soon("a library was removed").await;
+            let _ = self.0.changes.send(RecordingChange::Schedule { profiles });
+        }
+    }
+
     /// Rules `asker` sees: its own, or everyone's for an administrator.
     pub async fn rules(&self, asker: &Asker) -> Result<Vec<Rule>, LiveError> {
         self.rules_of(asker, None).await
@@ -732,9 +757,13 @@ impl Recordings {
         // libraries read once; where they can't be, none is said gone.
         match self.0.catalog.libraries().await {
             Ok(libraries) => {
-                let libraries: std::collections::HashSet<Uuid> = libraries.into_iter().map(|l| l.id).collect();
+                let libraries: HashMap<Uuid, String> = libraries.into_iter().map(|l| (l.id, l.kind)).collect();
                 for rule in &mut rules {
-                    rule.reason = (!libraries.contains(&rule.library)).then_some(RuleReason::LibraryGone);
+                    match libraries.get(&rule.library) {
+                        // As it was checked to be when it was made.
+                        Some(kind) => rule.movie = kind == "movies",
+                        None => rule.reason = Some(RuleReason::LibraryGone),
+                    }
                 }
             }
             Err(err) => tracing::warn!("the libraries can't be read for the rules' own: {err}"),
@@ -743,7 +772,7 @@ impl Recordings {
     }
 
     /// [`Recordings::rules_of`], read through `read`: a library that went
-    /// isn't said.
+    /// isn't said, and whether it records a movie goes by its program.
     async fn rules_in(
         read: &mut sqlx::SqliteConnection,
         asker: &Asker,
@@ -751,7 +780,7 @@ impl Recordings {
     ) -> Result<Vec<Rule>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", p.name AS profile_name,
-                      r.library_id AS "library: Uuid", r.kind,
+                      r.library_id AS "library: Uuid", r.kind, r.program_key,
                       r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
                       r.keep_count, r.priority, r.created,
                       COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),
@@ -777,6 +806,7 @@ impl Recordings {
                 profile: r.profile,
                 profile_name: r.profile_name,
                 library: r.library,
+                movie: r.kind == RuleKind::Movie.as_str() || r.program_key.as_deref().is_some_and(is_movie_key),
                 kind: RuleKind::parse(&r.kind),
                 title: r.title,
                 channel_name: r.only_channel.and(r.channel_name),
@@ -1044,7 +1074,7 @@ impl Recordings {
         let rule = self.rule(asker, id).await?;
         check_padding(change.padding_before, change.padding_after)?;
         if let Some(library) = change.library {
-            inner.check_library(library, rule.kind == RuleKind::Movie || movie_rule(inner, id).await?).await?;
+            inner.check_library(library, rule.movie).await?;
         }
         let before = change.padding_before.map(|s| i64::from(s) * 1000);
         let after = change.padding_after.map(|s| i64::from(s) * 1000);
@@ -1498,22 +1528,6 @@ fn check_keep(keep: Keep, latest: Option<u32>) -> Result<Option<u32>, LiveError>
         },
         _ => Ok(None),
     }
-}
-
-/// Whether rule `id` was made from a movie's airing: it records into a
-/// movies library, as it was checked to when made.
-async fn movie_rule(inner: &Inner, id: Uuid) -> Result<bool, LiveError> {
-    let Some(r) =
-        sqlx::query!(r#"SELECT library_id AS "library: Uuid", program_key FROM live_rules WHERE id = ?1"#, id)
-            .fetch_optional(inner.live.0.db.read())
-            .await?
-    else {
-        return Ok(false);
-    };
-    Ok(match inner.catalog.library(r.library).await? {
-        Some(detail) => detail.library.kind == "movies",
-        None => r.program_key.is_some_and(|k| k.starts_with("m:") || k.starts_with("id:MV")),
-    })
 }
 
 impl Inner {

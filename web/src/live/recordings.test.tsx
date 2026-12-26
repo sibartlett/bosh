@@ -90,6 +90,7 @@ const rule = (more: Record<string, unknown> = {}) => ({
   profile: "p",
   profile_name: "Sam",
   library: "lib-tv",
+  movie: false,
   kind: "program",
   title: "Silo",
   channel: "ch101",
@@ -646,6 +647,29 @@ test("a rule whose library was removed shows none chosen, says so, and asks for 
   expect(within(editor).queryByText("Choose a library.")).toBeNull();
   await userEvent.click(save);
   await waitFor(() => expect(saved()).toEqual([{ library: "lib-tv", priority: "high" }]));
+});
+
+test.each([
+  { title: "Film Night", movie: true, offers: "Movies" },
+  { title: "Quiz Night", movie: false, offers: "TV Shows" },
+])("a one-off of $title whose library was removed offers only those it can go into", async (one) => {
+  const gone = rule({ title: one.title, movie: one.movie, library: "lib-old", reason: "library_gone", next: null });
+  signedIn({ "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [gone] } }) });
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^${one.title}`) }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  const select = await within(editor).findByLabelText<HTMLSelectElement>(/^Goes into/);
+  await waitFor(() => expect([...select.options].map((o) => o.text)).toEqual(["Choose a library", one.offers]));
+});
+
+test("the rules say which one's library was removed, in place of when it records next", async () => {
+  const items = [rule({ reason: "library_gone", next: null }), rule({ id: "r2", title: "News", next: null })];
+  signedIn({ "GET /api/v1/live/rules": () => ({ status: 200, body: { items } }) });
+  start("/live/recordings/rules");
+  const gone = await screen.findByRole("button", { name: /^Silo.*Records nothing\s*Library removed$/ });
+  expect(within(gone).queryByText("Next")).toBeNull();
+  expect(within(gone).queryByText("Not in the guide yet")).toBeNull();
+  expect(screen.getByRole("button", { name: /^News.*Next\s*Not in the guide yet$/ })).toBeTruthy();
 });
 
 test("a rule whose library was removed, with none left that fits, can't be saved", async () => {

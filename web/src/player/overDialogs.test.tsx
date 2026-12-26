@@ -110,6 +110,7 @@ const rule = {
   profile: "p",
   profile_name: "Sam",
   library: "lib-tv",
+  movie: false,
   kind: "series",
   title: "Silo",
   channel: null,

@@ -79,18 +79,8 @@ export function RuleDialog(props: {
   const program = isNew ? opening.program : null;
   const rule = isNew ? null : opening.rule;
   const libraries = useQuery(librariesQuery);
-  // Which libraries it can go into: a movie's into movies, a series' into
-  // shows, a one-off program's into the kind it went into when it was made.
-  const movie = isNew
-    ? isMovie(opening.program)
-    : rule!.kind === "movie"
-      ? true
-      : rule!.kind === "program"
-        ? (() => {
-            const kind = libraries.data?.items.find((l) => l.id === rule!.library)?.kind;
-            return kind === undefined ? undefined : kind === "movies";
-          })()
-        : false;
+  // Which libraries it can go into: a movie's into movies, anything else into shows.
+  const movie = isNew ? isMovie(opening.program) : rule!.movie;
   const [kind, setKind] = useState<RuleKind>(isNew ? opening.record : rule!.kind);
   const [onlyHere, setOnlyHere] = useState(isNew ? false : rule!.channel != null);
   const [before, setBefore] = useState(Math.round((rule?.padding_before ?? 0) / 60));
@@ -107,10 +97,7 @@ export function RuleDialog(props: {
   const [askedWithout, setAskedWithout] = useState(false);
   const [stopping, setStopping] = useState(false);
   const series = kind === "series" || kind === "new";
-  // The libraries it can go into: a movies library for a movie, a shows library for anything else.
-  const choices = (libraries.data?.items ?? []).filter((l) =>
-    movie === undefined ? l.kind === "movies" || l.kind === "shows" : movie ? l.kind === "movies" : l.kind === "shows",
-  );
+  const choices = (libraries.data?.items ?? []).filter((l) => l.kind === (movie ? "movies" : "shows"));
   const offers = (id: string) => choices.some((l) => l.id === id);
   // A library this profile doesn't see is shown as none chosen, not as the first, and stays unless another is.
   const noneChosen = removed || (!isNew && !offers(rule!.library));
