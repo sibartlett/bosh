@@ -102,6 +102,10 @@ pub struct Watch {
     /// those the caller ends as this one plays (a cast's moving to its
     /// device), which don't end before, though on the same device.
     pub uncounted: Vec<Uuid>,
+    /// Its place among the changes of channel on the device, from
+    /// [`super::Tuning::asks`], where it was asked for before now; `None`
+    /// takes the next.
+    pub asked: Option<u64>,
 }
 
 /// What a profile sees of Live TV now, for ending sessions it may no

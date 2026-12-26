@@ -1796,7 +1796,6 @@ async fn open(
         tracing::error!("a profile's limits can't be read for its streams: {err}");
         NotOpened::Err(JfError::Internal)
     })?;
-    let streams = effective.playing.streams_at_once();
     let watch = Watch {
         viewer: Viewer {
             account: token.account,
@@ -1812,8 +1811,9 @@ async fn open(
         plays,
         take_over: None,
         replaces: None,
-        streams: Some(streams),
+        streams: Some(effective.playing.streams_at_once()),
         uncounted: Vec::new(),
+        asked: None,
     };
     let watching = match tuning.watch(watch).await {
         Ok(watching) => watching,

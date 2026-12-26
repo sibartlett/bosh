@@ -119,6 +119,9 @@ pub(crate) struct Noted {
     casting: Casting,
     /// Numbered in the order they're asked for.
     pub id: u64,
+    /// A channel's place among the changes on the device
+    /// ([`live::tuning::Watch::asked`]).
+    pub zap: Option<u64>,
     /// Cancelled by its caster's Stop, or as its caster's account goes.
     pub given_up: CancellationToken,
 }
@@ -150,7 +153,9 @@ impl Noted {
         let key = key.to_owned();
         let asked = AskedFor { key, profile, named, channel, moves_from, session: None, given_up: given_up.clone() };
         state.asked_for.insert(id, asked);
-        Self { casting: casting.clone(), id, given_up }
+        // In one look with its number: Live TV has them in the same order.
+        let zap = casting.inner.tuning.get().filter(|_| channel).map(live::tuning::Tuning::asks);
+        Self { casting: casting.clone(), id, zap, given_up }
     }
 
     /// Its channel is tuned, as the live session `session`.

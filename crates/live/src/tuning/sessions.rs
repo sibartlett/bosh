@@ -46,6 +46,12 @@ impl State {
 }
 
 impl Tuning {
+    /// The next place among changes of channel, for [`Watch::asked`]: of two
+    /// on a device, the later one asked for stays.
+    pub fn asks(&self) -> u64 {
+        self.0.zaps.fetch_add(1, Ordering::SeqCst)
+    }
+
     /// Watches a channel: joins its tuner, or starts one.
     pub async fn watch(&self, watch: Watch) -> Result<Watching, TuneError> {
         let inner = &self.0;
@@ -61,7 +67,7 @@ impl Tuning {
         // channel still starting there. Zaps are numbered as they're asked,
         // so of two at once on a device the later one asked stays,
         // whichever plays first.
-        let zap = inner.zaps.fetch_add(1, Ordering::SeqCst);
+        let zap = watch.asked.unwrap_or_else(|| self.asks());
         let (tuner, joining) = inner.tuner_for(&watch, zap, &channel).await?;
         // Where its connection went to another channel meanwhile, that's why,
         // whatever it stopped at.
@@ -249,7 +255,7 @@ impl Tuning {
             state.played_zaps.insert((profile, device), (zap, now));
         }
         // But what the caller ends itself, once this has played there.
-        let kept = |s: &Session| watch.replaces == Some(s.id) || watch.uncounted.contains(&s.id);
+        let kept = |s: &Session| watch.uncounted.contains(&s.id);
         inner.end_where(|s| on_it(s) && s.zap < zap && !kept(s), &EndReason::Replaced);
         // Recently watched now; the home's Watched most once it has lasted
         // a minute ([`Tuning::count_plays`]).

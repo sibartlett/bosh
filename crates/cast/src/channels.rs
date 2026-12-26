@@ -261,11 +261,9 @@ impl LiveRules for SeerRules {
 }
 
 /// The channel cast playing on the device of `key` for `profile`.
-fn on_device<'a>(state: &'a State, key: &str, profile: Uuid) -> Option<(Uuid, &'a OnChannel)> {
-    state.sessions.iter().find_map(|(session, live)| {
-        let channel = live.channel.as_ref()?;
-        (live.device.key() == key && live.caster.profile == profile).then_some((*session, channel))
-    })
+fn on_device<'a>(state: &'a State, key: &str, profile: Uuid) -> Option<(Uuid, &'a Live)> {
+    let on_it = |live: &Live| live.channel.is_some() && live.device.key() == key && live.caster.profile == profile;
+    state.sessions.iter().find(|(_, live)| on_it(live)).map(|(session, live)| (*session, live))
 }
 
 /// Waits until the live session `session` gave way to a later one on its
@@ -329,7 +327,7 @@ impl Casting {
     /// The channel cast playing on the device of `key` for `profile`: its
     /// session and channel.
     pub(crate) fn channel_on(&self, key: &str, profile: Uuid) -> Option<(Uuid, OnChannel)> {
-        on_device(&self.state(), key, profile).map(|(session, channel)| (session, channel.clone()))
+        on_device(&self.state(), key, profile).and_then(|(session, live)| Some((session, live.channel.clone()?)))
     }
 
     /// Where channel up (`forward`) or down counts from on the device of `key`
@@ -337,9 +335,8 @@ impl Casting {
     /// device last refused `profile` that way, while the same one plays on;
     /// else `None`, the one playing.
     pub(crate) fn steps_from(&self, key: &str, profile: Uuid, forward: bool) -> Option<Uuid> {
-        let state = self.state();
-        let (session, _) = on_device(&state, key, profile)?;
-        state.sessions.get(&session)?.refused.filter(|(way, _)| *way == forward).map(|(_, channel)| channel)
+        let refused = on_device(&self.state(), key, profile)?.1.refused;
+        refused.filter(|(way, _)| *way == forward).map(|(_, channel)| channel)
     }
 
     /// Channel up (`forward`) or down on the device of `key`, as `who`:
@@ -360,8 +357,7 @@ impl Casting {
         id: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
         let playing = self.channel_on(key, who.caster.profile);
-        let stepped =
-            self.step_here(who, key, forward, (from, playing.as_ref().map(|(_, on)| on.id)), take_over, id).await;
+        let stepped = self.step_here(who, key, forward, from, take_over, id).await;
         // It says where the next step that way goes on from. The other way, or
         // round to the one playing, forgets it, as does the next that plays.
         let refused = match &stepped {
@@ -374,9 +370,9 @@ impl Casting {
         };
         if let Some((session, _)) = playing
             && let Some(live) = self.state().sessions.get_mut(&session)
-            && (refused.is_some() || stepped.is_ok() || live.refused.is_some_and(|(way, _)| way != forward))
         {
-            live.refused = refused;
+            let before = live.refused.filter(|(way, _)| stepped.is_err() && *way == forward);
+            live.refused = refused.or(before);
         }
         stepped
     }
@@ -386,12 +382,15 @@ impl Casting {
         who: ChannelCaster,
         key: &str,
         forward: bool,
-        (from, playing): (Option<Uuid>, Option<Uuid>),
+        from: Option<Uuid>,
         take_over: Option<Uuid>,
         id: Option<Uuid>,
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
-        let on = from.or(playing).ok_or(CastError::NotFound)?;
+        let on = match from {
+            Some(from) => from,
+            None => self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?.1.id,
+        };
         let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
         let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
         if !limit.watch {
@@ -554,6 +553,7 @@ impl Casting {
             // (which counted above couldn't be), but what this ends.
             streams: Some(limit.streams),
             uncounted: on_device.iter().chain(&moved_from).copied().collect(),
+            asked: asked.zap,
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.

@@ -423,6 +423,7 @@ pub(crate) async fn watch(
         replaces: None,
         streams: Some(streams),
         uncounted: Vec::new(),
+        asked: None,
     };
     let watching = match tuning.watch(request).await {
         Ok(watching) => watching,

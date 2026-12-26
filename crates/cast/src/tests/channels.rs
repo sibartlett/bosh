@@ -340,6 +340,7 @@ impl Setup {
             replaces: None,
             streams: None,
             uncounted: Vec::new(),
+            asked: None,
         };
         self.tuning.watch(watch).await.map(|w| w.session)
     }
@@ -879,6 +880,11 @@ fn was_stopped(got: &Result<crate::ChannelStarted, ChannelError>) {
     assert!(matches!(got, Err(ChannelError::Cast(CastError::Stopped))), "{got:?}");
 }
 
+/// A cast that a later one on its device took the place of.
+fn was_overtaken(got: &Result<crate::ChannelStarted, ChannelError>) {
+    assert!(matches!(got, Err(ChannelError::Cast(CastError::Superseded))), "{got:?}");
+}
+
 #[tokio::test]
 async fn stop_while_the_device_starts_a_channel_gives_the_cast_up_and_closes_its_player() {
     let s = setup().await;
@@ -1220,7 +1226,7 @@ async fn at_the_streams_limit_another_channel_takes_the_place_of_one_still_start
         knobs.silent.store(false, Ordering::SeqCst);
         s.cast(&alex, &tv, nine).await
     });
-    assert!(matches!(first, Err(ChannelError::Cast(CastError::Superseded))), "{first:?}");
+    was_overtaken(&first);
     assert_eq!(s.tuning.sessions_of(ALEX.profile), [second.unwrap().session]);
 }
 
@@ -1609,11 +1615,6 @@ async fn a_step_from_a_channel_off_air_goes_on_past_it_whatever_the_device_plays
     let delta = s.channel("Delta").await;
     assert!(matches!(step(None).await, Err(ChannelError::Cast(CastError::NotFound))));
     assert_eq!(step(Some(delta)).await.unwrap().channel.id, alpha);
-}
-
-/// A cast that a later one on its device took the place of.
-fn was_overtaken(got: &Result<crate::ChannelStarted, ChannelError>) {
-    assert!(matches!(got, Err(ChannelError::Cast(CastError::Superseded))), "{got:?}");
 }
 
 #[tokio::test]
