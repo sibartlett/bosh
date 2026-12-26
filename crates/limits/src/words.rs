@@ -275,10 +275,10 @@ pub fn check(
             file.library.is_none_or(|l| asker.sees_library(l)) && file.others.iter().all(|o| asker.allows(&o.access))
         });
         let text = match named {
-            Some((other, _)) => Text::new("limits.why.sameFile").with("title", other.title.clone()),
-            None => Text::new("limits.why.sameFileUnnamed"),
+            Some((other, _)) => Text::new("limits.why.sameFile").with("title", other.title.clone()).with("name", name),
+            None => Text::new("limits.why.sameFileUnnamed").with("name", name),
         };
-        reasons.push(Reason { against: true, text: text.with("name", name) });
+        reasons.push(Reason { against: true, text });
         return Verdict { sees: false, reasons };
     }
     Verdict { sees: true, reasons }
