@@ -40,9 +40,6 @@ export const WORK: readonly { id: WorkId; jobs: readonly string[]; card: boolean
   { id: "ordering", jobs: ["background.rank"], card: false },
 ];
 
-/** Kinds that work through what arrives, and so are up to date or not; the rest run at a time. */
-export const BACKLOG: ReadonlySet<WorkId> = new Set(["previews", "scans", "reading", "identifying", "artwork"]);
-
 export function isWorkId(id: string | null): id is WorkId {
   return WORK.some((w) => w.id === id);
 }
@@ -275,9 +272,10 @@ export function ranAt(at: Date, now = new Date(), zone?: string): string {
 }
 
 /**
- * Which kinds count what they do, each with its words for how many it did, how many it couldn't and what an up-to-date
- * kind still lacks, all together in the catalog (`tasks.counts`), so they name the same thing. One that isn't
- * counted does one thing (a backup, a guide): its words say what came of it. A new kind says which it is here.
+ * Kinds that work through what arrives, and so are up to date or not, and count it: each has its words for how many it
+ * did, how many it couldn't and what it still lacks together in the catalog (`tasks.counts`), so all name the same
+ * thing. The rest do one thing at a time (a backup, a guide): their words say what came of it. A new kind says which
+ * it is here.
  */
 const COUNTED = {
   previews: true,
@@ -292,7 +290,7 @@ const COUNTED = {
 } as const satisfies Record<WorkId, boolean>;
 type Counted = { [K in WorkId]: (typeof COUNTED)[K] extends true ? K : never }[WorkId];
 
-function counted(work: WorkId | null): work is Counted {
+export function counted(work: WorkId | null): work is Counted {
   return !!work && COUNTED[work];
 }
 
@@ -303,21 +301,25 @@ export function failsWords(work: WorkId | null, failed: number): string {
 }
 
 /** The state of a kind that's up to date but for some it couldn't do: "Up to date, but for 2 pictures". */
-export function upToDateBut(work: WorkId, failed: number): string {
-  const values = { count: failed, shown: count(failed) };
-  return counted(work) ? t(`activity:tasks.counts.${work}.but`, values) : t("activity:tasks.state.lastFailed");
+export function upToDateBut(work: Counted, failed: number): string {
+  return t(`activity:tasks.counts.${work}.but`, { count: failed, shown: count(failed) });
 }
 
-/** Whether a run failed as a whole: it says so itself, or it does one thing and couldn't. */
+/** Whether a run ended in a failure, once or for good. */
+export function endedFailed(run: Run): boolean {
+  return run.outcome === "failed" || run.outcome === "gave_up";
+}
+
+/** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't. */
 export function failedWhole(run: Run): boolean {
-  if (run.outcome === "failed" || run.outcome === "gave_up") return true;
+  if (endedFailed(run)) return true;
   const work = workOf(run.kind);
   return !!work && !counted(work) && run.failed > 0 && run.done === 0;
 }
 
 /** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
 export function runWords(run: Run): string {
-  if (run.outcome === "failed" || run.outcome === "gave_up") return t("activity:tasks.did.failed");
+  if (endedFailed(run)) return t("activity:tasks.did.failed");
   if (run.outcome === "canceled") return butFailed(t("activity:tasks.did.canceled"), run);
   const did = didWords(run);
   // A run that ended waiting says what for, after what it did.

@@ -153,15 +153,15 @@ impl Mark {
         let mut parts = Vec::new();
         let steps = now.steps.saturating_sub(self.steps);
         if steps > 0 {
-            parts.push(if steps == 1 { "1 step done".to_owned() } else { format!("{steps} steps done") });
+            parts.push(jobs::counted(steps as u64, "step done", "steps done"));
         }
         let read = now.read.saturating_sub(self.read);
         if read > 0 {
-            parts.push(if read == 1 { "1 title read".to_owned() } else { format!("{read} titles read") });
+            parts.push(jobs::counted(read as u64, "title read", "titles read"));
         }
         let found = now.found.saturating_sub(self.found);
         if found > 0 {
-            parts.push(if found == 1 { "1 title found".to_owned() } else { format!("{found} titles found") });
+            parts.push(jobs::counted(found as u64, "title found", "titles found"));
         }
         if parts.is_empty() && (now.brought > self.brought || now.states > self.states) {
             parts.push("part of a step done".to_owned());

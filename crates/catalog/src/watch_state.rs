@@ -727,8 +727,8 @@ impl Handler for WatchStates {
 
 /// A run's summary: "Counted 2 shows for 1 profile".
 fn counted(shows: u64, profiles: u64) -> String {
-    let shows = jobs::counted(shows, "show", "shows");
-    format!("Counted {shows} for {}", jobs::counted(profiles, "profile", "profiles"))
+    let some = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    format!("Counted {} for {}", some(shows, "show", "shows"), some(profiles, "profile", "profiles"))
 }
 
 /// Where a stopped pass goes on: the profile's id, then the last show's
@@ -752,7 +752,7 @@ mod tests {
     #[test]
     fn a_runs_summary_counts_in_words() {
         assert_eq!(counted(1, 1), "Counted 1 show for 1 profile");
-        assert_eq!(counted(2000, 4), "Counted 2,000 shows for 4 profiles");
+        assert_eq!(counted(2000, 4), "Counted 2000 shows for 4 profiles");
     }
 
     #[test]

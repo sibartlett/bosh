@@ -29,8 +29,8 @@ import { focusable } from "../ui/focusable";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
 import {
-  BACKLOG,
   comingTime,
+  counted,
   failedWhole,
   failsWords,
   jobsOf,
@@ -207,7 +207,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const run = lastRun(summaries);
   const last = lastWords(run, summaries, data);
   const state = (s: KindSummary["state"]) => summaries.some((k) => k.state === s);
-  const scheduled = !BACKLOG.has(id);
+  const scheduled = !counted(id);
   const next = soonest(summaries);
   const extra: Action[] = id === "backups" ? ["backupNow"] : id === "guide" ? ["updateNow"] : [];
   if (id === "moving") {
@@ -229,7 +229,6 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // A kind the server runs but has nothing to show for: no guide yet, say.
   if (id === "guide" && !run && !next && state("idle") && summaries.every((k) => k.state === "idle")) return null;
   const retrying = data.jobs?.retrying.filter((j) => jobKinds.includes(j.kind)) ?? [];
-  const whole = !!run && failedWhole(run);
   const fails =
     retrying.length > 0
       ? {
@@ -238,7 +237,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
           words: tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) }),
           retry: true,
         }
-      : whole
+      : run && failedWhole(run)
         ? {
             of: "run" as const,
             count: 1,
@@ -342,7 +341,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
     icon: upToDate ? "check" : "alert",
     state: !fails
       ? tr("tasks.state.upToDate")
-      : fails.of === "items"
+      : fails.of === "items" && counted(id)
         ? upToDateBut(id, fails.count)
         : tr("tasks.state.lastFailed"),
     last,
@@ -373,7 +372,7 @@ function lastNight(stats: KindStats | undefined, hours: { from: number; to: numb
 }
 
 function previewsCard(data: CardData, fresh: boolean): CardModel | null {
-  const id: WorkId = "previews";
+  const id = "previews";
   const summaries = summariesOf(id, data);
   const run = lastRun(summaries);
   const b: Previews | undefined = data.background?.kinds.find((k) => k.kind === "previews");
