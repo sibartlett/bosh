@@ -2684,6 +2684,16 @@ const alphabet = [
   { value: "T", count: 1 },
 ];
 
+function jumpPage(url: URL) {
+  const stops = url.searchParams.get("include_stops") === "true" ? alphabet : undefined;
+  return {
+    status: 200,
+    body: url.searchParams.has("from")
+      ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops }
+      : { start: 0, total: 2, items: [heat], stops },
+  };
+}
+
 test("the jump bar can load separately if the first grid page fails", async () => {
   signedIn({
     "GET /api/v1/libraries/l1/works": () => ({ status: 500, body: { code: "internal", message: "The page failed." } }),
@@ -2737,12 +2747,7 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       if (url.searchParams.has("before")) await waits;
-      return {
-        status: 200,
-        body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
-          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
-      };
+      return jumpPage(url);
     },
   });
   // The page, and where its cards are in it: Tenet moves down once Heat is above it.
@@ -2800,17 +2805,7 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
           "GET /api/v1/libraries/l1/works": async (_, url) => {
             requests.push(url.search);
             if (url.searchParams.has("before")) await waits;
-            return {
-              status: 200,
-              body: url.searchParams.has("from")
-                ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
-                : {
-                    start: 0,
-                    total: 2,
-                    items: [heat],
-                    stops: url.searchParams.has("include_stops") ? alphabet : undefined,
-                  },
-            };
+            return jumpPage(url);
           },
         });
         vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
@@ -2849,12 +2844,7 @@ test("earlier titles asked for as the library changes still come, once it's been
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       if (url.searchParams.has("before")) await waits;
-      return {
-        status: 200,
-        body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
-          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
-      };
+      return jumpPage(url);
     },
   });
   start("/libraries/l1");
@@ -2882,12 +2872,7 @@ test("earlier titles asked for as the library changes leave a failed refresh in 
       if (url.searchParams.has("from") && requests.some((r) => r.includes("before=")))
         return { status: 400, body: { code: "invalid", message: "The refresh broke." } };
       if (url.searchParams.has("before")) await waits;
-      return {
-        status: 200,
-        body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
-          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
-      };
+      return jumpPage(url);
     },
   });
   const { client } = start("/libraries/l1");

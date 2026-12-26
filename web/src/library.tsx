@@ -176,7 +176,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const options = { ...filters, ...(sort === "title" ? {} : { sort }), ...(descending ? { descending } : {}) };
   // A filter, sort or jump asks for its own pages; with none, the
   // library's, which a scan fills as it goes.
-  const atTop = Object.keys(options).length ? JSON.stringify([options, undefined]) : undefined;
+  const atTop = Object.keys(options).length ? JSON.stringify(options) : undefined;
   const plain = !from && !atTop;
   const listed = from ? JSON.stringify([options, location.key]) : atTop;
   // The grid can start before the library's kind arrives.
@@ -415,7 +415,7 @@ function Library({ id, me }: { id: string; me: Me }) {
       )}
       {filterable && stops && (
         <JumpBar
-          key={JSON.stringify(options)}
+          key={atTop}
           stops={stops}
           alphabet={sort === "title"}
           start={first?.start ?? 0}

@@ -720,6 +720,8 @@ export function catalog(
   // that page and the titles a viewer can scroll back to.
   function libraryPage(items: Schema["WorkInfo"][], params: URLSearchParams, letters: boolean) {
     const sort = params.get("sort") ?? "title";
+    const hasStops = ["title", "year", "released", "latest_episode", "added", "last_watched"].includes(sort);
+    if (letters && !hasStops) return [];
     const direction = params.get("descending") === "true" ? -1 : 1;
     const rows = items.map((work, index) => {
       const title = sortTitle(work.title);
@@ -763,7 +765,7 @@ export function catalog(
       return { work, title, stop, key: key() };
     });
     function counts() {
-      if (!["title", "year", "released", "latest_episode", "added", "last_watched"].includes(sort)) return [];
+      if (!hasStops) return [];
       const stops =
         sort === "title"
           ? [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
