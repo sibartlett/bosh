@@ -89,10 +89,10 @@ describe("naming one, in Account", () => {
     expect(sentTo(sent, RENAME).map((s) => s.body)).toEqual([{ name: "MacBook Pro" }]);
   });
 
-  test("one there before with its name isn't it: the browser's own is said not to be in the list", async () => {
+  test("another with its name isn't it: the browser's own is said not to be in the list", async () => {
     const it = held();
     const { keys, list } = listed();
-    keys.push(macBook);
+    keys.push({ ...macBook, id: "pk2", credential: "k2" });
     const { dialog, client, browser } = await naming(it.route, list);
     await press("Save", dialog);
     await it.answer(broken);
@@ -142,23 +142,6 @@ describe("naming one, in Account", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(/Added MacBook\./)).toBeTruthy();
     expect(sentTo(sent, ADD)).toHaveLength(1);
-  });
-
-  test("one of its name added on another device since the page was read isn't it", async () => {
-    const it = held();
-    const { keys, list } = listed();
-    let options = false;
-    const { dialog, client } = await naming(it.route, list, {
-      "POST /api/v1/account/passkeys/options": () => {
-        if (!options) keys.push(macBook);
-        options = true;
-        return makingOptions();
-      },
-    });
-    await press("Save", dialog);
-    await it.answer(broken);
-    await settled(client);
-    expect(within(dialog).getByText(MAYBE)).toBeTruthy();
   });
 
   test("two-step having come on with it, that's said, and where to make the codes its answer had", async () => {
@@ -259,6 +242,6 @@ describe("as two-step is set up on the way in", () => {
     await browser.opened(2);
     await browser.close();
     expect(await screen.findByText("No passkey was made")).toBeTruthy();
-    expect(screen.getByText(MAYBE)).toBeTruthy();
+    expect(screen.getByText(/Bosh may not have the one made before/)).toBeTruthy();
   });
 });

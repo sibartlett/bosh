@@ -42,7 +42,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         // Another try makes another.
         if (turnedDown(error)) forgetPasskey(options, credential);
         if (mayBeDone(error)) {
-          unanswered.note(named);
+          unanswered.note(String(credential.id));
           // Not read either, why it wasn't answered is what's said.
           const there = await added(named).catch(() => null);
           if (there) return there;
@@ -87,12 +87,14 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       {failed &&
         (canceled(failed) ? (
           <Notice tone="trouble" title={t("account:passkeys.noneTitle")} live>
-            {t("account:passkeys.noneLine")}
+            {t("account:passkeys.noneLine")} {unanswered.any() && t("account:passkeys.maybeBefore")}
           </Notice>
         ) : (
-          <Problem error={asError(failed)} />
+          <>
+            <Problem error={asError(failed)} />
+            {unanswered.any() && <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>}
+          </>
         ))}
-      {failed && unanswered.any() && <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>}
       <div>
         <Button
           type="submit"

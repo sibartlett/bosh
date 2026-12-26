@@ -338,7 +338,7 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   account's changes and turning two-step on with passkeys:
   `POST /api/v1/account/passkeys/challenge`, then `passkey` in the change
   (`POST /api/v1/auth/confirm` takes it without the password). The
-  account's: `GET /api/v1/account/passkeys` (each one's name, the name it
+  account's: `GET /api/v1/account/passkeys` (each one's name, the browser's id of it, the name it
   was made at, whether it works here, when added and last used; where
   passkeys belong); adding, `POST /api/v1/account/passkeys/options`
   (`password`, and `code` or `passkey` where two-step is on) then

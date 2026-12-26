@@ -1,7 +1,7 @@
 // What passkeys ask the server, and where they work
 // (specs/accounts.md#passkeys; DESIGN.md#signing-in-safely).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api, call, Failure } from "../api";
 import { SWITCHED } from "../askedAs";
 import { t } from "../i18n";
@@ -86,39 +86,31 @@ export const renamePasskey = (id: string, name: string) =>
   call(api.PATCH("/api/v1/account/passkeys/{id}", { params: { path: { id } }, body: { name } }));
 
 /**
- * Passkeys sent to be added whose answers were lost: `note` the name each
- * was sent with. `added` is the one the server has all the same, `named` as
- * it is by now, or none; ask it before sending one, too. It fails where the
- * list can't be read, as it isn't known then.
+ * Passkeys sent to be added whose answers were lost: `note` the browser's
+ * id of each. `added` is the one the server has all the same, `named` as it
+ * is by now, or none, and whether it's the account's `only` one; ask it
+ * before sending one, too. It fails where the list can't be read, as it
+ * isn't known then.
  */
 export function useUnanswered() {
-  const client = useQueryClient();
-  const names = useRef<string[]>([]);
-  // Read afresh as the form opens: those there already aren't it, one added on another device a moment ago neither.
-  const before = useRef<Promise<Passkey[]>>(undefined);
-  useEffect(() => {
-    before.current = client
-      .fetchQuery({ ...ownPasskeysQuery, staleTime: 0, retry: false, networkMode: "always" })
-      .catch(() => client.getQueryData<OwnPasskeys>(ownPasskeysQuery.queryKey))
-      .then((own) => own?.passkeys ?? []);
-  }, [client]);
+  const sent = useRef<string[]>([]);
   return {
-    any: () => names.current.length > 0,
-    note: (name: string) => void names.current.push(name),
-    added: async (named: string): Promise<Passkey | undefined> => {
-      const had = (await before.current) ?? [];
-      if (!names.current.length) return undefined;
+    any: () => sent.current.length > 0,
+    note: (credential: string) => void sent.current.push(credential),
+    added: async (named: string): Promise<{ passkey: Passkey; only: boolean } | null> => {
+      if (!sent.current.length) return null;
       // Asked now, not joined to a read on its way since before it was sent.
-      const own = working(await ownPasskeysQuery.queryFn());
-      const passkey = own.find((p) => names.current.includes(p.name) && !had.some((b) => b.id === p.id));
-      if (!passkey || passkey.name === named) return passkey;
-      names.current.push(named);
+      const { passkeys } = await ownPasskeysQuery.queryFn();
+      const passkey = passkeys.find((p) => sent.current.includes(p.credential));
+      if (!passkey) return null;
+      const only = passkeys.length === 1;
+      if (passkey.name === named) return { passkey, only };
       // It's added whatever comes of its name, which the list can change.
-      const renamed = await renamePasskey(passkey.id, named).then(
-        () => true,
-        () => false,
+      const name = await renamePasskey(passkey.id, named).then(
+        () => named,
+        () => passkey.name,
       );
-      return renamed ? { ...passkey, name: named } : passkey;
+      return { passkey: { ...passkey, name }, only };
     },
   };
 }

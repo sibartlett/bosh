@@ -126,6 +126,8 @@ pub(crate) async fn own_challenge(State(state): State<AppState>, headers: Header
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PasskeyInfo {
     id: Uuid,
+    /// The browser's own id of it (base64url), to tell which it is.
+    credential: String,
     name: String,
     added: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +145,7 @@ impl From<PasskeyView> for PasskeyInfo {
     fn from(p: PasskeyView) -> Self {
         Self {
             id: p.id,
+            credential: p.credential,
             name: p.name,
             added: context::time::rfc3339(p.added),
             last_used: p.last_used.map(context::time::rfc3339),

@@ -433,11 +433,12 @@ function NameForm(props: {
   const sent = useSent({ name });
   const unanswered = useUnanswered();
   const found = async (named: string) => {
-    const passkey = await unanswered.added(named);
-    if (!passkey) return null;
-    // Required since this page was read, the account's first turns two-step on, with codes only that answer had.
-    const on = !props.twoStepOn && (await ownTwoStepQuery.queryFn().catch(() => null))?.on;
-    return { passkey, recovery_codes: null, codesLost: !!on };
+    const there = await unanswered.added(named);
+    if (!there) return null;
+    // Required since this page was read, the account's first turns two-step on, with codes only that answer had:
+    // on with no app, its one passkey is what did.
+    const two = !props.twoStepOn && there.only ? await ownTwoStepQuery.queryFn() : null;
+    return { passkey: there.passkey, recovery_codes: null, codesLost: !!two?.on && !two.app_added };
   };
   const readAgain = () => {
     for (const { queryKey } of [ownPasskeysQuery, ownTwoStepQuery, meQuery])
@@ -459,7 +460,7 @@ function NameForm(props: {
       } catch (error) {
         if (turnedDown(error)) props.unkept.current = forget;
         if (mayBeDone(error)) {
-          unanswered.note(named);
+          unanswered.note(String(props.credential.id));
           // Not read either, why it wasn't answered is what's said.
           const added = await found(named).catch(() => null);
           if (added) return added;

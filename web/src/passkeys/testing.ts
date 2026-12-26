@@ -146,6 +146,8 @@ export const makingOptions = () => ({
 
 export const macBook = {
   id: "pk1",
+  // The one `heldWindow` makes.
+  credential: "k1",
   name: "MacBook",
   added: "2026-10-02T09:20:00Z",
   last_used: null,

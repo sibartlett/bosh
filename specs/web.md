@@ -928,8 +928,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     stopped after 100 wrong codes in a row, only a recovery code is
     asked for. Once a code or a passkey is sent, Back waits for the
     answer; left another way (the browser's Back, a remote's), the page
-    stops what it sent, and signs out should it have been answered just
-    then. Signed in with a recovery code, a screen says how many
+    signs that sign-in out again when it's answered. Signed in with a
+    recovery code, a screen says how many
     are left; after the app stopped, that someone may know the password,
     leading to Account → Sign-in. A sign-in left waiting too long goes
     back to the password, saying why. A provider's sign-in goes on where
@@ -2512,11 +2512,10 @@ passkey used or made after that isn't sent, and the browser is told to
 forget one it had already made (`web/src/passkeys/window.ts`), as it is
 when the passkey isn't named and saved. It isn't told to where the
 server may have it: the answer to saving it was lost, or the server
-failed. The list is read then, and again before each try after: a new
-passkey there with the name sent is the one, and is added as usual, under
-the name typed by then. Should it have turned two-step sign-in on, the
-page says to make new recovery codes, as only the lost answer had them.
-Not there, the form says the browser may hold one Bosh doesn't have.
+failed. The list is read then, and again before each try after: there,
+it's added as usual, under the name typed by then. Should it have turned
+two-step sign-in on, the page says to make new recovery codes, as only
+the lost answer had them. Not there, the form says the browser may hold one Bosh doesn't have.
 
 Once a password, a code or a passkey is sent, the rest of its form waits
 for the answer: the fields are read-only, Enter does nothing, and Cancel,

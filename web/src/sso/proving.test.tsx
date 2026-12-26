@@ -217,14 +217,16 @@ test("back with the browser's Back, shown as it was left, it isn't asked again",
   expect(sentTo(sent, CONFIRM)).toHaveLength(1);
 });
 
-test("confirmed too long ago by the time it's tried again, it's asked again", async () => {
+test("confirmed too long ago by the time it's tried again, and not confirmed in the prompt, it's asked again", async () => {
   const unlink = held();
-  const { dialog, answer } = await asked("unlink", { [CONFIRM]: () => confirmed, [UNLINK]: unlink.route });
+  const { client, dialog, answer } = await asked("unlink", { [CONFIRM]: () => confirmed, [UNLINK]: unlink.route });
   await paste(await codeIn(dialog), "111111");
   await press("Unlink", dialog);
   await answer(unlink, broken);
   await press("Unlink", dialog);
-  await answer(unlink, { status: 403, body: { code: "confirmation_required", message: "Confirm it's you first." } });
+  await unlink.answer({ status: 403, body: { code: "confirmation_required", message: "Confirm it's you first." } });
+  await press("Cancel", await screen.findByRole("dialog", { name: "Confirm it's you" }));
+  await settled(client);
   expect(await within(dialog).findByLabelText("Your password")).toBeTruthy();
   expect((await codeIn(dialog)).value).toBe("");
 });
