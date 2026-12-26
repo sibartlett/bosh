@@ -40,7 +40,11 @@ fn movies() -> Vec<FakeMovie> {
             audience: Some((8.3, 7421)),
             ..FakeMovie::new(949, "Heat", "1995-12-15")
         },
-        FakeMovie { popularity: 2.0, ..FakeMovie::new(4000, "Heat Wave", "1990-05-01") },
+        FakeMovie {
+            popularity: 2.0,
+            collection: Some((7100, "Heat Wave Collection")),
+            ..FakeMovie::new(4000, "Heat Wave", "1990-05-01")
+        },
         FakeMovie { imdb: Some("tt0087182"), ..FakeMovie::new(841, "Dune", "1984-12-14") },
         FakeMovie { popularity: 80.0, ..FakeMovie::new(438631, "Dune", "2021-09-15") },
         FakeMovie {
@@ -901,18 +905,14 @@ async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
     assert_eq!(s.fake.requests(), asked, "read once until its films change");
 }
 
-/// A refresh that stopped after the library's last film goes on to the box
-/// sets alone: its run says they were read again, not that nothing was.
-#[tokio::test]
-async fn a_refresh_that_only_read_box_sets_again_says_so() {
-    let s = setup().await;
-    let amelie = s.add("Amélie", Some(2001), &[]).await;
-    s.run().await;
+/// A library refresh queued as if it had stopped after `last`, the library's
+/// last film: its run has only the box sets, all to be read again.
+async fn refresh_of_box_sets(s: &Setup, last: Uuid, class: jobs::Class) -> jobs::Jobs {
     let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(3)));
     let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
     let jobs = jobs::Jobs::builder(context, s.db.clone()).handler(refresher).build();
-    metadata::refresh::queue(&jobs, s.library).await.unwrap();
-    let stopped = metadata::Refreshed { last: Some(amelie), asked_in: "en-US US".into(), ..Default::default() };
+    jobs.queue(metadata::REFRESH, &s.library.to_string(), class, false).await.unwrap();
+    let stopped = metadata::Refreshed { last: Some(last), asked_in: "en-US US".into(), ..Default::default() };
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE box_sets SET stale = 1").execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE jobs SET checkpoint = ?1").bind(stopped.checkpoint()).execute(&mut *tx).await.unwrap();
@@ -921,17 +921,75 @@ async fn a_refresh_that_only_read_box_sets_again_says_so() {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let filter = jobs::RunFilter { kind: Some(metadata::REFRESH.into()), ..Default::default() };
-    let mut runs = Vec::new();
+    jobs
+}
+
+/// `kind`'s runs, the oldest first, once there are `count`.
+async fn runs_of(jobs: &jobs::Jobs, kind: &str, count: usize) -> Vec<jobs::Run> {
+    let filter = jobs::RunFilter { kind: Some(kind.into()), ..Default::default() };
     for _ in 0..1_000 {
-        runs = jobs.runs(&filter, 2).await.unwrap();
-        if !runs.is_empty() {
-            break;
+        let mut runs = jobs.runs(&filter, 10).await.unwrap();
+        if runs.len() >= count {
+            runs.sort_by_key(|r| r.id);
+            return runs;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let said: Vec<_> = runs.iter().map(|r| (r.done, r.summary.as_deref())).collect();
-    assert_eq!(said, [(0, Some("1 box set read again"))], "{runs:?}");
+    panic!("{kind} never ran {count} times");
+}
+
+/// A refresh that stopped after the library's last film goes on to the box
+/// sets alone: its run says they were read again, not that nothing was.
+#[tokio::test]
+async fn a_refresh_that_only_read_box_sets_again_says_so() {
+    let s = setup().await;
+    let amelie = s.add("Amélie", Some(2001), &[]).await;
+    s.run().await;
+    let jobs = refresh_of_box_sets(&s, amelie, jobs::Class::Upkeep).await;
+    let runs = runs_of(&jobs, metadata::REFRESH, 1).await;
+    let said: Vec<_> = runs.iter().map(|r| (r.outcome, r.done, r.summary.as_deref())).collect();
+    assert_eq!(said, [(jobs::Outcome::Finished, 0, Some("1 box set read again"))], "{runs:?}");
+}
+
+/// One asked to stop between two box sets is kept as stopped, with the one
+/// it read, and goes on to the other.
+#[tokio::test]
+async fn a_refresh_stopped_at_its_box_sets_is_kept_as_stopped_and_goes_on() {
+    let s = setup().await;
+    let films = [s.add("Amélie", Some(2001), &[]).await, s.add("Heat Wave", Some(1990), &[]).await];
+    assert_eq!(s.run().await.box_sets, 2);
+    let mut held = s.fake.hold("collection/");
+    // Idle work, which stops as soon as something plays.
+    let jobs = refresh_of_box_sets(&s, films.into_iter().max().unwrap(), jobs::Class::Idle).await;
+    jobs.quiet_hours(true);
+    held.asked().await;
+    jobs.playing(true);
+    held.go();
+    let run = runs_of(&jobs, metadata::REFRESH, 1).await.remove(0);
+    assert_eq!((run.outcome, run.stopped_for), (jobs::Outcome::Stopped, Some(jobs::StopWhy::Playback)), "{run:?}");
+    assert_eq!((run.done, run.summary.as_deref()), (0, Some("1 box set read again")));
+
+    jobs.playing(false);
+    s.clock.advance(Duration::from_secs(120));
+    jobs.wake();
+    let run = runs_of(&jobs, metadata::REFRESH, 2).await.remove(1);
+    assert_eq!((run.outcome, run.summary.as_deref()), (jobs::Outcome::Finished, Some("1 box set read again")));
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM box_sets WHERE stale > 0").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(left, 0, "each read once");
+}
+
+/// Matching reads box sets the same way, and stops the same way.
+#[tokio::test]
+async fn matching_stopped_at_its_box_sets_says_it_stopped() {
+    let s = setup().await;
+    s.add("Amélie", Some(2001), &[]).await;
+    s.add("Heat Wave", Some(1990), &[]).await;
+    let box_sets_asked = || s.fake.paths().iter().filter(|p| p.contains("/collection/")).count();
+    let matched = s.matcher.match_library(s.library, || box_sets_asked() > 0).await.unwrap();
+    assert_eq!((matched.matched, matched.box_sets, matched.stopped), (2, 1, true), "{matched:?}");
+    let matched = s.run().await;
+    assert_eq!((matched.box_sets, matched.stopped), (1, false), "{matched:?}");
 }
 
 #[tokio::test]

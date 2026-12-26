@@ -17,28 +17,28 @@ const BATCH: u32 = 50;
 /// Reads the parts of the box sets waiting for them, telling `announcer`
 /// of each written, and counting them in `written`: those before a
 /// provider's failure too, which ends the run, the rest waiting for the
-/// next.
+/// next. Whether `stop` ended it with some still to read.
 pub(crate) async fn fetch_box_sets(
     catalog: &Catalog,
     provider: &dyn MetadataProvider,
     stop: &impl Fn() -> bool,
     announcer: &crate::Announcer,
     written: &mut usize,
-) -> Result<(), BoxSetsError> {
+) -> Result<bool, BoxSetsError> {
     let mut languages: HashMap<Uuid, Option<String>> = HashMap::new();
     // Each set is asked once a run, whatever it answers: the run goes on
     // past the last one it read.
     let mut after = None;
     loop {
-        if stop() {
-            return Ok(());
-        }
         let sets = catalog.box_sets_to_fetch(provider.provider(), after, BATCH).await?;
         let Some(last) = sets.last() else {
-            return Ok(());
+            return Ok(false);
         };
         after = Some(last.id);
         for set in sets {
+            if stop() {
+                return Ok(true);
+            }
             let language = match languages.get(&set.library) {
                 Some(language) => language.clone(),
                 None => {
