@@ -309,10 +309,15 @@ A cast is a playback session like any other
   while the old channel plays on: until another plays, the other way is
   pressed, the profile no longer sees that channel, or the cast ends. One
   press tries one channel. Round to the one that plays, it plays on.
-- **One change soon after another** on a device: the later one plays. The
-  earlier one, still starting, gives its connection up to it, as does one
-  given up. Only the same profile's on the same device: a connection
-  someone else watches, or the profile watches elsewhere, is never taken.
+  Pressed again before the last press's channel plays, either way, it counts
+  from that channel, which gives its connection up at once, so a run of
+  presses never holds one each. A press turned away because the device had
+  too many at once leaves the last one to play.
+- **One change soon after another** on a device, to a channel or a title: the
+  later one asked for plays. The earlier one, still starting, gives way to it,
+  a channel its connection too, as does one given up. Only the same profile's
+  on the same device: a connection someone else watches, or the profile
+  watches elsewhere, is never taken.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one
@@ -349,13 +354,15 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
 - A profile's casts on one device are one viewer to Live TV
   ([live.md](live.md#tuning)), so its changes there follow the rule for
   changes on any device. What plays there still goes on until the new
-  channel does. An earlier change overtaken so answers `cast_failed`.
+  channel does. A title is numbered with them, and a channel asked for before
+  it gives way as the title starts to be sent. An earlier change, or title,
+  overtaken so answers `cast_failed`.
 - `POST /cast/channel/step` takes `from`, the channel to count from, in
   place of the one the device plays: the web client sends the one that was
   off air, whether the device plays another, or nothing. Without it, or where
   the profile sees that one no longer, a step counts from the one playing;
-  the remembered one is for the menu's Next and Previous commands, which
-  can't say. A channel off air
+  the remembered one, and the one still starting, are for the menu's Next and
+  Previous commands, which can't say. A channel off air
   answers 503 `unavailable` with `details.reason` `offline`,
   `details.channel`, the channel it tried, and `details.stopped`, whether
   the device's own had to let its connection go for it. One the device
@@ -378,10 +385,10 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   it chooses: to the device Play goes to, or one that plays the channel
   already, else here.
 - The streams limit doesn't count what the cast takes the place of: the
-  session it replaces, a film cast to the same device and, at the limit, a
-  channel on the devices it moves from, starting there or playing. It's counted
-  again as the channel starts, in the count playback shares, so a film
-  started meanwhile is counted too. At the limit,
+  session it replaces, a film cast to the same device, starting there or
+  playing, and, at the limit, a channel on the devices it moves from, the
+  same. It's counted again as the channel starts, in the count playback
+  shares, so a film started meanwhile is counted too. At the limit,
   the same channel cast to another device moves: it stops once this plays,
   and `cast_stopped` tells its caster as `taken_over` by them (`by_you`),
   `taken_on` the device it moved to. A film cast at the limit takes the

@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use playback::{
     Asked, Delivery, Limit, Method, PlayError, PlayRequest, PlayState, Played, QueueError, Report, StreamAnswer,
     SubtitlesAsked, Who,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -105,12 +106,15 @@ pub(crate) struct AskedFor {
     /// What its caster calls it ([`Casting::give_up_cast`]).
     named: Option<Uuid>,
     /// A channel, or a change of one.
-    channel: bool,
+    pub channel: bool,
+    /// The channel, once it's known: a step's is worked out.
+    to: watch::Receiver<Option<Uuid>>,
     /// The keys of the devices the channel moves from.
     pub moves_from: Vec<String>,
-    /// The channel's live session, once it's tuned.
+    /// Its session, a channel's live one, once it's tuned, or a title's.
     session: Option<Uuid>,
     given_up: CancellationToken,
+    ours: CancellationToken,
 }
 
 /// Notes a cast from the moment it's asked for until it plays or fails, so
@@ -119,11 +123,21 @@ pub(crate) struct Noted {
     casting: Casting,
     /// Numbered in the order they're asked for.
     pub id: u64,
-    /// A channel's place among the changes on the device
-    /// ([`live::tuning::Watch::asked`]).
+    /// What its caster calls it ([`Casting::give_up_cast`]).
+    pub named: Option<Uuid>,
+    /// Its place among the changes on the device, a title's too, as Live TV
+    /// has them ([`live::tuning::Watch::asked`]).
     pub zap: Option<u64>,
     /// Cancelled by its caster's Stop, or as its caster's account goes.
     pub given_up: CancellationToken,
+    /// Cancelled with `given_up`, and as it gives way to another cast there.
+    pub ours: CancellationToken,
+    /// It counts from the one asked for before it, still tried, which gives
+    /// way as this is tuned, not once this needs its connection or plays.
+    pub goes_on: bool,
+    /// It came to be tuned, not turned away before.
+    pub tried: AtomicBool,
+    to: watch::Sender<Option<Uuid>>,
 }
 
 impl Noted {
@@ -144,6 +158,8 @@ impl Noted {
         moves_from: Vec<String>,
     ) -> Self {
         let given_up = CancellationToken::new();
+        let ours = given_up.child_token();
+        let to = watch::Sender::new(None);
         let mut state = casting.state();
         if state.given_up.iter().any(|g| g.profile == profile && Some(g.named) == named) {
             given_up.cancel();
@@ -151,15 +167,31 @@ impl Noted {
         state.next_cast += 1;
         let id = state.next_cast;
         let key = key.to_owned();
-        let asked = AskedFor { key, profile, named, channel, moves_from, session: None, given_up: given_up.clone() };
+        let asked = AskedFor {
+            key,
+            profile,
+            named,
+            channel,
+            to: to.subscribe(),
+            moves_from,
+            session: None,
+            given_up: given_up.clone(),
+            ours: ours.clone(),
+        };
         state.asked_for.insert(id, asked);
         // In one look with its number: Live TV has them in the same order.
-        let zap = casting.inner.tuning.get().filter(|_| channel).map(live::tuning::Tuning::asks);
-        Self { casting: casting.clone(), id, zap, given_up }
+        let zap = casting.inner.tuning.get().map(live::tuning::Tuning::asks);
+        let tried = AtomicBool::new(false);
+        Self { casting: casting.clone(), id, named, zap, given_up, ours, goes_on: false, tried, to }
     }
 
-    /// Its channel is tuned, as the live session `session`.
-    pub fn tuned(&self, session: Uuid) {
+    /// It's the channel `channel`: what a press meanwhile counts from.
+    pub fn comes_to(&self, channel: Uuid) {
+        self.to.send_replace(Some(channel));
+    }
+
+    /// Its session has started: a channel's, tuned, or a title's.
+    pub fn started(&self, session: Uuid) {
         if let Some(asked) = self.casting.state().asked_for.get_mut(&self.id) {
             asked.session = Some(session);
         }
@@ -460,16 +492,80 @@ impl Casting {
         self.inner.tuning.get().is_some_and(|tuning| tuning.ended_why(session).is_some())
     }
 
-    /// The sessions of `profile`'s channels on the devices of `keys`, still
-    /// starting there by a cast asked for before the one numbered `moved`.
+    /// The sessions of `profile`'s casts on the devices of `keys`, still
+    /// starting there and asked for before the one numbered `asked`: each with
+    /// its device's key, and whether it's a channel's.
     pub(crate) fn starting_on<'a>(
         state: &'a State,
         keys: &'a [String],
         profile: Uuid,
-        moved: u64,
-    ) -> impl Iterator<Item = (Uuid, String)> + 'a {
-        let asked = state.asked_for.iter().filter(move |(id, a)| **id < moved && a.profile == profile);
-        asked.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.clone())))
+        asked: u64,
+    ) -> impl Iterator<Item = (Uuid, &'a str, bool)> + 'a {
+        let before = state.asked_for.iter().filter(move |(id, a)| **id < asked && a.profile == profile);
+        before.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.as_str(), a.channel)))
+    }
+
+    /// The channels of `profile`'s tuned for the device of `key` and still
+    /// loading there, asked for before the cast `asked`.
+    fn loading_on(&self, key: &str, profile: Uuid, asked: u64) -> Vec<Uuid> {
+        let state = self.state();
+        let keys = [key.to_owned()];
+        let before = Self::starting_on(&state, &keys, profile, asked);
+        before.filter(|(.., channel)| *channel).map(|(session, ..)| session).collect()
+    }
+
+    /// The channels `profile` asked for on the device of `key` before `asked`,
+    /// and still tried, give way to it and let their connections go.
+    pub(crate) async fn take_connections(&self, key: &str, profile: Uuid, asked: &Noted) {
+        let (Some(tuning), Some(zap)) = (self.inner.tuning.get(), asked.zap) else { return };
+        let loading = self.loading_on(key, profile, asked.id);
+        tuning.give_way(profile, menu::target_id(key), zap, &loading).await;
+    }
+
+    /// As [`Self::take_connections`], for the title `asked`, which needs none:
+    /// they go as soon as they can, and nothing waits for it.
+    pub(crate) fn let_connections_go(&self, key: &str, profile: Uuid, asked: &Noted) {
+        let (Some(tuning), Some(zap)) = (self.inner.tuning.get().cloned(), asked.zap) else { return };
+        // Out of the count of the profile's streams at once.
+        for session in self.loading_on(key, profile, asked.id) {
+            let _ = tuning.leave(profile, session, true);
+        }
+        let device = menu::target_id(key);
+        tokio::spawn(async move { tuning.give_way(profile, device, zap, &[]).await });
+    }
+
+    /// Where a remote that only sends commands counts channel up (`forward`)
+    /// or down from on the device of `key`, as `profile`, for its press
+    /// numbered `asked`: the channel asked for last before it and still tried,
+    /// whichever way; else the one the device last refused this way, while the
+    /// same one plays on; else `None`, the one playing.
+    pub(crate) async fn counts_from(&self, key: &str, profile: Uuid, forward: bool, asked: u64) -> Option<Uuid> {
+        loop {
+            let mut to = {
+                let state = self.state();
+                let live = state.sessions.values().find(|live| {
+                    live.channel.is_some() && live.device.key() == key && live.caster.profile == profile
+                })?;
+                // One that gave way to a later one is over, though it may not have heard.
+                let over = live.asked.max(live.stepped.asked);
+                let tried = state.asked_for.iter().filter(|(id, a)| {
+                    let theirs = a.channel && a.profile == profile && a.key == key;
+                    theirs && **id > over && **id < asked && !a.ours.is_cancelled()
+                });
+                match tried.max_by_key(|(id, _)| **id) {
+                    Some((_, last)) => last.to.clone(),
+                    None => {
+                        let refused = live.stepped.refused.filter(|(way, _)| *way == forward);
+                        return refused.map(|(_, channel)| channel);
+                    }
+                }
+            };
+            // A press just before may still be working its own out.
+            if let Ok(to) = to.wait_for(Option::is_some).await {
+                return *to;
+            }
+            // It ended without one.
+        }
     }
 
     /// Whether `profile` asked for another cast on the device after the one
@@ -526,7 +622,7 @@ impl Casting {
             let coming = || {
                 let state = casting.state();
                 let mut asked = state.asked_for.values().filter(|a| a.key == key);
-                state.pending.contains_key(&key) || asked.any(|a| !a.given_up.is_cancelled())
+                state.pending.contains_key(&key) || asked.any(|a| !a.ours.is_cancelled())
             };
             while coming() {
                 settle.tick().await;
@@ -619,16 +715,17 @@ impl Casting {
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
         let shown_to = Arc::new(self.shown_to(caster, work.id).await);
         let key = device.key();
-        // Cancelled by a newer cast there, or as it's given up.
-        let ours = asked.given_up.child_token();
+        let ours = asked.ours.clone();
         let cast_id = {
             let mut state = self.state();
             if state.casting != Some(true) || state.turned_off != turned_off {
                 return Err(CastError::Failed("casting.failed.turnedOff"));
             }
+            // Given up, or one asked for later is there already.
             if ours.is_cancelled() {
-                return Err(CastError::Stopped);
+                return Err(CastError::Superseded);
             }
+            overtake(&state, &key, caster.profile, asked.id);
             state.next_cast += 1;
             let id = state.next_cast;
             if let Some((_, before)) = state.pending.insert(key.clone(), (id, ours.clone())) {
@@ -645,9 +742,10 @@ impl Casting {
             menu::changed(&state, &key);
             id
         };
+        self.let_connections_go(&key, caster.profile, asked);
         let started: StartedSession = Arc::default();
         let launched: Mutex<Launched> = Mutex::default();
-        let trying = self.try_models(caster, &cast, &device, &work.title, &base, &ours, &started, &launched);
+        let trying = self.try_models(caster, &cast, &device, &work.title, &base, asked, &started, &launched);
         let tried = match tokio::time::timeout(self.inner.cast_within, trying).await {
             Ok(tried) => tried,
             Err(_) => {
@@ -845,7 +943,7 @@ impl Casting {
         device: &Found,
         title: &str,
         base: &str,
-        ours: &CancellationToken,
+        asked: &Noted,
         started: &StartedSession,
         launched: &Mutex<Launched>,
     ) -> Result<Loaded, Tried> {
@@ -867,15 +965,15 @@ impl Casting {
         // Given up at once, however long the device takes to answer.
         let (model, identity) = tokio::select! {
             biased;
-            () = ours.cancelled() => return Err(Tried::Superseded),
-            asked = asking => asked?,
+            () = asked.ours.cancelled() => return Err(Tried::Superseded),
+            answer = asking => answer?,
         };
         let basic = Model::basic(device.protocol);
         let refused = identity.as_ref().is_some_and(|i| self.state().refused.contains(i));
         let first = if refused { basic } else { model };
         // Before the first try, which may end it to make room.
         let carries = self.title_on(&device.key(), caster.profile);
-        let attempt = Attempt { casting: self, caster, cast, device, title, base, ours, started, launched, carries };
+        let attempt = Attempt { casting: self, caster, cast, device, title, base, asked, started, launched, carries };
         match attempt.play(first).await {
             Err(Tried::Refused) if first != basic => {
                 tracing::info!("a device refused its stream: it is sent the basic one");
@@ -1056,6 +1154,15 @@ impl Casting {
     }
 }
 
+/// What `profile` asked for on the device of `key` before the cast `asked`,
+/// and is still to play there, gives way to it: it never plays, however long
+/// it takes to be tuned or read.
+pub(crate) fn overtake(state: &State, key: &str, profile: Uuid, asked: u64) {
+    for (_, before) in state.asked_for.iter().filter(|(id, a)| **id < asked && a.key == key && a.profile == profile) {
+        before.ours.cancel();
+    }
+}
+
 /// Gives up what `profile` has on the device of `key`, playing or still
 /// asked for: the casts that `which` takes, by their number as they were
 /// asked for and whether they're a channel's.
@@ -1143,7 +1250,7 @@ struct Attempt<'a> {
     device: &'a Found,
     title: &'a str,
     base: &'a str,
-    ours: &'a CancellationToken,
+    asked: &'a Noted,
     started: &'a StartedSession,
     launched: &'a Mutex<Launched>,
     /// The session whose play every try carries on, and whose queue the one
@@ -1154,7 +1261,7 @@ struct Attempt<'a> {
 
 impl Attempt<'_> {
     async fn play(&self, model: Model) -> Result<Loaded, Tried> {
-        if self.ours.is_cancelled() {
+        if self.asked.ours.is_cancelled() {
             return Err(Tried::Superseded);
         }
         let (played, left_out) = self.start_session(model).await?;
@@ -1168,7 +1275,7 @@ impl Attempt<'_> {
         let loaded = loop {
             tokio::select! {
                 biased;
-                () = self.ours.cancelled() => break Err(Tried::Superseded),
+                () = self.asked.ours.cancelled() => break Err(Tried::Superseded),
                 loaded = &mut load => break loaded,
                 _ = starting.tick() => {
                     let report = Report { position_ms: start_ms, state: PlayState::Buffering, measures: Default::default(), touched: false };
@@ -1292,7 +1399,7 @@ impl Attempt<'_> {
         let played = loop {
             match playback.play(who, request.clone()).await {
                 // Nothing ends for one given up meanwhile.
-                Err(PlayError::LimitReached { .. }) if self.ours.is_cancelled() => return Err(Tried::Superseded),
+                Err(PlayError::LimitReached { .. }) if self.asked.ours.is_cancelled() => return Err(Tried::Superseded),
                 Err(PlayError::LimitReached { limit, sessions }) => {
                     if !made_room && self.casting.make_room(&self.device.key(), limit, &sessions).await {
                         made_room = true;
@@ -1306,6 +1413,7 @@ impl Attempt<'_> {
             }
         };
         let played = played.map_err(|err| Tried::Error(play_error(err)))?;
+        self.asked.started(played.session);
         // Known at once, to be ended should the cast be given up.
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((played.session, played.start_ms, played.key.clone()));

@@ -24,7 +24,8 @@ use targets::{
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::casts::{Cast, Control, Noted};
+use crate::casts::{Cast, Control, Noted, overtake};
+use crate::channels::CountsFrom;
 use crate::devices::{Found, Protocol};
 use crate::player::State as PlayerState;
 use crate::{CastError, Caster, Casting, Inner, KNOWN_AT_MOST, State};
@@ -302,14 +303,15 @@ impl Casting {
         if self.channel_caster(key) != Some(from.profile) {
             return Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.onlyWhoCast")));
         }
+        // In the order they were pressed, however long its name takes to read.
+        let asked = Noted::channel(self, key, from.profile, None, Vec::new());
         let (name, admin) = crate::store::profile_name(&self.inner.db, from.profile)
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
         let didnt_play = |why| TargetError::Said(Refusal::Failed, said_alone(&CastError::Failed(why)));
-        // It can't say which the device refused, as Bosh's own remote does.
-        let past = self.steps_from(key, from.profile, forward);
-        match self.step_channel(who, key, forward, past, None, None).await {
+        // It can't say where it counts from, as Bosh's own remote does.
+        match self.step(who, key, forward, CountsFrom::Remembered, None, asked).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(CastError::Failed(why))) => Err(didnt_play(why)),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
@@ -364,7 +366,12 @@ impl Casting {
         let asked = Noted::title(self, &key, caster.profile, None);
         tokio::spawn(async move {
             let cast = match casting.plays_on(caster, &cast).await {
-                Ok(true) => Ok(()),
+                // A channel still tuned there would take its place.
+                Ok(true) => {
+                    overtake(&casting.state(), &at, caster.profile, asked.id);
+                    casting.let_connections_go(&at, caster.profile, &asked);
+                    Ok(())
+                }
                 Ok(false) => casting.cast_noted(caster, cast, asked).await.map(|_| ()),
                 Err(err) => Err(err),
             };
