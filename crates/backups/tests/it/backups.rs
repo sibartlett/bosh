@@ -395,7 +395,12 @@ async fn a_backup_from_before_the_baseline_is_refused_and_left_as_it_was() {
     let made = s.backups.back_up(Kind::Manual).await.unwrap();
     let before = copy_of(&made, "before.backup");
     let mut conn = sqlx::sqlite::SqliteConnectOptions::new().filename(&before).connect().await.unwrap();
-    // The last migration the baseline took in, in place of the baseline.
+    // The last migration the baseline took in, in place of the baseline and
+    // those after it.
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version > (SELECT MIN(version) FROM _sqlx_migrations)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
     sqlx::query("UPDATE _sqlx_migrations SET version = 20270648000000, description = 'requests ready'")
         .execute(&mut conn)
         .await
