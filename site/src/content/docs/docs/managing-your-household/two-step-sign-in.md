@@ -94,7 +94,8 @@ Jellyfin apps. At their next sign-in, Bosh asks them to set up an
 authenticator app, or a passkey where passkeys work, before anything else.
 People with a passkey already aren’t signed out: their passkeys become
 their second step, and Bosh shows them ten recovery codes at their next
-sign-in.
+sign-in. If the connection drops before the codes show, Bosh says so, and they
+make new ones in **Account → Sign-in** with **New recovery codes…**.
 
 To turn it off for someone who lost their devices and recovery codes, open
 their account in **Settings → Users**, then choose **Turn off…** beside

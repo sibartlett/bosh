@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, mayBeDone, type Me } from "../api";
 import { Door, Lede, Panel, Title } from "../signin/Door";
+import { SWITCHED } from "../askedAs";
 import { goIn, meQuery, signedOut } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
 import {
@@ -392,7 +393,6 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
   const going = useMutation({
     mutationFn: () => goIn(client),
     onSuccess: (to) => {
-      forgetCodesLost(me.account.id);
       // Together, or the page they were going to first shows for a moment.
       startTransition(() => {
         void navigate(to, { replace: true });
@@ -483,15 +483,29 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
 function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () => void; going: Going }) {
   const { t } = useTranslation("signin");
   const client = useQueryClient();
-  const { main } = props.me.profile;
   // Whose they are, though another tab signs in as someone else as they're on their way.
   const [account] = useState(props.me.account.id);
   const [lost, setLost] = useState(false);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const make = useMutation({
     onMutate: () => props.onStay(true),
-    mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
+    // Noted here, as nothing below hears of an answer that comes once the page has gone or has another profile.
+    mutationFn: async () => {
+      try {
+        const made = await call(api.POST("/api/v1/account/two-step/recovery-codes/due"));
+        if (!here.current) noteCodesLost(account);
+        return made;
+      } catch (error) {
+        if (mayBeDone(error) || (error instanceof Failure && error.code === SWITCHED)) noteCodesLost(account);
+        throw error;
+      }
+    },
     onError: (error) => {
-      if (mayBeDone(error)) return noteCodesLost(account);
+      if (mayBeDone(error)) return;
       if (notDue(error)) {
         if (codesMayBeLost(props.me)) return setLost(true);
         // Shown meanwhile in another tab, or before they were asked for here: nothing to show, so on in.
@@ -511,12 +525,11 @@ function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () 
     window.addEventListener("pagehide", left);
     return () => window.removeEventListener("pagehide", left);
   }, [isPending, account]);
-  // Another profile meanwhile, in another tab: it has none to see. Any shown already stay until they're kept.
+  // Another profile or account meanwhile, in another tab: they aren't its to see. Any shown already stay until they're kept.
+  const theirs = props.me.profile.main && props.me.account.id === account;
   useEffect(() => {
-    if (main || data) return;
-    if (isPending) noteCodesLost(account);
-    props.onStay(false);
-  }, [main, data]);
+    if (!theirs && !data) props.onStay(false);
+  }, [theirs, data]);
   const asked = useRef(false);
   const { mutate } = make;
   useEffect(() => {
@@ -524,7 +537,17 @@ function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () 
     asked.current = true;
     mutate();
   }, [mutate]);
-  if (lost) return <CodesLost title={t("twoStep.codesLostDueTitle")} onKept={props.onKept} going={props.going} />;
+  if (lost)
+    return (
+      <CodesLost
+        title={t("twoStep.codesLostDueTitle")}
+        onKept={() => {
+          forgetCodesLost(account);
+          props.onKept();
+        }}
+        going={props.going}
+      />
+    );
   return (
     <>
       <Title>{t("twoStep.dueTitle")}</Title>

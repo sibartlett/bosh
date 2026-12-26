@@ -292,3 +292,28 @@ test("their answer lost, then new ones made in Account in another tab: none are 
   expect(await inside()).toBeTruthy();
   expect(screen.queryByText(LOST)).toBeNull();
 });
+
+test.each([
+  ["the page left within Bosh", false],
+  ["another tab signed in as someone else", true],
+])("%s as they're on their way: they're said to be lost at the next sign-in", async (_, other) => {
+  const it = held();
+  const server = dueServer(() => it.route(undefined, new URL("http://x")) as Promise<Answer>);
+  const { client } = start("/");
+  await it.sent();
+  server.made();
+  if (other) {
+    const someone = meWith();
+    server.session.who = {
+      account: { ...someone.account, id: "a-other", name: "ann" },
+      profile: { ...someone.profile, id: "p-other", name: "Ann" },
+    };
+    await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+  } else cleanup();
+  await it.answer({ status: 200, body: { recovery_codes: codes } });
+  if (other) expect(await inside()).toBeTruthy();
+  cleanup();
+  server.session.who = null;
+  start("/");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+});

@@ -251,18 +251,19 @@ export function PlayerPage(props: {
       void navigate(downloadedPath(work), { replace: true, state: at ? { fromMs: at } : null });
       closePlayer();
     };
-    // Only as fetched now.
-    if (info.isFetchedAfterMount && info.status === "success" && info.dataUpdatedAt >= askedAt.current) {
-      const { resume } = info.data;
+    const read = ({ resume, duration_ms }: WorkDetail) => {
+      if (over) return;
       // Left for the corner meanwhile: nobody to ask; it plays on from the place.
       if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
       else if (resume && resume.position_ms > 0)
-        setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data.duration_ms ?? null });
+        setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? duration_ms ?? null });
       else setAsk(firstAsk(opened));
-    } else if (info.isPaused) {
-      // The page's own read waits for a connection: opened, the player says at once that there's none.
-      readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).catch(notRead);
-    } else if (info.error) void notRead(info.error);
+    };
+    // Only as fetched now.
+    if (info.isFetchedAfterMount && info.status === "success" && info.dataUpdatedAt >= askedAt.current) read(info.data);
+    // The page's own read waits for a connection: opened, the player says at once that there's none.
+    else if (info.isPaused) readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).then(read, notRead);
+    else if (info.error) void notRead(info.error);
     return () => {
       over = true;
     };
