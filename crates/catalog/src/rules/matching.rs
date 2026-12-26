@@ -1,7 +1,7 @@
 //! Which works meet a rule's conditions: each condition read on its own into
 //! the works that meet it, and its groups joining them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -25,6 +25,14 @@ fn days_back(n: i64, unit: &str) -> i64 {
     }
 }
 
+/// What a rule's conditions keep.
+pub(super) struct Matched {
+    /// `None` for every work.
+    pub(super) works: Option<HashSet<Uuid>>,
+    /// The dates of shows read for it ([`crate::WorksQuery::arrived`]).
+    pub(super) arrived: HashMap<Uuid, Option<i64>>,
+}
+
 pub(super) struct Evaluation<'a> {
     catalog: &'a Catalog,
     kind: &'a str,
@@ -40,6 +48,8 @@ pub(super) struct Evaluation<'a> {
     /// Those with a copy there that the profile sees, read once a condition
     /// on copies says "not".
     with_copies: Option<HashSet<Uuid>>,
+    /// When the shows read so far came ([`Catalog::shows_arrived`]).
+    arrived: HashMap<Uuid, Option<i64>>,
     /// What each condition not about the person looking kept, when the
     /// rule is evaluated again without those that are.
     pub(super) kept: Option<Vec<(Condition, Arc<HashSet<Uuid>>)>>,
@@ -54,13 +64,55 @@ impl<'a> Evaluation<'a> {
         scope: RuleScope,
     ) -> Self {
         let libraries = scope.libraries(rule);
-        Self { catalog, kind: &rule.kind, access, profile, libraries, universe: None, with_copies: None, kept: None }
+        Self {
+            catalog,
+            kind: &rule.kind,
+            access,
+            profile,
+            libraries,
+            universe: None,
+            with_copies: None,
+            arrived: HashMap::new(),
+            kept: None,
+        }
+    }
+
+    /// The works a rule lists: those that meet its conditions, and for a
+    /// rule by when works came, not the shows whose episodes there are all
+    /// hidden from the profile.
+    pub(super) async fn matched(&mut self, rule: &SmartRule) -> Result<Matched, CatalogError> {
+        let mut works = self.conditions_met(rule).await?;
+        if rule.sort == "added" && self.dated_by_episodes() {
+            let mut kept = match works {
+                Some(met) => met,
+                None => self.universe().await?.clone(),
+            };
+            self.read_arrived(kept.iter().copied()).await?;
+            kept.retain(|work| self.arrived.get(work) != Some(&None));
+            works = Some(kept);
+        }
+        Ok(Matched { works, arrived: self.arrived.clone() })
+    }
+
+    /// Whether the kind's works came when the newest of their episodes that
+    /// the profile sees did, not when their own rows say.
+    fn dated_by_episodes(&self) -> bool {
+        self.kind == "show" && !self.access.rules().is_empty()
+    }
+
+    /// Reads when `shows` came into `arrived`, but for those there already.
+    async fn read_arrived(&mut self, shows: impl Iterator<Item = Uuid>) -> Result<(), CatalogError> {
+        let shows: Vec<Uuid> = shows.filter(|show| !self.arrived.contains_key(show)).collect();
+        if !shows.is_empty() {
+            self.arrived.extend(self.catalog.shows_arrived(self.access, &shows, self.libraries.as_deref()).await?);
+        }
+        Ok(())
     }
 
     /// The works that meet `rule`'s conditions; `None` for every work. A
     /// condition whose libraries are those it looks in is the listing's own
     /// scope, so it isn't read.
-    pub(super) async fn matched(&mut self, rule: &SmartRule) -> Result<Option<HashSet<Uuid>>, CatalogError> {
+    async fn conditions_met(&mut self, rule: &SmartRule) -> Result<Option<HashSet<Uuid>>, CatalogError> {
         let mut matching = rule.matching.clone();
         if (!matching.any || matching.clauses.len() == 1)
             && let Some(scope) = &self.libraries
@@ -83,7 +135,7 @@ impl<'a> Evaluation<'a> {
         library: Uuid,
         seen: &OnceCell<HashSet<Uuid>>,
     ) -> Result<bool, CatalogError> {
-        let anyone = self.matched(&rule.without_the_viewer()).await?;
+        let anyone = self.matched(&rule.without_the_viewer()).await?.works;
         if anyone.as_ref().is_some_and(HashSet::is_empty) {
             return Ok(false);
         }
@@ -538,7 +590,7 @@ impl<'a> Evaluation<'a> {
                     .collect()
             }
             Values::Number { .. } => {
-                let numbers = self.numbers(spec.name).await?;
+                let numbers = self.numbers(spec.name, None).await?;
                 let n: Vec<f64> = condition.values.iter().filter_map(Value::as_f64).collect();
                 let first = n.first().copied().unwrap_or_default();
                 let keep = |v: f64| match condition.op.as_str() {
@@ -599,7 +651,7 @@ impl<'a> Evaluation<'a> {
                     // no copy here (asked for, or its files gone) hasn't
                     // arrived, so it isn't one added long ago.
                     let undated = spec.name == "last_watched" && condition.op == "not_in_last";
-                    self.numbers(spec.name)
+                    self.numbers(spec.name, from.map(|f| f as f64))
                         .await?
                         .into_iter()
                         .filter(|(_, v)| {
@@ -894,8 +946,9 @@ watch AS MATERIALIZED (
     }
 
     /// Each work of the kind with its number for `field`: moments in
-    /// milliseconds, durations in minutes.
-    async fn numbers(&self, field: &str) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
+    /// milliseconds, durations in minutes. One under `from`, when only those
+    /// from it on are kept, may be more than it is.
+    async fn numbers(&mut self, field: &str, from: Option<f64>) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let copies_in = self.copies_in();
@@ -1048,6 +1101,18 @@ watch AS MATERIALIZED (
         )
         .fetch_all(db)
         .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.value)).collect())
+        let mut found: Vec<(Uuid, Option<f64>)> = rows.into_iter().map(|r| (r.id, r.value)).collect();
+        if field == "added" && self.dated_by_episodes() {
+            // A show's own row is never earlier than its newest episode
+            // seen, so one it keeps out stays out.
+            let near = |value: &Option<f64>| value.is_some_and(|v| from.is_none_or(|from| v >= from));
+            self.read_arrived(found.iter().filter(|(_, value)| near(value)).map(|(show, _)| *show)).await?;
+            for (show, value) in &mut found {
+                if let Some(added) = self.arrived.get(show) {
+                    *value = added.map(|added| added as f64);
+                }
+            }
+        }
+        Ok(found)
     }
 }

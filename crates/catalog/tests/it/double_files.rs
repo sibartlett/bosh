@@ -527,7 +527,7 @@ async fn a_show_arrives_with_the_episodes_a_profile_sees() {
     let arrived = async |access: &Access| {
         let mut found = Vec::new();
         for library in [DOUBLE, APART] {
-            found.push(f.catalog.shows_arrived(access, &[SHOW], library).await.unwrap().get(&SHOW).copied());
+            found.push(f.catalog.arrivals(access, &[SHOW], Some(library)).await.unwrap().get(&SHOW).copied());
         }
         found
     };

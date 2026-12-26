@@ -46,6 +46,20 @@ pub struct HomeArrival {
     pub added: i64,
 }
 
+/// A work, and when it arrived ([`Catalog::recent_arrivals`]).
+#[derive(Debug, Clone)]
+pub struct Arrived {
+    pub added: i64,
+    pub work: WorkSummary,
+}
+
+impl Arrived {
+    /// Where it is among them, the newest highest.
+    fn place(&self) -> (i64, Uuid) {
+        (self.added, self.work.id)
+    }
+}
+
 /// Whose arrivals are read, and what's left out of them.
 #[derive(Clone, Copy)]
 struct Unseen<'a> {
@@ -83,10 +97,12 @@ fn take_turns(libraries: Vec<Vec<HomeArrival>>, limit: usize) -> Vec<HomeArrival
 
 impl Catalog {
     /// `library`'s top-level works (movies, shows…) that `access` sees,
-    /// the latest to arrive first: the built-in Recently Added's rule.
-    /// Works without an arrival (wanted, never copied in) aren't among
-    /// them. With `marked`, of movies only those a profile has watched, or
-    /// hasn't: a show's mark is its episodes', which aren't read here.
+    /// the latest to arrive first, a show by its newest episode there that
+    /// it sees: the built-in Recently Added's rule. Works without an arrival
+    /// (wanted, never copied in; a show with no episode it sees) aren't
+    /// among them. With `marked`, of movies only those a profile has
+    /// watched, or hasn't: a show's mark is its episodes', which aren't read
+    /// here.
     pub async fn recently_added(
         &self,
         access: &Access,
@@ -94,17 +110,76 @@ impl Catalog {
         marked: Option<MarkedBy>,
         limit: u32,
     ) -> Result<Vec<WorkSummary>, CatalogError> {
+        let found = self.recent_arrivals(access, library, marked, limit).await?;
+        Ok(found.into_iter().map(|w| w.work).collect())
+    }
+
+    /// [`Catalog::recently_added`], each with when it arrived.
+    ///
+    /// With rules, works are read a page at a time by their own rows' dates.
+    /// A show's is its newest episode's, seen or not, so never earlier than
+    /// the one it's given here: reading stops once nothing left could come
+    /// before what's found.
+    pub async fn recent_arrivals(
+        &self,
+        access: &Access,
+        library: Uuid,
+        marked: Option<MarkedBy>,
+        limit: u32,
+    ) -> Result<Vec<Arrived>, CatalogError> {
+        let whole = |page: u32| usize::try_from(page).unwrap_or(usize::MAX);
+        let mut found: Vec<Arrived> = Vec::new();
+        let (mut from, mut page) = (FIRST, limit);
+        loop {
+            let mut works = self.arrived_past(access, library, marked, from, page).await?;
+            let Some(last) = works.last().map(Arrived::place) else { break };
+            let read_all = works.len() < whole(page);
+            // One found already is past the page too when its row changed meanwhile.
+            works.retain(|w| !found.iter().any(|f| f.work.id == w.work.id));
+            let ids: Vec<Uuid> = works.iter().map(|w| w.work.id).collect();
+            let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
+            works.retain_mut(|w| {
+                let added = seen.get(&w.work.id).copied().unwrap_or(Some(w.added));
+                w.added = added.unwrap_or(w.added);
+                added.is_some()
+            });
+            found.extend(works);
+            found.sort_unstable_by_key(|w| std::cmp::Reverse(w.place()));
+            found.truncate(whole(limit));
+            let full = found.len() == whole(limit) && found.last().is_some_and(|w| w.place() >= last);
+            if read_all || full {
+                break;
+            }
+            (from, page) = (last, page.saturating_mul(2));
+        }
+        self.shows_as_seen(access, found.iter_mut().map(|w| &mut w.work)).await?;
+        Ok(found)
+    }
+
+    /// The works of [`Catalog::recent_arrivals`] by their own rows, at most
+    /// `limit` past `from`: a show's date is its newest episode's, seen or
+    /// not, and its counts are of every episode.
+    async fn arrived_past(
+        &self,
+        access: &Access,
+        library: Uuid,
+        marked: Option<MarkedBy>,
+        from: (i64, Uuid),
+        limit: u32,
+    ) -> Result<Vec<Arrived>, CatalogError> {
+        let (from_added, from_work) = from;
         let limit = i64::from(limit);
         let (profile, watched) = MarkedBy::parts(marked);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let mut works = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
+        Ok(sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year, lw.added AS "added!: i64",
                       (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id
                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))) AS "copies!: i64",
                       (SELECT IFNULL(SUM(v.reachable), 0) FROM library_works v WHERE v.work_id = w.id
                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))) AS "reachable!: i64"
                FROM library_works lw JOIN works w ON w.id = lw.work_id
-               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.added IS NOT NULL
+               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.added <= ?7
+                 AND (lw.added < ?7 OR lw.work_id < ?8)
                  AND (?5 IS NULL OR w.kind <> 'movie'
                       OR ?6 = EXISTS (SELECT 1 FROM work_states st WHERE st.profile_id = ?5 AND st.work_id = w.id
                                         AND st.watched = 1))
@@ -143,23 +218,26 @@ impl Catalog {
             libraries,
             rules,
             profile,
-            watched
+            watched,
+            from_added,
+            from_work
         )
         .fetch_all(self.db.read())
         .await?
         .into_iter()
-        .map(|r| WorkSummary {
-            id: r.id,
-            kind: r.kind,
-            title: r.title,
-            sort_title: r.sort_title,
-            year: r.year,
-            copies: r.copies,
-            reachable: r.reachable,
+        .map(|r| Arrived {
+            added: r.added,
+            work: WorkSummary {
+                id: r.id,
+                kind: r.kind,
+                title: r.title,
+                sort_title: r.sort_title,
+                year: r.year,
+                copies: r.copies,
+                reachable: r.reachable,
+            },
         })
-        .collect::<Vec<_>>();
-        self.shows_as_seen(access, works.iter_mut()).await?;
-        Ok(works)
+        .collect())
     }
 
     /// Home's carousel (catalog.md#homes-carousel): the latest movies and

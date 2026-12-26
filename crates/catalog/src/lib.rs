@@ -86,7 +86,7 @@ pub use box_sets::{
     BoxSetsPage,
 };
 pub use brought::{Brought, BroughtChanges, BroughtCounts, BroughtPlay, FoundWork};
-pub use browse::{HomeArrival, LibraryChanges};
+pub use browse::{Arrived, HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, Rechecked, Revisit};
 pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,

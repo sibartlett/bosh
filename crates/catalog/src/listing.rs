@@ -487,8 +487,8 @@ impl Catalog {
     }
 
     /// When each of `works` first arrived in a library `access` sees, or
-    /// in `library` (a show's and a season's, their newest episode's), for
-    /// those that have.
+    /// in `library`, for those that have: a show and a season, when the
+    /// newest of their episodes there that it sees did.
     pub async fn arrivals(
         &self,
         access: &Access,
@@ -497,7 +497,7 @@ impl Catalog {
     ) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::ids_json(works);
         let libraries = access.libraries_json();
-        Ok(sqlx::query!(
+        let mut arrived: HashMap<Uuid, i64> = sqlx::query!(
             r#"SELECT lw.work_id AS "work!: Uuid",
                       CASE WHEN w.kind IN ('show', 'season') THEN MAX(lw.added) ELSE MIN(lw.added) END AS "added!: i64"
                FROM library_works lw JOIN works w ON w.id = lw.work_id
@@ -513,34 +513,42 @@ impl Catalog {
         .await?
         .into_iter()
         .map(|r| (r.work, r.added))
-        .collect())
+        .collect();
+        for (show, added) in self.shows_arrived(access, works, library.as_ref().map(std::slice::from_ref)).await? {
+            match added {
+                Some(added) => arrived.insert(show, added),
+                None => arrived.remove(&show),
+            };
+        }
+        Ok(arrived)
     }
 
-    /// When the newest episode in `library` that `access` sees arrived, of
-    /// each of `shows` with one there. [`Self::arrivals`] goes by a show's
-    /// own row, which has its newest's, seen or not.
-    pub async fn shows_arrived(
+    /// When the newest episode that `access` sees arrived, in `libraries`
+    /// (`None` for each it sees), of each show and season among `works` that
+    /// has arrived there; no date for one with none it sees. Theirs in
+    /// `library_works` is their newest episode's, seen or not, so it's never
+    /// earlier. For access without rules, which sees every episode, that's
+    /// the date, and this has none.
+    ///
+    /// Every list by when shows came goes by this, but for Home's carousel,
+    /// whose arrivals have also aired and play.
+    pub(crate) async fn shows_arrived(
         &self,
         access: &Access,
-        shows: &[Uuid],
-        library: Uuid,
-    ) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        if !access.sees_library(library) {
-            return Ok(HashMap::new());
-        }
-        let Some(rules) = access.rules_json() else { return self.arrivals(access, shows, Some(library)).await };
-        let (wanted, rules) = (crate::ids_json(shows), Some(rules));
+        works: &[Uuid],
+        libraries: Option<&[Uuid]>,
+    ) -> Result<HashMap<Uuid, Option<i64>>, CatalogError> {
+        let Some(rules) = access.rules_json() else { return Ok(HashMap::new()) };
+        let (wanted, scope) = (crate::ids_json(works), libraries.map(crate::ids_json));
+        let (seen, rules) = (access.libraries_json(), Some(rules));
         let rows = sqlx::query!(
-            r#"SELECT s.id AS "work!: Uuid", MAX(lw.added) AS "added!: i64"
-               -- In this order, and by the show: from the few shows, not every
-               -- episode of the library, which SQLite reads for each otherwise.
-               FROM json_each(?1) x
-               CROSS JOIN works s ON s.id = unhex(x.value) AND s.kind = 'show'
-               CROSS JOIN library_works lw INDEXED BY library_works_by_root
-                 ON lw.library_id = ?2 AND lw.root_id = s.root_id AND lw.kind = 'episode'
-               CROSS JOIN works w ON w.id = lw.work_id
-               WHERE lw.added IS NOT NULL
-                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+            r#"SELECT s.id AS "work!: Uuid",
+                      -- From the newest back to the first the rules allow: they're
+                      -- slow to check, and most often allow the newest. SQLite drops
+                      -- the inner order without a limit, and checks every one. None
+                      -- of a hidden show is looked at.
+                      CASE WHEN EXISTS (SELECT 1 FROM works w WHERE w.id = s.id
+                                          AND (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
@@ -552,9 +560,9 @@ impl Catalog {
       OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
                      AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
       OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
-          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+          SELECT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
     WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
-      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
@@ -562,15 +570,64 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
-            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
-                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+            (SELECT CASE WHEN json_extract(?4, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?4, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))) THEN
+                          (SELECT e.added FROM (
+                               SELECT lw.work_id, lw.added FROM libraries b
+                               CROSS JOIN library_works lw INDEXED BY library_works_by_root
+                                 ON lw.library_id = b.id AND lw.root_id = s.id AND lw.kind = 'episode'
+                               WHERE s.kind = 'show' AND lw.added IS NOT NULL
+                                 AND (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
+                                 AND (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
+                               UNION ALL SELECT lw.work_id, lw.added FROM libraries b
+                               CROSS JOIN library_works lw INDEXED BY library_works_by_parent
+                                 ON lw.library_id = b.id AND lw.parent_id = s.id AND lw.kind = 'episode'
+                               WHERE s.kind = 'season' AND lw.added IS NOT NULL
+                                 AND (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
+                                 AND (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
+                               ORDER BY added DESC LIMIT -1) e
+                           CROSS JOIN works w ON w.id = e.work_id
+                           WHERE (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?4, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?4, '$[0].libraries'))), 1)
                 THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
-               GROUP BY s.id"#,
+                           ORDER BY e.added DESC LIMIT 1) END AS "added?: i64"
+               FROM json_each(?1) x CROSS JOIN works s ON s.id = unhex(x.value)
+               WHERE s.kind IN ('show', 'season')
+                 AND EXISTS (SELECT 1 FROM library_works own WHERE own.work_id = s.id AND own.added IS NOT NULL
+                             AND (?2 IS NULL OR own.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                             AND (?3 IS NULL OR own.library_id IN (SELECT unhex(value) FROM json_each(?3))))"#,
             wanted,
-            library,
+            scope,
+            seen,
             rules
         )
         .fetch_all(self.db.read())

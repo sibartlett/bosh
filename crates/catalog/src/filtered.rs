@@ -90,7 +90,7 @@ impl Catalog {
         let today = self.context.today();
         let genre = filter.genre.as_deref();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let rows = sqlx::query_as!(WorksAfter,
+        let mut rows = sqlx::query_as!(WorksAfter,
             r#"WITH watch_shows AS MATERIALIZED (SELECT lw.work_id AS id FROM library_works lw
                                     WHERE lw.library_id = +?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
                                       AND (?6 IS NOT NULL OR ?9 IN ('times', 'played_at'))),
@@ -338,6 +338,15 @@ watch AS MATERIALIZED (
             sort
         )
         .fetch_all(self.db.read()).await?;
+        if sort == Some(crate::WorksSort::Added.code()) {
+            let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+            let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
+            for row in &mut rows {
+                if let Some(added) = seen.get(&row.id) {
+                    row.key = added.map_or(SortKey::Null, SortKey::Int);
+                }
+            }
+        }
         Ok(rows)
     }
 

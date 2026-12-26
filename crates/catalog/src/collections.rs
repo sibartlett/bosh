@@ -10,6 +10,7 @@
 //! one an administrator deletes stays deleted until New collection makes
 //! it again.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -103,17 +104,26 @@ impl FixedWork {
         CollectionPlace::Fixed { keys, position: self.position.to_bits(), id: self.id }
     }
 
-    /// Whether it's after a page's place, in the order its keys make.
-    fn after(&self, keys: &[SortKey], position: f64, id: Uuid) -> bool {
-        let [a, b, title] = keys else { return true };
-        let own = SortKey::Text(self.title.clone());
+    /// Where a page ended with a work, which may be gone since.
+    fn at(keys: &[SortKey], position: u64, id: Uuid) -> Option<Self> {
+        let [a, b, SortKey::Text(title)] = keys else { return None };
+        Some(Self { id, keys: [a.clone(), b.clone()], position: f64::from_bits(position), title: title.clone() })
+    }
+
+    /// Where it is beside `other`, as SQLite sorts them.
+    fn compare(&self, other: &Self) -> Ordering {
         self.keys[0]
-            .sql_cmp(a)
-            .then_with(|| self.keys[1].sql_cmp(b))
-            .then_with(|| self.position.total_cmp(&position))
-            .then_with(|| own.sql_cmp(title))
-            .then_with(|| self.id.cmp(&id))
-            .is_gt()
+            .sql_cmp(&other.keys[0])
+            .then_with(|| self.keys[1].sql_cmp(&other.keys[1]))
+            .then_with(|| self.position.total_cmp(&other.position))
+            .then_with(|| self.title.cmp(&other.title))
+            .then_with(|| self.id.cmp(&other.id))
+    }
+
+    /// Puts it where `added` does by when works came, the latest first and
+    /// those without a date last, as [`Catalog::fixed_works`] keys them.
+    fn arrived(&mut self, added: Option<i64>) {
+        self.keys = [SortKey::Int(i64::from(added.is_none())), SortKey::Int(-added.unwrap_or(0))];
     }
 }
 
@@ -1271,10 +1281,8 @@ impl Catalog {
             // meanwhile, after where it was.
             Some(CollectionPlace::Fixed { keys, position, id }) => match works.iter().position(|w| w.id == *id) {
                 Some(at) => at + 1,
-                None => {
-                    let position = f64::from_bits(*position);
-                    works.iter().position(|w| w.after(keys, position, *id)).unwrap_or(works.len())
-                }
+                None => FixedWork::at(keys, *position, *id)
+                    .map_or(0, |place| works.iter().position(|w| w.compare(&place).is_gt()).unwrap_or(works.len())),
             },
         };
         let page: Vec<&FixedWork> = works.iter().skip(start).take(wanted.saturating_add(1)).collect();
@@ -1349,10 +1357,21 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows
+        let mut works: Vec<FixedWork> = rows
             .into_iter()
             .map(|r| FixedWork { id: r.id, keys: [r.a, r.b], position: r.position, title: r.title })
-            .collect())
+            .collect();
+        if sort == "added" {
+            let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+            let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
+            for work in &mut works {
+                if let Some(added) = seen.get(&work.id) {
+                    work.arrived(*added);
+                }
+            }
+            works.sort_unstable_by(FixedWork::compare);
+        }
+        Ok(works)
     }
 
     /// The collections named that are manual ones, in
