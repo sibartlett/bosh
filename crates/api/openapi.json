@@ -24976,7 +24976,7 @@
           {
             "name": "state",
             "in": "query",
-            "description": "Only those in this state: `requested`, `searching`, `downloading`,\n`importing`, `available` or `failed`.",
+            "description": "Only those in this state: `requested`, `searching`, `downloading`,\n`importing`, `available`, `gone` or `failed`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -49892,7 +49892,7 @@
               "string",
               "null"
             ],
-            "description": "Why it failed: `download_failed`, `import_blocked`, `ignored`,\n`removed` (taken out of Radarr or Sonarr)."
+            "description": "Why it failed: `download_failed`, `import_blocked`, `ignored`,\n`removed` (taken out of Radarr or Sonarr), `not_searched` (it never\ntook the search)."
           },
           "gone": {
             "type": "array",
@@ -49936,6 +49936,13 @@
               "null"
             ],
             "description": "While importing, `not_found` once Radarr or Sonarr has had the file a\nwhile and the library's scans haven't found it in its folders (its\nroot folder isn't one of them)."
+          },
+          "plays": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Once it's available, whether anything it asked for plays now: not\nwhile its files can't be reached, or are missing."
           },
           "poster": {
             "oneOf": [
@@ -49984,7 +49991,7 @@
           },
           "state": {
             "type": "string",
-            "description": "`requested` (which covers a title not yet out or not yet found),\n`searching`, `downloading`, `importing`, `available` or `failed`."
+            "description": "`requested` (which covers a title not yet out or not yet found),\n`searching`, `downloading`, `importing`, `available`, `gone` (all of\nwhat it asked for came, and none of it is here any more) or `failed`."
           },
           "title": {
             "type": "string"
@@ -49999,7 +50006,7 @@
           "wanted": {
             "type": "integer",
             "format": "int32",
-            "description": "How many works it wants (a movie, or a show's episodes), and how\nmany of them are here.",
+            "description": "How many works it wants (a movie, or a show's episodes), and how\nmany of them came and are still here.",
             "minimum": 0
           },
           "watched": {

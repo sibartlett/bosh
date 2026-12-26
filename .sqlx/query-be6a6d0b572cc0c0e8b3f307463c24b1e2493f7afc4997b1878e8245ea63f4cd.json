@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = 'met', note = NULL, progress = NULL, done_at = NULL, ended = ?3\n             WHERE id = ?1 AND EXISTS (\n                 SELECT 1 FROM visible_copies c\n                 WHERE c.work_id = ?2\n                   AND EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                               JOIN locations l ON l.id = f.location_id\n                               WHERE p.copy_id = c.id AND l.library_id = ?4)\n                   AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                                   WHERE p.copy_id = c.id AND f.missing_since IS NOT NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "be6a6d0b572cc0c0e8b3f307463c24b1e2493f7afc4997b1878e8245ea63f4cd"
+}

@@ -84,10 +84,12 @@ pub(crate) struct RequestView {
     /// When it was made, in milliseconds since 1970.
     made: i64,
     /// `requested` (which covers a title not yet out or not yet found),
-    /// `searching`, `downloading`, `importing`, `available` or `failed`.
+    /// `searching`, `downloading`, `importing`, `available`, `gone` (all of
+    /// what it asked for came, and none of it is here any more) or `failed`.
     state: &'static str,
     /// Why it failed: `download_failed`, `import_blocked`, `ignored`,
-    /// `removed` (taken out of Radarr or Sonarr).
+    /// `removed` (taken out of Radarr or Sonarr), `not_searched` (it never
+    /// took the search).
     failure: Option<String>,
     /// While importing, `not_found` once Radarr or Sonarr has had the file a
     /// while and the library's scans haven't found it in its folders (its
@@ -99,7 +101,7 @@ pub(crate) struct RequestView {
     /// 1970.
     done_at: Option<i64>,
     /// How many works it wants (a movie, or a show's episodes), and how
-    /// many of them are here.
+    /// many of them came and are still here.
     wanted: u32,
     here: u32,
     /// Whether it still waits for a copy of an episode that's out, of
@@ -122,6 +124,10 @@ pub(crate) struct RequestView {
     /// its order.
     #[serde(skip_serializing_if = "Option::is_none")]
     ready_at: Option<i64>,
+    /// Once it's available, whether anything it asked for plays now: not
+    /// while its files can't be reached, or are missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plays: Option<bool>,
 }
 
 /// A film, or a season's episodes that are out or have no date, to ask for
@@ -198,7 +204,7 @@ pub(crate) struct RequestsQuery {
     /// Where the page before ended: its `next`.
     after: Option<String>,
     /// Only those in this state: `requested`, `searching`, `downloading`,
-    /// `importing`, `available` or `failed`.
+    /// `importing`, `available`, `gone` or `failed`.
     state: Option<String>,
 }
 
@@ -788,6 +794,9 @@ async fn views(
     };
     let watched = state.catalog.requests_watched(&asking, access).await.map_err(failed)?;
     let mut gone = state.catalog.requests_gone(&rows, access).await.map_err(failed)?;
+    let mut goings: HashMap<Uuid, Going> = wants.iter().map(|(id, wants)| (*id, going(wants))).collect();
+    let met = rows.iter().filter(|r| goings.get(&r.id).is_some_and(|going| going.state == "available"));
+    let here = state.catalog.requests_here(met, access).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -796,7 +805,11 @@ async fn views(
             let (episodes, seasons) = asked_view(&row.asked);
             let by = asked_by.get(&row.id).cloned().unwrap_or_default();
             let watched_by: Vec<Uuid> = by.iter().copied().filter(|p| watched.contains(&(row.id, *p))).collect();
-            let going = going(theirs);
+            let plays = here.get(&row.id).copied();
+            let mut going = goings.remove(&row.id).unwrap_or_else(|| going(theirs));
+            if going.state == "available" && plays.is_none() {
+                going.state = "gone";
+            }
             RequestView {
                 id: row.id,
                 work: row.work,
@@ -818,7 +831,7 @@ async fn views(
                 progress: going.progress,
                 done_at: going.done_at,
                 wanted: u32::try_from(theirs.len()).unwrap_or(u32::MAX),
-                here: u32::try_from(theirs.iter().filter(|w| w.state == "met").count()).unwrap_or(u32::MAX),
+                here: u32::try_from(theirs.iter().filter(|w| w.state == "met" && w.here).count()).unwrap_or(u32::MAX),
                 seasons_waiting: seasons_waiting(&row.asked, theirs),
                 gone: gone
                     .remove(&row.id)
@@ -829,6 +842,7 @@ async fn views(
                 watched: watched.contains(&(row.id, row.profile)),
                 watched_by: all.then_some(watched_by),
                 ready_at: (going.state == "available").then(|| ready_at(theirs)).flatten(),
+                plays,
             }
         })
         .collect())
@@ -858,8 +872,10 @@ pub struct Going {
 }
 
 /// A request is available once every want is met; failed while one has
-/// failed; else as far as its furthest want has come. The catalog's
-/// `requests_page` narrows to a state by the same rule: keep the two alike.
+/// failed; else as far as its furthest want has come. Whether what came is
+/// still here is told apart from this ([`views`]). The catalog's
+/// `requests_by_wants` narrows to a state by the same rule: keep the two
+/// alike.
 pub fn going(wants: &[WantListed]) -> Going {
     let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {

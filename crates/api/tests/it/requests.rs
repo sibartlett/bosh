@@ -662,7 +662,7 @@ async fn requests_are_narrowed_to_a_state() {
     // Narrowed by the state each request is shown in: the one request is
     // in exactly one.
     let mut found = 0;
-    for each in ["requested", "searching", "downloading", "importing", "available", "failed"] {
+    for each in ["requested", "searching", "downloading", "importing", "available", "gone", "failed"] {
         let shown = state(each).await;
         assert!(shown.iter().all(|s| s == each), "{each}: {shown:?}");
         found += shown.len();
@@ -674,6 +674,11 @@ async fn requests_are_narrowed_to_a_state() {
     tx.commit().await.unwrap();
     assert_eq!(state("failed").await, ["failed"]);
     assert!(state("requested").await.is_empty());
+    // Ready while it's here, and not once it's deleted.
+    s.arrived(HEAT, 7000).await;
+    assert_eq!((state("available").await, state("gone").await.len()), (vec!["available".to_owned()], 0));
+    s.deleted(HEAT).await;
+    assert_eq!((state("available").await.len(), state("gone").await), (0, vec!["gone".to_owned()]));
     let bad = s.send(Method::GET, "/api/v1/requests?state=lost", None).await;
     assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
@@ -685,12 +690,55 @@ async fn a_ready_request_says_since_when() {
     assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
     let first = || async { json(s.send(Method::GET, "/api/v1/requests", None).await).await["requests"][0].clone() };
     assert!(first().await.get("ready_at").is_none(), "not until it's ready");
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE wants SET state = 'met', ended = 1700000000000").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
+    s.arrived(HEAT, 1_700_000_000_000).await;
     let ready = first().await;
     assert_eq!(ready["state"], "available");
     assert_eq!(ready["ready_at"], 1_700_000_000_000_i64);
+    assert_eq!(ready["plays"], true);
+}
+
+#[tokio::test]
+async fn a_ready_request_whose_file_has_gone_says_so() {
+    let s = server().await;
+    s.ready().await;
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let told = async || {
+        let r = json(s.send(Method::GET, "/api/v1/requests", None).await).await["requests"][0].clone();
+        json!([r["state"], r["here"], r["plays"], r["ready_at"], r["gone"]])
+    };
+    assert_eq!(told().await, json!(["requested", 0, null, null, []]));
+    s.arrived(HEAT, 7000).await;
+    assert_eq!(told().await, json!(["available", 1, true, 7000, []]));
+    // Its folder can't be reached for now: here, but it doesn't play.
+    s.reachable(HEAT, false).await;
+    assert_eq!(told().await, json!(["available", 1, false, 7000, []]));
+    s.reachable(HEAT, true).await;
+    s.deleted(HEAT).await;
+    assert_eq!(told().await, json!(["gone", 0, null, null, [{ "season": null, "waiting": false }]]));
+}
+
+/// A show's request with only part of it deleted.
+#[tokio::test]
+async fn a_request_with_some_of_it_deleted_is_ready_for_the_rest() {
+    let s = server().await;
+    s.show_requested().await;
+    for episode in &EPISODES[1..] {
+        s.arrived(*episode, 9000).await;
+    }
+    s.sign_in(OWNER);
+    let told = async || {
+        let r = s.listed("?all=true").await.remove(0);
+        json!([r["state"], r["wanted"], r["here"], r["gone"]])
+    };
+    let gone = |season: u32| json!({ "season": season, "waiting": false });
+    assert_eq!(told().await, json!(["available", 3, 3, []]));
+    s.deleted(EPISODES[2]).await;
+    assert_eq!(told().await, json!(["available", 3, 2, [gone(2)]]));
+    s.deleted(EPISODES[0]).await;
+    assert_eq!(told().await, json!(["available", 3, 1, [gone(1), gone(2)]]));
+    s.deleted(EPISODES[1]).await;
+    assert_eq!(told().await, json!(["gone", 3, 0, [gone(1), gone(2)]]));
+    assert_eq!(s.listed("?all=true&state=gone").await.len(), 1);
 }
 
 const SHOW: Uuid = Uuid::from_u128(200);
@@ -771,6 +819,47 @@ impl Server {
                 .unwrap();
         }
         tx.commit().await.unwrap();
+        self.on_disk(EPISODES[0]).await;
+    }
+
+    /// A copy of `work` is here, and plays.
+    async fn on_disk(&self, work: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        for query in [
+            "INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?1, 'scanned', 0, 0)",
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable)
+             SELECT r.library_id, w.id, w.parent_id, w.root_id, w.kind, 1, 1
+             FROM works w JOIN library_works r ON r.work_id = w.root_id WHERE w.id = ?1
+             ON CONFLICT DO UPDATE SET copies = 1, reachable = 1",
+            "UPDATE library_works SET copies = 1, reachable = 1
+             WHERE work_id = (SELECT root_id FROM works WHERE id = ?1)",
+        ] {
+            sqlx::query(query).bind(work).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    async fn reachable(&self, work: Uuid, reachable: bool) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE library_works SET reachable = ?2 WHERE work_id = ?1")
+            .bind(work)
+            .bind(reachable)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// `work`'s file is deleted, and its record with it.
+    async fn deleted(&self, work: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        for query in [
+            "DELETE FROM copies WHERE work_id = ?1",
+            "UPDATE library_works SET copies = 0, reachable = 0 WHERE work_id = ?1",
+        ] {
+            sqlx::query(query).bind(work).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
     }
 
     /// `works` get the label the member doesn't see.
@@ -786,7 +875,7 @@ impl Server {
         tx.commit().await.unwrap();
     }
 
-    /// The want of `work` is met, at `ended`.
+    /// `work` comes, and its want is met, at `ended`.
     async fn arrived(&self, work: Uuid, ended: i64) {
         let mut tx = self.db.write().await.unwrap();
         sqlx::query("UPDATE wants SET state = 'met', note = NULL, progress = NULL, ended = ?2 WHERE work_id = ?1")
@@ -796,6 +885,7 @@ impl Server {
             .await
             .unwrap();
         tx.commit().await.unwrap();
+        self.on_disk(work).await;
     }
 
     /// Waits until the last event is number `latest`, as wants' changes are
@@ -828,8 +918,6 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
         |r: &Value| json!([r["wanted"], r["here"], r["state"], r["failure"], r["progress"], r["seasons_waiting"]]);
     let whole = json!([3, 1, "failed", "ignored", null, true]);
     assert_eq!(told(&s.listed("").await[0]), whole);
-    // The one that came has no copy any more: to ask for again.
-    assert_eq!(s.listed("").await[0]["gone"], json!([{ "season": 1, "waiting": true }]));
 
     // Season 2 hidden, then season 1's second episode: what's left is what it's told.
     s.hide(&[EPISODES[2]]).await;
@@ -843,7 +931,12 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
     assert_eq!((&ready[0]["watched"], &s.options().await["requests"]), (&json!(false), &json!(true)));
     s.watched(MEMBER, EPISODES[0]).await;
     assert_eq!(s.listed("").await[0]["watched"], true, "every one it sees");
-    assert_eq!(s.listed("").await[0]["gone"], json!([{ "season": 1, "waiting": false }]));
+    // Deleted, it's to ask for again; what it doesn't see is still here or on its way.
+    s.deleted(EPISODES[0]).await;
+    let gone = &s.listed("?state=gone").await[0];
+    assert_eq!(told(gone), json!([1, 0, "gone", null, null, false]));
+    assert_eq!(gone["gone"], json!([{ "season": 1, "waiting": false }]));
+    assert!(s.listed("?state=available").await.is_empty());
     assert_eq!(s.options().await["requests"], false);
 
     // None of its episodes seen: listed, so it can still be removed, with nothing said of them.
@@ -858,7 +951,8 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
     // Everyone's, for an administrator, counts them all.
     s.sign_in(OWNER);
     let all = s.listed("?all=true&state=failed").await;
-    assert_eq!((told(&all[0]), &all[0]["work"]), (whole, &json!(SHOW)));
+    assert_eq!((told(&all[0]), &all[0]["work"]), (json!([3, 0, "failed", "ignored", null, true]), &json!(SHOW)));
+    assert_eq!(all[0]["gone"], json!([{ "season": 1, "waiting": true }]));
 }
 
 impl Server {
@@ -890,18 +984,6 @@ impl Server {
         ] {
             sqlx::query(query).bind(Uuid::from_u128(301)).bind(KID.profile).execute(&mut *tx).await.unwrap();
         }
-        // The first episode can be played, as a notice of the show needs.
-        sqlx::query("UPDATE library_works SET copies = 1, reachable = 1").execute(&mut *tx).await.unwrap();
-        sqlx::query(
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
-             VALUES (?1, ?2, ?3, 'episode', 1, 1)",
-        )
-        .bind(TV)
-        .bind(EPISODES[0])
-        .bind(SHOW)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
         tx.commit().await.unwrap();
     }
 
@@ -928,8 +1010,9 @@ async fn a_film_that_has_gone_is_asked_for_again_on_the_request_there_is() {
     assert_eq!(made["gone"], json!([]), "on its way");
     assert_eq!(code(s.request(json!({ "work": HEAT })).await).await, (StatusCode::CONFLICT, json!("already_here")));
     s.arrived(HEAT, 7000).await;
+    s.deleted(HEAT).await;
     let gone = &s.listed("").await[0];
-    assert_eq!((&gone["state"], &gone["gone"]), (&json!("available"), &json!([{ "season": null, "waiting": false }])));
+    assert_eq!((&gone["state"], &gone["gone"]), (&json!("gone"), &json!([{ "season": null, "waiting": false }])));
 
     let again = json(s.request(json!({ "work": HEAT })).await).await;
     assert_eq!((&again["id"], &again["state"], &again["gone"]), (&made["id"], &json!("requested"), &json!([])));
