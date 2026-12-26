@@ -3416,9 +3416,15 @@ confirmed web-client session:
 
 ## Performance
 
-- The first screen interactive within 2 seconds on a mid-range phone over
-  a home network, checked in CI with a budget for the JavaScript sent
-  first (250 KB compressed).
+- The targets are an interactive first screen within 2 seconds on a
+  mid-range phone over a home network and at most 250 KB (250,000 bytes)
+  of initial JavaScript. The build currently allows 350,274 bytes to
+  prevent growth while the client is over budget. It counts each script
+  and script preload in the built page once, including module preloads,
+  using the Brotli file where available and the original otherwise.
+  [CI](practices.md#ci) also measures how soon Home responds to a tap in
+  Chromium with local data. Checking the phone target takes a real device
+  and network.
 - The player, Live TV's guide, administration and the music bar load on
   demand.
 - Posters at the size shown, from the server's fixed widths
