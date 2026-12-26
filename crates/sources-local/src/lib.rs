@@ -51,8 +51,9 @@ mod watch;
 
 /// How deep a walk goes below a location's root.
 const MAX_DEPTH: usize = 64;
-/// The most a read asks the file system for at once.
-const CHUNK: usize = 64 * 1024;
+/// The most a read asks the file system for at once. Each is a trip to a
+/// blocking thread: 64 KiB at a time took over 50% more processor time.
+const CHUNK: usize = 256 * 1024;
 
 /// The `local` integration.
 #[derive(Debug, Default)]
@@ -437,7 +438,8 @@ impl Source for LocalSource {
             file.seek(SeekFrom::Start(start)).await.map_err(|err| unreadable(path, err))?;
             let reader = file.take(end - start);
             let chunks = stream::try_unfold(reader, |mut reader| async move {
-                let mut buf = BytesMut::with_capacity(CHUNK);
+                let left = usize::try_from(reader.limit()).unwrap_or(CHUNK);
+                let mut buf = BytesMut::with_capacity(CHUNK.min(left));
                 match reader.read_buf(&mut buf).await? {
                     0 => Ok(None),
                     _ => Ok(Some((buf.freeze(), reader))),
