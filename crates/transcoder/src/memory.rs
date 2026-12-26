@@ -559,6 +559,7 @@ mod tests {
             resample: None,
             partial_decode: None,
             downmix: None,
+            silence: None,
         };
         let mut plan = Plan {
             duration_ms: 60_000,

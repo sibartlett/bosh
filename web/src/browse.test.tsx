@@ -259,6 +259,8 @@ test.each([
     await waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: startMs }),
     );
+    // Resumed, it goes on from what it was played from: a new source would take a playlist's place.
+    expect(sent.find((s) => s.route === "POST /api/v1/play")!.body).not.toHaveProperty("from");
   },
 );
 

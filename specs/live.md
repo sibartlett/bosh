@@ -418,7 +418,8 @@ Wave 1 settled these:
   edit shows channels or gives one another guide channel.
 - **A playlist's guide** (`url-tvg`) becomes a guide connection once, which
   goes with its provider in the same write, even one added just as the
-  provider is removed. One an administrator removes isn't made again, and
+  provider is removed, and whether it's removed through
+  `/live/providers/{id}` or `/connections/{id}`. One an administrator removes isn't made again, and
   one that doesn't open is tried at a later refresh: 6 hours on, then 12,
   doubling to a week. A playlist that names another guide (another scheme, host, port or path;
   not only another query, where tokens that change each time go) has it
@@ -753,13 +754,17 @@ Wave 2 settled these:
   make only once the channel is asked for), and a feed that played before
   then. Another feed is tried at once here too; with none, the same feed is
   asked again 5 times, over 12 s in all, before the channel is offline. A
-  playlist passed over for a feed that plays isn't marked offline, as being
+  viewer whose wait for the first bytes (15 s, below) ends meanwhile, as a
+  provider may be slow to answer, hears the channel is offline, and the
+  asking ends with the last who waits for it. A playlist passed over for a feed that plays isn't marked offline, as being
   asked once may be what makes it. One that breaks, ends or sends nothing for
   15 s is connected again, 5 times at most with a wait
   doubling from 0.5 s, counted afresh after 4 MiB came; then the next feed
-  not tried whose provider has a connection free (its own counted free).
+  not left before whose provider has a connection free (its own counted free).
   It's written on in the same buffer, positions going on from the last
-  feed's, so viewers keep their place. Players see `failing_over` in their
+  feed's, so viewers keep their place. Once none is, a feed left is
+  moved to again, only where another still played 10 minutes after, so
+  feeds that don't last can't take turns without end. Players see `failing_over` in their
   state meanwhile. When no feed is left the channel is offline and its
   sessions end (`offline`).
 - **An HLS feed connected again** goes on from the segment after the last
@@ -851,10 +856,12 @@ Wave 2 settled these:
   channel that fails (offline, no connection free, no transcoder) leaves
   it playing; meanwhile its connection counts as free where only it
   holds it, and where that connection has to be let go for the new
-  channel, it ends then. Of two changes at once on a device, the one
-  asked later stays, whichever plays first, and even once it was stopped
-  (kept 5 minutes a device): the earlier is answered
-  `410` with `reason: replaced`. A film on the device ends the same way,
+  channel, it ends then. A channel the device asked for before, still
+  starting, gives way by itself too, before the one that plays where the
+  same provider holds both; one starting on another device, even the same
+  person's, doesn't. Of two changes at once on a device, the one asked
+  later stays, whichever plays first, and even once it was stopped (kept 5
+  minutes a device): the earlier is answered `410` with `reason: replaced`. A film on the device ends the same way,
   once the channel plays, so a channel that fails to start leaves the film
   playing; through the transcoder, as soon as the channel's tuner sends,
   before its HLS needs the slot the film's conversion holds (so a channel
@@ -1049,7 +1056,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   `keep_latest`: two people changing different things both keep theirs, and
   of two changing the same thing the later one stays.
   A rule whose library was removed stays, records nothing, and says why
-  with `reason: library_gone` until it's given another library.
+  with `reason: library_gone` until it's given another library. The client
+  shows none chosen, and asks for one before it saves any other change.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
   each scheduled recording wants its work, with the rule as its reason. A
   copy arriving meets every want of the work (from a recording or a scan);
@@ -1136,7 +1144,9 @@ the routes in `crates/api/src/live_recordings.rs`.
 - **Stopping.** `DELETE /live/recordings/{id}` alone takes one scheduled off
   the schedule, not to be scheduled again, and stops one that records,
   dropping what it wrote. A rule for one program or movie goes with it, in
-  the same write: both go, or neither. Sent again, it changes nothing. It never touches one that has ended: `422
+  the same write: both go, or neither. The answer has the `rule` that went,
+  for a client's Undo to make again (null where none did). Sent
+  again, it changes nothing, and answers none. It never touches one that has ended: `422
   invalid`, with `details.reason: recording_ended`. A recording has ended
   once its task has finished recording, before its file is imported, and the
   check and the stop are one step, so one that ends as its stop comes is

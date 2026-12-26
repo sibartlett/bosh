@@ -220,7 +220,8 @@ Where profiles come from:
   keep_previous?: boolean;        // the replaced session plays on until the player moves over
   entry?: Id;                     // the queue's entry it plays (The queue)
   from?: { kind: "show" | "playlist" | "collection"; id: Id; at?: number }; // what it was started from: the queue's source;
-                                  // `at`, the title's place in a playlist or collection (from 0), so one in it twice carries on from this one
+                                  // `at`, the title's place in a playlist or collection (from 0), so one in it twice carries on from this one;
+                                  // left out, an episode is played from its show
   autoplayed?: boolean;           // played on its own, by autoplay: counted for Still watching?
   queue_from?: Id;                // the session whose queue it takes, on a move to another player
 }
@@ -1253,7 +1254,13 @@ all see and change the same one.
   its own, has no source: its titles go in Up next, and each entry keeps
   whether a list put it there or a person did (`from_list`).
 - **The source** is the show, playlist or collection the session was
-  started from, or none (a film played from its page). For a show it's
+  started from, or none (a film played from its page). An episode played
+  with nothing named is played from its show, so its next one follows
+  wherever it was started: a client that names nothing, an address opened
+  again once the queue has gone, a title sent to a player from an app. Not
+  while a list's titles wait in Up next (as the first of several shuffled
+  plays, say), nor in a Jellyfin app's own queue, which finds the next itself. For
+  a show it's
   the next episode by [Next up](catalog.md#next-up)'s rules from the last
   of its episodes played (from a special, the next special), worked out
   when it's reached, so an episode of
@@ -1436,8 +1443,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   do.
 - A play request takes `entry` with `replaces`: the entry leaves Up next
   and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)). It
-  names its source with `from` (a session started from a collection's or
-  a playlist's page), `autoplayed` when autoplay played it, and
+  names its source with `from` (a session started from a collection's, a
+  playlist's or a show's page; an episode with none named is played from its
+  show), `autoplayed` when autoplay played it, and
   `queue_from` with the session whose queue it takes when what plays
   moves to another player (a cast: `POST /api/v1/cast` takes it too). A
   remote's Play command takes `from` too, for a player or a cast device
@@ -1477,7 +1485,7 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   seconds before the end, never later): `next: { entry, from_source,
   autoplay, count_s, still_watching }`, with `autoplay` false where the
   profile's is off or Still watching? waits. A report says `touched` when
-  someone pressed a key or tapped since the last; a pause counts too, and
+  someone pressed a key or tapped since the last one the server took; a pause counts too, and
   so does a remote's command, the server's or a Jellyfin app's. The same
   title played again (a step, a track change, a move, a reload) keeps the
   source; the run of titles autoplayed goes on only through a hand-over

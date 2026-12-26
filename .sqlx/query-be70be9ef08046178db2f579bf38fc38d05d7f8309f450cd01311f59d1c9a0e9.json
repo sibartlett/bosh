@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.work_id AS \"w!: Uuid\" FROM want_requests v JOIN wants w ON w.id = v.want_id\n               GROUP BY v.request_id, w.work_id HAVING count(*) > 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "be70be9ef08046178db2f579bf38fc38d05d7f8309f450cd01311f59d1c9a0e9"
+}

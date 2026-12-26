@@ -67,8 +67,13 @@ async fn server() -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let playlist = PLAYLIST.replace("BASE", &base).replace("LOGO", &base);
+    // The same, naming its guide.
+    let guided = playlist.replacen("#EXTM3U", &format!("#EXTM3U url-tvg=\"{base}/guide.xml\""), 1);
+    let guide = "<tv><channel id=\"film4\"><display-name>Film4</display-name></channel></tv>";
     let app = Router::new()
         .route("/list.m3u", get(move || std::future::ready(playlist.clone())))
+        .route("/guided.m3u", get(move || std::future::ready(guided.clone())))
+        .route("/guide.xml", get(move || std::future::ready(guide)))
         .route("/logo.png", get(|| async { PNG.to_vec() }));
     tokio::spawn(async move { axum::serve(listener, app).await });
 
@@ -77,6 +82,7 @@ async fn server() -> Server {
     let context = Context::system();
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -298,6 +304,26 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
     let (status, settings) = s.get("owner", "/api/v1/live/settings").await;
     assert_eq!((status, settings["days_ahead"].as_i64()), (StatusCode::OK, Some(7)));
     assert_eq!(settings["recordings_folder_set"], false, "{settings}");
+}
+
+#[tokio::test]
+async fn a_provider_takes_its_playlists_guide_with_it_whichever_route_removes_it() {
+    let s = server().await;
+    for route in ["/api/v1/live/providers", "/api/v1/connections"] {
+        let settings = json!({ "address": format!("{}/guided.m3u", s.base) });
+        let body = json!({ "integration": "m3u", "name": "IPTV", "settings": settings });
+        let (_, added) = s.json("owner", Method::POST, "/api/v1/live/providers", Some(body)).await;
+        let id: Uuid = added["provider"]["id"].as_str().unwrap().parse().unwrap();
+        s.live.refresh(id).await.unwrap();
+        assert_eq!(s.live.guides().await.unwrap().len(), 1, "the playlist's");
+
+        let uri = format!("{route}/{id}");
+        assert_eq!(s.send("owner", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(s.live.guides().await.unwrap().len(), 0, "{route}");
+        let (_, connections) = s.get("owner", "/api/v1/connections").await;
+        assert_eq!(connections["items"], json!([]), "{route}: {connections}");
+        assert_eq!(s.send("owner", Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND);
+    }
 }
 
 #[tokio::test]

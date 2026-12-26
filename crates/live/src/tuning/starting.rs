@@ -2,7 +2,7 @@
 //! feed with a connection free, let go or taken over; moved to another of
 //! the channel's feeds as one fails; what its pull tells; and stopped.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use super::feeds::FeedRow;
 use super::hls::end_hls;
 use super::limits::{Holding, holding, uses};
 use super::tuner::{self, Tuner, TunerState};
-use super::{Busy, BusyViewer, ChannelRow, EndReason, Inner, State, TuneError, Viewer, Watch};
+use super::{Busy, BusyViewer, ChannelRow, EndReason, Inner, Session, State, TuneError, Viewer, Watch};
 
 /// Someone joining a tuner, whose session or claim doesn't hold it yet.
 pub(super) struct Joiner {
@@ -35,6 +35,34 @@ pub(super) struct Starting {
     pub(super) device: Uuid,
     client: playback::Client,
     small: bool,
+    /// When its watch was asked, in order ([`super::Session::zap`]).
+    pub(super) zap: u64,
+}
+
+/// What gives way by itself to a channel asked for, as one thing plays on a
+/// device at a time: what its device watches, or the session it replaces,
+/// and what the device had asked for before and hasn't started yet.
+pub(super) struct Own {
+    /// The session, of the same profile's.
+    session: Option<Uuid>,
+    profile: Uuid,
+    device: Uuid,
+    zap: u64,
+}
+
+impl Own {
+    fn of(watch: &Watch, zap: u64) -> Self {
+        Self { session: watch.replaces, profile: watch.viewer.profile, device: watch.device, zap }
+    }
+
+    pub(super) fn watches(&self, session: &Session) -> bool {
+        let started = session.device == self.device && session.zap < self.zap;
+        session.viewer.profile == self.profile && (started || Some(session.id) == self.session)
+    }
+
+    pub(super) fn starts(&self, start: &Starting) -> bool {
+        start.viewer.profile == self.profile && start.device == self.device && start.zap < self.zap
+    }
 }
 
 impl State {
@@ -57,6 +85,11 @@ impl State {
     /// Whether a recording holds `tuner`, or is joining it.
     pub(super) fn records(&self, tuner: Uuid) -> bool {
         self.recordings.contains_key(&tuner) || self.joiners(tuner).any(|j| j.viewer.is_none())
+    }
+
+    /// Whether anyone watches or records `tuner`, or waits for it to start.
+    pub(super) fn is_wanted(&self, tuner: Uuid) -> bool {
+        self.records(tuner) || self.viewers_on(tuner).next().is_some()
     }
 }
 
@@ -158,13 +191,15 @@ impl Inner {
         }
     }
 
-    /// The running tuner of a viewer's channel, or a new one.
+    /// The running tuner of a viewer's channel, or a new one. `zap` numbers
+    /// the `watch`: a later one on its device goes before it.
     pub(super) async fn tuner_for(
         self: &Arc<Self>,
         watch: &Watch,
+        zap: u64,
         channel: &ChannelRow,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
-        self.tuner_with(channel, Holder::LocalViewers, Some(&watch.viewer), Some(watch)).await
+        self.tuner_with(channel, Some((watch, zap))).await
     }
 
     /// The channel's running tuner, or a new one, held by the one asking
@@ -172,19 +207,24 @@ impl Inner {
     pub(super) async fn tuner_with(
         self: &Arc<Self>,
         channel: &ChannelRow,
-        claimant: Holder,
-        viewer: Option<&Viewer>,
-        watch: Option<&Watch>,
+        watch: Option<(&Watch, u64)>,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
         let _starting = self.starting.lock().await;
-        let tuner = self.choose_tuner(channel, claimant, viewer, watch).await?;
+        // Overtaken as it waited its turn: it takes no connection.
+        if let Some((w, zap)) = watch
+            && self.state().overtaken(w.viewer.profile, w.device, zap)
+        {
+            return Err(TuneError::Ended(EndReason::Replaced));
+        }
+        let tuner = self.choose_tuner(channel, watch).await?;
         let now = self.now();
         tuner.state().last_activity = now;
-        let starting = watch.map(|w| Starting {
+        let starting = watch.map(|(w, zap)| Starting {
             viewer: w.viewer.clone(),
             device: w.device,
             client: w.client.clone().bounded(),
             small: w.small,
+            zap,
         });
         let id = self.context.new_id();
         self.state().joining.insert(id, Joiner { tuner: tuner.id, viewer: starting, taken: None });
@@ -195,10 +235,11 @@ impl Inner {
     async fn choose_tuner(
         self: &Arc<Self>,
         channel: &ChannelRow,
-        claimant: Holder,
-        viewer: Option<&Viewer>,
-        watch: Option<&Watch>,
+        watch: Option<(&Watch, u64)>,
     ) -> Result<Arc<Tuner>, TuneError> {
+        let asking = watch.map(|(watch, zap)| (watch, Own::of(watch, zap)));
+        let own = asking.as_ref().map(|(_, own)| own);
+        let claimant = if asking.is_some() { Holder::LocalViewers } else { Holder::LocalRecording };
         let running = self.state().tuners.values().find(|t| t.channel.id == channel.id && t.is_live()).cloned();
         if let Some(tuner) = running {
             return Ok(tuner);
@@ -207,7 +248,7 @@ impl Inner {
         if feeds.is_empty() {
             return Err(TuneError::Offline);
         }
-        let max_height = watch.and_then(|w| w.plays.fits_lines());
+        let max_height = watch.and_then(|(w, _)| w.plays.fits_lines());
         // Each provider's decision, once.
         let mut decisions: HashMap<Uuid, (Decision, Holding)> = HashMap::new();
         let mut limits: HashMap<Uuid, u32> = HashMap::new();
@@ -217,13 +258,7 @@ impl Inner {
             }
             let limit = self.limit_of(feed).await;
             limits.insert(feed.provider, limit);
-            // Only a session of the asking profile's own gives way.
-            let replaced = watch.and_then(|w| {
-                let old = w.replaces?;
-                let state = self.state();
-                state.sessions.get(&old).is_some_and(|s| s.viewer.profile == w.viewer.profile).then_some(old)
-            });
-            let in_use = self.in_use_but(feed.provider, replaced);
+            let in_use = self.in_use_but(feed.provider, own);
             let uses = self.uses(&in_use, feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
             decisions.insert(feed.provider, (decide(claimant, limit, reserve, &uses), in_use));
@@ -244,21 +279,16 @@ impl Inner {
         if let Some(index) = chosen {
             if let Some((Decision::LetGo(at), in_use)) = decisions.get(&feeds[index].provider) {
                 let halted = &in_use[*at].0;
-                self.halt(halted).await;
-                // The session this replaces can't go on without its
+                // What this takes the place of can't go on without its
                 // connection: it ends now, whether or not this one starts.
-                if let Some(old) = watch.and_then(|w| w.replaces) {
-                    let on_it = self.state().sessions.get(&old).is_some_and(|s| {
-                        s.tuner.id == halted.id && watch.is_some_and(|w| s.viewer.profile == w.viewer.profile)
-                    });
-                    if on_it {
-                        self.end(old, EndReason::Replaced);
-                    }
+                if let Some(own) = own {
+                    self.give_way(halted, own);
                 }
+                self.halt(halted).await;
             }
             return self.start(channel, feeds, index).await;
         }
-        if claimant == Holder::LocalRecording {
+        let Some((watch, own)) = asking else {
             for index in order.iter().copied() {
                 if let Some((Decision::Record(at), in_use)) = decisions.get(&feeds[index].provider) {
                     let taken = in_use[*at].0.clone();
@@ -269,10 +299,10 @@ impl Inner {
                 }
             }
             return Err(TuneError::NoConnectionFree(Vec::new()));
-        }
-        let viewer = viewer.ok_or(TuneError::NoConnectionFree(Vec::new()))?;
+        };
+        let viewer = &watch.viewer;
         // Taking one over, where they may.
-        if let Some((watch, connection)) = watch.and_then(|w| Some((w, w.take_over?))) {
+        if let Some(connection) = watch.take_over {
             let target = order.iter().copied().find_map(|i| {
                 let (_, in_use) = decisions.get(&feeds[i].provider)?;
                 in_use.iter().find(|(t, _)| t.id == connection).map(|(t, _)| (i, t.clone()))
@@ -283,21 +313,9 @@ impl Inner {
             if !self.busy(&taken, viewer).can_take_over && !self.unwatched(&taken) {
                 return Err(TuneError::NotYours);
             }
-            // The viewer's own session this gives way to ends as replaced,
-            // not taken over by themselves.
-            if let Some(old) = watch.replaces {
-                let theirs = self
-                    .state()
-                    .sessions
-                    .get(&old)
-                    .is_some_and(|s| s.tuner.id == taken.id && s.viewer.profile == viewer.profile);
-                if theirs {
-                    self.end(old, EndReason::Replaced);
-                }
-            }
-            // Nor is a start of its own device's, given up for this one.
-            let own = |j: &Starting| j.viewer.profile == viewer.profile && j.device == watch.device;
-            self.take_from_starting(&taken, own, &EndReason::Replaced);
+            // The viewer's own on it, given up for this one, ends as
+            // replaced, not taken over by themselves.
+            self.give_way(&taken, &own);
             let limit = limits.get(&feeds[index].provider).copied().unwrap_or(1);
             self.end_taken_over(&taken, channel, &sees, (viewer, &watch.client.device), limit);
             self.halt(&taken).await;
@@ -317,6 +335,15 @@ impl Inner {
             }
         }
         Err(TuneError::NoConnectionFree(busy))
+    }
+
+    /// Ends what is `own` on `tuner`, whose connection goes to the channel
+    /// asked for.
+    fn give_way(&self, tuner: &Tuner, own: &Own) {
+        // Its starts first: one that has its session meanwhile is among the
+        // sessions.
+        self.take_from_starting(tuner, |j| own.starts(j), &EndReason::Replaced);
+        self.end_where(|s| s.tuner.id == tuner.id && own.watches(s), &EndReason::Replaced);
     }
 
     /// Starts a tuner of `channel` on `feeds[index]`.
@@ -363,7 +390,7 @@ impl Inner {
                 feed: index,
                 provider,
                 provider_name: name,
-                tried: vec![index],
+                left: BTreeMap::new(),
                 connected: false,
                 failing_over: false,
                 offline: false,
@@ -371,12 +398,15 @@ impl Inner {
                 error: None,
                 bytes_in: 0,
                 last_byte: now,
+                last_played: now,
                 last_activity: now,
                 rate: (now, 0, 0),
                 switch_to: None,
                 leaving: None,
                 picture: None,
                 moves: 0,
+                not_there: false,
+                waited_out: false,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),
@@ -474,7 +504,7 @@ impl Inner {
                 state.moved_to(index);
                 state.provider = provider;
                 state.provider_name = name;
-                state.tried = vec![index];
+                state.left.clear();
                 state.connected = false;
                 state.switch_to = Some(index);
                 drop(state);
@@ -531,14 +561,19 @@ impl Inner {
             && state.joiners(tuner.id).next().is_none()
     }
 
-    /// The next feed a failing tuner moves to: one not tried yet, whose
+    /// The next feed a failing tuner moves to: one not left yet, or left a
+    /// while before another last played ([`TunerState::left`]), whose
     /// provider has a connection free, the tuner's own counted free.
     /// The tuner is moved to it at once, nothing awaited between deciding
     /// and moving, so a background retry sees its provider taken.
     pub(crate) async fn next_feed(self: &Arc<Self>, tuner: &Tuner) -> Option<()> {
-        let tried = tuner.state().tried.clone();
-        let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
-        order.sort_by_key(|i| (tuner.feeds[*i].offline(), tuner.feeds[*i].position, *i));
+        let (left, played) = {
+            let state = tuner.state();
+            (state.left.clone(), state.last_played)
+        };
+        let again = |at: &Duration| played.saturating_sub(*at) >= self.timings.retry_every;
+        let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| left.get(i).is_none_or(again)).collect();
+        order.sort_by_key(|i| (left.contains_key(i), tuner.feeds[*i].offline(), tuner.feeds[*i].position, *i));
         for index in order {
             let feed = &tuner.feeds[index];
             let Some(provider) = self.provider(feed.provider) else { continue };
@@ -554,7 +589,6 @@ impl Inner {
                 state.moved_to(index);
                 state.provider = provider;
                 state.provider_name = name;
-                state.tried.push(index);
                 // Failed over: a move asked for meanwhile is over, and the
                 // connection it left closed.
                 state.switch_to = None;

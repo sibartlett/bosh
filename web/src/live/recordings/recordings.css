@@ -254,6 +254,18 @@
   color: var(--color-ink);
   font: 400 max(var(--field-text-min), var(--text-md)) var(--font-sans);
 }
+.lv-field select[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+.lv-rule > .lv-notice {
+  margin: 18px 0 0;
+}
+.lv-rule > .lv-rule-error {
+  margin-top: 6px;
+}
+.lv-rule > .lv-notice + .lv-field {
+  margin-top: 12px;
+}
 .lv-rule-none {
   display: block;
   font-size: var(--text-sm);

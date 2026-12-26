@@ -50,13 +50,13 @@ chmod -R a+rwX "$work/authelia"
 
 "${compose[@]}" up -d --quiet-pull
 
-# Waits for `url` to answer, up to `$2` seconds, running `$3` each time it
-# doesn't yet.
+# Waits for `url` to answer, until the script has run for `$2` seconds,
+# running `$3` each time it doesn't yet.
 wait_for() {
-  local url="$1" seconds="$2" meanwhile="${3:-true}" started=$SECONDS
-  until curl -fsS -o /dev/null --cacert "$work/ca.pem" --resolve auth.bosh.test:9091:127.0.0.1 "$url"; do
-    if ((SECONDS - started > seconds)); then
-      echo "$url didn't answer in $seconds seconds" >&2
+  local url="$1" deadline="$2" meanwhile="${3:-true}"
+  until curl -fsS --max-time 30 -o /dev/null --cacert "$work/ca.pem" --resolve auth.bosh.test:9091:127.0.0.1 "$url"; do
+    if ((SECONDS > deadline)); then
+      echo "$url still didn't answer $SECONDS seconds after the script started" >&2
       "${compose[@]}" logs --tail 400 >&2
       return 1
     fi
@@ -70,15 +70,20 @@ wait_for() {
 apply_blueprint() {
   local token=bosh-test-bootstrap-token api=http://127.0.0.1:9000/api/v3/managed/blueprints
   local id
-  id="$(curl -fsS -H "Authorization: Bearer $token" "$api/?name=Bosh%27s%20provider%20tests" 2>/dev/null |
+  id="$(curl -fsS --max-time 30 -H "Authorization: Bearer $token" "$api/?name=Bosh%27s%20provider%20tests" 2>/dev/null |
     sed -n 's/.*"pk":"\([^"]*\)".*/\1/p' | head -n 1)" || true
   if [ -n "$id" ]; then
-    curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $token" "$api/$id/apply/" 2>/dev/null || true
+    curl -fsS --max-time 30 -o /dev/null -X POST -H "Authorization: Bearer $token" "$api/$id/apply/" 2>/dev/null || true
   fi
 }
 
-wait_for https://auth.bosh.test:9091/.well-known/openid-configuration 120
-wait_for http://127.0.0.1:9000/application/o/bosh/.well-known/openid-configuration 600 apply_blueprint
+wait_for https://auth.bosh.test:9091/.well-known/openid-configuration $((SECONDS + 120))
+# The provider's configuration answers once the tests' blueprint is applied.
+# The first sign-in also needs Authentik's default sign-in flow, another
+# blueprint's, which can come later. Both waits share one limit.
+deadline=$((SECONDS + 600))
+wait_for http://127.0.0.1:9000/application/o/bosh/.well-known/openid-configuration "$deadline" apply_blueprint
+wait_for http://127.0.0.1:9000/flows/-/default/authentication/ "$deadline"
 
 export BOSH_OIDC_AUTHELIA_ISSUER=https://auth.bosh.test:9091
 export BOSH_OIDC_AUTHELIA_PIN=127.0.0.1:9091

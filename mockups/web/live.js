@@ -12,6 +12,7 @@
 //         #live/program/<id>         a program's detail, over the guide
 //         #live/recordings[/recorded|/rules]  the schedule, what was recorded, or the rules
 //         #live/rule/<id|new-<program>|series-<program>>  a rule's editor
+//         #live/rule/<id>/state-library-removed           one whose library was removed
 //         #live/watch/<channel>[/state-<name>]           the live player
 (() => {
   const esc = escapeText;
@@ -2257,7 +2258,7 @@
   const PADS = [0, 1, 2, 5, 10, 15, 30, 60];
   // On a phone, Stop recording is under Cancel and Save: moved in the page, so Tab follows what's seen.
   const stopUnder = matchMedia("(max-width: 680px)");
-  function ruleDialog(r, p) {
+  function ruleDialog(r, p, libraryRemoved = false) {
     const isNew = !r.id;
     const c = p && chById(p.ch);
     const kinds =
@@ -2297,7 +2298,8 @@
         <label><input type="radio" name="lv-keep" value="watched"${r.keep === "watched" ? " checked" : ""}><span>Each until ${owner ? esc(owner) + " has" : "you’ve"} watched it<small>Then it’s removed the next morning</small></span></label>
       </fieldset>
       <fieldset class="seg lv-seg"><legend>Priority</legend><div class="seg-track">${["low", "normal", "high"].map((v) => `<label><input type="radio" name="lv-pri" value="${v}"${r.priority === v ? " checked" : ""}><span>${PRI[v]}</span></label>`).join("")}</div><p class="hint">When recordings need more connections than there are, the highest priority records first.</p></fieldset>
-      <div class="field"><label for="lv-lib">Goes into</label><div class="control"><select id="lv-lib">${["TV Shows", "Movies"].map((l) => `<option${l === r.library ? " selected" : ""}>${l}</option>`).join("")}</select>${icon("down", "chev")}</div><p class="hint">Recordings land on their episode or movie, beside its other copies.</p></div>
+      ${libraryRemoved ? `<p class="lv-notice trouble" id="lv-lib-gone">${icon("alert")}<span>The library this rule used was removed. It records nothing until you choose another.</span></p>` : ""}
+      <div class="field"><label for="lv-lib">Goes into</label><div class="control"><select id="lv-lib"${libraryRemoved ? ' required aria-describedby="lv-lib-gone"' : ""}>${libraryRemoved ? '<option value="" selected>Choose a library</option>' : ""}${["TV Shows", "Movies"].map((l) => `<option${l === r.library && !libraryRemoved ? " selected" : ""}>${l}</option>`).join("")}</select>${icon("down", "chev")}</div><p class="hint">Recordings land on their episode or movie, beside its other copies.</p></div>
       <div class="lv-rule-foot">${isNew ? "" : `<button type="button" class="lv-btn danger" data-lv-drop-rule="${r.id}">Stop recording ${r.kind === "series" ? "this series" : "this"}…</button>`}<span class="lv-grow"></span>
         <button type="button" class="lv-btn quiet" data-lv-close>Cancel</button><button class="lv-btn primary" data-lv-save-rule="${r.id || ""}" data-program="${p?.id || ""}">${isNew ? (r.kind === "series" ? "Record the series" : "Record") : "Save"}</button></div>
     </form>`;
@@ -2312,7 +2314,11 @@
       chosen = () =>
         JSON.stringify([...form.elements].map((c) => (/checkbox|radio/.test(c.type) ? c.checked : c.value)));
     const opened = chosen();
-    form.oninput = () => save.setAttribute("aria-disabled", String(!isNew && chosen() === opened));
+    form.oninput = () => {
+      save.setAttribute("aria-disabled", String(!isNew && chosen() === opened));
+      const library = dlg.querySelector("#lv-lib");
+      if (library.value) window.boshAdmin.clearFieldError(library);
+    };
     form.oninput();
     dlg.querySelectorAll("[name=lv-kind]").forEach(
       (x) =>
@@ -3797,7 +3803,7 @@
           location.replace("#live/recordings/rules");
           return;
         }
-        ruleDialog(r, null);
+        ruleDialog(r, null, parts[3] === "state-library-removed");
       }
       if (!lp.hidden && LP.ch) dlg.dataset.back = `#live/watch/${LP.ch}`;
       openDialog();
@@ -3994,6 +4000,8 @@
     if (save?.getAttribute("aria-disabled") === "true") return e.preventDefault();
     if (save) {
       e.preventDefault();
+      const library = dlg.querySelector("#lv-lib");
+      if (!library.value) return window.boshAdmin.fieldError(library, "Choose a library.");
       const pid = save.dataset.program;
       const kind = dlg.querySelector("[name=lv-kind]:checked")?.value;
       // Record series, or a movie at any airing, makes a rule: it joins the Rules tab and records every airing it matches.
@@ -4280,6 +4288,7 @@
     <a href="#live/recordings/recorded">What was recorded</a>
     <a href="#live/recordings/rules">Recording rules</a>
     <a href="#live/rule/r-silo">A series rule</a>
+    <a href="#live/rule/r-silo/state-library-removed">A rule whose library was removed</a>
     <hr>
     <a href="#live/watch/seven">Watching Seven, live</a>
     <a href="#live/watch/seven/state-behind">Behind live</a>

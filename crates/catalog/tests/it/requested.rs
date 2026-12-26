@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use catalog::{Access, RequestsFilter};
+use catalog::{Access, EPISODES_PER_WRITE, EpisodeFound, RequestsFilter, SeasonFound, ShowFacts};
 use uuid::Uuid;
 
 use crate::tmdb_lists::Bind::{Id, Int, Text};
@@ -119,4 +119,38 @@ async fn a_want_is_still_to_air_until_its_day_and_while_it_has_none() {
     let listed = f.catalog.wants_of(&wants).await.unwrap();
     let to_air: Vec<bool> = wants.iter().map(|want| listed[want].to_air).collect();
     assert_eq!(to_air, [false, true, true], "out, without a date, and years away");
+}
+
+#[tokio::test]
+async fn a_show_hasnt_ended_until_all_its_episodes_are_written() {
+    let f = fixture().await;
+    f.seasons().await;
+    f.exec("UPDATE works SET status = 'continuing' WHERE id = ?1", &[Id(&SHOW)]).await;
+    let last = i64::try_from(EPISODES_PER_WRITE).unwrap() + 1;
+    let episodes = (1..=last).map(|number| EpisodeFound { number, ..EpisodeFound::default() }).collect();
+    let seasons = [SeasonFound { number: 3, episodes, ..SeasonFound::default() }];
+    let ended = ShowFacts { status: Some("ended".into()) };
+    let status = async || {
+        sqlx::query_scalar::<_, String>("SELECT status FROM works WHERE id = ?1")
+            .bind(SHOW)
+            .fetch_one(f.db.read())
+            .await
+            .unwrap()
+    };
+    // Each write is cut short after its first part.
+    f.exec(
+        "CREATE TRIGGER cut_short BEFORE INSERT ON works WHEN NEW.kind = 'episode' AND NEW.\"index\" = 201
+         BEGIN SELECT RAISE(ABORT, 'cut short'); END",
+        &[],
+    )
+    .await;
+    f.catalog.write_seasons(SHOW, "tmdb", &ended, &seasons).await.unwrap_err();
+    assert_eq!(status().await, "continuing", "a request for it still waits for the rest");
+    f.exec("UPDATE works SET status = 'canceled' WHERE id = ?1", &[Id(&SHOW)]).await;
+    let renewed = ShowFacts { status: Some("continuing".into()) };
+    f.catalog.write_seasons(SHOW, "tmdb", &renewed, &seasons).await.unwrap_err();
+    assert_eq!(status().await, "continuing", "one that goes on says so at once");
+    f.exec("DROP TRIGGER cut_short", &[]).await;
+    assert!(f.catalog.write_seasons(SHOW, "tmdb", &ended, &seasons).await.unwrap());
+    assert_eq!(status().await, "ended");
 }

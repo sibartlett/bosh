@@ -477,6 +477,7 @@ mod tests {
             resample: None,
             partial_decode: None,
             downmix: None,
+            silence: None,
         }
     }
 

@@ -666,11 +666,14 @@
     root.classList.toggle("p-idle", P.idle && !P.mini);
     // Play and pause
     $$('[data-p="toggle"]').forEach((b) => {
-      const label = P.playing ? "Pause" : "Play";
+      const going = P.playing || P.state === "converting";
+      const label = going ? "Pause" : "Play";
       b.setAttribute("aria-label", label);
       if (b.classList.contains("p-play")) b.title = `${label} (K)`;
-      b.innerHTML = pIcon(P.playing ? "pause" : "play");
+      b.innerHTML = pIcon(going ? "pause" : "play");
     });
+    // The small player's does nothing until it starts.
+    $('.p-mini-bar [data-p="toggle"]').setAttribute("aria-disabled", String(P.state === "starting"));
     // Seek bar
     const bar = $(".p-bar");
     bar.setAttribute("aria-valuenow", Math.round(P.time));
@@ -1093,6 +1096,7 @@
   function toggle() {
     if (P.state === "ended") return startOver();
     if (P.state === "moving") return stayHere();
+    if (P.state === "converting") return pauseStart();
     if (!["playing", "buffering"].includes(P.state)) return;
     P.playing = !P.playing;
     sync();

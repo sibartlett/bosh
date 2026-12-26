@@ -1341,27 +1341,26 @@ test.each([
 test("leaving while it checks stops it, and Settings is read again", async () => {
   const sent = settings(provider());
   const others = globalThis.fetch;
-  let stopped = 0;
-  vi.stubGlobal("fetch", (request: Request) =>
-    request.method === "PUT"
-      ? new Promise((_, refuse) =>
-          request.signal.addEventListener("abort", () => {
-            stopped++;
-            refuse(request.signal.reason as Error);
-          }),
-        )
-      : others(request),
-  );
+  // Kept, as a browser keeps one on its way: collected as garbage, it would never hear that it's stopped.
+  const checks: Request[] = [];
+  const stopped = () => checks.map((check) => check.signal.aborted);
+  vi.stubGlobal("fetch", (request: Request) => {
+    if (request.method !== "PUT") return others(request);
+    checks.push(request);
+    return new Promise((_, refuse) =>
+      request.signal.addEventListener("abort", () => refuse(request.signal.reason as Error)),
+    );
+  });
   const { client } = start("/settings/users/sign-in/provider");
   await userEvent.type(await screen.findByLabelText("Provider's name"), " at home{Enter}");
   await screen.findByRole("button", { name: "Checking…" });
-  expect(stopped).toBe(0);
+  expect(stopped()).toEqual([false]);
   const reads = () => sentTo(sent, "GET /api/v1/sign-in/providers/oidc").length;
   const before = reads();
   await userEvent.click(screen.getByRole("link", { name: "Cancel" }));
   await screen.findByRole("button", { name: "Try a sign-in" });
   await settled(client);
-  expect(stopped).toBe(1);
+  expect(stopped()).toEqual([true]);
   expect(reads()).toBeGreaterThan(before);
   expect(screen.queryByText(/^Saved/)).toBeNull();
 });

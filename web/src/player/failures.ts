@@ -8,6 +8,8 @@ export interface Failed {
   track: "audio" | "video" | null;
   /** How far the stream had been read, in ms, where that's known: what was refused may be ahead of what played. */
   read?: number;
+  /** The code that plays it didn't come (notLoaded.ts): why, in words. */
+  notLoaded?: string;
 }
 
 /**

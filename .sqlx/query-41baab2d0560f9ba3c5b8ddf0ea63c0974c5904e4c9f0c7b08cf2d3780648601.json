@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM wants WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND state NOT IN ('met', 'missed')\n           AND NOT EXISTS (SELECT 1 FROM want_requests WHERE want_id = wants.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "41baab2d0560f9ba3c5b8ddf0ea63c0974c5904e4c9f0c7b08cf2d3780648601"
+}

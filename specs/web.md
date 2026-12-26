@@ -1684,6 +1684,12 @@ reports what it sees and does what the server answers.
   hasn't played, or, in one size, has played less than 5 s (the picture
   first, then the sound refused). Later the segment that failed may be one
   let go since, or another rendition's, so there it doesn't count.
+- **The code that plays a stream** (hls.js, and mpegts.js for Live TV) is
+  fetched as it's first needed. Where it doesn't come, the failure card says
+  whether the server can't be reached or that part of the player couldn't
+  load, as after an update of the server, which reloading the page mends.
+  Try again fetches it again and plays from the same place. It isn't tried
+  again by itself, as a stream that fails is.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it
@@ -1814,7 +1820,8 @@ reports what it sees and does what the server answers.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
-  browsing, until closed. All four corners are available to keep focus
+  browsing, until closed. Its Play is there from the start, and
+  `aria-disabled` until the server answers with something to play. All four corners are available to keep focus
   and restored cards visible. Back returns to the page that opened playback,
   restoring the initiating card and shelf position when available.
   When Continue Watching advances to another episode, focus returns to
@@ -2072,7 +2079,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - A series rule skips episodes already in the library; a new-only rule
     takes the guide's New mark.
   - Coming up's Don't record, Skip this one and Stop say so at its top
-    with Undo: a one-off's rule is made again; a series' airing is put
+    with Undo: a one-off's rule, which the stop's answer has, is made
+    again; a series' airing is put
     back (`POST /live/recordings/{id}/restore`), and a stopped one records
     the rest. Undo waits a few seconds for a stop to finish. When what it
     put back will be missed, it says so, as a caution.
@@ -2183,11 +2191,13 @@ version 1.
     and Remove. It's under Requests in the navigation, which stays
     highlighted. Four groups: couldn't get, on the way, ready to watch
     and **Following**, a request for a whole show or its coming
-    episodes, which never finishes; it shows its state as the others do
+    episodes, which stays until the show has ended and all of it has been
+    here 30 days; it shows its state as the others do
     (Requested, "As each one airs", or "Waiting for a copy" while the
     whole show, or a season asked for besides its coming episodes, has
-    something out that isn't here, On its way for an episode). A request for seasons alone says the same: "Waiting for a
-    copy", then "As each one airs" once only episodes still to air are
+    something out that isn't here, On its way for an episode). A
+    request for seasons alone says the same: "Waiting for a copy", then
+    "As each one airs" once only episodes still to air are
     missing. Failed, it's in couldn't get with the rest. Every group is
     newest first (ready to watch by when each arrived, the rest by when
     asked, a request asked again counting as new) and shows every request.

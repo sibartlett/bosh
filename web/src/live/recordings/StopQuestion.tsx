@@ -8,14 +8,14 @@ import { useTranslation } from "react-i18next";
 import { inTurn } from "../../askedAs";
 import { AskFirst } from "../../ui";
 import { useOutlives } from "../../ui/backOut";
-import { hasEnded, recordingsKey, rulesQuery, scheduleQuery, unrecord, type Recording, type Rule } from "./data";
+import { hasEnded, recordingsKey, rulesQuery, scheduleQuery, unrecord, type Recording, type Unrecorded } from "./data";
 
 export function StopQuestion(props: {
   recording: Recording;
   /** Stopped, or left to record. */
   onClose: () => void;
-  /** Stopped: what to say, and its rule as it was, where it had one. */
-  onStopped: (words: string, rule: Rule | undefined) => void;
+  /** Stopped: what to say, and how Undo brings it back (`unrecord`). */
+  onStopped: (words: string, back: Unrecorded) => void;
 }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -24,8 +24,8 @@ export function StopQuestion(props: {
   const rules = useQuery(rulesQuery);
   const recordingNow = (r: Recording) => r.id === recording.id && r.state === "recording";
   const stop = useMutation({
-    // Its rule, or null for one that has ended. The schedule is read again first, so one that ended unheard isn't
-    // asked about. The server refuses to stop one that ends after that, or that ended where it can't be read.
+    // How it's brought back, or null for one that has ended. The schedule is read again first, so one that ended
+    // unheard isn't asked about. The server refuses to stop one that ends after that, or that ended where it can't be read.
     mutationFn: () =>
       inTurn([
         () => client.fetchQuery({ ...scheduleQuery, staleTime: 0 }).catch(() => null),
@@ -33,7 +33,7 @@ export function StopQuestion(props: {
           if (read && !read.items.some(recordingNow)) return null;
           const known = rules.data?.items.find((r) => r.id === recording.rule);
           try {
-            return { rule: await unrecord(recording, known) };
+            return { back: await unrecord(recording, known) };
           } catch (error) {
             if (hasEnded(error)) return null;
             throw error;
@@ -58,7 +58,7 @@ export function StopQuestion(props: {
           onSuccess: (stopped) => {
             if (!stopped) return;
             props.onClose();
-            props.onStopped(t("rec.stopped", { title: recording.title }), stopped.rule);
+            props.onStopped(t("rec.stopped", { title: recording.title }), stopped.back);
           },
         })
       }

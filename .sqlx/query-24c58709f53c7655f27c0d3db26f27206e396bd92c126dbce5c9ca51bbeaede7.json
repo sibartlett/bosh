@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET status = CASE WHEN ?2 IN ('ended', 'canceled') THEN status ELSE ?2 END,\n                 episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "24c58709f53c7655f27c0d3db26f27206e396bd92c126dbce5c9ca51bbeaede7"
+}

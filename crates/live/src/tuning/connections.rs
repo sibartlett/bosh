@@ -29,7 +29,8 @@ impl Holder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InUse {
     pub holder: Holder,
-    /// No one watches or records it: it lingers, and goes when needed.
+    /// No one watches or records it, but for what gives way by itself to
+    /// the one asking: it goes when needed.
     pub idle: bool,
 }
 
@@ -64,7 +65,7 @@ pub fn decide(claimant: Holder, limit: u32, reserve: u32, in_use: &[InUse]) -> D
         return Decision::Free;
     }
     // An idle tuner gives its connection up first: the one asking costs no
-    // one anything.
+    // one else anything.
     if let Some(idle) = in_use.iter().position(|c| c.idle) {
         // A paired claimant only within what's left it.
         if claimant.local() || paired_used < room || !in_use[idle].holder.local() {

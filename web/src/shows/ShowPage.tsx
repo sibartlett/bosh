@@ -224,6 +224,7 @@ function Loaded({
           <PlayButton
             work={plays.id}
             title={t("player.title", { show: show.title, code, title })}
+            show={show.id}
             resume={resume}
             available={playsNow}
             choice={choice}
@@ -239,6 +240,7 @@ function Loaded({
           <FromTheStart
             work={plays.id}
             title={t("player.title", { show: show.title, code, title })}
+            show={show.id}
             label={t("next.fromStartOf", { code })}
             available={playsNow}
             choice={choice}

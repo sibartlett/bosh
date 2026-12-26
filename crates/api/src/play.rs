@@ -74,8 +74,9 @@ pub struct PlayBody {
     /// it leaves Up next, and those before it stay.
     entry: Option<Uuid>,
     /// What it's played from: a show, a playlist or a collection, whose
-    /// next titles follow Up next. Left out (and no `entry`), the queue has
-    /// no source; Up next stays.
+    /// next titles follow Up next. Left out (and no `entry`), an episode is
+    /// played from its show, and a film from nothing; the title that plays
+    /// already keeps what it was played from. Up next stays.
     from: Option<FromBody>,
     /// The player played it on its own, at the end of the one before
     /// (autoplay): after three in a row with nothing touched, the next waits.
