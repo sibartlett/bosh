@@ -1,0 +1,105 @@
+"""Run the catalog benchmark or compare two runs. See bench-results/README.md."""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from statistics import median
+
+
+def build():
+    command = ["cargo", "test", "--locked", "--release", "-p", "catalog", "--test", "it",
+               "--no-run", "--message-format=json-render-diagnostics"]
+    output = subprocess.check_output(command, text=True, env=dict(os.environ, SQLX_OFFLINE="true"))
+    return next(event["executable"] for event in map(json.loads, output.splitlines())
+                if event.get("executable") and event["target"]["name"] == "it")
+
+
+def step(binary, folder, titles, name):
+    # wait4 gives this process's own high-water mark. RUSAGE_CHILDREN
+    # would include the compiler and the process that filled the database.
+    env = dict(os.environ, BOSH_BENCH_DIR=folder, BOSH_BENCH_TITLES=str(titles), BOSH_BENCH_STEP=name)
+    args = [binary, "--ignored", "--exact", "library_bench::measure", "--nocapture"]
+    with tempfile.TemporaryFile(mode="w+") as output:
+        pid = os.posix_spawn(binary, args, env, file_actions=[(os.POSIX_SPAWN_DUP2, output.fileno(), 1)])
+        _, status, usage = os.wait4(pid, 0)
+        output.seek(0)
+        log = output.read()
+    if status:
+        raise SystemExit(f"{titles} {name} failed (status {os.waitstatus_to_exitcode(status)})\n{log}")
+    if name in ("seed", "keep"):
+        return
+    # With one test thread, libtest prefixes the line with the test name.
+    _, marker, data = log.partition("samples=")
+    if not marker:
+        raise SystemExit(f"No samples for {titles} {name}\n{log}")
+    samples = json.loads(data.split("\n", 1)[0])
+    peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
+    metrics = {"peak_MiB": [round(peak, 2)]}
+    for clock in ("cpu", "wall"):
+        for call in samples[0]:
+            metrics[f"{call}_{clock}_ms"] = [sample[call][clock + "_us"] / 1000 for sample in samples]
+        metrics[f"pair_{clock}_ms"] = [(s["grid"][clock + "_us"] + s["counts"][clock + "_us"]) / 1000
+                                       for s in samples]
+    return metrics
+
+
+def run():
+    if sys.platform not in ("linux", "darwin"):
+        raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if subprocess.check_output(["git", "status", "--porcelain", "--", "crates", "Cargo.*", ".cargo", __file__]):
+        revision += "-dirty"
+    binary = build()
+    cases = {}
+    for titles in (1000, 10000, 50000):
+        with tempfile.TemporaryDirectory() as folder:
+            for states, setup in (("missing", "seed"), ("populated", "keep")):
+                step(binary, folder, titles, setup)
+                for profile in ("unrestricted", "restricted"):
+                    case = f"{titles}/{profile}/{states}"
+                    print(case, file=sys.stderr, flush=True)
+                    cases[case] = step(binary, folder, titles, profile)
+    print(json.dumps({"revision": revision, "workload": "library-v1", "system": platform.system(),
+                      "arch": platform.machine(), "cases": cases}, indent=2))
+
+
+def compare(before, after):
+    for key in ("workload", "system", "arch"):
+        if before[key] != after[key]:
+            raise SystemExit(f"Different {key}")
+    a, b = before["cases"], after["cases"]
+    if not a or a.keys() != b.keys():
+        raise SystemExit("Missing or different cases")
+    print(f"{before['revision']} -> {after['revision']}")
+    print("case metric sample before after change")
+    for case in a:
+        if not a[case] or a[case].keys() != b[case].keys():
+            raise SystemExit(f"Different metrics for {case}")
+        for metric, old in a[case].items():
+            new = b[case][metric]
+            if not old or len(old) != len(new):
+                raise SystemExit(f"Missing or different sample counts for {case} {metric}")
+            rows = [("single", old[0], new[0])] if len(old) == 1 else [
+                ("first", old[0], new[0]), ("warm", median(old[1:]), median(new[1:]))]
+            for phase, x, y in rows:
+                change = f"{(y / x - 1):+.1%}" if x else "n/a"
+                print(case, metric, phase, x, y, change)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run")
+    diff = commands.add_parser("compare")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    args = parser.parse_args()
+    if args.command == "run":
+        run()
+    else:
+        compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))

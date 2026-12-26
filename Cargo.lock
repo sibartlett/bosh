@@ -815,6 +815,7 @@ dependencies = [
  "futures-util",
  "i18n",
  "jobs",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
