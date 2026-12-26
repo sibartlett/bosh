@@ -267,35 +267,44 @@ function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof us
   const over = used != null && used > gb * 1e9;
   return (
     <>
-      <div className="flex max-w-[16rem] items-end gap-2">
-        <Field
-          label={t("playback.space")}
-          className="flex-1"
-          inputMode="decimal"
-          value={text}
-          error={wrong ?? fieldError(part.error, "conversions_budget_gb")}
-          onChange={(event) => setText(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") commit();
-          }}
-        />
-        <select
-          aria-label={t("playback.spaceUnit")}
-          className={`${controlClass} w-24 shrink-0`}
-          value={unit}
-          onChange={(event) => {
-            // The same space in the other unit; nothing's saved.
-            const next = event.target.value as "GB" | "TB";
-            const inGb = Number.isFinite(typedGb()) ? typedGb() : gb;
-            setUnit(next);
-            setText(shown(Math.round(inGb), next));
-          }}
-        >
-          <option value="GB">{t("playback.gb")}</option>
-          <option value="TB">{t("playback.tb")}</option>
-        </select>
-      </div>
+      <Field
+        label={t("playback.space")}
+        className="max-w-[16rem]"
+        error={wrong ?? fieldError(part.error, "conversions_budget_gb")}
+      >
+        {(control) => (
+          <span className="flex gap-2">
+            <input
+              {...control}
+              className={`${control.className} min-w-0 flex-1`}
+              type="text"
+              inputMode="decimal"
+              required
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onBlur={commit}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commit();
+              }}
+            />
+            <select
+              aria-label={t("playback.spaceUnit")}
+              className={`${controlClass} max-w-24 shrink-0`}
+              value={unit}
+              onChange={(event) => {
+                // The same space in the other unit; nothing's saved.
+                const next = event.target.value as "GB" | "TB";
+                const inGb = Number.isFinite(typedGb()) ? typedGb() : gb;
+                setUnit(next);
+                setText(shown(Math.round(inGb), next));
+              }}
+            >
+              <option value="GB">{t("playback.gb")}</option>
+              <option value="TB">{t("playback.tb")}</option>
+            </select>
+          </span>
+        )}
+      </Field>
       <p className="text-sm text-muted">{t("playback.spaceHint")}</p>
       {used != null && (
         <p className={over ? "flex items-start gap-2 text-sm text-caution" : "text-sm text-ink-soft tabular-nums"}>
