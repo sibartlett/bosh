@@ -188,10 +188,10 @@ function playGoesTo(target: unknown) {
   act(() => chooseTarget(target as Target));
 }
 
-/** What a cast asked for, without the name it goes by, which is new each time. */
+/** What a cast asked for, without the name a remote's goes by, which is new each time. */
 function asCast(asked: { body?: unknown } | undefined) {
-  const { id, ...cast } = asked!.body as { id: string };
-  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  const { id, ...cast } = asked!.body as { id?: string };
+  if (id !== undefined) expect(id).toMatch(/^[0-9a-f-]{36}$/);
   return cast;
 }
 
@@ -1121,6 +1121,92 @@ test("a change of channel that didn't start, its connection gone, leaves a stopp
   });
   socket.say({ type: "target", target: kitchen });
   expect(await within(menu).findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
+});
+
+/** The cast menu's row for Seven, on the kitchen's device, open. */
+async function castRow(routes: Record<string, Route>) {
+  const sockets = remoteSockets();
+  const stream = events();
+  const sent = signedIn(routes);
+  start("/live");
+  const socket = await connected(sockets, [playing(kitchen), den]);
+  await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
+  const menu = within(await screen.findByRole("dialog", { name: "Casting and remote control" }));
+  await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  const press = async (name: string | RegExp) => await userEvent.click(await menu.findByRole("button", { name }));
+  return { socket, stream, sent, menu, press };
+}
+
+test("channel up in the cast menu goes on past each channel the device doesn't play, and down goes from its own", async () => {
+  const answers = [refusedOf(nine), busy(third), offAir(seven), refusedOf(nine), () => started(third), refusedOf(nine)];
+  const { sent, menu, press } = await castRow({
+    "POST /api/v1/cast/channel/step": () => {
+      const answer = answers.shift()!;
+      return typeof answer === "function" ? answer() : answer;
+    },
+  });
+  const step = { device: "t-kitchen", direction: "next" };
+  await press("Channel up on Kitchen TV: 102 Nine");
+  await menu.findByText(/^Kitchen TV stays on Seven: /, undefined, { timeout: 3_000 });
+  // Its button says where it goes now; down is still from what plays.
+  await press("Channel up on Kitchen TV: 103 Channel 103");
+  await menu.findByText(/^No connection free for Channel 103/);
+  await press("Channel up on Kitchen TV");
+  await menu.findByText(/^The next channel is off air/);
+  await press(/^Channel down on Kitchen TV/);
+  await waitFor(() => expect(answers).toHaveLength(2));
+  await menu.findByText(/^Kitchen TV stays on Seven: /, undefined, { timeout: 3_000 });
+  await press(/^Channel down on Kitchen TV/);
+  await waitFor(() => expect(answers).toHaveLength(1));
+  // On another channel, both count from that one.
+  await press(/^Channel up on Kitchen TV/);
+  await waitFor(() => expect(stepsSent(sent)).toHaveLength(6));
+  expect(stepsSent(sent)).toEqual([
+    step,
+    { ...step, from: "ch102" },
+    { ...step, from: "ch103" },
+    { ...step, direction: "previous" },
+    { ...step, direction: "previous", from: "ch102" },
+    step,
+  ]);
+});
+
+test.each(["before", "after"])(
+  "a step in the cast menu that stopped the device never says it stays on its channel: its stop heard %s the answer",
+  async (when) => {
+    const step = starting();
+    const { socket, stream, menu, press } = await castRow({ "POST /api/v1/cast/channel/step": step.handler });
+    const notes: string[] = [];
+    const watch = new MutationObserver(() => {
+      const note = document.querySelector(".lv-cast-note")?.textContent;
+      if (note) notes.push(note);
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await press(/^Channel up on Kitchen TV/);
+    const stops = () => {
+      act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
+      act(() => socket.say({ type: "target", target: kitchen }));
+    };
+    if (when === "before") stops();
+    await step.answer(refusedOf(nine));
+    if (when === "after") stops();
+    expect(await menu.findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, DROPPED_WITHIN_MS + 200));
+    watch.disconnect();
+    expect(notes).toEqual([]);
+  },
+);
+
+test("a step in the cast menu onto a channel off air, which stopped the device, doesn't say it stays on its channel", async () => {
+  const answer = offAir(nine);
+  const stopped = { ...answer, body: { ...answer.body, details: { ...answer.body.details, stopped: true } } };
+  const { socket, stream, menu, press } = await castRow({ "POST /api/v1/cast/channel/step": () => stopped });
+  await press(/^Channel up on Kitchen TV/);
+  await act(async () => {});
+  expect(menu.queryByText(/stays on Seven/)).toBeNull();
+  act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
+  act(() => socket.say({ type: "target", target: kitchen }));
+  expect(await menu.findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
 });
 
 test("a channel opened by its address waits for the devices, so it casts where Play goes", async () => {
