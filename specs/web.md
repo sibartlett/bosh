@@ -3341,8 +3341,9 @@ confirmed web-client session:
   or another controller connects until released
   ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - **A second quick press** after one that took its own button from the page
-  (a row's × or trash can, a dialog's button) is ignored for 200 ms, wherever
-  focus or the pointer is then, and so is a key still held
+  (a row's × or trash can, a dialog's button) is ignored for 200 ms, on what
+  the page moved focus to or what's now under the pointer, and so is a key
+  still held
   (`web/src/pressedTwice.ts`,
   [DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough

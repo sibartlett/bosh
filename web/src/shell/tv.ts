@@ -995,6 +995,7 @@ export function stopTv() {
 
 // Keys a game controller made up (gamepad.ts).
 const fromPad = new WeakSet<Event>();
+export const madeByPad = (event: Event) => fromPad.has(event);
 
 /**
  * A controller's press, as the key it stands for, sent to what has focus:
