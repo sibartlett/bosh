@@ -80,7 +80,9 @@ export function UserMenu({ me }: { me: Me }) {
         >
           <Face id={me.profile.id} name={name} picture={me.profile.picture} className="sw-face" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <strong className="truncate font-semibold">{name}</strong>
+            <strong className="truncate text-left font-semibold" dir="auto">
+              {name}
+            </strong>
             <span className="text-xs text-muted">{role}</span>
           </span>
           <Icon name="check" className="size-5 shrink-0 text-primary-strong" />
@@ -208,7 +210,9 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
               }}
             >
               <Face id={pick.id} name={pick.name} picture={pick.picture} lock={pick.pin_needed} className="sw-face" />
-              <span className="sw-name">{pick.name}</span>
+              <span className="sw-name" dir="auto">
+                {pick.name}
+              </span>
             </button>
           </li>
         ))}

@@ -29,6 +29,7 @@ import {
   EmptyState,
   Icon,
   MenuButton,
+  NamesLine,
   Switch,
   type IconName,
   Segmented,
@@ -287,8 +288,15 @@ function Art({ info, plays }: { info: RowInfo; plays: boolean }) {
 
 /** In its show's group an episode is its code and name; elsewhere it names its show first. */
 function Title({ info, withShow }: { info: RowInfo; withShow?: boolean }) {
-  if (!info.code) return <strong>{info.title}</strong>;
-  return <strong>{withShow ? `${info.show} · ${info.code}` : `${info.code} · ${info.title}`}</strong>;
+  if (!info.code) return <strong dir="auto">{info.title}</strong>;
+  return (
+    <strong>
+      <NamesLine
+        text={withShow ? `${info.show} · ${info.code}` : `${info.code} · ${info.title}`}
+        names={[info.show, info.title]}
+      />
+    </strong>
+  );
 }
 
 /** Whose a row is, in Everyone: their face and name, "You" for one's own. */
@@ -299,7 +307,7 @@ function Who({ owner, me }: { owner: Owner | null; me: { id: string; name: strin
   return (
     <span className="dl-who">
       <Face id={id} name={name} className="size-5 text-xs" />
-      {owner ? name : t("you")}
+      {owner ? <bdi>{name}</bdi> : t("you")}
     </span>
   );
 }
@@ -1084,7 +1092,7 @@ function Storage(props: {
           {parts.map((x) => (
             <li key={x.label}>
               <i className={`dl-key is-${x.tone}`} />
-              {x.who} <strong>{bytesWords(x.n)}</strong>
+              <bdi>{x.who}</bdi> <strong>{bytesWords(x.n)}</strong>
             </li>
           ))}
         </ul>
@@ -1405,7 +1413,9 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
               <li key={d.id}>
                 <Icon name={/TV/.test(d.own_name) ? "screen" : "device"} />
                 <span className="dl-app-text">
-                  <strong>{longName(d.id, server.devices)}</strong>
+                  <strong>
+                    <NamesLine text={longName(d.id, server.devices)} names={[d.name]} wraps />
+                  </strong>
                   <small>{t("apps.used", { when: ago(d.seen) })}</small>
                 </span>
                 {actions(d)}
@@ -1452,7 +1462,7 @@ function WithCount({ text, count }: { text: string; count: number | null }) {
     <>
       {text.slice(0, cut)}
       <span className="dl-nowrap">
-        {text.slice(cut)} <span className="dl-count">{count}</span>
+        {text.slice(cut)} <bdi className="dl-count">{count}</bdi>
       </span>
     </>
   );

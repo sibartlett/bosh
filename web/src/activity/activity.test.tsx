@@ -5,7 +5,7 @@ import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { deviceWords } from "./data";
 import { broken, held } from "../forms/testing";
-import { at, events, me, serve, start, type Route } from "../testing";
+import { ARABIC, at, events, HEBREW, leftToRight, me, serve, start, type Route } from "../testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await Promise.all([pages.activity(), pages.settings()]);
@@ -713,4 +713,58 @@ test("a browser is called by the name given it, else by its user agent", () => {
   const browser = { kind: "browser" as const, user_agent: "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0" };
   expect(deviceWords({ ...browser, name: "Studio PC" })).toBe("Studio PC");
   expect(deviceWords({ ...browser, name: null })).toBe("Firefox on Windows");
+});
+
+test("in History, each name written right to left has its own direction, and the line keeps its order", async () => {
+  const work = {
+    id: "w2",
+    kind: "episode",
+    title: HEBREW,
+    season: 5,
+    episode: 1,
+    show: { id: "s", name: ARABIC },
+    place: { season: 5, number: 1, also_numbers: [] },
+  };
+  const names = {
+    work,
+    profile: { id: "pp", name: HEBREW },
+    library: { id: "ls", name: ARABIC },
+    device: { name: HEBREW, kind: "browser", app: "Bosh", version: "1" },
+  };
+  signedIn({
+    "GET /api/v1/activity/history": () => ({
+      status: 200,
+      body: { items: [play("1", Date.now() - hour, names)], choices, kept: "1y" },
+    }),
+  });
+  start("/activity/history");
+  const row = (await screen.findByRole("link", { name: ARABIC })).closest("li")!;
+  expect(row.textContent).toMatch(new RegExp(`S5 E1 · “${HEBREW}” · ${ARABIC}`));
+  expect(leftToRight(row)).toEqual([]);
+});
+
+test("in Activity's downloads, each name written right to left has its own direction", async () => {
+  const item = {
+    id: "c1",
+    work: "w1",
+    title: HEBREW,
+    show: ARABIC,
+    profile: { id: "pa", name: HEBREW },
+    device: { id: "d1", name: ARABIC, seen: new Date().toISOString() },
+    size: "720p",
+    state: "converting",
+    progress: 0.42,
+    left_ms: 12 * 60_000,
+    asked: new Date().toISOString(),
+  };
+  signedIn({
+    "GET /api/v1/activity/downloads": () => ({
+      status: 200,
+      body: { items: [item], in_use_bytes: 1, budget_bytes: 9 },
+    }),
+    "GET /api/v1/activity/downloads/count": () => ({ status: 200, body: { count: 1 } }),
+  });
+  start("/activity/downloads");
+  await screen.findAllByText(ARABIC);
+  expect(leftToRight(screen.getByRole("main"))).toEqual([]);
 });

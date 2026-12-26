@@ -17,7 +17,7 @@ import { count } from "../format";
 import { episodeOf, placeLine } from "../shows/cards";
 import { episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
-import { Icon, inDragOrder, kindIcon, useDragOrder, Unseen, VirtualList } from "../ui";
+import { Icon, inDragOrder, kindIcon, NamesLine, useDragOrder, Unseen, VirtualList } from "../ui";
 import { onTv } from "../shell/tv";
 import { MissingArt } from "../browse";
 
@@ -182,10 +182,10 @@ export function OrderedList(props: {
             <>
               <Art work={row.work} />
               <span className="ord-text">
-                <strong>
-                  <bdi>{row.work.title}</bdi>
-                </strong>{" "}
-                <small>{lineOf(row.work, t)}</small>
+                <strong dir="auto">{row.work.title}</strong>{" "}
+                <small>
+                  <NamesLine text={lineOf(row.work, t)} names={[episodeOf(row.work)?.show_title]} />
+                </small>
               </span>
             </>
           );

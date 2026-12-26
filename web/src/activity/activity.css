@@ -351,6 +351,8 @@
 /* The link cuts itself short, so its focus ring isn't clipped. */
 .hist-title {
   display: block;
+  /* A name written right to left (`dir="auto"`) keeps the row's side. */
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -375,6 +377,7 @@
   min-width: 0;
 }
 .hist-who > span:last-child {
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -383,6 +386,9 @@
   display: grid;
   color: var(--color-ink-soft);
   min-width: 0;
+}
+.hist-dev bdi {
+  text-align: left;
 }
 .hist-dev small {
   font-size: var(--text-xs);
@@ -649,6 +655,7 @@
 }
 .sess-title strong {
   display: block;
+  text-align: left;
   font: var(--font-display-weight) var(--text-subheading) / 1.15 var(--font-display);
   letter-spacing: calc(-0.02em * var(--font-display-tracking));
   overflow: hidden;
@@ -822,7 +829,7 @@
   font-size: var(--text-xs);
   color: var(--color-ink-soft);
 }
-.sess-next span {
+.sess-next > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1748,6 +1755,7 @@
   gap: 2px 12px;
 }
 .act .send-meters .m-name {
+  text-align: left;
   color: var(--color-ink);
   font-weight: 600;
   min-width: 0;

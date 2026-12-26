@@ -13,6 +13,7 @@ import { QIcon } from "../queue/icons";
 import type { components } from "../schema";
 import { PREVIEWS_EVENT, type PreviewsNote } from "../shell/events";
 import { cx } from "../ui/cx";
+import { NamesLine } from "../ui/NamesIn";
 import { PIcon } from "./icons";
 
 /** Seek previews as the server gives them: thumbnails tiled into sheets. */
@@ -309,6 +310,8 @@ export const UP_NEXT_SECONDS = 10;
  */
 export function UpNext(props: {
   title: string;
+  /** Those in the title. */
+  names: readonly (string | null | undefined)[];
   picture?: string | null;
   /** "In your queue", "Next in Slow Horses". */
   from: string;
@@ -328,15 +331,19 @@ export function UpNext(props: {
     <section className={props.counting ? "p-upnext" : "p-upnext is-waiting"} aria-labelledby="p-upnext-title">
       {props.picture && !pictureFailed && <img alt="" src={props.picture} onError={() => setPictureFailed(true)} />}
       <div className="p-upnext-text">
-        <h2 id="p-upnext-title">{props.asking ? t("upNextCard.stillWatching") : props.title}</h2>
+        <h2 id="p-upnext-title">
+          {props.asking ? t("upNextCard.stillWatching") : <NamesLine text={props.title} names={props.names} wraps />}
+        </h2>
         <p className="p-upnext-count">
-          {props.asking
-            ? t("next", { title: props.title })
-            : !props.counting
-              ? t("upNextCard.off", { from: props.from })
-              : props.paused
-                ? t("upNextCard.paused", { from: props.from })
-                : t("upNextCard.counting", { from: props.from, left })}
+          {props.asking ? (
+            <NamesLine text={t("next", { title: props.title })} names={props.names} wraps />
+          ) : !props.counting ? (
+            t("upNextCard.off", { from: props.from })
+          ) : props.paused ? (
+            t("upNextCard.paused", { from: props.from })
+          ) : (
+            t("upNextCard.counting", { from: props.from, left })
+          )}
         </p>
       </div>
       <div className="p-upnext-actions">

@@ -312,7 +312,8 @@ listing Apple's, then Windows', then Noto (Android, TVs):
 - A summary sets its own direction (`dir="auto"`), so Arabic and Hebrew
   read right to left. A title keeps the page's side and isolates its text
   (`<bdi>`), as does a title inside a sentence ("Starting تينيت", "Back
-  to …"), so the words around it keep their order.
+  to …"), so the words around it keep their order. Where it's cut, see
+  [Long names](#long-names).
 
 ### Sizes
 
@@ -3537,12 +3538,21 @@ and nothing scrolls sideways:
   39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
   for sentences the server words too. A name written right to left is set
   apart, so names beside it keep their order.
-- **In a line of times and numbers** (Live TV's: "8:00 PM · S2 E3 · The Long
-  Night"), a name written right to left doesn't turn the line around. The
+- **On its own** (a library in the sidebar, a title on a card, a device, a
+  profile, a face), a name written right to left is cut at its own end, never
+  at its beginning (`dir="auto"` on what cuts it). On one line it keeps the
+  page's side (`text-align: left`). On the two or three lines of a card, a
+  face or a phone's queue, the lines meet at the right, as wide as the longest
+  (`width: fit-content`), so "…" follows the last word.
+- **In a line with other words** ("S2 E3 · The Long Night", "On Kitchen TV",
+  "Next: Tenet · 2 more"), a name written right to left doesn't turn the line around. The
   time before it keeps its place, what follows is drawn before the name grows,
   and the name is cut at its own end. With no room for a word of it, the name
-  and what follows go. `NamesLine` does it, and leaves a line of other names
-  as it was.
+  goes with what leads to it and what follows. `NamesLine` does it, and leaves a line of other
+  names as it was. Several names keep the page's order, each in its own
+  direction. A line that wraps (`wraps`) has room for them whole, so it only
+  sets them apart. In a line cut after its second (an episode in search, or
+  next in a phone's queue), `NamesIn` shortens such a name, as in a sentence.
 - **In full**: on the title page, in Edit labels, and to a screen reader
   wherever a name is cut, in the remove button's name too.
 

@@ -74,13 +74,18 @@ export function NamesIn({ text, names }: { text: string; names: readonly string[
   );
 }
 
+/** The names in what plays, which says an episode's show and place too: "Slow Horses · S5 E4 · Missiles". */
+export const namesInTitle = (title: string | null | undefined) => title?.split(" · ") ?? [];
+
 /**
  * A line of times, numbers and `names`, for a place that cuts it where it's long. With a name written right to left in
- * it, the words keep their order and that name is cut at its own end; any other line is left as it is, `lead` (what's
- * drawn before the text) and all. One that `wraps` is never cut: its names only keep their places.
+ * it, the words keep their order and that name is cut at its own end; any other line is left as it is, `lead` and
+ * `tail` (what's drawn before the text, and after it) and all. One that `wraps` is never cut: its names only keep their
+ * places.
  */
 export function NamesLine(props: {
   lead?: ReactNode;
+  tail?: ReactNode;
   text: string;
   names: readonly (string | null | undefined)[];
   wraps?: boolean;
@@ -92,9 +97,10 @@ export function NamesLine(props: {
       <>
         {props.lead}
         {parts.map((part, i) => (i % 2 ? <bdi key={i}>{part}</bdi> : <Fragment key={i}>{part}</Fragment>))}
+        {props.tail}
       </>
     );
-  return (
+  const line = (
     // One line high: a name with no room left for a word of it wraps out of sight with what leads to it, and what's
     // before that stays. Where all have a little room, the words after a name take theirs first.
     <span className="flex h-[1lh] flex-wrap items-baseline overflow-hidden whitespace-pre">
@@ -125,6 +131,13 @@ export function NamesLine(props: {
           </span>
         );
       })}
+    </span>
+  );
+  if (!props.tail) return line;
+  return (
+    <span className="flex whitespace-pre">
+      {line}
+      {props.tail}
     </span>
   );
 }

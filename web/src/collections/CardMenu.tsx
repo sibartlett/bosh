@@ -367,9 +367,7 @@ export function CardMenu(props: {
                   onClick={back}
                 >
                   <Icon name="left" />
-                  <span>
-                    <bdi>{props.title}</bdi>
-                  </span>
+                  <span dir="auto">{props.title}</span>
                 </button>
                 <button
                   type="button"

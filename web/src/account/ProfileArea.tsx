@@ -462,7 +462,9 @@ function LibrariesPart({ profile }: { profile: Profile }) {
             <li key={library.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
               <span className={libraryName(library)}>
                 <Icon name={kindIcon(library.kind)} className="size-5 shrink-0 text-ink-soft" />
-                <span className="truncate">{library.name}</span>
+                <span className="truncate" dir="auto">
+                  {library.name}
+                </span>
               </span>
               <span className="flex">
                 <IconButton

@@ -23,7 +23,7 @@ import { loadStyle, saveStyle, SPEEDS } from "../player/prefs";
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { addCues, parseCues } from "../subtitles";
-import { usePageTitle } from "../ui";
+import { NamesLine, usePageTitle } from "../ui";
 import { giveBack } from "../ui/modal";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
@@ -462,8 +462,14 @@ export function OfflinePlayer(props: {
           <PIcon name="close" />
         </button>
         <div className="p-titles">
-          <h1 id="p-title">{kept.title}</h1>
-          {episode && <p className="p-episode">{episode}</p>}
+          <h1 id="p-title">
+            <NamesLine text={kept.title} names={[kept.title]} />
+          </h1>
+          {episode && (
+            <p className="p-episode">
+              <NamesLine text={episode} names={[kept.show?.title]} />
+            </p>
+          )}
         </div>
       </div>
       <div className="p-center">

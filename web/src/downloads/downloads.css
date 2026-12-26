@@ -787,6 +787,8 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   gap: 2px;
 }
 .dl-text strong {
+  /* A name written right to left (`dir="auto"`) keeps the row's side. */
+  text-align: left;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;

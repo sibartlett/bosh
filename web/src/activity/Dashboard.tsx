@@ -12,7 +12,7 @@ import { useSearchParams } from "react-router";
 import { andList, count, date, decimal, duration, size, timeOfDay } from "../format";
 import { locale, t as word } from "../i18n";
 import { PlaceLine, placeName, PlacesCredit, type Place } from "../places";
-import { Icon, Notice, Problem, Skeleton, Segmented } from "../ui";
+import { Icon, NamesLine, Notice, Problem, Skeleton, Segmented } from "../ui";
 import { ChartCard, type Series } from "./Chart";
 import { knownZone } from "./work";
 import {
@@ -402,7 +402,7 @@ function SendingAbout({ line }: { line: Sending }) {
     line.place ?? (line.home ? { kind: "home" } : line.home === false ? { kind: "none" } : null);
   return (
     <>
-      {about && `${about} · `}
+      {about && <NamesLine text={`${about} · `} names={[device, app]} wraps />}
       {line.profile ? <PlaceLine place={place} address={line.address} home={home} /> : placeName(place, home)}
     </>
   );
@@ -454,7 +454,7 @@ function SendingNow() {
               <li
                 key={`${line.profile?.id ?? ""}|${line.address ?? ""}|${line.device ? deviceWords(line.device) : ""}`}
               >
-                <span className="m-name" title={sendingName(line)}>
+                <span className="m-name" title={sendingName(line)} dir="auto">
                   {sendingName(line)}
                 </span>
                 <span className="m-fig">{sendRate(line.kbps)}</span>

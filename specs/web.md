@@ -3179,7 +3179,9 @@ confirmed web-client session:
   server says which language each came in; the client marks the text
   with it (`lang`), sets a summary's direction from its text
   (`dir="auto"`), and isolates a title wherever it's placed, inside a
-  sentence too (`<bdi>`). The faces for each writing system are in
+  sentence too (`<bdi>`). Where a name is cut to fit, one written right to
+  left loses its end, never its beginning
+  ([Long names](../DESIGN.md#long-names)). The faces for each writing system are in
   [DESIGN.md](../DESIGN.md#other-writing-systems).
 
 ## Browsers and devices

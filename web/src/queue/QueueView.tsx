@@ -13,7 +13,7 @@ import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
 import { onTv } from "../shell/tv";
-import { inDragOrder, UndoNote, useDragOrder } from "../ui";
+import { directionOf, inDragOrder, NamesIn, NamesLine, UndoNote, useDragOrder, useMediaQuery } from "../ui";
 import {
   change,
   entryLabel,
@@ -73,6 +73,9 @@ function Art({ entry }: { entry: Entry }) {
   );
 }
 
+/** Where a title takes two lines, and who added it as many as it needs (queue.css). */
+const TOUCH = "(pointer: coarse)";
+
 /** A row's words: its title, its line, and who added it from another device. */
 function Words({
   entry,
@@ -85,13 +88,20 @@ function Words({
 }) {
   const { t } = useTranslation("queue");
   const by = entry.added_by?.device;
+  const touch = useMediaQuery(TOUCH);
   return (
     <span className="q-text">
-      <strong>
-        <bdi>{rowTitle(entry)}</bdi>
-      </strong>
-      {line && <small>{line}</small>}
-      {by && by !== ownDevice && <small className="q-by">{t("addedOn", { device: by })}</small>}
+      <strong dir="auto">{rowTitle(entry)}</strong>
+      {line && (
+        <small>
+          <NamesLine text={line} names={[entry.title]} />
+        </small>
+      )}
+      {by && by !== ownDevice && (
+        <small className="q-by">
+          <NamesLine text={t("addedOn", { device: by })} names={[by]} wraps={touch} />
+        </small>
+      )}
     </span>
   );
 }
@@ -118,6 +128,7 @@ export function QueueView(props: {
   const pickFrom = useRef<HTMLButtonElement>(null);
   const { queue, id } = props;
   const client = useQueryClient();
+  const touch = useMediaQuery(TOUCH);
   const root = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<Note | null>(null);
   const busy = useRef(false);
@@ -517,9 +528,20 @@ export function QueueView(props: {
                 <li key={entry.id} className="q-row is-source">
                   <Art entry={entry} />
                   <span className="q-text">
-                    <strong>
-                      <bdi>{entry.kind === "episode" ? episodeLine(entry) : entry.title}</bdi>
-                    </strong>
+                    {entry.kind === "episode" ? (
+                      <strong>
+                        {touch ? (
+                          <NamesIn
+                            text={episodeLine(entry)}
+                            names={directionOf(entry.title) === "rtl" ? [entry.title] : []}
+                          />
+                        ) : (
+                          <NamesLine text={episodeLine(entry)} names={[entry.title]} />
+                        )}
+                      </strong>
+                    ) : (
+                      <strong dir="auto">{entry.title}</strong>
+                    )}
                     {entry.duration_ms ? <small>{duration(entry.duration_ms)}</small> : null}
                   </span>
                 </li>

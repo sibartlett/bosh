@@ -1081,7 +1081,9 @@ export default function CastRemote(props: {
               {carded ? (
                 <span className="lv-mini-not">
                   <PIcon name="alert" />
-                  <span>{t("cast.miniNotOn", { device })}</span>
+                  <span>
+                    <NamesLine text={t("cast.miniNotOn", { device })} names={[device]} />
+                  </span>
                 </span>
               ) : (
                 <>

@@ -14,7 +14,18 @@ import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
-import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, Unseen, useClamped, usePageTitle } from "./ui";
+import {
+  EmptyState,
+  Icon,
+  kindIcon,
+  NamesLine,
+  Problem,
+  Skeleton,
+  Stale,
+  Unseen,
+  useClamped,
+  usePageTitle,
+} from "./ui";
 import { Portrait, roleWord } from "./aboutWork";
 import { NotHereCardView } from "./requests/NotHere";
 import { episodeOf, placeLine } from "./shows/cards";
@@ -284,13 +295,11 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
               <MissingArt icon={kindIcon(work.kind === "show" ? "shows" : "movies")} />
             )}
           </span>
-          <strong>
-            <bdi>{work.title}</bdi>
-          </strong>{" "}
+          <strong dir="auto">{work.title}</strong>{" "}
           {show && (
             <>
               <small className="wrap-anywhere">
-                <bdi>{placeLine(show)}</bdi>
+                <NamesLine text={placeLine(show)} names={[show.show_title]} wraps />
               </small>{" "}
             </>
           )}

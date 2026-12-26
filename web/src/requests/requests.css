@@ -301,7 +301,7 @@
   width: 15px;
   height: 15px;
 }
-.rq-line span {
+.rq-line > span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

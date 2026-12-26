@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import * as api from "../api";
 import { deviceId } from "../profile";
 import { forgetShellShown } from "../shell/Shell";
-import { at, serve, start, type Route } from "../testing";
+import { ARABIC, at, HEBREW, leftToRight, serve, start, type Route } from "../testing";
 
 const ALEX = "pa";
 const RILEY = "pr";
@@ -729,4 +729,37 @@ test("in Safari on an iPhone, a profile that downloads only on chosen devices ge
   } finally {
     Reflect.deleteProperty(navigator, "userAgent");
   }
+});
+
+test("on Downloads, each name written right to left has its own direction, and what's beside it stays there", async () => {
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: [download("x1", IPAD, HEBREW, "ready", { ready: Date.now() - 3_600_000 })],
+        others: [
+          {
+            profile: RILEY,
+            profile_name: ARABIC,
+            download: download("x2", IPAD, HEBREW, "ready"),
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: {
+        devices: [device(IPAD, ARABIC, Date.now() - DAY, [{ profile: RILEY, name: HEBREW, count: 2, bytes: 2e9 }])],
+        may_send: true,
+        may_manage: true,
+        chosen: [],
+      },
+    }),
+  });
+  start("/downloads");
+  await userEvent.click(await screen.findByLabelText("Everyone"));
+  await screen.findByRole("heading", { name: new RegExp(ARABIC) });
+  const main = screen.getByRole("main");
+  await waitFor(() => expect(main.textContent).toContain(`${ARABIC} · `));
+  for (const row of main.querySelectorAll("li")) expect(leftToRight(row)).toEqual([]);
 });

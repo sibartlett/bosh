@@ -69,6 +69,7 @@ import {
   change as queueChange,
   entryLabel,
   entryName,
+  entryNames,
   entryPictures,
   queueKey,
   queueQuery,
@@ -89,7 +90,7 @@ import { reachable } from "./offline/reach";
 import { subtitleLabel } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
-import { BareButton, matches, usePageTitle } from "./ui";
+import { BareButton, matches, namesInTitle, NamesLine, usePageTitle } from "./ui";
 import { giveBack, modalOpen } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
@@ -1216,8 +1217,17 @@ export function PlayerPage(props: {
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
-              <h1 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h1>
-              {episodeLine && <p className="p-episode">{episodeLine}</p>}
+              <h1 id="p-title">
+                <NamesLine
+                  text={place?.title ?? title ?? t("player:ui.playing")}
+                  names={place ? [place.title] : namesInTitle(title)}
+                />
+              </h1>
+              {episodeLine && (
+                <p className="p-episode">
+                  <NamesLine text={episodeLine} names={[info.data?.title]} />
+                </p>
+              )}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
             {live && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
@@ -1320,12 +1330,19 @@ export function PlayerPage(props: {
             {upNext.pill && nextUp && (
               <button type="button" className="p-pill" onClick={() => playEntry(nextUp.entry)}>
                 <PIcon name="next" />
-                {t("queue:next", { title: entryName(nextUp.entry, showing) })}
+                <span>
+                  <NamesLine
+                    text={t("queue:next", { title: entryName(nextUp.entry, showing) })}
+                    names={entryNames(nextUp.entry)}
+                    wraps
+                  />
+                </span>
               </button>
             )}
             {upNext.card && nextUp && (
               <UpNext
                 title={entryName(nextUp.entry, showing)}
+                names={entryNames(nextUp.entry)}
                 picture={entryPictures(nextUp.entry)[0]}
                 from={
                   nextUp.from_source && queue.data?.source

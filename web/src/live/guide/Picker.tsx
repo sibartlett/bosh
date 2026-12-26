@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "../../format";
-import { Icon, useModal } from "../../ui";
+import { Icon, NamesLine, useModal } from "../../ui";
 import { byRegion, finds, regionName, tagsWhereAlike, taggedName } from "../region";
 import { RegionTag } from "../parts";
 import { pinsOf, PINS_AT_MOST, sameView, type Group, type Groups, type Start, type View } from "./views";
@@ -47,8 +47,11 @@ export function Picker(props: {
           onClick={() => props.onChoose({ kind: "group", id: g.id })}
         >
           <span className="lv-pick-name">
-            <RegionTag region={where === "region" ? tagOf(g) : g.region} className="lv-region" />
-            {name}
+            <NamesLine
+              lead={<RegionTag region={where === "region" ? tagOf(g) : g.region} className="lv-region" />}
+              text={name}
+              names={[g.name]}
+            />
           </span>
           <small>
             {where === "find" && g.region ? t("picker.inRegion", { region: regionName(g.region), channels }) : channels}

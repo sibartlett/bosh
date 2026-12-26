@@ -27,7 +27,7 @@ import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
 import { readPressed } from "../queries";
 import type { EpisodeInfo } from "../shows/episodes";
-import { announce, AskFirst, cx, Icon, Menu, Problem, Skeleton, useStepBack } from "../ui";
+import { announce, AskFirst, cx, Icon, Menu, NamesLine, Problem, Skeleton, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
 import { useAct, useEach } from "./acting";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
@@ -45,6 +45,7 @@ import {
   screenHere,
   seen,
   shortName,
+  shortOf,
   sizesForQuery,
   sizesFor,
   sizesIn,
@@ -457,7 +458,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
         onClick={menu.toggle}
       >
         <DownloadIcon words={said.icon} />
-        <Label text={said.text} short={said.short} />
+        <Label text={said.text} short={said.short} names={devices?.map(shortOf)} />
       </button>
       <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
@@ -554,7 +555,13 @@ function ControlMenu(props: {
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
-          <Label text={w?.label ?? t("download")} short={w?.short} narrow={w?.narrow} drawn={narrow}>
+          <Label
+            text={w?.label ?? t("download")}
+            short={w?.short}
+            narrow={w?.narrow}
+            drawn={narrow}
+            names={props.devices?.map(shortOf)}
+          >
             {w?.pct != null && <span className="dl-pct"> {w.pct}%</span>}
           </Label>
         )}
@@ -1089,8 +1096,11 @@ function Chooser(props: {
       </MenuTop>
       {subject.kind !== "film" && (
         <p className="dl-subject">
-          {subject.show}
-          {subject.kind === "episode" && ` · ${subject.title}`}
+          <NamesLine
+            text={subject.kind === "episode" ? `${subject.show} · ${subject.title}` : (subject.show ?? "")}
+            names={[subject.show, subject.title]}
+            wraps
+          />
         </p>
       )}
       {refusal && (
@@ -1166,7 +1176,7 @@ function Chooser(props: {
               {t("for")}
             </span>
             <p className="dl-for-one" aria-labelledby={`${heading}-for`}>
-              {targets[0]!.name}
+              <bdi>{targets[0]!.name}</bdi>
             </p>
           </div>
         ) : (
@@ -1436,7 +1446,7 @@ function Row(props: {
       <div className="dl-where-main">
         <div className="dl-where-text">
           <h3 id={named} className="dl-where-name">
-            {props.mine ? t("entry.here") : (d?.name ?? t("entry.another"))}
+            {props.mine ? t("entry.here") : d ? <bdi>{d.name}</bdi> : t("entry.another")}
           </h3>
           <p className="dl-where-line">{props.state === "failed" ? <Went>{props.line}</Went> : props.line}</p>
           {twin && (

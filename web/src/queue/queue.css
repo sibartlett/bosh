@@ -156,6 +156,8 @@ button.q-main {
 }
 .q-text strong {
   font: 600 var(--text-sm)/1.35 var(--font-sans);
+  /* A name written right to left (`dir="auto"`) keeps the row's side. */
+  text-align: left;
 }
 .q-text small {
   margin-top: 1px;
@@ -429,6 +431,8 @@ button.q-main {
   }
   .q-text strong {
     display: -webkit-box;
+    width: fit-content;
+    text-align: start;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     white-space: normal;

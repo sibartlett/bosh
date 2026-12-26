@@ -173,7 +173,9 @@ function ProfileRow({ account, profile }: { account: Account; profile: Profile }
       <Face id={profile.id} name={profile.name} picture={profile.picture} className="size-11 text-[19px]" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
-          <strong className="truncate text-md font-medium">{profile.name}</strong>
+          <strong className="truncate text-left text-md font-medium" dir="auto">
+            {profile.name}
+          </strong>
           {profile.main && <Badge className="shrink-0">{t("account.mainProfile")}</Badge>}
         </span>
         <small className="text-sm text-muted">

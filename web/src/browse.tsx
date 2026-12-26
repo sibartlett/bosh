@@ -187,9 +187,7 @@ export function PosterCard({
         )}
         <CardBar request={asked} />
       </span>
-      <strong>
-        <bdi>{work.title}</bdi>
-      </strong>{" "}
+      <strong dir="auto">{work.title}</strong>{" "}
       {(work.year != null || note || seasons) && (
         <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>
       )}

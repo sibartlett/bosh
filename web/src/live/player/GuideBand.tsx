@@ -134,7 +134,11 @@ export function GuideBand(props: {
                   </span>
                   {here && (
                     <span className="lv-pg-here">
-                      {props.device ? t("cast.onDevice", { device: props.device }) : t("band.watching")}
+                      {props.device ? (
+                        <NamesLine text={t("cast.onDevice", { device: props.device })} names={[props.device]} />
+                      ) : (
+                        t("band.watching")
+                      )}
                     </span>
                   )}
                 </button>

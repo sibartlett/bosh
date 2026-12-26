@@ -103,6 +103,9 @@ export function entryName(entry: Entry, showing?: string | null): string {
   return entry.show && entry.show !== showing ? t("queue:showLine", { show: entry.show, line }) : line;
 }
 
+/** The names `entryName` can say, for `NamesLine`. */
+export const entryNames = (entry: Entry) => [entry.show, entry.title];
+
 /** A row's accessible name: the show and the episode, or the film. */
 export function entryLabel(entry: Entry): string {
   return entry.kind === "episode" && entry.show

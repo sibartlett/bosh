@@ -2080,6 +2080,7 @@ test("Up next's card counts with Play now, Stay and Queue; waits; or asks Still 
     render(
       <UpNext
         title="S1 E2 · The next one"
+        names={["The next one"]}
         from="Next in Slow Horses"
         left={6.2}
         seconds={10}

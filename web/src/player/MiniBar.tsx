@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import type { CSSProperties } from "react";
 import { worded, type Sentence } from "../i18n";
+import { namesInTitle, NamesLine } from "../ui/NamesIn";
 import { PIcon } from "./icons";
 
 export function MiniBar(props: {
@@ -24,7 +25,9 @@ export function MiniBar(props: {
     <div className="p-mini-bar">
       <button type="button" className="p-mini-open" onClick={props.onExpand}>
         <span className="sr-only">{t("player:ui.openThe")} </span>
-        <strong>{title ?? t("player:ui.playing")}</strong>
+        <strong>
+          <NamesLine text={title ?? t("player:ui.playing")} names={namesInTitle(title)} />
+        </strong>
         {props.line && <small className="p-mini-said">{worded(props.line)}</small>}
       </button>
       <button

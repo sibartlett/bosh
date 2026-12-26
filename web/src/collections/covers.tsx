@@ -92,10 +92,7 @@ export function CollectionCard({
       {...handlers}
     >
       <CollectionCover collection={collection} libraryKind={libraryKind} />
-      <strong>
-        <bdi>{collection.title}</bdi>
-      </strong>{" "}
-      <small>{line}</small>
+      <strong dir="auto">{collection.title}</strong> <small>{line}</small>
     </Link>
   );
   // A watcher's collection with nothing in it for them has no ⋯.

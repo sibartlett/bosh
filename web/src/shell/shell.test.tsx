@@ -9,7 +9,20 @@ import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
 import { held } from "../forms/testing";
-import { at, events, me, noConnection, serve, settled, start, type Route, UNREACHABLE } from "../testing";
+import {
+  ARABIC,
+  at,
+  events,
+  HEBREW,
+  leftToRight,
+  me,
+  noConnection,
+  serve,
+  settled,
+  start,
+  type Route,
+  UNREACHABLE,
+} from "../testing";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
@@ -709,4 +722,26 @@ test("no event stream while a password an administrator set waits to be changed"
   start("/");
   await screen.findByRole("heading", { name: /password/i });
   expect(stream.opened).toHaveLength(0);
+});
+
+test("in the sidebar and the profile menu, a name written right to left has its own direction", async () => {
+  const [mine, other] = [HEBREW, ARABIC];
+  const pick = { role: "member", main: false, pin_needed: false, picture: null };
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, name: mine } } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...library, name: HEBREW }] } }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [mine, other].map((name, i) => ({ ...pick, id: i ? "p2" : me.profile.id, name, current: !i })),
+    }),
+  });
+  start("/");
+  const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+  await within(nav).findByRole("link", { name: HEBREW });
+  expect(leftToRight(nav)).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: /^User menu/ }));
+  const menu = await screen.findByRole("dialog");
+  await waitFor(() => expect(menu.textContent).toContain(other));
+  expect(menu.textContent).toContain(mine);
+  expect(leftToRight(menu)).toEqual([]);
 });

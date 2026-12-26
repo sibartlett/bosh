@@ -137,6 +137,30 @@ export async function settled(client: QueryClient) {
 /** The next frame drawn: what waited for one, as focus after a dialog does, is done. */
 export const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
+/** Names written right to left, for the places that cut a name where it's long. */
+export const HEBREW = "המסע הארוך של הילדה";
+export const ARABIC = "الرحلة الطويلة إلى المدينة";
+
+/**
+ * What in `root` is written right to left in an element laid out left to right: cut there, it loses its beginning
+ * rather than its end, and beside other words it can change their order. A choice's own words are the browser's.
+ */
+export function leftToRight(root: Element): string[] {
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const found: string[] = [];
+  while (texts.nextNode()) {
+    const { data, parentElement } = texts.currentNode as Text;
+    // A face's one or two initials have nothing to cut.
+    if (!/[\u0590-\u06ff].{2}/.test(data) || parentElement!.closest("option, .sr-only")) continue;
+    const own = parentElement!.closest("bdi, [dir]");
+    const directed = own && root.contains(own) && (own.getAttribute("dir") ?? "auto") !== "ltr";
+    // Its first letter gives a line of several names the direction of the first.
+    const alone = !/ · /.test(own?.textContent ?? "");
+    if (!directed || !alone) found.push(data);
+  }
+  return found;
+}
+
 /** The names of a menu's items, in order. */
 export function itemNames(menu: HTMLElement): string[] {
   return [...menu.querySelectorAll("button:not(.menu-done):not(.link-button), a")]

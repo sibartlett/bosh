@@ -102,10 +102,7 @@ export function BoxSetCard({ set, searchFrom }: { set: Card; searchFrom?: string
       {...handlers}
     >
       <BoxSetCover set={set} />
-      <strong>
-        <bdi>{set.name}</bdi>
-      </strong>{" "}
-      <small>{line}</small>
+      <strong dir="auto">{set.name}</strong> <small>{line}</small>
       <Unseen>{set.hidden && t("boxSets.hidden")}</Unseen>
     </Link>
   );
@@ -247,8 +244,8 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
         <span className="cover bs-absent" aria-hidden="true">
           <Icon name="movie" />
         </span>
-        <strong aria-hidden="true">
-          <bdi>{title}</bdi>
+        <strong aria-hidden="true" dir="auto">
+          {title}
         </strong>
         <small aria-hidden="true">{[year, t("boxSets.notHere")].filter((x) => x != null).join(" · ")}</small>
         {part.missing.tmdb && <MissingFilmRequest tmdb={part.missing.tmdb} title={title} />}
@@ -269,9 +266,7 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
     return (
       <li className="entry bs-current" aria-current="page">
         {poster}
-        <strong>
-          <bdi>{work.title}</bdi>
-        </strong>
+        <strong dir="auto">{work.title}</strong>
         <small>{[work.year, t("boxSets.thisFilm")].filter((x) => x != null).join(" · ")}</small>
       </li>
     );
@@ -280,9 +275,7 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
     <li>
       <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`}>
         {poster}
-        <strong>
-          <bdi>{work.title}</bdi>
-        </strong>{" "}
+        <strong dir="auto">{work.title}</strong>{" "}
         <small>{[work.year, watched ? t("boxSets.watched") : null].filter((x) => x != null).join(" · ")}</small>
       </Link>
     </li>

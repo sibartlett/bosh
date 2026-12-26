@@ -85,8 +85,8 @@ export function PickerMenu(props: {
     >
       {/* On phones the sheet's own bar says it. */}
       <p className="menu-head max-wide:hidden">{props.title}</p>
-      <p className="pick-what">
-        <bdi>{props.what}</bdi>
+      <p className="pick-what" dir="auto">
+        {props.what}
       </p>
       {props.children}
       <p className="status-line pick-said" role="status">
@@ -103,9 +103,7 @@ export function PickRow(props: { checked: boolean; onToggle: () => void; art: Re
       <input type="checkbox" checked={props.checked} onChange={props.onToggle} />
       {props.art}
       <span>
-        <strong>
-          <bdi>{props.name}</bdi>
-        </strong>
+        <strong dir="auto">{props.name}</strong>
         <small>{props.line}</small>
       </span>
       <Icon name="check" className="pick-tick" />

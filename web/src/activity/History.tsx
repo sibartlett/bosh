@@ -13,7 +13,7 @@ import { date, dayKey, duration, timeOfDay } from "../format";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
-import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
+import { Button, controlClass, EmptyState, Field, LoadMore, NamesLine, Problem, Skeleton, VirtualList } from "../ui";
 import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
 import { isKeep } from "./kept";
 import { percent } from "./Dashboard";
@@ -244,18 +244,22 @@ function Row({ play }: { play: Play }) {
       )}
       <span className="hist-what">
         <strong>
-          <Link className="hist-title" to={to}>
+          <Link className="hist-title" to={to} dir="auto">
             {title}
           </Link>
         </strong>
-        {about && <small>{about}</small>}
+        {about && (
+          <small>
+            <NamesLine text={about} names={[work.title, play.library?.name]} />
+          </small>
+        )}
       </span>
       <span className="hist-who">
         <Face id={play.profile.id} name={play.profile.name} picture={play.profile.picture} className="size-6 text-xs" />
-        <span>{play.profile.name}</span>
+        <span dir="auto">{play.profile.name}</span>
       </span>
       <span className="hist-dev">
-        {play.device.name}
+        <bdi>{play.device.name}</bdi>
         {/* A play brought from Plex: how Plex played it isn't known. */}
         <small>{play.device.kind === "plex" ? t("history.playedOnPlex") : t(`methods.${method}`)}</small>
       </span>

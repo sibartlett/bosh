@@ -166,7 +166,7 @@ function Byline({
         <span key={p.person}>
           {i > 0 && (i === people.length - 1 ? t("andLast") : t("common:list.separator"))}
           <Link className="byline-link" to={`/people/${p.person}`} state={fromWork(work)}>
-            {p.name}
+            <bdi>{p.name}</bdi>
           </Link>
         </span>
       ))}
@@ -375,7 +375,7 @@ export function CastRow({
       {row.map((face) => (
         <Link key={face.person} className="face" to={`/people/${face.person}`} state={fromWork(work)}>
           <Portrait name={face.name} photo={face.photo} className="face-photo" />
-          <strong>{face.name}</strong> {face.part && <small>{face.part}</small>}
+          <strong dir="auto">{face.name}</strong> {face.part && <small dir="auto">{face.part}</small>}
         </Link>
       ))}
     </Shelf>

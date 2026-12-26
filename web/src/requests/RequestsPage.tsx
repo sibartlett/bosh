@@ -24,6 +24,7 @@ import {
   EmptyState,
   Icon,
   kindIcon,
+  NamesLine,
   Problem,
   Skeleton,
   Spinner,
@@ -324,9 +325,7 @@ function RequestCard({
           <RequestPoster request={r} />
           <CardBar request={r} />
         </span>
-        <strong>
-          <bdi>{r.title}</bdi>
-        </strong>{" "}
+        <strong dir="auto">{r.title}</strong>{" "}
         <small>{[r.year, what].filter((x) => x != null && x !== "").join(" · ")}</small>
         <Unseen>{words.head}</Unseen>
       </Link>
@@ -342,7 +341,9 @@ function RequestCard({
           aria-label={t("card.why", { title: r.title })}
         >
           <Icon name="alert" />
-          <span>{words.head}</span>
+          <span>
+            <NamesLine text={words.head} names={[library]} />
+          </span>
         </Link>
       ) : (
         <RequestLine request={r} library={library} />
@@ -518,16 +519,28 @@ function Row({
           <bdi>{r.title}</bdi>
           {r.year != null && <span className="rq-year">{r.year}</span>}
         </Link>
-        {what && <span className="rq-row-what">{what}</span>}
-        <span className="rq-by">{who}</span>
+        {what && (
+          <span className="rq-row-what">
+            <NamesLine text={what} names={[library]} wraps />
+          </span>
+        )}
+        <span className="rq-by">
+          <NamesLine text={who} names={r.names} wraps />
+        </span>
       </div>
       <div className="rq-row-state">
         <p className={`rq-line is-${words.tone}`}>
           <Icon name={words.icon} />
-          <span>{head}</span>
+          <span>
+            <NamesLine text={head} names={[library, ...r.names]} />
+          </span>
         </p>
         {r.state === "downloading" && <StateBar request={r} label={t("row.barLabel", { title: r.title })} />}
-        {sub && <p className="rq-sub">{sub}</p>}
+        {sub && (
+          <p className="rq-sub">
+            <NamesLine text={sub} names={r.names} wraps />
+          </p>
+        )}
       </div>
       <div className="rq-row-actions">
         {r.state === "available" && (

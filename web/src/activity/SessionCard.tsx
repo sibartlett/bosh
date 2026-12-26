@@ -8,9 +8,9 @@ import { useTranslation } from "react-i18next";
 import { clock, timeOfDay } from "../format";
 import { PlaceLine, placeName } from "../places";
 import { Face } from "../signin/Face";
-import { Icon, type IconName } from "../ui";
+import { Icon, type IconName, NamesLine } from "../ui";
 import { qualityName } from "../quality";
-import { change, entryName, episodeCode, queueQuery, upcoming, type Queue } from "../queue/data";
+import { change, entryName, entryNames, episodeCode, queueQuery, upcoming, type Queue } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { useSay } from "../settings/common";
 import {
@@ -97,10 +97,10 @@ export function SessionCard({
           </span>
         )}
         <div className="sess-title">
-          <strong>
-            <bdi>{title}</bdi>
-          </strong>
-          <small>{workLine(session)}</small>
+          <strong dir="auto">{title}</strong>
+          <small>
+            <NamesLine text={workLine(session)} names={[session.work.title, session.work.library]} />
+          </small>
         </div>
         {length > 0 && (
           <>
@@ -147,9 +147,14 @@ export function SessionCard({
           <p className="sess-next">
             <QIcon name="queue" className="q-menu-icon" />
             <span>
-              {more > 0
-                ? t("queue:nextMore", { title: entryName(coming.entry, held?.now?.show), count: more })
-                : t("queue:next", { title: entryName(coming.entry, held?.now?.show) })}
+              <NamesLine
+                text={
+                  more > 0
+                    ? t("queue:nextMore", { title: entryName(coming.entry, held?.now?.show), count: more })
+                    : t("queue:next", { title: entryName(coming.entry, held?.now?.show) })
+                }
+                names={entryNames(coming.entry)}
+              />
             </span>
           </p>
         )}
@@ -262,7 +267,7 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
           {castBy && (
             <>
               {" · "}
-              {t("card.castBy", { name: castBy.name })}
+              <NamesLine text={t("card.castBy", { name: castBy.name })} names={[castBy.name]} wraps />
             </>
           )}
         </dd>

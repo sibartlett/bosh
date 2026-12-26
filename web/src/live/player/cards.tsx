@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { andList } from "../../format";
 import { t } from "../../i18n";
 import { PIcon, type PlayerIconName } from "../../player/icons";
+import { NamesLine } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { channelLabel, type Busy, type Ended } from "../watch";
 
@@ -124,7 +125,7 @@ export function BusyCard(props: {
               <span className="lv-conn-text">
                 <strong>{busy.channel ? channelLabel(busy.channel) : t("busy.unseen")}</strong>
                 <small>
-                  {busyWho(busy)}
+                  <NamesLine text={busyWho(busy)} names={busy.viewers.flatMap((v) => [v.name, v.device])} wraps />
                   {busy.yours && !busy.recording ? ` · ${t("busy.yours")}` : ""}
                 </small>
                 {!busy.can_take_over && (

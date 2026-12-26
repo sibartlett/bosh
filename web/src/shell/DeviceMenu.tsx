@@ -13,9 +13,9 @@ import { api } from "../api";
 import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
-import { cx, Icon, Menu } from "../ui";
+import { cx, Icon, Menu, namesInTitle, NamesLine } from "../ui";
 import { BAR_BUTTON } from "./barButton";
-import { entryName, queueQuery, upcoming } from "../queue/data";
+import { entryName, entryNames, queueQuery, upcoming } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { QueueView } from "../queue/QueueView";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
@@ -241,7 +241,11 @@ export function DeviceMenu() {
         )}
       >
         <Icon name="cast" className="size-6 -translate-y-px stroke-[1.7]" />
-        {on && <span className="hidden max-w-[14rem] truncate text-sm font-medium wide:inline">{on.name}</span>}
+        {on && (
+          <span className="hidden max-w-[14rem] truncate text-sm font-medium wide:inline" dir="auto">
+            {on.name}
+          </span>
+        )}
         {playing > 0 && (
           <span
             aria-hidden="true"
@@ -356,13 +360,22 @@ function TargetRow(props: { target: Target; chosen: boolean; onChoose: (target: 
     >
       <Icon name={iconOf(target)} className={rowIcon} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{target.name}</span>
+        <span className="truncate text-left" dir="auto">
+          {target.name}
+        </span>
         <small className="truncate text-xs text-muted">
-          {target.reachable
-            ? line
-              ? t("devices.kindAndLine", { kind: kindOf(target), line })
-              : kindOf(target)
-            : t("devices.onAnotherProfile")}
+          {target.reachable ? (
+            line ? (
+              <NamesLine
+                text={t("devices.kindAndLine", { kind: kindOf(target), line })}
+                names={namesInTitle(target.state.title)}
+              />
+            ) : (
+              kindOf(target)
+            )
+          ) : (
+            t("devices.onAnotherProfile")
+          )}
         </small>
         {target.reachable && target.problem && !line && (
           <small className="truncate text-xs text-danger">{target.problem}</small>
@@ -388,7 +401,9 @@ function ElsewhereRow({ target }: { target: Target }) {
     <div className="flex min-h-[54px] items-center gap-1.5 pr-2 pl-[calc(34px+--spacing(5))]">
       <p className="min-w-0 flex-1 text-base">
         <span className="block truncate">{t("devices.anotherTab")}</span>
-        <small className="block truncate text-xs text-muted">{line}</small>
+        <small className="block truncate text-xs text-muted">
+          <NamesLine text={line} names={namesInTitle(target.state.title)} />
+        </small>
         {problem && (
           <small role="alert" className="block text-xs text-danger">
             {problem}
@@ -455,9 +470,14 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
       <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.nowPlaying")}</p>
       <div className="flex items-center gap-1.5 py-1.5 pl-2.5">
         <p className="min-w-0 flex-1">
-          <strong className="block truncate font-semibold">{target.name}</strong>
+          <strong className="block truncate text-left font-semibold" dir="auto">
+            {target.name}
+          </strong>
           <small className="block truncate text-xs text-muted">
-            {place ? t("devices.kindAndLine", { kind: line, line: place }) : line}
+            <NamesLine
+              text={place ? t("devices.kindAndLine", { kind: line, line: place }) : line}
+              names={namesInTitle(state.title)}
+            />
           </small>
         </p>
         <PlayControls target={target} name={target.name} onProblem={setProblem} />
@@ -508,7 +528,9 @@ function NextLine({ target, onOpen }: { target: Target; onOpen: () => void }) {
       className="mt-0.5 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm text-ink-soft hover:bg-well"
     >
       <QIcon name="queue" className="q-menu-icon size-4 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{what}</span>
+      <span className="min-w-0 flex-1 truncate">
+        <NamesLine text={what} names={coming ? entryNames(coming.entry) : []} />
+      </span>
       {more > 0 && <small className="shrink-0 text-xs text-muted">{t("moreCount", { count: more })}</small>}
       <QIcon name="go" className="q-menu-icon size-4 shrink-0 text-muted" />
     </button>
@@ -550,7 +572,7 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
           <QIcon name="back" className="q-menu-icon size-5" />
         </button>
         <h2 id="cq-title" className="min-w-0 flex-1 truncate font-display text-subheading">
-          {t("queueOn", { name: target.name })}
+          <NamesLine text={t("queueOn", { name: target.name })} names={[target.name]} />
         </h2>
         <button
           type="button"

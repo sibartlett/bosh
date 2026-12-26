@@ -6,11 +6,14 @@ import { broken, describedAs, focused, held, press, refused } from "./forms/test
 import { forgetReads } from "./player/ahead";
 import { setTvMode, startTv, stopTv } from "./shell/tv";
 import {
+  ARABIC,
   at,
   DROPPED,
   events,
   framesAtOnce,
+  HEBREW,
   itemNames,
+  leftToRight,
   me,
   nextFrame,
   serve,
@@ -2355,4 +2358,18 @@ test("with no connection, saving labels says so in the dialog, and isn't sent la
   expect(await dialog.findByText(UNREACHABLE)).toBeTruthy();
   await back();
   expect(put).not.toHaveBeenCalled();
+});
+
+test("a face's name and who they play, written right to left, each have their own direction", async () => {
+  const credits = [
+    { person: "p1", name: HEBREW, role: "cast", character: ARABIC },
+    { person: "p2", name: "Robert Pattinson", role: "cast", character: HEBREW },
+    { person: "p3", name: ARABIC, role: "director" },
+  ];
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, credits } }) });
+  start("/works/w1");
+  const faces = await screen.findByRole("region", { name: "Cast & crew" });
+  expect(within(faces).getByRole("link", { name: `${HEBREW} ${ARABIC}` })).toBeTruthy();
+  expect(leftToRight(faces)).toEqual([]);
+  expect(leftToRight(within(screen.getByRole("region", { name: "Details" })).getByText(/Starring/))).toEqual([]);
 });

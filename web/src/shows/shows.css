@@ -15,6 +15,7 @@
 }
 .play-note bdi {
   display: block;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -15,7 +15,7 @@ import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
 import { resumeWidths } from "../pictures";
 import type { components } from "../schema";
-import { Icon, Unseen } from "../ui";
+import { Icon, NamesLine, Unseen } from "../ui";
 import { airs, episodeCode, episodePath } from "./episodes";
 
 type Episode = components["schemas"]["EpisodeCard"];
@@ -71,11 +71,9 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
       >
         <Unseen first>{resumes ? left && t("player:play.resume") : t("player:play.play")}</Unseen>
         <ResumeArt picture={picture} place={place} kind="tv" />
-        <strong>
-          <bdi>{show.show_title}</bdi>
-        </strong>{" "}
+        <strong dir="auto">{show.show_title}</strong>{" "}
         <span className="resume-episode">
-          <bdi>{line}</bdi>
+          <NamesLine text={line} names={[work.title]} />
         </span>{" "}
         <small className="resume-time">{detail}</small>
       </button>
@@ -98,11 +96,9 @@ export function ComingCard({ episode }: { episode: Coming }) {
   return (
     <Link className="resume-card" to={to}>
       <ResumeArt picture={episode.still ?? show.backdrop ?? show.poster} place={null} kind="tv" />
-      <strong>
-        <bdi>{show.title}</bdi>
-      </strong>{" "}
+      <strong dir="auto">{show.title}</strong>{" "}
       <span className="resume-episode">
-        <bdi>{line}</bdi>
+        <NamesLine text={line} names={[episode.title]} />
       </span>{" "}
       <small className="resume-time">{when}</small>
     </Link>
@@ -131,10 +127,7 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
             <span className="badge state">{unavailable}</span>
           </span>
         )}
-        <strong>
-          <bdi>{work.title}</bdi>
-        </strong>{" "}
-        <span className="resume-episode">{work.year}</span>{" "}
+        <strong dir="auto">{work.title}</strong> <span className="resume-episode">{work.year}</span>{" "}
         <small className="resume-time">{left ?? (resumes ? t("player:play.resume") : t("player:play.play"))}</small>
         <Unseen>{unavailable}</Unseen>
       </button>
