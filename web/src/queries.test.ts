@@ -126,6 +126,17 @@ describe("a read a press waits for", () => {
     expect(client.getQueryCache().find({ queryKey: query.queryKey })!.isStaleByTime(FRESH_FOR)).toBe(true);
   });
 
+  it("answered once it's forgotten, as a profile's limits change, isn't kept", async () => {
+    const client = newQueryClient();
+    let answer!: (now: string) => void;
+    const query = { queryKey: ["work", "w1"], queryFn: () => new Promise<string>((done) => (answer = done)) };
+    const read = readPressed(client, query);
+    void client.resetQueries({ queryKey: ["work"] });
+    answer("before");
+    await read;
+    expect(client.getQueryData(query.queryKey)).toBeUndefined();
+  });
+
   it("answered, doesn't take the place of what was read since, and is out of date if that was said meanwhile", async () => {
     const client = newQueryClient();
     let answer!: (now: string) => void;

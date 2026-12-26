@@ -632,6 +632,8 @@ test.each([
   cut(client);
   await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
   expect(await within(menu).findByText(UNREACHABLE)).toBeTruthy();
+  // The server bar says so too.
+  expect(await screen.findByText(/What's on screen stays/)).toBeTruthy();
 });
 
 test("a show card's Play goes to the player chosen in the cast menu, as its page's does", async () => {

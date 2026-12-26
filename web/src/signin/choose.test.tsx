@@ -129,6 +129,27 @@ test("changed, though its answer was lost, pressed again it goes in rather than 
   expect(sent.filter((s) => s.route === "POST /api/v1/account/password")).toHaveLength(1);
 });
 
+test("read again as it's changed, the page stays until it's answered", async () => {
+  server(true);
+  const user = userEvent.setup();
+  const { client } = start("/");
+  await user.type(await screen.findByLabelText("The password you were given"), "given one");
+  await user.type(screen.getByLabelText("New password"), "only mine now");
+  const answered = globalThis.fetch;
+  let lose!: () => void;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const answer = await answered(request);
+    if (!request.url.endsWith("/account/password")) return answer;
+    return new Promise<Response>((_, fail) => (lose = () => fail(new TypeError("Failed to fetch"))));
+  });
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  await waitFor(() => expect(lose).toBeTruthy());
+  await client.invalidateQueries({ queryKey: ["me"] });
+  lose();
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("New password").value).toBe("only mine now");
+});
+
 test("signed out as it was changed, it goes to sign in", async () => {
   server(true);
   const user = userEvent.setup();

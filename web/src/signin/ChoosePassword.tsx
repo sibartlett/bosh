@@ -34,6 +34,8 @@ export function ChoosePasswordPage({ me, onStay }: { me: Me; onStay: (stays: boo
       const made =
         sent === "changed" ||
         (sent === "lost" && !(await readPressed(client, { ...meQuery, staleTime: 0 })).account.password_change_needed);
+      // From before it's sent: `me` read as it's on its way may say it's changed.
+      onStay(true);
       if (!made)
         await call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })).catch(
           (error: unknown) => {
@@ -43,7 +45,6 @@ export function ChoosePasswordPage({ me, onStay }: { me: Me; onStay: (stays: boo
           },
         );
       setSent("changed");
-      onStay(true);
       return goIn(client);
     },
     // In, as anyone signing in is: "Who's watching?" when there's a choice.

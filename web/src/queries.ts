@@ -18,11 +18,13 @@ import {
   type MutationState,
   type Query,
   type QueryClientConfig,
+  type QueryFilters,
   type QueryKey,
   type RefetchOptions,
   type RefetchQueryFilters,
+  type ResetOptions,
 } from "@tanstack/react-query";
-import { Failure, retry } from "./api";
+import { Failure, noAnswer, retry } from "./api";
 import { begunFor, forNow, movedOnFrom, profileNow, savedBeforeSwitching } from "./askedAs";
 
 /** How long an answer is current. */
@@ -203,6 +205,12 @@ class Reads extends QueryClient {
     // Those asked for are waited for in `refetchQueries`, which this calls.
     if (options?.cancelRefetch !== false) this.#changed(filters);
     return super.invalidateQueries(filters, options);
+  }
+
+  /** The library's; what a press is reading of them isn't kept either. */
+  override resetQueries(filters?: QueryFilters, options?: ResetOptions): Promise<void> {
+    for (const query of this.getQueryCache().findAll(filters)) pressed.get(query)?.clear();
+    return super.resetQueries(filters, options);
   }
 
   /** As {@link invalidateQueries}; with `cancelRefetch: false`, a read on its way will do. */
@@ -420,12 +428,18 @@ export async function readPressed<T, K extends QueryKey>(
       options.retry !== false,
     );
     const answer = changes.reduce<unknown>((data, change) => change(data), read);
-    // Kept for the page, unless something newer is there: out of date where it was said to have changed meanwhile.
-    if (held.state.dataUpdateCount === dataUpdateCount && client.getQueryCache().get(held.queryHash) === held) {
+    // Kept for the page, unless something newer is there, or it was forgotten: out of date where it was said to
+    // have changed meanwhile.
+    const there = client.getQueryCache().get(held.queryHash) === held && reading.has(changes);
+    if (there && held.state.dataUpdateCount === dataUpdateCount) {
       client.setQueryData<unknown>(query.queryKey, answer, told.get(held) === before ? undefined : { updatedAt: 0 });
       showWaiting(client, held);
     }
     return answer as T;
+  } catch (error) {
+    // The server bar hears of what the pages' own reads find: whether it's out of reach.
+    if (noAnswer(error)) void client.refetchQueries({ queryKey: ["server"], exact: true, type: "active" });
+    throw error;
   } finally {
     reading.delete(changes);
   }
