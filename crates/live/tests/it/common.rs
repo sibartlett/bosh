@@ -65,3 +65,17 @@ pub async fn until(what: &str, check: impl Fn() -> bool) {
     }
     panic!("never: {what}");
 }
+
+/// Polls `change` up to where it waits for the one writer, which the test
+/// holds: every read it makes before its write is done, and none it makes
+/// after has begun.
+pub async fn until_it_writes<T>(db: &db::Db, mut change: std::pin::Pin<&mut impl Future<Output = T>>) {
+    loop {
+        let polled = std::future::poll_fn(|cx| std::task::Poll::Ready(change.as_mut().poll(cx))).await;
+        assert!(polled.is_pending(), "it waits for the writer");
+        if db.waiting_to_write() > 0 {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}

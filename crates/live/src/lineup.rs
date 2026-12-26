@@ -429,7 +429,7 @@ impl Live {
         }
         let kept = async {
             let mut tx = self.0.db.write().await?;
-            sqlx::query!(
+            let done = sqlx::query!(
                 "UPDATE live_providers SET header_guide = ?2, header_guide_offered = 1 WHERE connection_id = ?1",
                 provider,
                 info.id
@@ -437,7 +437,8 @@ impl Live {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
-            Ok::<_, LiveError>(())
+            // Removed as its guide opened: it couldn't take this one with it.
+            if done.rows_affected() == 0 { Err(LiveError::NotFound("provider")) } else { Ok(()) }
         };
         if let Err(err) = kept.await {
             tracing::warn!(%provider, "a playlist's guide can't be kept: {err}");
@@ -490,7 +491,8 @@ pub(crate) fn reason(err: &live_api::LiveError) -> &'static str {
         live_api::LiveError::Unavailable(_) => "cant_connect",
         live_api::LiveError::Refused => "live.refused",
         live_api::LiveError::Limited => "live.limited",
-        live_api::LiveError::NotFound => "live.not_found",
+        // Only a feed is not there yet.
+        live_api::LiveError::NotFound | live_api::LiveError::NotYet => "live.not_found",
         // Only a guide says it was cut off, and it words that itself.
         live_api::LiveError::Malformed(_) | live_api::LiveError::CutOff => "live.malformed",
         live_api::LiveError::TooLarge => "live.too_large",

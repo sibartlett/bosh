@@ -18,13 +18,28 @@ use context::{Context, ManualClock, SystemRandom};
 use live::{EditorFilter, Filter, Live, Seeing, State as ChannelState};
 use uuid::Uuid;
 
-use crate::common::{Home, connect, serve};
+use crate::common::{Home, connect, serve, until_it_writes};
 use integrations::Role;
 
 /// Playlists by name, served as `/{name}.m3u`; one not there isn't found.
 /// `/guide.xml`, a guide that never opens, counts how often it's asked for.
 #[derive(Clone, Default)]
-struct Lists(Arc<Mutex<std::collections::HashMap<String, String>>>, Arc<AtomicUsize>);
+struct Lists(Arc<Mutex<std::collections::HashMap<String, String>>>, Arc<AtomicUsize>, Gate);
+
+/// `/gated/guide.xml`, a guide that opens once it's let: `asked` for, it
+/// waits to be `opened`.
+#[derive(Clone, Default)]
+struct Gate {
+    asked: Arc<tokio::sync::Notify>,
+    opened: Arc<tokio::sync::Notify>,
+}
+
+async fn gated(State(lists): State<Lists>) -> ([(&'static str, &'static str); 1], &'static str) {
+    lists.2.asked.notify_one();
+    lists.2.opened.notified().await;
+    let guide = r#"<tv><channel id="dave"><display-name>Dave</display-name></channel></tv>"#;
+    ([("content-type", "application/xml")], guide)
+}
 
 async fn list(State(lists): State<Lists>, Path(name): Path<String>) -> Result<String, StatusCode> {
     let name = name.trim_end_matches(".m3u");
@@ -37,7 +52,7 @@ async fn no_guide(State(lists): State<Lists>) -> StatusCode {
 }
 
 struct Setup {
-    _home: Home,
+    home: Home,
     live: Live,
     lists: Lists,
     base: String,
@@ -50,6 +65,7 @@ async fn setup() -> Setup {
         Router::new()
             .route("/guide.xml", get(no_guide))
             .route("/moved/guide.xml", get(no_guide))
+            .route("/gated/guide.xml", get(gated))
             .route("/xmltv.php", get(no_guide))
             .route("/{name}", get(list))
             .with_state(lists.clone())
@@ -59,7 +75,7 @@ async fn setup() -> Setup {
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
     let home = Home::new(context.clone(), vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv)]).await;
     let live = Live::new(context, home.db.clone(), home.connections.clone());
-    Setup { _home: home, live, lists, base, clock }
+    Setup { home, live, lists, base, clock }
 }
 
 /// A playlist entry: name, `tvg-id`, group.
@@ -1048,6 +1064,60 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     assert!(setup.guide_asked() > changed, "6 hours on");
 }
 
+/// A playlist naming the guide at `/gated/guide.xml`, added and not read.
+async fn with_a_gated_guide() -> (Setup, Uuid) {
+    let setup = setup().await;
+    let base = &setup.base;
+    let text = format!(
+        "#EXTM3U url-tvg=\"{base}/gated/guide.xml\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"
+    );
+    setup.serve_text("a", text);
+    let a = setup.add("a").await;
+    (setup, a)
+}
+
+#[tokio::test]
+async fn a_guide_added_just_before_its_provider_is_removed_goes_with_it() {
+    let (setup, a) = with_a_gated_guide().await;
+    setup.lists.2.opened.notify_one();
+    setup.live.refresh(a).await.unwrap();
+    let guide = setup.live.guides().await.unwrap()[0].id;
+    // As it was before the guide was kept on it.
+    let point = async |at: Option<Uuid>| {
+        let mut tx = setup.home.db.write().await.unwrap();
+        sqlx::query("UPDATE live_providers SET header_guide = ?1").bind(at).execute(&mut *tx).await.unwrap();
+        tx
+    };
+    point(None).await.commit().await.unwrap();
+
+    // Kept on it by the write the removal waits for: whatever the removal
+    // read before it is out of date.
+    let keeping = point(Some(guide)).await;
+    let mut removing = std::pin::pin!(setup.live.remove_provider(a));
+    until_it_writes(&setup.home.db, removing.as_mut()).await;
+    keeping.commit().await.unwrap();
+    removing.await.unwrap();
+    assert!(setup.live.guides().await.unwrap().is_empty(), "no guide is left behind");
+    assert!(setup.live.connections().store().list().await.unwrap().is_empty(), "nor its connection");
+}
+
+#[tokio::test]
+async fn a_guide_that_opens_once_its_provider_is_removed_isnt_kept() {
+    let (setup, a) = with_a_gated_guide().await;
+    let refreshing = async {
+        // What it says of a provider that's gone is its own affair.
+        let _ = setup.live.refresh(a).await;
+    };
+    let removing = async {
+        setup.lists.2.asked.notified().await;
+        setup.live.remove_provider(a).await.unwrap();
+        setup.lists.2.opened.notify_one();
+    };
+    tokio::join!(refreshing, removing);
+    assert!(setup.live.guides().await.unwrap().is_empty(), "no guide is left behind");
+    assert!(setup.live.connections().store().list().await.unwrap().is_empty(), "nor its connection");
+}
+
 #[tokio::test]
 async fn a_lineup_that_fails_is_tried_again_later_each_time() {
     let setup = setup().await;
@@ -1099,7 +1169,7 @@ async fn a_provider_sorted_a_to_z_sorts_its_groups_by_their_letters() {
 /// change: one that waited for the other's reads what it left.
 #[tokio::test]
 async fn settings_saved_at_once_keep_each_others_change() {
-    let Setup { _home: home, live, .. } = setup().await;
+    let Setup { home, live, .. } = setup().await;
     let mut others = home.db.write().await.unwrap();
     let mine = tokio::spawn({
         let live = live.clone();

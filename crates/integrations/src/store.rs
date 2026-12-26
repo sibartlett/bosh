@@ -422,13 +422,19 @@ impl Store {
 
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.db.write().await?;
+        let was_there = self.delete_in(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(was_there)
+    }
+
+    /// [`Store::delete`], as part of the caller's own write.
+    pub async fn delete_in(&self, tx: &mut sqlx::SqliteConnection, id: Uuid) -> Result<bool, StoreError> {
         if let Some(configured) = self.configured_by_id(id) {
             return Err(StoreError::Configured(configured.info.integration.clone()));
         }
-        let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1", id).execute(&mut *tx).await?;
         let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
-        tx.commit().await?;
         Ok(done.rows_affected() > 0)
     }
 
