@@ -54,10 +54,7 @@ impl Handler for Statistics {
                 return Ok(Done::Finished);
             }
             job.done(u64::try_from(tables.len()).unwrap_or(u64::MAX));
-            let count = match tables.len() {
-                1 => "1 table".to_owned(),
-                n => format!("{n} tables"),
-            };
+            let count = crate::counted(tables.len() as u64, "table", "tables");
             // Which they were is for the log.
             job.summary(format!("Updated the statistics of {count}"));
             tracing::info!(tables = tables.len(), names = tables.join(", "), "the database's statistics were gathered");

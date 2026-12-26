@@ -37,7 +37,9 @@ use uuid::Uuid;
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
-pub use runs::{Again, Bucket, DONE_KEPT, FAILED_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
+pub use runs::{
+    Again, Bucket, DONE_KEPT, FAILED_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy, counted,
+};
 use schedule::Plan;
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 pub use store::{JobInfo, Paused};

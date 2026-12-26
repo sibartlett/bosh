@@ -328,6 +328,7 @@ impl Handler for Refresher {
             let mut refreshed = Refreshed::default();
             let result =
                 self.refresh_library(library, job.checkpoint.as_deref(), || job.should_stop(), &mut refreshed).await;
+            job.done((refreshed.refreshed + refreshed.merged) as u64);
             if refreshed.refreshed + refreshed.merged + refreshed.box_sets > 0 {
                 tracing::info!(
                     %library,

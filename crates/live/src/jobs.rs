@@ -147,7 +147,7 @@ impl Handler for Due {
             if providers.is_empty() && guides.is_empty() {
                 job.nothing_to_do();
             } else {
-                job.summary(format!("{} lineups and {} guides to refresh", providers.len(), guides.len()));
+                job.summary(due_summary(providers.len(), guides.len()));
             }
             for id in providers {
                 job.queue(REFRESH, &id.to_string(), Class::Live)
@@ -166,6 +166,14 @@ impl Handler for Due {
     fn next_time<'a>(&'a self, _now: i64) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async move { self.0.next_refresh().await.ok().flatten() })
     }
+}
+
+/// What a look found due: "1 lineup and 2 guides to refresh", leaving out
+/// the one with none.
+fn due_summary(lineups: usize, guides: usize) -> String {
+    let some = |n: usize, one, many| (n > 0).then(|| jobs::counted(n as u64, one, many));
+    let due = [some(lineups, "lineup", "lineups"), some(guides, "guide", "guides")];
+    format!("{} to refresh", due.into_iter().flatten().collect::<Vec<_>>().join(" and "))
 }
 
 struct Refresh(Live);
@@ -238,6 +246,13 @@ impl Handler for Guide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_due_is_counted_one_or_many() {
+        assert_eq!(due_summary(1, 1), "1 lineup and 1 guide to refresh");
+        assert_eq!(due_summary(0, 2), "2 guides to refresh");
+        assert_eq!(due_summary(1, 0), "1 lineup to refresh");
+    }
 
     #[test]
     fn a_failed_refresh_waits_longer_each_time() {
