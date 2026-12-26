@@ -307,7 +307,7 @@ A cast is a playback session like any other
   channel plays on. A remote that only sends commands, such as a Jellyfin
   app, goes on past them too, as the server remembers the last one refused
   while the old channel plays on: until another plays, the other way is
-  pressed, or the cast ends. One press tries one channel. Round to the one
+  pressed, the profile no longer sees that channel, or the cast ends. One press tries one channel. Round to the one
   that plays, it plays on.
 - **One change soon after another** on a device: the later one plays. The
   earlier one, still starting, gives its connection up to it, as does one

@@ -237,7 +237,7 @@ pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, own: 
         .collect();
     holding.sort_by_cached_key(|(t, _)| {
         let watched = state.sessions.values().filter(|s| s.tuner.id == t.id).map(|s| s.zap).min();
-        (watched.is_some(), state.starting(t.id).next().is_some(), std::cmp::Reverse(watched))
+        (watched.is_some(), std::cmp::Reverse(watched), state.starting(t.id).next().is_some())
     });
     holding
 }

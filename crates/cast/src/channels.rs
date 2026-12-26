@@ -358,7 +358,9 @@ impl Casting {
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
         let playing = self.channel_on(key, who.caster.profile);
-        let on = from.or(playing.as_ref().map(|(_, on)| on.id)).ok_or(CastError::NotFound)?;
+        let on = playing.as_ref().map(|(_, on)| on.id);
+        let mut counts_from = from.or(on).ok_or(CastError::NotFound)?;
+        let mut tried = None;
         let asked = Noted::channel(self, key, who.caster.profile, id, Vec::new());
         let number = asked.id;
         let stepped: Result<ChannelStarted, ChannelError> = async {
@@ -367,12 +369,17 @@ impl Casting {
                 return Err(ChannelError::NotAllowed);
             }
             let seeing = Seeing { profile: who.caster.profile, groups: limit.groups };
-            let next = tuning
-                .live()
-                .step_from(&seeing, on, forward)
-                .await
-                .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
-                .ok_or(CastError::NotFound)?;
+            let live = tuning.live();
+            let unread = |err| ChannelError::Tune(TuneError::Live(err));
+            // One it no longer sees has no next: what plays there has.
+            if let Some(on) = on
+                && !live.sees_channel(&seeing, counts_from).await.map_err(unread)?
+            {
+                counts_from = on;
+            }
+            let next =
+                live.step_from(&seeing, counts_from, forward).await.map_err(unread)?.ok_or(CastError::NotFound)?;
+            tried = Some(next);
             // Past those it couldn't play, round to the one it plays: that plays on.
             if from.is_some()
                 && let Some((session, channel)) = self.stays_on(key, who.caster.profile, next, &asked)
@@ -392,14 +399,14 @@ impl Casting {
         .await;
         // It says where the next step that way goes on from. The other way, or
         // round to the one playing, forgets it, as does the next that plays.
-        let refused = match &stepped {
-            Err(
-                ChannelError::NoConnectionFree { channel, .. }
-                | ChannelError::OffAir { channel, .. }
-                | ChannelError::DidntPlay { channel, .. },
-            ) => Some((forward, channel.id)),
-            _ => None,
-        };
+        let couldnt_play = matches!(
+            stepped,
+            Err(ChannelError::NoConnectionFree { .. }
+                | ChannelError::OffAir { .. }
+                | ChannelError::DidntPlay { .. }
+                | ChannelError::Tune(TuneError::NotConverted(_)))
+        );
+        let refused = tried.filter(|_| couldnt_play).map(|channel| (forward, channel));
         if let Some((session, _)) = playing
             && let Some(live) = self.state().sessions.get_mut(&session)
             // One asked for before the last that's over says nothing now.
@@ -809,14 +816,16 @@ pub(crate) struct Change {
 
 impl Changing {
     /// Marks `profile`'s channel cast on the device of `key`, if there's one,
-    /// changing to `to` by the cast `asked`, but where a later one marked it.
+    /// changing to `to` by the cast `asked`, but where a later one is.
     fn mark(casting: &Casting, key: &str, profile: Uuid, to: &str, asked: u64) -> Self {
         let mut state = casting.state();
         let playing = on_device(&state, key, profile).map(|(old, _)| old);
-        let marked = playing.filter(|old| state.changing.get(old).is_none_or(|c| c.asked < asked)).map(|old| {
-            state.changing.insert(old, Change { asked, to: to.to_owned(), played: None });
-            (old, asked)
-        });
+        let marked = playing
+            .filter(|old| state.changing.get(old).is_none_or(|c| c.asked < asked || c.played.is_some()))
+            .map(|old| {
+                state.changing.insert(old, Change { asked, to: to.to_owned(), played: None });
+                (old, asked)
+            });
         drop(state);
         Changing { casting: casting.clone(), marked, played: false }
     }

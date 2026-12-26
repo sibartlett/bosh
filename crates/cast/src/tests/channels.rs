@@ -1899,3 +1899,18 @@ async fn a_step_over_after_a_later_one_says_nothing_of_where_the_next_goes_on_fr
     presses(&s, &tv, Command::Previous).await.unwrap();
     assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Charlie");
 }
+
+#[tokio::test]
+async fn a_remote_that_only_sends_commands_counts_from_what_plays_once_the_refused_channel_is_hidden() {
+    let s = setup().await;
+    s.save_sam().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    let (bravo, charlie) = (s.channel("Bravo").await, s.channel("Charlie").await);
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, bravo).await.unwrap();
+    s.feeds.failing.lock().unwrap().insert("Charlie".into(), true);
+    assert!(presses(&s, &tv, Command::Next).await.is_err());
+    s.live.change_channel(charlie, live::ChannelChange { hidden: Some(true), ..Default::default() }).await.unwrap();
+    presses(&s, &tv, Command::Next).await.unwrap();
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).unwrap().1.name, "Delta");
+}
