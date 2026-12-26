@@ -671,6 +671,9 @@
       if (b.classList.contains("p-play")) b.title = `${label} (K)`;
       b.innerHTML = pIcon(P.playing ? "pause" : "play");
     });
+    // The small player's does nothing until it starts.
+    const waits = ["starting", "converting"].includes(P.state);
+    $('.p-mini-bar [data-p="toggle"]').setAttribute("aria-disabled", String(waits));
     // Seek bar
     const bar = $(".p-bar");
     bar.setAttribute("aria-valuenow", Math.round(P.time));

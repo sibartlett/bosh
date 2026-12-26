@@ -10,12 +10,22 @@ use uuid::Uuid;
 
 use super::files::InTurn;
 use super::{
-    Queue, QueueError, QueueKind, QueueUndo, Queues, SOURCE_SHOWN, Source, SourceKind, Takeover, queueable, today,
+    Queue, QueueError, QueueKind, QueueUndo, Queues, SOURCE_SHOWN, Source, SourceKind, SourceRef, Takeover, queueable,
+    today,
 };
 use crate::sessions::Playback;
 
 /// Titles asked for at once at most.
 const PAGE_AT_MOST: usize = 500;
+
+/// What a title is played from, with its title.
+#[derive(Debug, Clone)]
+pub(crate) struct StartedFrom {
+    pub source: SourceRef,
+    pub title: String,
+    /// The request named it; else it's the show of the episode played.
+    pub named: bool,
+}
 
 impl Queue {
     /// Its source once `takeover` plays; `carries_on`, the title that played
@@ -27,20 +37,25 @@ impl Queue {
     /// show, unless Play shuffled sent it, and a film has none. Up next stays.
     pub(super) fn starts_from(&mut self, takeover: &mut Takeover, carries_on: bool) {
         let from = takeover.from.take();
-        let leads = if takeover.extra { None } else { self.leads.take() };
-        if takeover.entry.is_some() {
+        let keeps = if takeover.entry.is_some() {
             // An entry of a queue that's gone (forgotten, a restart) starts afresh.
-            if self.now.is_some() {
-                return;
-            }
-        } else if !takeover.named && (carries_on || takeover.extra) {
+            self.now.is_some()
+        } else {
+            (carries_on || takeover.extra) && !from.as_ref().is_some_and(|from| from.named)
+        };
+        // What plays on while Play shuffled's first title is on its way leaves it to come.
+        let leads = !takeover.extra && self.leads == Some(takeover.work);
+        if leads || !keeps {
+            self.leads = None;
+        }
+        if keeps {
             return;
         }
-        self.source = from.filter(|_| takeover.named || leads != Some(takeover.work)).map(|(from, title)| Source {
-            kind: from.kind,
-            id: from.id,
-            title,
-            last: Some((takeover.work, from.at)),
+        self.source = from.filter(|from| from.named || !leads).map(|from| Source {
+            kind: from.source.kind,
+            id: from.source.id,
+            title: from.title,
+            last: Some((takeover.work, from.source.at)),
             last_with: Vec::new(),
             last_since: takeover.at_ms,
             shown: Vec::new(),

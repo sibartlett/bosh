@@ -77,7 +77,7 @@ impl Playback {
         who: Who,
         request: &PlayRequest,
         mut session: Session,
-        from: Option<(crate::queue::SourceRef, String)>,
+        from: Option<crate::queue::StartedFrom>,
         seen: Option<Mark<'_>>,
         unheld: &mut Unheld,
     ) -> Result<Played, NotHeld> {
@@ -249,7 +249,6 @@ impl Playback {
                         access: request.limits.access.clone(),
                         entry: request.queued.entry,
                         from,
-                        named: request.queued.from.is_some(),
                         autoplayed: request.queued.autoplayed,
                         app: request.queued.app,
                         extra: session.extra,

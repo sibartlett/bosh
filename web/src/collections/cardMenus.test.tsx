@@ -601,7 +601,10 @@ test("a show card's Play goes to the player chosen in the cast menu, as its page
   expect(await screen.findByRole("button", { name: "Show a PIN on the TV" })).toBeTruthy();
 });
 
-test("an episode's card's Play names its show; a film's names nothing", async () => {
+test.each([
+  ["an episode's", /Work Drinks/, "e7"],
+  ["a film's", /Tenet/, "w1"],
+])("%s card's Play names no source, so a playlist it's resumed in goes on", async (_, name, work) => {
   const part = card("e7", "Work Drinks", {
     kind: "episode",
     episode: { show: "s1", show_title: "Slow Horses", season: 1, number: 2, next: true },
@@ -611,18 +614,12 @@ test("an episode's card's Play names its show; a film's names nothing", async ()
     "GET /api/v1/works/e7": () => ({ status: 200, body: detail("e7", "Work Drinks", { kind: "episode" }) }),
     "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
   });
-  for (const [name, work, from] of [
-    [/Work Drinks/, "e7", { kind: "show", id: "s1" }],
-    [/Tenet/, "w1", undefined],
-  ] as const) {
-    start("/");
-    fireEvent.keyDown(await screen.findByRole("link", { name }), { key: "ContextMenu" });
-    const menu = await screen.findByRole("dialog");
-    await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
-    await waitFor(() => expect(at.current).toBe(`/play/${work}`));
-    expect((at.state as { from?: unknown }).from).toEqual(from);
-    cleanup();
-  }
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog");
+  await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(at.current).toBe(`/play/${work}`));
+  expect(at.state).not.toHaveProperty("from");
 });
 
 test("a list whose first title is a show starts it where its page's Play does", async () => {

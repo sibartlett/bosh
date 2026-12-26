@@ -819,9 +819,14 @@ async fn an_episode_played_from_nowhere_named_carries_on_through_its_show() {
     let session = session_of(&s, s1e3, json!({ "from": { "kind": "show", "id": s.show } })).await;
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s1e5, s2e1]);
 
-    // A playlist that's gone: its show's.
-    let from = json!({ "from": { "kind": "playlist", "id": Uuid::from_u128(77) } });
-    let session = session_of(&s, s1e5, from).await;
+    // From a playlist that's gone: what plays already keeps what it had, and
+    // another is its show's.
+    let gone = json!({ "from": { "kind": "playlist", "id": Uuid::from_u128(77) } });
+    let from = json!({ "from": { "kind": "playlist", "id": playlist, "at": 0 } });
+    session_of(&s, s1e3, from).await;
+    let session = session_of(&s, s1e3, gone.clone()).await;
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
+    let session = session_of(&s, s1e5, gone).await;
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s2e1]);
 
     // The last of the show here has none after it, and a special the next special.
@@ -851,6 +856,14 @@ async fn an_episode_play_shuffled_starts_with_has_no_source() {
     let (first, undo) = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &[s.show]).await.unwrap();
     drop(undo);
     let session = session_of(&s, first, json!({})).await;
+    assert!(s.queue(&session).await["source"].is_null());
+    // What plays changes quality as the title is on its way.
+    let session = session_of(&s, s1e1, json!({})).await;
+    let shuffled = [s.episode(2, 1).await];
+    let (first, undo) = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &shuffled).await.unwrap();
+    drop(undo);
+    let session = session_of(&s, s1e1, json!({ "replaces": session })).await;
+    let session = session_of(&s, first, json!({ "replaces": session })).await;
     assert!(s.queue(&session).await["source"].is_null());
     // Another episode played from its page since is its show's again.
     let other = if first == s1e1 { s.episode(1, 3).await } else { s1e1 };

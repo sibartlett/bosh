@@ -1442,8 +1442,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   do.
 - A play request takes `entry` with `replaces`: the entry leaves Up next
   and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)). It
-  names its source with `from` (a session started from a collection's or
-  a playlist's page), `autoplayed` when autoplay played it, and
+  names its source with `from` (a session started from a collection's, a
+  playlist's or a show's page; an episode with none named is played from its
+  show), `autoplayed` when autoplay played it, and
   `queue_from` with the session whose queue it takes when what plays
   moves to another player (a cast: `POST /api/v1/cast` takes it too). A
   remote's Play command takes `from` too, for a player or a cast device

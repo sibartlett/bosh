@@ -195,8 +195,7 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.audio !== undefined ? { audio: chosen.audio } : {}),
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
-  // An episode's page is its show's (`Work`): what plays here is of no show.
-  const plays = { work: work.id, title: work.title, show: null, available: work.available, choice };
+  const plays = { work: work.id, title: work.title, available: work.available, choice };
   const folders = useFolders(admin);
   const wide = !useMediaQuery(PHONE);
   // A film with no copy here: Request, or its state, in Play's place.

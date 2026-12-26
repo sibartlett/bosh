@@ -259,9 +259,8 @@ test.each([
     await waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: startMs }),
     );
-    // An episode is played from its show, so the next one follows.
-    const played = sent.find((s) => s.route === "POST /api/v1/play")!.body as { from?: unknown };
-    expect(played.from).toEqual(kind === "episode" ? { kind: "show", id: "s1" } : undefined);
+    // Resumed, it goes on from what it was played from: a new source would take a playlist's place.
+    expect(sent.find((s) => s.route === "POST /api/v1/play")!.body).not.toHaveProperty("from");
   },
 );
 

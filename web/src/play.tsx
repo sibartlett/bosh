@@ -42,7 +42,7 @@ export interface PlayChoice {
   copy?: string;
   audio?: number;
   subtitles?: number | null;
-  /** The show it's played from, whose next episode follows it (specs/playback.md#the-queue). */
+  /** The show it's played from, whose next episode follows it. */
   from?: { kind: "show"; id: string };
 }
 
@@ -92,8 +92,12 @@ export interface DownloadedChoice {
 export function usePlayWhere(props: {
   work: string;
   title: string;
-  /** The show `work` is of, or is: what Play plays from. Null for a film. */
-  show: string | null;
+  /**
+   * The show whose page Play is on, or whose card: it plays on through it.
+   * Named by nobody, an episode keeps what it was last played from, else
+   * the server plays it from its show (specs/playback.md#the-queue).
+   */
+  show?: string;
   available: boolean;
   choice?: Tracks;
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
@@ -174,7 +178,7 @@ export function usePlayWhere(props: {
       return;
     }
     const choice = props.choice ?? {};
-    const follows = props.show === null ? {} : { from: { kind: "show" as const, id: props.show } };
+    const follows = props.show === undefined ? {} : { from: { kind: "show" as const, id: props.show } };
     if (why && !here) {
       // As the remote was: worded again from it as it's drawn.
       const was = remote;
@@ -272,8 +276,8 @@ export function WhyBelow({ children }: { children: ReactNode }) {
 export function PlayButton(props: {
   work: string;
   title: string;
-  /** The show it plays from; null for a film. */
-  show: string | null;
+  /** The show whose page it's on. */
+  show?: string;
   resume?: { position_ms: number; duration_ms?: number | null } | null;
   /** Whether a copy plays now; else Play says why and stays focusable. */
   available: boolean;
@@ -459,8 +463,8 @@ function OtherWay(props: { kept: Kept; downloaded: boolean; verb: string; onChoo
 export function FromTheStart(props: {
   work: string;
   title: string;
-  /** The show it plays from; null for a film. */
-  show: string | null;
+  /** The show whose page it's on. */
+  show?: string;
   label: string;
   available: boolean;
   choice?: Tracks;

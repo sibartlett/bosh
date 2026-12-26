@@ -28,50 +28,46 @@ impl Playback {
         &self,
         profile: Uuid,
         access: &catalog::Access,
-        from: crate::queue::SourceRef,
-    ) -> Option<(crate::queue::SourceRef, String)> {
+        source: crate::queue::SourceRef,
+    ) -> Option<crate::queue::StartedFrom> {
         use crate::queue::SourceKind;
         let catalog = &self.inner.catalog;
-        let title = match from.kind {
+        let title = match source.kind {
             SourceKind::Show => catalog
-                .queue_titles(access, &[from.id])
+                .queue_titles(access, &[source.id])
                 .await
                 .ok()
                 .and_then(|t| t.into_iter().find(|t| t.kind == "show"))
                 .map(|t| t.title),
             SourceKind::Playlist => catalog
-                .list_items(access, profile, catalog::ListKind::Playlist, from.id)
+                .list_items(access, profile, catalog::ListKind::Playlist, source.id)
                 .await
                 .ok()
                 .flatten()
                 .map(|l| l.title),
             SourceKind::BoxSet => catalog
-                .list_items(access, profile, catalog::ListKind::BoxSet, from.id)
+                .list_items(access, profile, catalog::ListKind::BoxSet, source.id)
                 .await
                 .ok()
                 .flatten()
                 .map(|l| l.title),
             SourceKind::Collection => catalog
-                .list_items(access, profile, catalog::ListKind::Collection, from.id)
+                .list_items(access, profile, catalog::ListKind::Collection, source.id)
                 .await
                 .ok()
                 .flatten()
                 .map(|l| l.title),
         };
-        title.map(|title| (from, title))
+        title.map(|title| crate::queue::StartedFrom { source, title, named: true })
     }
 
     /// The show of the episode `work`, as [`Playback::source_title`] gives
     /// what a session was started from.
-    async fn own_show(
-        &self,
-        profile: Uuid,
-        access: &catalog::Access,
-        work: Uuid,
-    ) -> Option<(crate::queue::SourceRef, String)> {
+    async fn own_show(&self, profile: Uuid, access: &catalog::Access, work: Uuid) -> Option<crate::queue::StartedFrom> {
         let (_, id) = self.inner.catalog.parents(&[work]).await.ok()?.remove(&work)?;
         let show = crate::queue::SourceRef { kind: crate::queue::SourceKind::Show, id, at: None };
-        self.source_title(profile, access, show).await
+        let from = self.source_title(profile, access, show).await?;
+        Some(crate::queue::StartedFrom { named: false, ..from })
     }
 
     /// Asks to play a work (playback.md#asking-to-play): chooses the copy,

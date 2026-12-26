@@ -224,6 +224,10 @@ body.player-full {
 .p-button[aria-pressed="true"] {
   color: var(--color-spring);
 }
+.p-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
 .p-action,
 .p-quiet,
 .p-pill {
