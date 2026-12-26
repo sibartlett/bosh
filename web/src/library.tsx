@@ -52,11 +52,20 @@ export function withFirst(first: Page, pages: Page[]): Page {
   };
 }
 
+function gridKey(id: string, filtered?: string) {
+  return filtered ? ["works", id, "filtered", filtered] : ["works", id];
+}
+
 type Cursor = { after?: string; before?: string; from?: string };
-function worksPage(id: string, cursor: Cursor, filters: Filters & { sort?: string; descending?: boolean } = {}) {
+function worksPage(
+  id: string,
+  cursor: Cursor,
+  filters: Filters & { sort?: string; descending?: boolean },
+  includeStops: boolean,
+) {
   return call(
     api.GET("/api/v1/libraries/{id}/works", {
-      params: { path: { id }, query: { limit: PAGE, ...cursor, ...filters } },
+      params: { path: { id }, query: { limit: PAGE, ...cursor, ...filters, include_stops: includeStops || undefined } },
     }),
   );
 }
@@ -167,28 +176,39 @@ function Library({ id, me }: { id: string; me: Me }) {
   const options = { ...filters, ...(sort === "title" ? {} : { sort }), ...(descending ? { descending } : {}) };
   // A filter, sort or jump asks for its own pages; with none, the
   // library's, which a scan fills as it goes.
-  const plain = !from && Object.keys(options).length === 0;
-  const listed = JSON.stringify([options, from && location.key]);
+  const atTop = Object.keys(options).length ? JSON.stringify([options, undefined]) : undefined;
+  const plain = !from && !atTop;
+  const listed = from ? JSON.stringify([options, location.key]) : atTop;
+  // The grid can start before the library's kind arrives.
+  const includeStops = !library || filterable;
   const works = useInfiniteQuery({
     // A jump's pages aren't kept for later visits (screens.ts): only its
     // first is, which can be one that came above it.
-    queryKey: plain ? ["works", id] : ["works", id, "filtered", listed, ...(from ? ["jump"] : [])],
+    queryKey: from ? ["works", id, "filtered", listed, "jump"] : gridKey(id, atTop),
     initialPageParam: (from ? { from } : {}) as Cursor,
-    queryFn: ({ pageParam }) => worksPage(id, pageParam, options),
+    // A refresh starts forward, even if the top page came from Show earlier.
+    queryFn: ({ pageParam, direction }) =>
+      worksPage(id, pageParam, options, includeStops && direction === "forward" && !pageParam.after),
     getNextPageParam: (page): Cursor | undefined => (page.next ? { after: page.next } : undefined),
     getPreviousPageParam: (page): Cursor | undefined => (page.previous ? { before: page.previous } : undefined),
   });
-  const stops = useQuery({
-    queryKey: ["works", id, "filtered", "letters", options],
+  // A prepend moves the page with counts down until the next refresh.
+  const included = works.data?.pages.find((page) => page.stops)?.stops;
+  const lettersKey = ["works", id, "filtered", "letters", options];
+  // The bar can still work when the page itself failed.
+  const separate = filterable && !included && works.isError;
+  const letters = useQuery({
+    queryKey: lettersKey,
     queryFn: () => call(api.GET("/api/v1/libraries/{id}/letters", { params: { path: { id }, query: options } })),
-    enabled: filterable,
-    // As its first page is, below.
-    refetchInterval: scanning && plain ? fillEvery : false,
+    enabled: separate,
   });
+  const stops = included ?? letters.data;
   // A jump replaces the starting place for this history entry. Back
   // restores its loaded pages without jumping or stealing focus again.
   const jumping = useRef<string | null>(null);
   function jump(value: string) {
+    // Keep the same bar mounted while the jump loads.
+    client.setQueryData(lettersKey, stops);
     jumping.current = value;
     // Even a jump from deep in the desktop grid starts at its first row.
     if (window.scrollY) window.scrollTo(0, 0);
@@ -197,14 +217,13 @@ function Library({ id, me }: { id: string; me: Me }) {
   const grid = useRef<HTMLDivElement>(null);
   const first = works.data?.pages[0];
   // The last matching title can go away between the counts and the jump.
-  const { refetch: refreshStops } = stops;
   useEffect(() => {
     if (from && first && !first.items.length && first.total > 0) {
       jumping.current = null;
-      void refreshStops();
+      void client.invalidateQueries({ queryKey: gridKey(id, atTop), exact: true });
       void navigate({ search: location.search }, { replace: true });
     }
-  }, [from, first, refreshStops, navigate, location.search]);
+  }, [from, first, client, id, atTop, navigate, location.search]);
   useLayoutEffect(() => {
     if (!first || !from || jumping.current !== from) return;
     // Wait through the virtual grid's first measurement. Its initial
@@ -302,7 +321,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   // after the end's refresh is older than it.
   const head = useQuery({
     queryKey: ["works", id, "head", round.n],
-    queryFn: () => worksPage(id, {}),
+    queryFn: () => worksPage(id, {}, {}, includeStops),
     enabled: scanning && plain && works.data !== undefined,
     refetchInterval: scanning ? fillEvery : false,
   });
@@ -391,11 +410,13 @@ function Library({ id, me }: { id: string; me: Me }) {
           {scanNow && <span className="tools-end">{scanNow}</span>}
         </div>
       )}
-      {stops.error && <Stale error={stops.error} retry={() => void refreshStops()} className="mb-4" />}
-      {stops.data && (
+      {separate && letters.error && (
+        <Stale error={letters.error} retry={() => void letters.refetch()} className="mb-4" />
+      )}
+      {filterable && stops && (
         <JumpBar
           key={JSON.stringify(options)}
-          stops={stops.data}
+          stops={stops}
           alphabet={sort === "title"}
           start={first?.start ?? 0}
           chosen={from}

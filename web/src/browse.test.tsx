@@ -1467,7 +1467,14 @@ test("while a library is scanned only its first page is asked again, and its end
       asked.push(after);
       if (after === "n1") return { status: 200, body: { total: 2, items: [work("w2", "Ronin", 1998)] } };
       const items = arrived ? [work("w0", "Alien", 1979), work("w1", "Heat", 1995)] : [work("w1", "Heat", 1995)];
-      return { status: 200, body: { total: items.length + 1, next: "n1", items } };
+      const stops = url.searchParams.has("include_stops")
+        ? [
+            { value: "A", count: Number(arrived) },
+            { value: "H", count: 1 },
+            { value: "R", count: 1 },
+          ]
+        : undefined;
+      return { status: 200, body: { total: items.length + 1, next: "n1", items, stops } };
     },
   });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -1482,6 +1489,7 @@ test("while a library is scanned only its first page is asked again, and its end
   expect(await screen.findByRole("link", { name: "Alien 1979" })).toBeTruthy();
   await vi.advanceTimersByTimeAsync(10_000);
   expect(asked.length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByRole("button", { name: "A" }).hasAttribute("disabled")).toBe(false);
   expect(
     asked.every((after) => after === ""),
     "only the first page",
@@ -1496,6 +1504,7 @@ test("while a library is scanned only its first page is asked again, and its end
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toEqual(["", "n1"]);
   expect(screen.queryByText(/Scanning/)).toBeNull();
+  expect(sent.some((s) => s.route.endsWith("/letters"))).toBe(false);
   expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1/works").length).toBeGreaterThan(2);
 });
 
@@ -2582,10 +2591,10 @@ test("a search that finds nothing offers Edit search, back in the field with its
 test("a library jump skips empty letters, focuses the match and keeps earlier titles reachable", async () => {
   const user = userEvent.setup();
   const requests: string[] = [];
-  signedIn({
-    "GET /api/v1/libraries/l1/letters": (_, url) => ({
-      status: 200,
-      body:
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      requests.push(url.search);
+      const stops =
         url.searchParams.get("sort") === "duration"
           ? []
           : url.searchParams.has("sort")
@@ -2597,20 +2606,17 @@ test("a library jump skips empty letters, focuses the match and keeps earlier ti
                 { value: "H", count: 1 },
                 { value: "I", count: 0 },
                 { value: "T", count: 1 },
-              ],
-    }),
-    "GET /api/v1/libraries/l1/works": (_, url) => {
-      requests.push(url.search);
-      return {
-        status: 200,
-        body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
-          : { start: 0, total: 2, next: "more", items: [heat] },
-      };
+              ];
+      const page = url.searchParams.has("from")
+        ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+        : { start: 0, total: 2, next: "more", items: [heat] };
+      return { status: 200, body: { ...page, stops: url.searchParams.has("include_stops") ? stops : undefined } };
     },
   });
-  start("/libraries/l1?watch=started");
+  const { client } = start("/libraries/l1?watch=started");
   const bar = await screen.findByRole("group", { name: "Jump to a title" });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("include_stops=true");
   const letter = (name: string) => within(bar).getByRole("button", { name });
   expect(letter("I").hasAttribute("disabled")).toBe(true);
   letter("H").focus();
@@ -2627,6 +2633,11 @@ test("a library jump skips empty letters, focuses the match and keeps earlier ti
   expect(requests.at(-1)).toContain("before=earlier");
   expect(document.activeElement).toBe(screen.getByRole("link", { name: /Heat 1995/ }));
   expect(target.isConnected).toBe(true);
+  expect(requests.at(-1)).not.toContain("include_stops");
+  expect(bar.isConnected).toBe(true);
+  await act(() => client.invalidateQueries({ queryKey: ["works"] }));
+  expect(requests.filter((r) => r.includes("before=")).at(-1)).toContain("include_stops=true");
+  expect(sent.some((s) => s.route.endsWith("/letters"))).toBe(false);
   await user.selectOptions(screen.getByLabelText("Sort"), "released");
   await screen.findByRole("group", { name: "Jump to a year" });
   expect(requests.at(-1)).toContain("descending=true");
@@ -2666,20 +2677,29 @@ test("only a library of shows sorts by the latest episode", async () => {
   expect(sort.value).toBe("title");
 });
 
+const alphabet = [
+  { value: "#", count: 0 },
+  { value: "H", count: 1 },
+  { value: "I", count: 0 },
+  { value: "T", count: 1 },
+];
+
+test("the jump bar can load separately if the first grid page fails", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 500, body: { code: "internal", message: "The page failed." } }),
+    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: alphabet }),
+  });
+  start("/libraries/l1");
+  await screen.findByText("The page failed.");
+  await screen.findByRole("group", { name: "Jump to a title" });
+});
+
 test("the TV remote reaches Sort and the letter bar from Library", async () => {
   await withTv(async () => {
     signedIn({
       "GET /api/v1/libraries/l1/works": () => ({
         status: 200,
-        body: { items: [heat, work("w2", "Tenet", 2020)], total: 2, start: 0 },
-      }),
-      "GET /api/v1/libraries/l1/letters": () => ({
-        status: 200,
-        body: [
-          { value: "H", count: 1 },
-          { value: "I", count: 0 },
-          { value: "T", count: 1 },
-        ],
+        body: { items: [heat, work("w2", "Tenet", 2020)], total: 2, start: 0, stops: alphabet },
       }),
     });
     start("/libraries/l1");
@@ -2714,22 +2734,14 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
   let answer = () => {};
   const waits = new Promise<void>((resolve) => (answer = resolve));
   signedIn({
-    "GET /api/v1/libraries/l1/letters": () => ({
-      status: 200,
-      body: [
-        { value: "#", count: 1 },
-        { value: "H", count: 1 },
-        { value: "T", count: 1 },
-      ],
-    }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       if (url.searchParams.has("before")) await waits;
       return {
         status: 200,
         body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
-          : { start: 0, total: 2, items: [heat] },
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
+          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
       };
     },
   });
@@ -2785,21 +2797,19 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
         let answer = () => {};
         const waits = new Promise<void>((resolve) => (answer = resolve));
         signedIn({
-          "GET /api/v1/libraries/l1/letters": () => ({
-            status: 200,
-            body: [
-              { value: "H", count: 1 },
-              { value: "T", count: 1 },
-            ],
-          }),
           "GET /api/v1/libraries/l1/works": async (_, url) => {
             requests.push(url.search);
             if (url.searchParams.has("before")) await waits;
             return {
               status: 200,
               body: url.searchParams.has("from")
-                ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
-                : { start: 0, total: 2, items: [heat] },
+                ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
+                : {
+                    start: 0,
+                    total: 2,
+                    items: [heat],
+                    stops: url.searchParams.has("include_stops") ? alphabet : undefined,
+                  },
             };
           },
         });
@@ -2836,21 +2846,14 @@ test("earlier titles asked for as the library changes still come, once it's been
   let answer = () => {};
   const waits = new Promise<void>((resolve) => (answer = resolve));
   signedIn({
-    "GET /api/v1/libraries/l1/letters": () => ({
-      status: 200,
-      body: [
-        { value: "H", count: 1 },
-        { value: "T", count: 1 },
-      ],
-    }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       if (url.searchParams.has("before")) await waits;
       return {
         status: 200,
         body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
-          : { start: 0, total: 2, items: [heat] },
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
+          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
       };
     },
   });
@@ -2874,13 +2877,6 @@ test("earlier titles asked for as the library changes leave a failed refresh in 
   let answer = () => {};
   const waits = new Promise<void>((resolve) => (answer = resolve));
   signedIn({
-    "GET /api/v1/libraries/l1/letters": () => ({
-      status: 200,
-      body: [
-        { value: "H", count: 1 },
-        { value: "T", count: 1 },
-      ],
-    }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       if (url.searchParams.has("from") && requests.some((r) => r.includes("before=")))
@@ -2889,8 +2885,8 @@ test("earlier titles asked for as the library changes leave a failed refresh in 
       return {
         status: 200,
         body: url.searchParams.has("from")
-          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
-          : { start: 0, total: 2, items: [heat] },
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)], stops: alphabet }
+          : { start: 0, total: 2, items: [heat], stops: url.searchParams.has("include_stops") ? alphabet : undefined },
       };
     },
   });
@@ -2923,13 +2919,6 @@ test("earlier titles that failed don't stop the ones after from loading by thems
     },
   );
   signedIn({
-    "GET /api/v1/libraries/l1/letters": () => ({
-      status: 200,
-      body: [
-        { value: "H", count: 1 },
-        { value: "T", count: 3 },
-      ],
-    }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
       // Not before the page shows it loading.
@@ -2945,7 +2934,10 @@ test("earlier titles that failed don't stop the ones after from loading by thems
             : url.searchParams.has("from")
               ? { previous: "earlier", next: "n1", items: [work("w2", "Tenet", 2020)] }
               : { items: [heat] };
-      return { status: 200, body: { start: 1, total: 4, ...page } };
+      return {
+        status: 200,
+        body: { start: 1, total: 4, ...page, stops: url.searchParams.has("include_stops") ? alphabet : undefined },
+      };
     },
   });
   start("/libraries/l1");
@@ -2956,21 +2948,18 @@ test("earlier titles that failed don't stop the ones after from loading by thems
   await userEvent.click(screen.getByRole("button", { name: "Show more" }));
   await screen.findByRole("link", { name: "Tron 1982" });
   expect(requests.filter((r) => r.includes("after=")).length).toBe(2);
+  expect(requests.filter((r) => r.includes("after=")).every((r) => !r.includes("include_stops"))).toBe(true);
 });
 
 test("a jump whose last title disappeared returns to the remaining library", async () => {
   let removed = false;
   signedIn({
-    "GET /api/v1/libraries/l1/letters": () => ({
-      status: 200,
-      body: [
-        { value: "H", count: 1 },
-        { value: "T", count: removed ? 0 : 1 },
-      ],
-    }),
     "GET /api/v1/libraries/l1/works": (_, url) => {
       removed ||= url.searchParams.has("from");
-      return { status: 200, body: { start: 0, total: 1, items: url.searchParams.has("from") ? [] : [heat] } };
+      return {
+        status: 200,
+        body: { start: 0, total: 1, items: url.searchParams.has("from") ? [] : [heat], stops: removed ? [] : alphabet },
+      };
     },
   });
   start("/libraries/l1");

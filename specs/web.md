@@ -1256,6 +1256,9 @@ and its `logo_tone`.
   and saved views per profile.
 - **Alphabet bar** for title sorts, from the letters' counts; a date bar
   of years for date sorts. Follow the filtered listing and its direction.
+  Ask for the counts with the first page of each load or refresh, including
+  a jump or a scan's first page. Loading more titles in either direction
+  keeps those counts. If the first page fails, ask separately for the bar.
   On desktop the alphabet stays fixed on the right and marks the current
   letter as the grid scrolls. On smaller screens and TV it sits above the
   grid, as the year bar does everywhere. Skip empty letters.

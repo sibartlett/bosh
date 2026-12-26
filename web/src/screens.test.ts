@@ -277,15 +277,15 @@ describe("the last screens", () => {
     await signIn(client, me("a1", "p1"));
     await client.fetchQuery({ queryKey: ["works", "l1"], queryFn: async () => "unused" });
     shows(client, ["works", "l1"]);
-    client.setQueryData<InfiniteData<string, string>>(["works", "l1"], {
-      pages: ["one", "two", "three"],
-      pageParams: ["", "b", "c"],
+    client.setQueryData(["works", "l1"], {
+      pages: [{ items: ["one"], stops: [{ value: "O", count: 1 }] }, { items: ["two"] }],
+      pageParams: ["", "b"],
     });
     vi.advanceTimersByTime(KEEP_AFTER);
     const grid = kept()?.state.queries.find((q) => q.queryKey[0] === "works") as unknown as {
-      state: { data: InfiniteData<string, string> };
+      state: { data: InfiniteData<{ items: string[] }, string> };
     };
-    expect(grid.state.data).toEqual({ pages: ["one"], pageParams: [""] });
+    expect(grid.state.data).toEqual({ pages: [{ items: ["one"] }], pageParams: [""] });
   });
 
   it("from another build, or too old, are forgotten", async () => {
