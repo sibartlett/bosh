@@ -1517,6 +1517,8 @@ test("Stop that can't reach the server says so and leaves the remote, which stop
   reached = true;
   await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+  // By the page's own region, as the remote's goes with it.
+  await waitFor(() => expect(announced()).toBe("Stopped Seven on Kitchen TV."));
 });
 
 test("Stop the server heard, its answer lost, closes the remote once the session is known to have ended", async () => {

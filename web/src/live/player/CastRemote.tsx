@@ -620,7 +620,8 @@ export default function CastRemote(props: {
     if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   };
   const closeStopped = () => {
-    say(t("cast.said.stopped", { name, device }));
+    // Not here: this remote goes before it's heard.
+    sayOver(t("cast.said.stopped", { name, device }));
     closeNow();
   };
   const stopHere = () => {
