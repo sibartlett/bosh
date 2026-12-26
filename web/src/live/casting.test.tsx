@@ -2251,3 +2251,27 @@ test("the remote draws the program's picture behind where it plays, and stays pl
   await screen.findByRole("heading", { name: /Show 103/ });
   expect(document.querySelector(".p-frame > :not(.lv-castframe-mark)")).toBeNull();
 });
+
+test("on a device, a channel's name written right to left is by itself in the cast menu, the remote and the small player", async () => {
+  const sockets = remoteSockets();
+  const name = "ערוץ הסרטים";
+  signedIn({
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url);
+      for (const { channel } of body.rows) if (channel.id === "ch101") channel.name = name;
+      return { status: 200, body };
+    },
+  });
+  /** The one line reading `text`, and the names in it that have their own direction. */
+  const names = (text: string) => {
+    const line = [...document.querySelectorAll("small, p, small > span")].find((e) => e.textContent!.startsWith(text))!;
+    return [...line.querySelectorAll("[dir=auto]")].map((e) => e.textContent);
+  };
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen, { ...seven, name })]);
+  await waitFor(() => expect(names(`101 ${name}`)).toEqual([name]));
+  await userEvent.click(await screen.findByRole("button", { name: "Leave the remote (Kitchen TV keeps playing)" }));
+  await waitFor(() => expect(names(`101 ${name} · on Kitchen TV`)).toEqual([name]));
+  await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
+  await waitFor(() => expect(names(`Live · 101 ${name}`)).toEqual([name]));
+});

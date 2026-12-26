@@ -24,6 +24,7 @@ import {
   EmptyState,
   Icon,
   LoadMore,
+  NamesLine,
   type Paged,
   pagesItems,
   prefersStill,
@@ -438,8 +439,14 @@ function ScheduledRow({
         <ChannelLogo id={r.channel} name={r.channel_name} logo className="lv-logo" />
       </span>
       <span className="lv-swhat">
-        <strong>{r.title}</strong>
-        <small>{[line, r.channel_name, ruleWords(r, context, t)].filter(Boolean).join(" · ")}</small>
+        <strong dir="auto">{r.title}</strong>
+        <small>
+          <NamesLine
+            wraps
+            text={[line, r.channel_name, ruleWords(r, context, t)].filter(Boolean).join(" · ")}
+            names={[r.subtitle, r.channel_name, context.whose(r)]}
+          />
+        </small>
       </span>
       <span className="lv-sstate">{state}</span>
       <span className="lv-srow-acts">
@@ -600,20 +607,24 @@ function ClashCard(props: {
                 <span className="lv-clash-bar is-unknown" aria-hidden="true" />
               )}
               <span>
-                <strong>{row.title ?? t("rec.another")}</strong>
+                <strong dir="auto">{row.title ?? t("rec.another")}</strong>
                 <small>
-                  {[
-                    row.at ? timeSpan(row.at.start, row.at.stop) : null,
-                    row.channel,
-                    row.at?.rule && context.rulesById.get(row.at.rule)
-                      ? t("rec.whoseRulePriority", {
-                          whose: who(row.of),
-                          priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase(),
-                        })
-                      : t("rec.whoseRecording", { whose: who(row.of) }),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <NamesLine
+                    wraps
+                    text={[
+                      row.at ? timeSpan(row.at.start, row.at.stop) : null,
+                      row.channel,
+                      row.at?.rule && context.rulesById.get(row.at.rule)
+                        ? t("rec.whoseRulePriority", {
+                            whose: who(row.of),
+                            priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase(),
+                          })
+                        : t("rec.whoseRecording", { whose: who(row.of) }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    names={[row.channel, row.of && context.whose(row.of)]}
+                  />
                 </small>
               </span>
               {row.out ? (
@@ -828,7 +839,7 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
         <small>{reasonWords(r.reason)}</small>
       </>
     );
-  const title = <strong>{r.title}</strong>;
+  const title = <strong dir="auto">{r.title}</strong>;
   return (
     <li className={r.state === "recorded" ? "lv-srow" : "lv-srow is-missed"}>
       <span className="lv-stime">
@@ -842,7 +853,11 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
         <span className="lv-swhat">
           {r.state === "recorded" && r.work ? <Link to={`/works/${r.work}`}>{title}</Link> : title}
           <small>
-            {[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}
+            <NamesLine
+              wraps
+              text={[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}
+              names={[r.subtitle, r.channel_name, owner]}
+            />
           </small>
         </span>
         <span className="lv-sstate">{state}</span>
@@ -926,7 +941,7 @@ function Rules(props: {
             <li key={rule.id}>
               <button type="button" className="lv-rmain" onClick={() => context.onRule(rule)}>
                 <span className="lv-swhat">
-                  <strong>{rule.title}</strong>
+                  <strong dir="auto">{rule.title}</strong>
                   <small>{[kindWords(rule.kind), channel].join(" · ")}</small>
                   <small>
                     {[paddingWords(rule), keepWords(rule), owner ? t("rec.theirs", { name: owner }) : null]

@@ -1258,3 +1258,42 @@ test("a group pinned while the one before is sent says it wasn't, once another t
   expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done).toEqual(["Sam: PUT /api/v1/live/pins"]);
 });
+
+test("over the picture, small and in the player's guide, a name written right to left has its own direction", async () => {
+  const [name, on, episode, next] = ["ערוץ הסרטים", "חדשות הערב", "الحلقة الأولى", "מהדורה מיוחדת"];
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({
+      status: 201,
+      body: { ...watching, state: sessionState({ channel: { id: "ch101", name, number: "101" } }) },
+    }),
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url, 101, 3);
+      const { channel, programs } = body.rows[0]!;
+      channel.name = name;
+      Object.assign(programs[0]!, { title: on, subtitle: episode });
+      programs.push(program(next, programs[0]!.stop, 60));
+      return { status: 200, body };
+    },
+  });
+  start("/live/watch/ch101");
+  await screen.findByRole("button", { name: "Guide", expanded: false });
+  const player = document.querySelector<HTMLElement>(".lv-player")!;
+  /** The text at `selector` is `text`, and in it only `names` have a direction of their own. */
+  const reads = (selector: string, text: string | RegExp, names: string[]) => {
+    const line = player.querySelector(selector)!;
+    expect(line.textContent).toMatch(text);
+    const own = line.matches("[dir=auto]") ? [line] : [...line.querySelectorAll("[dir=auto]")];
+    expect(own.map((e) => e.textContent)).toEqual(names);
+  };
+  await waitFor(() => reads(".lv-program-title", on, [on]));
+  reads(".lv-ptitles p", new RegExp(`^101 ${name} · ${episode} · \\d.*\\s–\\s`), [name, episode]);
+  reads(".lv-next", `Next: ${next}`, [next]);
+  await userEvent.click(within(player).getByRole("button", { name: "Guide", expanded: false }));
+  await waitFor(() => reads(".lv-pg-name", name, [name]));
+  reads(".lv-pg-now strong", on, [on]);
+  reads(".lv-pg-next", new RegExp(`^\\d.* ${next}$`), [next]);
+  await userEvent.click(within(player).getByRole("button", { name: "Guide", expanded: true }));
+  await userEvent.click(within(player).getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => reads(".p-mini-open strong", on, [on]));
+  reads(".lv-mini-ch", `101 ${name}`, [name]);
+});

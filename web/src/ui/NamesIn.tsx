@@ -3,8 +3,9 @@
 // the sentence, and one written right to left keeps its place in the line
 // (DESIGN.md#long-names). The sentence is whole text, worded here or by the
 // server; the names are looked for in it.
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { lettersIn } from "../initial";
+import { cx } from "./cx";
 
 /** The characters a name in a sentence shows, the "…" among them. */
 export const NAME_SHOWS = 40;
@@ -16,6 +17,12 @@ const FIRST_LETTER = /[\p{L}\u200e\u200f\u061c]/u;
 
 /** The way a name is written, by its first letter, as `dir="auto"` says it: for where the styles must know too. */
 export const directionOf = (name: string) => (RIGHT_TO_LEFT.test(FIRST_LETTER.exec(name)?.[0] ?? "") ? "rtl" : "ltr");
+
+/** What leads to a name from the last dot of a line: " · ", or " · on ". */
+const LEAD_IN = / · [^·]*$/;
+
+/** `text` on one line: a guide's names can hold line breaks. */
+const onOneLine = (text: string) => text.replace(/[ \t\r\n]+/g, " ");
 
 /** What a word is made of, in a pattern. */
 const LETTER = "[\\p{L}\\p{M}\\p{N}]";
@@ -31,23 +38,28 @@ export function shortName(name: string): string {
     .trimEnd()}…`;
 }
 
-/** `text` with each of `names` in it cut where it's long; a screen reader hears them whole. */
-export function NamesIn({ text, names }: { text: string; names: readonly string[] }) {
-  const marked = names.filter((name) => shortName(name) !== name || RIGHT_TO_LEFT.test(name));
-  if (!marked.length) return <>{text}</>;
+/** `text` in turns, the names in it at the odd places. */
+function apart(text: string, names: readonly string[]): string[] {
   // The longest first: one name can begin another. A short one only as a word
   // of its own: it can be part of another word. The server matches labels
   // without regard to case, and may say one as a work has it.
-  const found = [...marked]
+  const found = [...names]
     .sort((a, b) => b.length - a.length)
     .map((name) => {
       const written = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return shortName(name) === name ? `(?<!${LETTER})${written}(?!${LETTER})` : written;
     })
     .join("|");
+  return text.split(new RegExp(`(${found})`, "iu"));
+}
+
+/** `text` with each of `names` in it cut where it's long; a screen reader hears them whole. */
+export function NamesIn({ text, names }: { text: string; names: readonly string[] }) {
+  const marked = names.filter((name) => shortName(name) !== name || RIGHT_TO_LEFT.test(name));
+  if (!marked.length) return <>{text}</>;
   return (
     <>
-      {text.split(new RegExp(`(${found})`, "iu")).map((part, i) => {
+      {apart(text, marked).map((part, i) => {
         if (i % 2 === 0) return <Fragment key={i}>{part}</Fragment>;
         const short = shortName(part);
         if (short === part) return <bdi key={i}>{part}</bdi>;
@@ -59,5 +71,60 @@ export function NamesIn({ text, names }: { text: string; names: readonly string[
         );
       })}
     </>
+  );
+}
+
+/**
+ * A line of times, numbers and `names`, for a place that cuts it where it's long. With a name written right to left in
+ * it, the words keep their order and that name is cut at its own end; any other line is left as it is, `lead` (what's
+ * drawn before the text) and all. One that `wraps` is never cut: its names only keep their places.
+ */
+export function NamesLine(props: {
+  lead?: ReactNode;
+  text: string;
+  names: readonly (string | null | undefined)[];
+  wraps?: boolean;
+}) {
+  const names = props.names.filter((name): name is string => !!name && RIGHT_TO_LEFT.test(name)).map(onOneLine);
+  const parts = names.length ? apart(onOneLine(props.text), names) : [props.text];
+  if (parts.length === 1 || props.wraps)
+    return (
+      <>
+        {props.lead}
+        {parts.map((part, i) => (i % 2 ? <bdi key={i}>{part}</bdi> : <Fragment key={i}>{part}</Fragment>))}
+      </>
+    );
+  return (
+    // One line high: a name with no room left for a word of it wraps out of sight with what leads to it, and what's
+    // before that stays. Where all have a little room, the words after a name take theirs first.
+    <span className="flex h-[1lh] flex-wrap items-baseline overflow-hidden whitespace-pre">
+      {props.lead}
+      {parts.map((part, i) => {
+        if (i % 2 === 0) {
+          const words = i + 1 < parts.length ? part.replace(LEAD_IN, "") : part;
+          const after = i > 0 && "max-w-max grow-[9999] basis-[3em]";
+          return (
+            words && (
+              <span key={i} className={cx("overflow-hidden text-ellipsis", after)}>
+                {words}
+              </span>
+            )
+          );
+        }
+        const leadIn = LEAD_IN.exec(parts[i - 1]!)?.[0] ?? "";
+        return (
+          <span
+            key={i}
+            className="flex max-w-max grow overflow-hidden"
+            style={{ flexBasis: `calc(${leadIn.length}ch + 2.5em)` }}
+          >
+            {leadIn}
+            <span dir="auto" className="overflow-hidden text-ellipsis">
+              {part}
+            </span>
+          </span>
+        );
+      })}
+    </span>
   );
 }

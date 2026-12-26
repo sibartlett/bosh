@@ -13,7 +13,7 @@ import { useNavigate } from "react-router";
 import { api, call } from "../../api";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
-import { Icon, Unseen } from "../../ui";
+import { Icon, NamesLine, Unseen } from "../../ui";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -332,7 +332,12 @@ function Card(props: {
           <strong dir="auto">
             {on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
           </strong>{" "}
-          <small>{on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}</small>
+          <small>
+            <NamesLine
+              text={on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}
+              names={[on?.subtitle]}
+            />
+          </small>
         </span>{" "}
         {on && (
           <span className="lv-card-progress" aria-hidden="true">

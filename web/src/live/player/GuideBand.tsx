@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { PIcon } from "../../player/icons";
-import { Unseen } from "../../ui";
+import { NamesLine, Unseen } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import type { ChannelView, ProgramView } from "../watch";
@@ -106,7 +106,7 @@ export function GuideBand(props: {
                   />
                   <span className="lv-pg-ch">
                     {channel.number && <b>{channel.number}</b>}
-                    <span className="lv-pg-name" aria-hidden={region ? true : undefined}>
+                    <span className="lv-pg-name" dir="auto" aria-hidden={region ? true : undefined}>
                       {channel.name}
                     </span>
                     {region && (
@@ -120,7 +120,7 @@ export function GuideBand(props: {
                     <Unseen>{channel.offline && t("guide.offline")}</Unseen>
                   </span>
                   <span className="lv-pg-now">
-                    <strong>{now ? now.title : t("guide.noGuide")}</strong>
+                    <strong dir="auto">{now ? now.title : t("guide.noGuide")}</strong>
                     {now && (
                       <span className="lv-pg-bar">
                         <i style={{ width: `${share * 100}%` }} />
@@ -129,9 +129,7 @@ export function GuideBand(props: {
                   </span>
                   <span className="lv-pg-next">
                     {next && (
-                      <>
-                        <b>{timeOfDay(next.start)}</b> {next.title}
-                      </>
+                      <NamesLine lead={<b>{timeOfDay(next.start)}</b>} text={` ${next.title}`} names={[next.title]} />
                     )}
                   </span>
                   {here && (
