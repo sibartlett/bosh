@@ -748,6 +748,27 @@
       why: "The disk reported an error while reading it.",
     },
   ];
+  // A folder or a guide that couldn't be read is said until it can be, whichever were read since: `says` is the row's.
+  const UNREAD = [
+    {
+      id: "u1",
+      kind: "scan",
+      at: "2026-11-24T14:12",
+      subject: "Movies",
+      sum: "Can’t read Zodiac (2007)",
+      says: "Movies: 1 folder can’t be read",
+    },
+    {
+      id: "u2",
+      kind: "guide",
+      at: "2026-11-24T17:58",
+      subject: "Northwind IPTV",
+      sum: "The guide couldn’t be read. There’s nothing at its address or path.",
+      says: "Northwind IPTV: The guide couldn’t be read. There’s nothing at its address or path.",
+    },
+  ];
+  const unreadOf = (kind) =>
+    TK.scene === "failed" && !fresh() ? UNREAD.find((u) => u.kind === kind)?.says : undefined;
   // Why failures asked to be tried again couldn't be.
   const untriedWords = (list) =>
     `${list.length} couldn’t be tried: ${list.length === 1 ? "its folder is" : "their folders are"} offline.`;
@@ -904,7 +925,10 @@
               last: "Last ran 8:30 PM: 2 new files in TV Shows",
               actions: pauseBtn(id),
             }
-          : { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
+          : {
+              ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows"),
+              ...(unreadOf(id) && { state: "Up to date, but for 1 folder", unread: unreadOf(id) }),
+            };
       case "read":
         return {
           // What a run did, then how many it couldn't, if any.
@@ -988,7 +1012,13 @@
         return { ...done("8:00 PM: cleared Heart of the Beast after 7 days, 4.7 GB") };
       case "guide":
         return {
-          ...next(night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
+          ...next(
+            night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM",
+            unreadOf(id)
+              ? "Last ran 6:00 PM: updated the guide, but 1 failed"
+              : "Last ran 6:00 PM: 412 channels, to Dec 1",
+          ),
+          ...(unreadOf(id) && { icon: "alert", tone: "problem", unread: unreadOf(id) }),
           actions: `<button type="button" class="btn quiet small" data-tk-guide aria-label="Live TV guide: update now">Update now</button>`,
         };
     }
@@ -1019,7 +1049,7 @@
     if (s.tone === "busy") return "working";
     if (s.tone === "paused") return "paused";
     // Failures to look at, or being tried again, need attention whatever else it waits for.
-    if (s.tone === "problem" || trying.length || fails.length) return "attention";
+    if (s.tone === "problem" || trying.length || fails.length || s.unread) return "attention";
     if (s.tone === "waiting") return s.icon === "clock" ? "scheduled" : "working";
     return /^Next/.test(s.state) ? "scheduled" : "done";
   }
@@ -1051,7 +1081,10 @@
         <button type="button" class="btn quiet small" data-tk-retry-all="${id}" aria-label="${esc(name)}: try the failures again">Try ${fails.length === 1 ? "it" : "them"} again</button>
         <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button>
         ${fails.every((f) => TK.untried[f.id]) ? `<p class="wl-why">${untriedWords(fails)}</p>` : ""}</div>`
-        : "";
+        : s.unread
+          ? `<div class="wl-fail">${svg("alert")}<p>${esc(s.unread)}</p>
+        <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button></div>`
+          : "";
     const stateWords =
       fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, unit)}` : s.state;
     const history =
@@ -1319,8 +1352,8 @@
       subject: "Tenet at 720p, for Alex",
       sum: "3.1 GB, made",
     },
-    { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "412 channels", sum: "Guide to Dec 1" },
-    { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "412 channels", sum: "Guide to Nov 30" },
+    { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "HDHomeRun FLEX 4K", sum: "412 channels, to Dec 1" },
+    { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "HDHomeRun FLEX 4K", sum: "412 channels, to Nov 30" },
     {
       id: "h8",
       kind: "previews",
@@ -1345,7 +1378,9 @@
       sum: "418 MB, checked",
     },
     { id: "h10", kind: "order", at: "2026-11-23T20:00", subject: "Seek previews", sum: "Put 6,353 videos in order" },
-    { id: "h11", kind: "guide", at: "2026-11-23T18:00", subject: "412 channels", sum: "Guide to Nov 30" },
+    // It gave way before it was through.
+    { id: "h10b", kind: "artwork", at: "2026-11-23T19:40", subject: "", sum: "Fetched 214 pictures · stopped partway" },
+    { id: "h11", kind: "guide", at: "2026-11-23T18:00", subject: "HDHomeRun FLEX 4K", sum: "412 channels, to Nov 30" },
     { id: "h12", kind: "identify", at: "2026-11-23T14:13", subject: "Fall 2 (2026)", sum: "Matched" },
     { id: "h13", kind: "read", at: "2026-11-23T14:12", subject: "Movies", sum: "Read 1 new file" },
     { id: "h14", kind: "scan", at: "2026-11-23T14:12", subject: "Movies", sum: "Found 1 new file" },
@@ -1427,6 +1462,7 @@
       : [
           ...RUNS.filter((r) => TK.scene !== "notranscoder" || r.kind !== "previews" || r.at < "2026-11-24"),
           ...fails.map((f) => ({ ...f, failed: TK.retried[f.id] !== "made" })),
+          ...(TK.scene === "failed" ? UNREAD.map((u) => ({ ...u, failed: true })) : []),
         ].sort((p, q) => (p.at < q.at ? 1 : -1));
     const list = rows.filter((r) => (TK.kind === "all" || r.kind === TK.kind) && (!TK.failedOnly || r.failed));
     const nFails = rows.filter((r) => r.failed && (TK.kind === "all" || r.kind === TK.kind)).length;
@@ -1466,7 +1502,7 @@
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
           <span class="tk-out is-wide">${svg("check")}<span>${r.kind === "previews" ? "Made" : "Read"} when tried again, ${t(RETRY_AT)}</span></span>
         </li>`;
-      if (r.failed)
+      if (r.why && r.failed)
         return `<li class="tk-row is-failed" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
@@ -1485,7 +1521,7 @@
       return `<li class="tk-row" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}${r.end ? `<span>–${t(r.end)}</span>` : ""}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
-          <span class="tk-out${r.items ? "" : " is-wide"}">${svg("check")}<span>${esc(r.sum)}</span></span>
+          <span class="tk-out${r.items ? "" : " is-wide"}">${svg(r.failed ? "alert" : "check")}<span>${esc(r.sum)}</span></span>
           ${r.items ? `<span class="tk-act"><button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button></span>` : ""}
           ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${names.map((x) => `<li tabindex="-1">${esc(x)}</li>`).join("")}${left ? `<li class="tk-items-more">And ${num(left)} more</li><li><button type="button" class="btn quiet small tk-items-act" data-tk-named="${r.id}">Show more</button></li>` : ""}</ul>` : ""}
         </li>`;

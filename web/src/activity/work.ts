@@ -373,8 +373,11 @@ export function runWords(run: Run, others = 0): string {
     const waiting = waitingWords(run.waiting_for);
     return did ? t("activity:tasks.did.andWaiting", { did, waiting }) : waiting;
   }
-  if (did) return did;
-  return run.outcome === "stopped" ? t("activity:tasks.did.stopped") : t("activity:tasks.did.finished");
+  if (run.outcome === "stopped") {
+    const stopped = t("activity:tasks.did.stopped");
+    return did ? t("activity:tasks.did.andWaiting", { did, waiting: stopped }) : stopped;
+  }
+  return did ?? t("activity:tasks.did.finished");
 }
 
 /** `what` a run came to, and how many it couldn't do, if any. */

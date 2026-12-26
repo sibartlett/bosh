@@ -185,7 +185,11 @@ test.each<[string, Partial<Run>, string]>([
   // Made or read none: only what failed.
   ["playback.previews", { failed: 1 }, "1 video couldn't be made"],
   ["playback.previews", { failed: 2 }, "2 videos couldn't be made"],
-  ["playback.previews", { failed: 2, outcome: "stopped", stopped_for: "playback" }, "2 videos couldn't be made"],
+  [
+    "playback.previews",
+    { failed: 2, outcome: "stopped", stopped_for: "playback" },
+    "2 videos couldn't be made · stopped partway",
+  ],
   ["playback.probe", { failed: 1 }, "1 file couldn't be read"],
   ["metadata.artwork", { failed: 1 }, "1 picture couldn't be fetched"],
   ["metadata.artwork", { failed: 1234 }, "1,234 pictures couldn't be fetched"],
@@ -193,7 +197,6 @@ test.each<[string, Partial<Run>, string]>([
   ["scan.location", { failed: 2 }, "2 folders can't be read"],
   // Some of each.
   ["playback.previews", { done: 3, failed: 1 }, "made 3, but 1 failed"],
-  ["playback.previews", { done: 3, failed: 1, outcome: "stopped" }, "made 3, but 1 failed"],
   ["playback.probe", { done: 40, failed: 2 }, "read 40 files, but 2 failed"],
   ["metadata.artwork", { done: 1234, failed: 2 }, "fetched 1,234 pictures, but 2 failed"],
   ["playback.probe", { failed: 2, outcome: "canceled" }, "canceled, but 2 failed"],
@@ -270,6 +273,14 @@ test.each<[string, Partial<Run>, string]>([
   ["playback.previews", { skipped: 2 }, "nothing new"],
   ["playback.previews", { outcome: "stopped", stopped_for: "playback" }, "stopped partway"],
   ["playback.previews", { done: 3 }, "made 3"],
+  // One that stopped partway says so after what it did, whatever its kind.
+  ["playback.previews", { done: 3, outcome: "stopped" }, "made 3 · stopped partway"],
+  ["playback.previews", { done: 3, failed: 1, outcome: "stopped" }, "made 3, but 1 failed · stopped partway"],
+  ["playback.probe", { done: 40, outcome: "stopped" }, "read 40 files · stopped partway"],
+  ["metadata.artwork", { done: 9, outcome: "stopped" }, "fetched 9 pictures · stopped partway"],
+  ["metadata.match", { done: 2, outcome: "stopped", summary: "2 titles" }, "identified 2 titles · stopped partway"],
+  ["scan.location", { done: 1, outcome: "stopped", summary: "Files: 1 added" }, "Files: 1 added · stopped partway"],
+  ["something.new", { done: 5, outcome: "stopped" }, "5 done · stopped partway"],
 ])("a run of %s that did %j says %s", (kind, did, words) => {
   expect(runWords(run(kind, did))).toBe(words);
 });
@@ -364,6 +375,101 @@ describe("with several guides", () => {
     expect(groupOf(row)).toBe("Needs attention");
   });
 
+  const named = (connection: string) => ({ library: null, path: null, connection });
+
+  test("the one that failed is named", async () => {
+    const row = await shown({ failing: [{ ...cutOff, subject: named("Antenna") }] });
+    expect(within(row).getByText("Antenna: The guide couldn't be read. It stopped part way.")).toBeTruthy();
+  });
+
+  test("two that failed are named after how many, a connection once", async () => {
+    const [antenna, cable] = [
+      { subject: named("Antenna"), connection: "a" },
+      { subject: named("Cable"), connection: "c" },
+    ];
+    const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, ...antenna }] });
+    const row = await shown(
+      {
+        failing: [
+          { ...cutOff, ...antenna },
+          { ...gone, ...cable },
+        ],
+      },
+      [lineups],
+    );
+    expect(within(row).getByText("2 failed: Antenna and Cable")).toBeTruthy();
+  });
+
+  test("a row at work on one names it", async () => {
+    const work = { id: "w", kind: "live.guide", class: "live", holds: [], started: ago(1000), done: 0, failed: 0 };
+    signedIn({
+      "GET /api/v1/jobs/kinds": () => ({ status: 200, body: kinds([summary("live.guide", { state: "running" })]) }),
+      "GET /api/v1/jobs": () => ({
+        status: 200,
+        body: { ...queue, running: [{ ...work, subject: named("Antenna") }] },
+      }),
+    });
+    start("/activity/tasks");
+    expect(await within(await card("Live TV guide")).findByText("Working on Antenna")).toBeTruthy();
+  });
+
+  test("Try it again tries what the box names first too", async () => {
+    const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
+    const guides = summary("live.guide", { state: "retrying", last_run: read, failing: [] });
+    const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, id: "unread" }] });
+    const sent = signedIn({
+      "GET /api/v1/jobs/kinds": () => ({ status: 200, body: { items: [...kinds([guides]).items, lineups] } }),
+      "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [again], retrying_total: 1 } }),
+      "POST /api/v1/jobs/d/run-now": () => ({ status: 202, body: {} }),
+      "POST /api/v1/jobs/runs/unread/retry": () => ({ status: 202, body: { retried: 1, not_tried: [] } }),
+    });
+    start("/activity/tasks");
+    const row = await card("Live TV guide");
+    await userEvent.click(await within(row).findByRole("button", { name: "Live TV guide: try the failures again" }));
+    await screen.findByText(/^Trying 2 again\./);
+    const asked = sent.filter((s) => s.route.startsWith("POST /api/v1/jobs")).map((s) => s.route);
+    expect(asked.sort()).toEqual(["POST /api/v1/jobs/d/run-now", "POST /api/v1/jobs/runs/unread/retry"]);
+  });
+
+  test("Try it again on one read since says there's nothing to try", async () => {
+    const again = { id: "d", kind: "live.guide", class: "live", subject: null, attempts: 1, next: soon(HOUR) };
+    const guides = summary("live.guide", { state: "retrying", last_run: read, failing: [] });
+    const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, id: "unread" }] });
+    signedIn({
+      "GET /api/v1/jobs/kinds": () => ({ status: 200, body: { items: [...kinds([guides]).items, lineups] } }),
+      "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [again], retrying_total: 1 } }),
+      "POST /api/v1/jobs/d/run-now": () => ({ status: 202, body: {} }),
+      "POST /api/v1/jobs/runs/unread/retry": () => ({
+        status: 202,
+        body: { retried: 0, not_tried: [{ reason: "settled", files: 1 }] },
+      }),
+    });
+    start("/activity/tasks");
+    const row = await card("Live TV guide");
+    await userEvent.click(await within(row).findByRole("button", { name: "Live TV guide: try the failures again" }));
+    await screen.findByText(/^Trying 1 again\..* 1 is done or gone since: nothing to try again\.$/);
+  });
+
+  test.each([
+    ["the lineup that couldn't be read", ["Antenna"], "Updating the guide now, and the lineup that couldn't be read."],
+    ["how many there are", ["Antenna", "Cable"], "Updating the guide now, and the 2 lineups that couldn't be read."],
+    ["the guide alone when no lineup failed", [], "Updating the guide now."],
+  ])("Update now says it reads %s", async (_, names, words) => {
+    const failing = names.map((name) => ({ ...lineup, id: name, connection: name, subject: named(name) }));
+    const lineups = summary("live.refresh", { last_run: lineup, failing });
+    signedIn({
+      "GET /api/v1/jobs/kinds": () => ({
+        status: 200,
+        body: { items: [...kinds([summary("live.guide", { last_run: read, failing: [] })]).items, lineups] },
+      }),
+      "POST /api/v1/live/guides/refresh": () => ({ status: 202, body: {} }),
+    });
+    start("/activity/tasks");
+    const row = await card("Live TV guide");
+    await userEvent.click(within(row).getByRole("button", { name: "Live TV guide: update now" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+
   test("a connection whose guide and lineup both failed is one failure, with why", async () => {
     const connection = "tuner";
     const lineups = summary("live.refresh", { last_run: lineup, failing: [{ ...lineup, connection }] });
@@ -439,6 +545,78 @@ test.each<[string, Partial<Run>]>([
   const row = within(await card("Live TV guide"));
   expect(await row.findByText("1 run failed and waits to try again")).toBeTruthy();
   expect(row.getByText(/^Last ran .*: The guide couldn't be read$/)).toBeTruthy();
+});
+
+describe("with several folders", () => {
+  const read = run("scan.location", { id: "read", job: "a", done: 2, summary: "Files: 2 added" });
+  const closed = run("scan.location", {
+    id: "closed",
+    job: "b",
+    failed: 1,
+    summary: "Can't read Heat (1995)",
+    ended: ago(3 * HOUR),
+    subject: { library: "Movies", path: "/films" },
+  });
+  const shown = async (scans: Partial<Summary>) => {
+    const items = kinds([summary("scan.location", { last_run: read, ...scans })]);
+    signedIn({ "GET /api/v1/jobs/kinds": () => ({ status: 200, body: items }) });
+    start("/activity/tasks");
+    return card("Scans");
+  };
+
+  test("one that has a folder it can't read stays listed once another was scanned after it", async () => {
+    const row = await shown({ failing: [{ ...closed, failed_now: 1 }] });
+    expect(groupOf(row)).toBe("Needs attention");
+    expect(within(row).getByText("Up to date, but for 1 folder")).toBeTruthy();
+    expect(within(row).getByText("Movies: 1 folder can't be read")).toBeTruthy();
+    // What the last scan did is said as it is: its own folder was read.
+    expect(within(row).getByText(/^Last ran .*: Files: 2 added$/)).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Scans: see which failed" })).toBeTruthy();
+  });
+
+  test("the folders that can't be read now are counted together", async () => {
+    const other = { ...closed, id: "other", subject: { library: "Shows", path: "/shows" } };
+    const row = await shown({
+      failing: [
+        { ...closed, failed_now: 2 },
+        { ...other, failed_now: 1 },
+      ],
+    });
+    expect(within(row).getByText("Up to date, but for 3 folders")).toBeTruthy();
+    expect(within(row).getByText("3 folders can't be read")).toBeTruthy();
+  });
+
+  test("one whose scan failed says why, whether it's the last run or not", async () => {
+    const broke = { ...closed, failed: 0, summary: null, outcome: "gave_up", error: "The disk is full." } as const;
+    const row = await shown({ failing: [broke] });
+    expect(within(row).getByText("Movies: The disk is full.")).toBeTruthy();
+    expect(within(row).getByText("Up to date, but for 1 folder")).toBeTruthy();
+    cleanup();
+    const last = await shown({ last_run: broke, failing: [broke] });
+    expect(within(last).getByText("Its last run failed")).toBeTruthy();
+    expect(within(last).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  });
+
+  test("one that can be read again, or was removed, is no longer said", async () => {
+    const row = await shown({ last_run: closed, failing: [] });
+    expect(groupOf(row)).toBe("Up to date");
+    expect(within(row).queryByRole("button", { name: /see which/ })).toBeNull();
+  });
+});
+
+test("Past runs names the connection whose guide or lineup a run read, for as long as there's one", async () => {
+  const subject = { library: null, path: null, connection: "Antenna" };
+  const items = [
+    run("live.guide", { id: "a", subject, done: 1 }),
+    run("live.refresh", { id: "b", subject: { ...subject, connection: "Cable" }, outcome: "failed", error: "Busy." }),
+    run("live.guide", { id: "c", job: "gone", done: 1, ended: ago(4 * HOUR) }),
+  ];
+  signedIn({ "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items } }) });
+  start("/activity/tasks");
+  const past = await screen.findByRole("region", { name: "Past runs" });
+  expect(await within(past).findByText("Antenna")).toBeTruthy();
+  const what = [...past.querySelectorAll(".tk-what")].map((w) => [...w.children].map((c) => c.textContent));
+  expect(what.map(([, name]) => name)).toEqual(["Antenna", "Cable", undefined]);
 });
 
 test("a kind's row names what it counts", async () => {
