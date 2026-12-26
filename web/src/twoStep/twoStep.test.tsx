@@ -1,10 +1,21 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { broken, describedAs, focused, held, press, type, wrongCode, wrongPassword } from "../forms/testing";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import {
+  broken,
+  describedAs,
+  focused,
+  held,
+  locked,
+  paste,
+  press,
+  type,
+  wrongCode,
+  wrongPassword,
+} from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
+import { at, framesAtOnce, nextFrame, serve, settled, start, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -262,7 +273,10 @@ test("required, at the next sign-in: on sign-in's card, and the app's secret isn
   expect(key.textContent).toBe("JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP");
 });
 
-test("a code that comes to be needed mid-change takes focus once its field shows", async () => {
+test.each([
+  ["takes focus once its field shows", false],
+  ["shows its field, and leaves focus with someone who has moved on", true],
+])("a code that comes to be needed mid-change %s", async (_, movedOn) => {
   let on = false;
   let asked = 0;
   let answer = () => {};
@@ -288,7 +302,7 @@ test("a code that comes to be needed mid-change takes focus once its field shows
       },
     },
   );
-  start("/account/sign-in");
+  const { client } = start("/account/sign-in");
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText("Current password"), "a long password");
   await user.type(screen.getByLabelText("New password"), "another long password");
@@ -297,9 +311,13 @@ test("a code that comes to be needed mid-change takes focus once its field shows
   await waitFor(() => expect(asked).toBeGreaterThan(0));
   await act(() => new Promise((drawn) => requestAnimationFrame(drawn)));
   expect(screen.queryByLabelText("Code from your app")).toBeNull();
+  const next = screen.getByLabelText("New password");
+  if (movedOn) act(() => next.focus());
   answer();
   const code = await screen.findByLabelText("Code from your app");
-  await waitFor(() => expect(document.activeElement).toBe(code));
+  if (!movedOn) return waitFor(() => expect(focused()).toBe(code));
+  await settled(client);
+  expect(focused()).toBe(next);
 });
 
 test("an invitation with password sign-in off: the provider alone, on sign-in's card", async () => {
@@ -517,11 +535,6 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await it.answer(answer);
     await settled(client);
   }
-  /** At once: a key at a time would draw the whole page for each. */
-  const paste = async (field: HTMLElement, text: string) => {
-    await userEvent.click(field);
-    await userEvent.paste(text);
-  };
   /** The password and then the code, each missing and then refused. */
   async function both(it: ReturnType<typeof held>, client: QueryClient, button: string, code: HTMLElement) {
     const dialog = screen.getByRole("dialog");
@@ -541,10 +554,10 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await send(it, client, [button, wrongCode]);
     expectFocus(code, /Codes change every 30 seconds/);
     await paste(code, "111111");
-    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
-    await send(it, client, [button, wrongCode], cancel);
+    const show = within(dialog).getByRole("button", { name: /show/i });
+    await send(it, client, [button, wrongCode], show);
     expect(code.getAttribute("aria-invalid")).toBe("true");
-    expect(focused()).toBe(cancel);
+    expect(focused()).toBe(show);
   }
 
   test("turning it off", async () => {
@@ -565,14 +578,6 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const password = within(dialog).getByLabelText("Your password");
     await paste(password, "a long password");
     await paste(within(dialog).getByLabelText("Code from your app"), "111111");
-    const locked = {
-      status: 429,
-      body: {
-        code: "too_many_requests",
-        message: "Too many wrong codes.",
-        details: { reason: "two_step_locked", retry_after: 900 },
-      },
-    };
     await send(it, client, ["Turn it off", locked]);
     await userEvent.clear(password);
     await press("Turn it off");
@@ -592,6 +597,110 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const { client } = start("/account/sign-in");
     await press("Turn on…");
     await both(it, client, "Check the code", await screen.findByLabelText("The code your app shows"));
+  });
+
+  test("turning it on with an app, sent already: Cancel waits, and the recovery codes are shown", async () => {
+    const it = held();
+    accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    await paste(await screen.findByLabelText("The code your app shows"), "111111");
+    await press("Check the code");
+    await it.sent();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+    act(() => void dialog.dispatchEvent(new Event("cancel")));
+    await it.answer({ status: 200, body: { recovery_codes: ["code-1"] } });
+    await settled(client);
+    expect(within(screen.getByRole("dialog", { name: "Two-step sign-in is on" })).getByText("code-1")).toBeTruthy();
+  });
+
+  test("new recovery codes, their dialog shut by the browser as they're made: shown again as it was, with why not", async () => {
+    const it = held();
+    accountServer(
+      { on: true },
+      { "POST /api/v1/account/two-step/recovery-codes": it.route },
+      meWith({ second_step: true }),
+    );
+    const { client } = start("/account/sign-in");
+    await press("New recovery codes…");
+    const dialog = await screen.findByRole("dialog");
+    // Offline, as far as the browser can tell, it's still asked at once, never kept to be sent later.
+    act(() => onlineManager.setOnline(false));
+    onTestFinished(() => onlineManager.setOnline(true));
+    const password = within(dialog).getByLabelText<HTMLInputElement>("Your password");
+    await paste(password, "a long password");
+    await paste(within(dialog).getByLabelText("Code from your app"), "111111");
+    const send = within(dialog).getByRole("button", { name: "Make new codes" });
+    await press("Make new codes", dialog);
+    await it.sent();
+    expect(focused()).toBe(send);
+    // As a browser does: shown again, its first control has focus.
+    (dialog as HTMLDialogElement).showModal = () => {
+      dialog.setAttribute("open", "");
+      password.focus();
+    };
+    act(() => {
+      dialog.removeAttribute("open");
+      send.blur();
+      dialog.dispatchEvent(new Event("close"));
+    });
+    await nextFrame();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(password.value).toBe("a long password");
+    expect(focused()).toBe(send);
+    await it.answer(wrongPassword);
+    await settled(client);
+    expect(within(dialog).getByText("That isn't your password.")).toBeTruthy();
+  });
+
+  test("turning it on with an app whose setup has gone: Start again stays, whatever's typed", async () => {
+    const it = held();
+    accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    const code = await screen.findByLabelText("The code your app shows");
+    await paste(code, "111111");
+    await send(it, client, [
+      "Check the code",
+      { status: 409, body: { code: "conflict", message: "Start again.", details: { reason: "setup_gone" } } },
+    ]);
+    await userEvent.clear(code);
+    await press("Check the code");
+    expectFocus(code, /digits/);
+    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  test("turning it on with an app, too many wrong codes: none is sent during the wait", async () => {
+    const it = held();
+    const sent = accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    const code = (await screen.findByLabelText("The code your app shows")) as HTMLInputElement;
+    await paste(code, "111111");
+    await send(it, client, ["Check the code", locked]);
+    expect(code.readOnly).toBe(true);
+    await userEvent.type(code, "{Enter}");
+    await press("Check the code");
+    expect(sentTo(sent, "PUT /api/v1/account/two-step/app")).toHaveLength(1);
   });
 
   test("signing in", async () => {

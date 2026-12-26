@@ -6,9 +6,9 @@
 // Edit page has a switch per kind it can have, and, with one off,
 // removing what was made, which asks first.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { backgroundQuery, hourOf, noneMade } from "../activity/background";
 import { api, call } from "../api";
 import { count, size } from "../format";
@@ -16,7 +16,7 @@ import { libraryQuery } from "../folders";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { AskFirst, Button, Icon, Problem, Skeleton, Switch } from "../ui";
-import { asError, fieldError, NOTE_LINK, SavedMark, Section, useSay } from "./common";
+import { asError, fieldError, NOTE_LINK, SavedMark, Section, useArrivedAt, useSay } from "./common";
 
 type Answer = components["schemas"]["BackgroundAnswer"];
 type Hours = components["schemas"]["QuietHoursView"];
@@ -75,11 +75,7 @@ export function QuietHoursSection() {
   const background = useQuery(backgroundQuery);
   const [saved, setSaved] = useState(false);
   // Tasks' Change quiet hours links here: once it's drawn, it's brought into view.
-  const { hash } = useLocation();
-  const shown = Boolean(background.data);
-  useEffect(() => {
-    if (shown && hash === "#quiet-hours") document.getElementById("quiet-hours")?.scrollIntoView?.({ block: "start" });
-  }, [shown, hash]);
+  useArrivedAt("quiet-hours", Boolean(background.data));
   // A server without a transcoder makes no background work, and has no quiet hours to set.
   if (background.error && !background.data && noneMade(background.error)) return null;
   return (

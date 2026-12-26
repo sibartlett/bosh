@@ -8,11 +8,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, workQuery, type Me, type WorkInfo } from "../api";
-import { isDropped, noteIfMovedOn } from "../askedAs";
+import { noteIfMovedOn } from "../askedAs";
 import { duration } from "../format";
 import { newUuid } from "../profile";
 import { homeQuery } from "../home";
-import { asError, Section, useSay } from "../settings/common";
+import { asError, Section, useArrived, useSay } from "../settings/common";
 import {
   boshLook,
   fontSets,
@@ -53,7 +53,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   const change = useProfileChange(profile.id);
   const [saved, setSaved] = useState(false);
   const theme = useTheme();
-  const section = useArrivedAt();
+  const section = useArrivedHere();
   // This tab's own choices while they're saved: each shows at once, the
   // latest over the earlier, and the last answer replaces them.
   const [chosen, setChosen] = useState<Appearance | null>(null);
@@ -449,17 +449,12 @@ function Preview({ film }: { film: Film }) {
   );
 }
 
-/** Arriving at /account/profile/appearance scrolls to it, once, after the page's own scroll to the top. */
-function useArrivedAt() {
+/** Arriving at /account/profile/appearance scrolls to it, once. */
+function useArrivedHere() {
   const ref = useRef<HTMLDivElement>(null);
-  const { pathname, key } = useLocation();
-  useEffect(() => {
-    if (!pathname.endsWith(`/${appearanceId}`)) return;
-    const frame = requestAnimationFrame(() => {
-      // Drawn afresh after a switch of profile, what that dropped is said at the top.
-      if (!isDropped()) ref.current?.closest("section")?.scrollIntoView({ block: "start" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [pathname, key]);
+  const { pathname } = useLocation();
+  useArrived(pathname.endsWith(`/${appearanceId}`), () =>
+    ref.current?.closest("section")?.scrollIntoView({ block: "start" }),
+  );
   return ref;
 }

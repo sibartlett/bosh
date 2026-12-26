@@ -9,7 +9,9 @@ import { api, call } from "../api";
 import { fieldError } from "../settings/common";
 import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { guessName } from "./AccountSection";
-import { canceled, makePasskey } from "./webauthn";
+import { turnedDown } from "./data";
+import { canceled, forgetPasskey, makePasskey } from "./webauthn";
+import { usePasskeyWindow } from "./window";
 
 /**
  * Required, with a passkey in place of the app: its name (this browser and
@@ -21,11 +23,20 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
+  // Closed as they go another way (the app instead, Sign out): a passkey made all the same isn't sent.
+  const browser = usePasskeyWindow();
   const add = useMutation({
     mutationFn: async (named: string) => {
+      const signal = browser.open();
       const options = await call(api.POST("/api/v1/account/passkeys/options", { body: {} }));
-      const credential = await makePasskey(options);
-      return call(api.POST("/api/v1/account/passkeys", { body: { credential, name: named } }));
+      const credential = await makePasskey(options, signal);
+      try {
+        return await call(api.POST("/api/v1/account/passkeys", { body: { credential, name: named } }));
+      } catch (error) {
+        // Another try makes another.
+        if (turnedDown(error)) forgetPasskey(options, credential);
+        throw error;
+      }
     },
     onSuccess: (answer) => props.onSet(answer.recovery_codes ?? []),
   });

@@ -2247,6 +2247,8 @@
   /* ---------- A recording rule ---------- */
 
   const PADS = [0, 1, 2, 5, 10, 15, 30, 60];
+  // On a phone, Stop recording is under Cancel and Save: moved in the page, so Tab follows what's seen.
+  const stopUnder = matchMedia("(max-width: 680px)");
   function ruleDialog(r, p) {
     const isNew = !r.id;
     const c = p && chById(p.ch);
@@ -2292,6 +2294,10 @@
         <button type="button" class="lv-btn quiet" data-lv-close>Cancel</button><button class="lv-btn primary" data-lv-save-rule="${r.id || ""}" data-program="${p?.id || ""}">${isNew ? (r.kind === "series" ? "Record the series" : "Record") : "Save"}</button></div>
     </form>`;
     dlg.dataset.back = "#live/recordings/rules";
+    const foot = dlg.querySelector(".lv-rule-foot"),
+      stop = foot.querySelector("[data-lv-drop-rule]");
+    stopUnder.onchange = () => stop && (stopUnder.matches ? foot.append(stop) : foot.prepend(stop));
+    stopUnder.onchange();
     // One being edited is saved once something changes; a new one can be at once.
     const form = dlg.querySelector("form"),
       save = dlg.querySelector("[data-lv-save-rule]"),

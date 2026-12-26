@@ -5,21 +5,22 @@
 // address passkeys belong to, a line says where to open Bosh in place of
 // the button; the list stays, as removing works anywhere. One made at a
 // name passkeys no longer belong to says so, with Remove only.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf } from "../account/data";
-import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { fieldError, Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import { useDroppedOnSwitch } from "../ui/backOut";
 import {
   codeProblem,
+  lockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
+  useCodeNowNeeded,
   useLockedFor,
   wrongPassword,
   type TwoStep,
@@ -42,9 +43,13 @@ import {
   useErrorFocus,
   useSent,
 } from "../ui";
-import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
-import { makePasskey } from "./webauthn";
+import { ownPasskeysQuery, PASSKEYS_AT_MOST, turnedDown, usePasskeysWhere, working, type Passkey } from "./data";
+import { forgetPasskey, makePasskey } from "./webauthn";
+import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
+
+/** The key of adding one: once sent, the dialog waits for the answer. */
+const ADDING = ["add a passkey"];
 
 export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
   const { t } = useTranslation(["account", "signin"]);
@@ -193,13 +198,23 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
   const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
   // The options stay good for a while, so Try again needn't ask for the password again.
   const [options, setOptions] = useState<unknown>(null);
-  const held = useHeldOpen(stage.kind === "waiting", props.onClose);
+  /** The passkey being named, while it's known to be only in the browser: gone unsaved, it's forgotten there. */
+  const unkept = useRef<(() => void) | null>(null);
+  useEffect(() => () => unkept.current?.(), []);
+  // Naming the first may turn two-step on, with recovery codes shown only then: the dialog waits for them.
+  const sending = useIsMutating({ mutationKey: ADDING }) > 0;
+  // Closed with the dialog: a passkey made all the same is never added.
+  const browser = usePasskeyWindow();
   const make = async (options: unknown) => {
     setOptions(options);
     setStage({ kind: "waiting" });
+    const signal = browser.open();
     try {
-      setStage({ kind: "name", credential: await makePasskey(options) });
+      const credential = await makePasskey(options, signal);
+      unkept.current = () => forgetPasskey(options, credential);
+      setStage({ kind: "name", credential });
     } catch {
+      if (signal.aborted) return;
       // Closed, timed out, or refused by the browser (one it has already): none was made.
       setStage({ kind: "none" });
     }
@@ -215,7 +230,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             ? t("passkeys.noneTitle")
             : t("passkeys.addingTitle");
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+    <Dialog open held={sending} onClose={props.onClose} title={title}>
       {codes ? (
         <>
           <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
@@ -236,7 +251,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             <Spinner />
             {t("passkeys.waitingBrowser")}
           </p>
-          <DialogFoot cancel={t("cancel")} waits />
+          <DialogFoot cancel={t("cancel")} />
         </>
       ) : stage.kind === "none" ? (
         <>
@@ -255,9 +270,12 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
         <NameForm
           credential={stage.credential}
           twoStepOn={props.me.account.two_step}
+          unkept={unkept}
           onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
           onGone={() => {
             // The server forgot the options: Try again starts over.
+            unkept.current?.();
+            unkept.current = null;
             setOptions(null);
             setStage({ kind: "none" });
           }}
@@ -271,6 +289,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
 function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown) => void }) {
   const { t } = useTranslation(["account", "signin"]);
   const second = props.me.account.two_step;
+  const codeField = useRef<HTMLInputElement>(null);
   const appWorks = props.info.app_added != null && !props.info.stopped;
   const step = usePasskeyStep(props.me.account.passkeys);
   const [password, setPassword] = useState("");
@@ -281,6 +300,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       call(api.POST("/api/v1/account/passkeys/options", { body })),
     onSuccess: props.onProved,
     onError: (error) => {
+      codeNowNeeded(error);
       if (wrongPassword(error)) setProblems({ password: (error as Failure).message });
       else {
         const wrong = codeProblem(error, !appWorks) ?? passkeyProblem(error);
@@ -290,12 +310,12 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending });
-  const wait = useLockedFor(ask.error, ask.reset);
+  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy, reset: ask.reset });
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, ask.isPending || step.busy);
+  const wait = useLockedFor(ask.error, ask.reset, () => setCode(""));
   const other =
     ask.error &&
-    wait === null &&
+    lockedFor(ask.error) === null &&
     !problems.password &&
     !problems.code &&
     !(ask.error instanceof Failure && ask.error.status === 422)
@@ -319,13 +339,14 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (ask.isPending || step.busy || missing(true)) return;
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (ask.isPending || step.busy || missing(wait === null) || wait !== null) return;
+    step.clear();
     ask.mutate({ password, ...(second ? { code: sendable(code) } : {}) });
   };
-  const usePasskey = async () => {
+  const usePasskey = () => {
     if (ask.isPending || step.busy || missing(false)) return;
-    const passkey = await step.ask();
-    if (passkey) ask.mutate({ password, passkey });
+    step.ask((passkey) => ask.mutate({ password, passkey }));
   };
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
@@ -345,8 +366,9 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       />
       {second && (
         <SecondStepPart
+          fieldRef={codeField}
           appWorks={appWorks}
-          passkey={{ ...step, onUse: () => void usePasskey() }}
+          passkey={{ ...step, onUse: usePasskey }}
           value={code}
           error={problems.code}
           locked={wait !== null}
@@ -379,6 +401,8 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
 function NameForm(props: {
   credential: PasskeyAnswer;
   twoStepOn: boolean;
+  /** Forgets it in the browser; none once the server may have it. */
+  unkept: RefObject<(() => void) | null>;
   onAdded: (said: string, recoveryCodes: string[] | null) => void;
   onGone: () => void;
 }) {
@@ -387,13 +411,27 @@ function NameForm(props: {
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
+  const readAgain = () => {
+    for (const { queryKey } of [ownPasskeysQuery, ownTwoStepQuery, meQuery])
+      void client.invalidateQueries({ queryKey });
+  };
   const add = useMutation({
-    mutationFn: (named: string) =>
-      call(api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } })),
+    mutationKey: ADDING,
+    networkMode: "always",
+    mutationFn: async (named: string) => {
+      const forget = props.unkept.current;
+      props.unkept.current = null;
+      try {
+        return await call(
+          api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } }),
+        );
+      } catch (error) {
+        if (turnedDown(error)) props.unkept.current = forget;
+        throw error;
+      }
+    },
     onSuccess: (answer) => {
-      void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
-      void client.invalidateQueries({ queryKey: ownTwoStepQuery.queryKey });
-      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      readAgain();
       const on = props.twoStepOn || !!answer.recovery_codes;
       props.onAdded(
         `${t("passkeys.addedNow", { name: answer.passkey.name })} ${on ? t("passkeys.addedOn") : t("passkeys.addedOff")}`,
@@ -401,7 +439,10 @@ function NameForm(props: {
       );
     },
     onError: (error) => {
-      if (error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone") props.onGone();
+      const gone = error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone";
+      // Its answer lost, or that of the try before, it may be in the list all the same.
+      if (gone || !turnedDown(error)) readAgain();
+      if (gone) props.onGone();
     },
   });
   // Made in the browser, the server still to be told of it.

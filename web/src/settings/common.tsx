@@ -18,6 +18,8 @@ import {
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
+import { isDropped } from "../askedAs";
+import { isRestoring } from "../shell/scrollPlace";
 import { cx, Field, Icon } from "../ui";
 import guides from "./guides.json";
 import { areaLine, areaName, type AreaId } from "./areas";
@@ -202,6 +204,35 @@ export function useHeadingFocus() {
         }, 0);
     },
   };
+}
+
+/**
+ * Arriving at a part of a page by its address: `show` brings it into view
+ * once they've `arrived`, after the page's own scroll to the top. Not where
+ * a page drawn afresh by a switch of profile says at the top that a change
+ * wasn't saved, nor on the way back to the place they left.
+ */
+export function useArrived(arrived: boolean, show: () => void) {
+  const { key } = useLocation();
+  // Known as the page is shown, though what's arrived at may be drawn once it's back there.
+  const back = useRef(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => (back.current = isRestoring()));
+    return () => cancelAnimationFrame(frame);
+  }, [key]);
+  useEffect(() => {
+    if (!arrived) return;
+    const frame = requestAnimationFrame(() => {
+      if (!isDropped() && !back.current) show();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [arrived, key]);
+}
+
+/** Arriving at a section (`/settings/server#quiet-hours`), once it's `drawn`. */
+export function useArrivedAt(id: string, drawn: boolean) {
+  const { hash } = useLocation();
+  useArrived(drawn && hash === `#${id}`, () => document.getElementById(id)?.scrollIntoView?.({ block: "start" }));
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */

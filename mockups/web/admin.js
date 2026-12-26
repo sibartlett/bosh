@@ -1802,6 +1802,8 @@
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
+  // On a phone, removing what a dialog edits is under Cancel and Save: moved in the page, so Tab follows what's seen.
+  const removeUnder = matchMedia("(max-width: 480px)");
   // A dialog another file draws that edits in its own form: its foot stays
   // in view, Save waits until a control differs from how it opened, and
   // backing out with changes asks. `ready`: it opens with something to save
@@ -1810,6 +1812,9 @@
     const foot = dialog.querySelector(".dialog-foot"),
       save = foot.querySelector(".btn.primary");
     foot.classList.add("dialog-save");
+    const remove = foot.querySelector(".btn.danger");
+    removeUnder.onchange = () => remove && (removeUnder.matches ? foot.append(remove) : foot.prepend(remove));
+    removeUnder.onchange();
     const controls = () => [...dialog.querySelectorAll("input, select, textarea")];
     const valueOf = (c) => (["checkbox", "radio"].includes(c.type) ? c.checked : c.value);
     const first = new Map(controls().map((c) => [c, valueOf(c)]));

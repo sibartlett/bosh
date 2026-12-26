@@ -6,7 +6,7 @@
 // through the provider only from the saved address; elsewhere the section
 // says where to open Bosh.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
@@ -14,7 +14,7 @@ import { inTurn } from "../askedAs";
 import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
-import { asError, Badge, Button, Dialog, DialogFoot, Field, Notice, Problem } from "../ui";
+import { asError, Badge, Button, Dialog, DialogFoot, Field, Notice, Problem, useErrorFocus, useStayed } from "../ui";
 import type { Said } from "./answers";
 import { goThrough, useShownAgain, type Link as SsoLink, type Purpose, type Way } from "./data";
 import { SignOutToo } from "./parts";
@@ -292,11 +292,24 @@ function AskAgain(props: {
   });
   useShownAgain(go.reset);
   const held = useHeldOpen(go.isPending, props.onClose);
+  const [form, toError] = useErrorFocus({ error: go.error, isPending: go.isPending });
+  const stayed = useStayed(go.isPending);
+  const password = useRef<HTMLInputElement>(null);
+  const onward = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Once the dialog is open, which puts focus on its first control: to what proves it's them, the password, or
+  // going to the provider in its place, now or once only that will do. Proved already, it's a question: Cancel.
+  useEffect(() => {
+    if (stayed()) (throughProvider ? onward : asks ? password : cancel).current?.focus();
+  }, [throughProvider, held.key]);
   const busy = go.isPending || (go.isSuccess && (props.leaves || throughProvider));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (asks && !throughProvider && !typed) return setFieldError(t("confirm:enterPassword"));
+    if (asks && !throughProvider && !typed) {
+      setFieldError(t("confirm:enterPassword"));
+      return toError();
+    }
     setFieldError(undefined);
     go.mutate();
   };
@@ -313,15 +326,15 @@ function AskAgain(props: {
       description={throughProvider ? `${props.line} ${t("sso.asksFirst", { provider: props.way.name })}` : props.line}
       narrow
     >
-      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+      <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
         {props.extra}
         {asks && !throughProvider && (
           <Field
+            ref={password}
             label={t("sso.yourPassword")}
             type="password"
             name="password"
             autoComplete="current-password"
-            autoFocus
             value={typed}
             readOnly={busy}
             error={fieldError}
@@ -337,13 +350,13 @@ function AskAgain(props: {
           ) : (
             <Problem error={asError(go.error)} />
           ))}
-        <DialogFoot cancel={t("cancel")} waits={go.isPending}>
+        <DialogFoot cancel={t("cancel")} cancelRef={cancel} waits={go.isPending}>
           <Button
+            ref={onward}
             type="submit"
             kind="primary"
             icon={throughProvider ? "enter" : undefined}
             busy={busy && (throughProvider ? t("sso.opening", { provider: props.way.name }) : props.busy)}
-            autoFocus={throughProvider}
           >
             {throughProvider ? t("sso.continueWith", { provider: props.way.name }) : props.action}
           </Button>

@@ -7,7 +7,7 @@
 // it on asks for the password and the second step first. With passkeys, it
 // turns on with them or an app, and with passkeys only, Add an
 // authenticator app… takes Move's place.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -31,11 +31,12 @@ import {
   Spinner,
   useErrorFocus,
 } from "../ui";
-import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
-import { canceled } from "../passkeys/webauthn";
+import { ownPasskeysQuery, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
 import {
   aboutProof,
+  CHANGING,
   codeProblem,
+  lockedFor,
   useLockedFor,
   lockedWords,
   ownTwoStepQuery,
@@ -204,7 +205,9 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
     void client.invalidateQueries({ queryKey: meQuery.queryKey });
   };
   const fresh = useNewApp(doing === "on");
-  const held = useHeldOpen(false, () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined));
+  // Sent, it happens: the dialog waits for the answer, which may be recovery codes shown only now.
+  const sending = useIsMutating({ mutationKey: CHANGING }) > 0;
+  const close = () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined);
   const title =
     doing === "on"
       ? codes
@@ -247,7 +250,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
     </>
   );
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+    <Dialog open held={sending} onClose={close} title={title}>
       {doing === "on" && <StepsLine at={codes ? 1 : 0} />}
       {codes ? (
         <>
@@ -257,7 +260,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           <RecoveryCodes
             codes={codes}
             done={
-              <Button kind="primary" onClick={held.onClose}>
+              <Button kind="primary" onClick={close}>
                 {t("signin:twoStep.codes.kept")}
               </Button>
             }
@@ -335,6 +338,8 @@ function Prove(props: {
   const [code, setCode] = useState("");
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const prove = useMutation({
+    mutationKey: CHANGING,
+    networkMode: "always",
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) => {
       switch (props.doing) {
         case "move":
@@ -357,11 +362,14 @@ function Prove(props: {
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: prove.error, isPending: prove.isPending });
-  const wait = useLockedFor(prove.error, prove.reset);
+  const [form, toError] = useErrorFocus({
+    error: prove.error,
+    isPending: prove.isPending || step.busy,
+    reset: prove.reset,
+  });
+  const wait = useLockedFor(prove.error, prove.reset, () => setCode(""));
   const other =
-    prove.error && wait === null && !problems.password && !problems.code && !aboutProof(prove.error)
+    prove.error && lockedFor(prove.error) === null && !problems.password && !problems.code && !aboutProof(prove.error)
       ? prove.error
       : null;
   const missing = (withCode: boolean) => {
@@ -381,13 +389,14 @@ function Prove(props: {
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (prove.isPending || step.busy || missing(true)) return;
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (prove.isPending || step.busy || missing(wait === null) || wait !== null) return;
+    step.clear();
     prove.mutate({ password, code: sendable(code) });
   };
-  const usePasskey = async () => {
+  const usePasskey = () => {
     if (prove.isPending || step.busy || missing(false)) return;
-    const passkey = await step.ask();
-    if (passkey) prove.mutate({ password, passkey });
+    step.ask((passkey) => prove.mutate({ password, passkey }));
   };
   const line =
     props.doing === "move"
@@ -425,7 +434,7 @@ function Prove(props: {
       />
       <SecondStepPart
         appWorks={props.appWorks}
-        passkey={{ ...step, onUse: () => void usePasskey() }}
+        passkey={{ ...step, onUse: usePasskey }}
         value={code}
         error={problems.code}
         locked={wait !== null}
@@ -439,7 +448,7 @@ function Prove(props: {
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <DialogFoot cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")} waits={prove.isPending}>
         <Button
           type="submit"
           kind={props.doing === "off" ? "danger-fill" : "primary"}
@@ -511,10 +520,10 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
   const client = useQueryClient();
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
-  const [waiting, setWaiting] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
+  const step = usePasskeyStep(true);
   const [codes, setCodes] = useState<string[] | null>(null);
   const turnOn = useMutation({
+    networkMode: "always",
     mutationFn: (body: { password: string; passkey: PasskeyAnswer }) =>
       call(api.POST("/api/v1/account/two-step/passkeys", { body })),
     onSuccess: (answer) => {
@@ -524,13 +533,13 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
     },
     onError: (error) => {
       if (wrongPassword(error)) setProblem((error as Failure).message);
-      else setSaid(passkeyProblem(error) ?? null);
     },
   });
-  const busy = waiting || turnOn.isPending;
+  const busy = step.busy || turnOn.isPending;
   const [form, toError] = useErrorFocus({ error: turnOn.error, isPending: busy, reset: turnOn.reset });
-  const held = useHeldOpen(busy, () => onDone(codes ? t("twoStep.onNow") : undefined));
-  const submit = async (event: FormEvent) => {
+  // Until it's sent, Cancel and Escape close it, and the browser's window with it: it isn't turned on.
+  const held = useHeldOpen(turnOn.isPending, () => onDone(codes ? t("twoStep.onNow") : undefined));
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     if (!password) {
@@ -538,19 +547,10 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       return toError();
     }
     setProblem(undefined);
-    setSaid(null);
-    setWaiting(true);
-    try {
-      const passkey = await provePasskey();
-      turnOn.mutate({ password, passkey });
-    } catch (error) {
-      setSaid(
-        canceled(error) ? t("signin:passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error),
-      );
-    } finally {
-      setWaiting(false);
-    }
+    turnOn.reset();
+    step.ask((passkey) => turnOn.mutate({ password, passkey }));
   };
+  const said = step.said ?? passkeyProblem(turnOn.error);
   const other = turnOn.error && !problem && !said && !aboutProof(turnOn.error) ? turnOn.error : null;
   return (
     <Dialog
@@ -572,7 +572,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
           />
         </>
       ) : (
-        <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
           <p className="text-base text-ink-soft">{t("twoStep.usePasskeysLine")}</p>
           <Field
             label={t("twoStep.yourPassword")}
@@ -587,7 +587,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
               setProblem(undefined);
             }}
           />
-          {waiting && (
+          {step.busy && (
             <p role="status" className="flex items-center gap-2.5 text-base text-ink-soft">
               <Spinner />
               {t("signin:passkeys.waiting")}
@@ -599,7 +599,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
             </p>
           )}
           {other && <Problem error={asError(other)} />}
-          <DialogFoot cancel={t("cancel")}>
+          <DialogFoot cancel={t("cancel")} waits={turnOn.isPending}>
             <Button type="submit" kind="primary" busy={busy && t("twoStep.checking")}>
               {t("twoStep.continue")}
             </Button>

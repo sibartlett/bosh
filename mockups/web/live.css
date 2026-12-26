@@ -2811,7 +2811,6 @@ dialog [tabindex="-1"]:focus {
 }
 @media (max-width: 680px) {
   .lv-rule-foot .lv-btn.danger {
-    order: 3;
     flex-basis: 100%;
     justify-content: flex-start;
     padding-inline: 0;

@@ -2361,7 +2361,9 @@ are (`DialogFoot`):
   takes a line under them. Where the buttons don't fit side by side,
   Cancel is above and the action under it.
 - **Focus**: a question opens on Cancel. An editor opens on its first
-  field, or what it says of itself.
+  field, or what it says of itself. One that asks who you are opens on
+  what proves it: the password, or the provider's button where only that
+  will do. Once that's proved, it's a question again.
 
 A form on a page isn't a dialog: its primary button comes first, at the left.
 
@@ -4287,7 +4289,10 @@ signs in by itself whether two-step is on or not.
   on `well` too (`/locked`); after 100 wrong
   in a row, only a recovery code, "Codes from your app stopped working
   after too many wrong ones, so enter a recovery code." (`/stopped`); no
-  passkey used (`/pk-cancel`). **Back to sign in** under each.
+  passkey used (`/pk-cancel`); a passkey the server couldn't check, a
+  `problem` notice, "Your passkey couldn't be checked. Try again, or sign
+  in another way." over why (`/pk-unchecked`). What was said of a passkey
+  goes once a code is sent. **Back to sign in** under each.
 - **After a recovery code** (`#two-step/used`): "Signed in with a
   recovery code", "You have 7 left, and each works once.", Continue.
   After the app stopped (`/used/stopped`), the panel says what that
@@ -4351,6 +4356,9 @@ signs in by itself whether two-step is on or not.
   second step where two-step is on: the app's code ("A recovery code
   works too.") with a quiet **Use a passkey instead**, or, with passkeys
   only or the app stopped, **Use a passkey** over a recovery code field.
+  Too many wrong codes: the notice says how long to wait and the button
+  waits with it, but a passkey still works. Cancel closes the browser's
+  passkey window too, and nothing is changed.
 - **Confirming for administration** ([Confirming before what can't be
   undone](#confirming-before-what-cant-be-undone)): the code field takes
   the one-time code's shape; an account with passkeys gets **Use a

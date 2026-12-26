@@ -1,7 +1,8 @@
 // What passkeys ask the server, and where they work
 // (specs/accounts.md#passkeys; DESIGN.md#signing-in-safely).
 import { useQuery } from "@tanstack/react-query";
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
+import { SWITCHED } from "../askedAs";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { signInOptionsQuery } from "../twoStep/data";
@@ -79,3 +80,11 @@ export async function provePasskey(signal?: AbortSignal): Promise<Record<string,
 export function working(own: OwnPasskeys | undefined): Passkey[] {
   return own?.passkeys.filter((p) => p.works) ?? [];
 }
+
+/**
+ * Whether the server answered that a passkey sent to be added wasn't, so
+ * the browser may forget it. Not one whose answer was lost, or came once
+ * the page had another profile: it may have been.
+ */
+export const turnedDown = (error: unknown) =>
+  error instanceof Failure && error.status >= 400 && error.status < 500 && error.code !== SWITCHED;

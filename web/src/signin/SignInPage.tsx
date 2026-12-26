@@ -187,6 +187,7 @@ export function SignInPage() {
   const tryTailscale = () => {
     setTried(true);
     setSecondGone(null);
+    passkey.clear();
     tailscale.mutate();
   };
   // A device Tailscale knows starts on Continue as, unless the person has
@@ -339,6 +340,7 @@ export function SignInPage() {
     if (now.password) return passwordField.current?.querySelector("input")?.focus();
     setTried(true);
     setSecondGone(null);
+    passkey.clear();
     signIn.mutate({ name: name.trim(), password });
   };
 

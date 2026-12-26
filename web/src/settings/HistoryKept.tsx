@@ -4,14 +4,13 @@
 // Forever. A shorter time asks first, naming how many plays go and from
 // before when; a longer one is just saved.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
 import { historyKeptQuery, isKeep, KEEPS, shortens, type Keep } from "../activity/kept";
 import { api, call } from "../api";
 import { count, date } from "../format";
 import { AskFirst, Problem, Skeleton } from "../ui";
-import { asError, Choose, Section, useSaving } from "./common";
+import { asError, Choose, Section, useArrivedAt, useSaving } from "./common";
 
 const shortDate = (time: string) => date(new Date(time), { month: "short", day: "numeric", year: "numeric" });
 
@@ -46,12 +45,7 @@ export function HistoryKept() {
   });
 
   // History's foot links here: once it's drawn, it's brought into view.
-  const { hash } = useLocation();
-  const shown = Boolean(kept.data);
-  useEffect(() => {
-    if (shown && hash === "#server-history")
-      document.getElementById("server-history")?.scrollIntoView?.({ block: "start" });
-  }, [shown, hash]);
+  useArrivedAt("server-history", Boolean(kept.data));
 
   const now = kept.data && isKeep(kept.data.keep) ? kept.data.keep : null;
   // What it's kept for once all chosen so far is saved: another choice, made meanwhile, starts from it.
