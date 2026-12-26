@@ -34,6 +34,7 @@ import { PasskeysSection } from "../passkeys/AccountSection";
 import { TwoStepSection } from "../twoStep/AccountSection";
 import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import {
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
@@ -158,6 +159,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
   const [problem, setProblem] = useState<string | undefined>();
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const set = useMutation({
+    networkMode: "always",
     mutationFn: (password: string) =>
       call(api.POST("/api/v1/account/password", { body: { current: "", new: password, sign_out_elsewhere: false } })),
     onSuccess: () => {
@@ -277,12 +279,7 @@ function PasswordPart({ me }: { me: Me }) {
     const now: Problems = {
       current: current ? undefined : t("signIn.enterCurrent"),
       new: newPasswordProblem(next, name),
-      code:
-        !withCode || !second || sendable(code)
-          ? undefined
-          : appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: withCode && second ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.current && !now.new && !now.code) return false;

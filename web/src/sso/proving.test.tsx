@@ -18,7 +18,17 @@ import {
   wrongCode,
   wrongPassword,
 } from "../forms/testing";
-import { accountServer, challenge, heldWindow, macBook, meWith, sentTo, usedAnswer } from "../passkeys/testing";
+import {
+  app,
+  both,
+  accountServer,
+  challenge,
+  heldWindow,
+  macBook,
+  meWith,
+  sentTo,
+  usedAnswer,
+} from "../passkeys/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { settled, start, type Route } from "../testing";
 import { browser as page, forgetArrival } from "./data";
@@ -39,8 +49,6 @@ const link = {
   can_unlink: true,
 };
 const confirmed: Answer = { status: 204, body: undefined };
-const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
-const both = meWith({ two_step: true, second_step: true, passkeys: true });
 
 let went: string[] = [];
 

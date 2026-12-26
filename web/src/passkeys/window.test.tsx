@@ -22,7 +22,18 @@ import {
 import { forgetDoorShown } from "../signin/Door";
 import { nowWatching } from "../signin/session";
 import { alex, at, nextFrame, settled, start, type Route } from "../testing";
-import { accountServer, challenge, heldWindow, macBook, makingOptions, meWith, sentTo, signInServer } from "./testing";
+import {
+  app,
+  both,
+  accountServer,
+  challenge,
+  heldWindow,
+  macBook,
+  makingOptions,
+  meWith,
+  sentTo,
+  signInServer,
+} from "./testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -44,9 +55,6 @@ const stopped = {
   body: { code: "wrong_code", message: "Stopped.", details: { reason: "stopped" } },
 };
 const codes = Array.from({ length: 10 }, (_, n) => `code-${n}`);
-/** Signed in with two-step on: an app and a passkey. */
-const both = meWith({ two_step: true, second_step: true, passkeys: true });
-const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
 const elsewhere = (to: HTMLElement) => act(() => to.focus());
 
 let client: QueryClient;

@@ -8,7 +8,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { describedAs, focused, held, ok, paste, press, type, wrongCode } from "../forms/testing";
 import { limitsServer } from "../limits/testing";
-import { accountServer, challenge, heldWindow, macBook, meWith, sentTo, signInServer } from "../passkeys/testing";
+import { app, both, accountServer, challenge, heldWindow, macBook, sentTo, signInServer } from "../passkeys/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, nextFrame, settled, start, type Route } from "../testing";
@@ -31,8 +31,6 @@ const LEE = "p0000000-0000-4000-8000-000000000002";
 const TWO_STEP = "POST /api/v1/auth/two-step";
 const SIGN_OUT = "POST /api/v1/auth/sign-out";
 const OWNERSHIP = `POST /api/v1/profiles/${LEE}/ownership`;
-const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
-const both = meWith({ two_step: true, second_step: true, passkeys: true });
 const off = (control: HTMLElement) =>
   (control as HTMLButtonElement).disabled || control.getAttribute("aria-disabled") === "true";
 

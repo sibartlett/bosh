@@ -15,13 +15,12 @@ export function CheckRow(props: {
   className?: string;
 }) {
   const hint = useId();
-  const { "aria-disabled": ariaOff, ...focus } = useOff<HTMLInputElement>(!!props.off, {});
+  const off = useOff<HTMLInputElement>(!!props.off, {});
   return (
     <label className={cx("flex cursor-pointer items-start gap-3 rounded-md bg-sunken px-4 py-3.5", props.className)}>
       <input
-        {...focus}
+        {...off}
         type="checkbox"
-        aria-disabled={ariaOff}
         checked={props.checked}
         onChange={(event) => !props.off && props.onChange(event.target.checked)}
         aria-describedby={hint}

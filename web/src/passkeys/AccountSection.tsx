@@ -15,6 +15,7 @@ import { fieldError, Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import { useDroppedOnSwitch } from "../ui/backOut";
 import {
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
@@ -44,7 +45,7 @@ import {
   useSent,
 } from "../ui";
 import {
-  addedAllTheSame,
+  useUnanswered,
   ownPasskeysQuery,
   PASSKEYS_AT_MOST,
   turnedDown,
@@ -343,12 +344,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
-      code:
-        !withCode || !second || sendable(code)
-          ? undefined
-          : appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: withCode && second ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.password && !now.code) return false;
@@ -437,11 +433,9 @@ function NameForm(props: {
   const sent = useSent({ name });
   // To tell it from those there already, should its answer be lost.
   const [before] = useState(() => client.getQueryData<OwnPasskeys>(ownPasskeysQuery.queryKey)?.passkeys ?? []);
-  /** The names it was sent with, for want of an answer. */
-  const unanswered = useRef<string[]>([]);
+  const unanswered = useUnanswered(before);
   const found = async (named: string) => {
-    if (!unanswered.current.length) return null;
-    const passkey = await addedAllTheSame(unanswered.current, before);
+    const passkey = await unanswered.added();
     if (!passkey) return null;
     if (passkey.name !== named) await renamePasskey(passkey.id, named);
     return { passkey: { ...passkey, name: named }, recovery_codes: null };
@@ -465,7 +459,7 @@ function NameForm(props: {
       } catch (error) {
         if (turnedDown(error)) props.unkept.current = forget;
         if (mayBeDone(error)) {
-          unanswered.current.push(named);
+          unanswered.note(named);
           // Not read either, why it wasn't answered is what's said.
           const added = await found(named).catch(() => null);
           if (added) return added;
@@ -489,7 +483,7 @@ function NameForm(props: {
       const gone = isGone(error);
       // Its answer lost, or that of the try before, it may be in the list all the same.
       if (gone || !turnedDown(error)) readAgain();
-      if (gone) props.onGone(unanswered.current.length > 0);
+      if (gone) props.onGone(unanswered.any());
     },
   });
   // Made in the browser, the server still to be told of it.
@@ -528,9 +522,7 @@ function NameForm(props: {
         }}
       />
       {add.error && !marked && <Problem error={asError(add.error)} />}
-      {add.error && unanswered.current.length > 0 && (
-        <p className="text-base text-ink-soft">{t("passkeys.maybeAdded")}</p>
-      )}
+      {add.error && unanswered.any() && <p className="text-base text-ink-soft">{t("passkeys.maybeAdded")}</p>}
       <DialogFoot>
         <Button type="submit" kind="primary" busy={add.isPending && t("passkeys.saving")}>
           {t("passkeys.save")}

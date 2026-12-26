@@ -7,12 +7,13 @@ import type { components } from "../schema";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../sso/data";
 import { confirmAnswer } from "../sso/answers";
 import {
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
-  ownTwoStepQuery,
   sendable,
   signInOptionsQuery,
+  useAppWorks,
   useCodeNowNeeded,
   useLockedFor,
   wrongPassword,
@@ -283,9 +284,7 @@ function Confirm({
   const codeNowNeeded = useCodeNowNeeded(codeField, needsCode, working);
   const wait = useLockedFor(error, change.reset, () => setCode(""));
   const [form, toError] = useErrorFocus({ error, isPending: working, reset: change.reset });
-  const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
-  // Still being read, the app's, as it most often is.
-  const appWorks = two.data ? !!two.data.app_added && !two.data.stopped : !two.isError;
+  const appWorks = useAppWorks(needsCode);
   const held = useHeldOpen(busy, close);
   // Once the dialog is open, which puts focus on its first control: the provider's button is before it.
   useEffect(() => passwordField.current?.focus(), [withPassword, held.key]);
@@ -321,12 +320,7 @@ function Confirm({
     const now = {
       password: withPassword && !password ? t("signIn.enterCurrent") : undefined,
       // Emptied and read-only for the wait, the code isn't what's missing.
-      code:
-        !needsCode || wait !== null || sendable(code)
-          ? undefined
-          : appWorks
-            ? signIn("twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: needsCode && wait === null ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.password && !now.code) return false;

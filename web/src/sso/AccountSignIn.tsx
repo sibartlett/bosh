@@ -18,11 +18,12 @@ import { Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import {
   aboutProof,
+  codeMissing,
   codeProblem,
   lockedFor,
   lockedWords,
-  ownTwoStepQuery,
   sendable,
+  useAppWorks,
   useCodeNowNeeded,
   useLockedFor,
   wrongPassword,
@@ -287,13 +288,10 @@ function AskAgain(props: {
   // Confirmed here, though what it was for then failed: it isn't asked again, as a code works once.
   const done = useRef(false);
   const [proved, setProved] = useState(false);
-  const asks = !props.confirmed && !proved;
+  const asks = !props.confirmed && !proved && !throughProvider;
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
-  const second = asks && !throughProvider && (account?.two_step ?? false);
-  const twoStep = useQuery({ ...ownTwoStepQuery, enabled: second });
-  // Passkeys only, or the app stopped: a recovery code in place of the app's.
-  // Still being read, the app's; not read, a recovery code (which works either way).
-  const appWorks = twoStep.data ? !twoStep.data.stopped && twoStep.data.app_added != null : !twoStep.isError;
+  const second = asks && (account?.two_step ?? false);
+  const appWorks = useAppWorks(second);
   const step = usePasskeyStep(account?.passkeys ?? false);
   const go = useMutation({
     networkMode: "always",
@@ -334,26 +332,22 @@ function AskAgain(props: {
   const codeField = useRef<HTMLInputElement>(null);
   const codeNowNeeded = useCodeNowNeeded(codeField, second, asking);
   const locked = useLockedFor(go.error, go.reset, () => setCode(""));
+  const lockedOut = second && locked !== null;
   const password = useRef<HTMLInputElement>(null);
   const onward = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Once the dialog is open, which puts focus on its first control: to what proves it's them, the password, or
-  // going to the provider in its place, now or once only that will do. Proved already, it's a question: Cancel.
+  // going to the provider in its place, now or once only that will do. Back from the provider, it's a question: Cancel.
   useEffect(() => {
     if (stayed()) (throughProvider || proved ? onward : asks ? password : cancel).current?.focus();
   }, [throughProvider, proved, held.key]);
   const busy = go.isPending || (go.isSuccess && (props.leaves || throughProvider));
   /** What's missing before it's sent: the second step only when it's a code. */
   const missing = (withCode: boolean) => {
-    if (!asks || throughProvider) return false;
+    if (!asks) return false;
     const now = {
       password: typed ? undefined : t("confirm:enterPassword"),
-      code:
-        !withCode || !second || sendable(code)
-          ? undefined
-          : appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("signin:twoStep.enterRecovery"),
+      code: withCode && second ? codeMissing(code, appWorks) : undefined,
     };
     setProblems(now);
     if (!now.password && !now.code) return false;
@@ -363,7 +357,7 @@ function AskAgain(props: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Emptied and read-only for the wait, the code isn't what's missing.
-    if (busy || step.busy || missing(locked === null) || (second && locked !== null)) return;
+    if (busy || step.busy || missing(!lockedOut) || lockedOut) return;
     step.clear();
     go.mutate(null);
   };
@@ -387,7 +381,7 @@ function AskAgain(props: {
     >
       <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
         {props.extra?.(busy)}
-        {asks && !throughProvider && (
+        {asks && (
           <Field
             ref={password}
             label={t("sso.yourPassword")}
@@ -410,7 +404,7 @@ function AskAgain(props: {
             passkey={{ ...step, onUse: usePasskey }}
             value={code}
             error={problems.code}
-            locked={locked !== null}
+            locked={lockedOut}
             busy={busy}
             onChange={(value) => {
               setCode(value);
@@ -431,7 +425,7 @@ function AskAgain(props: {
             type="submit"
             kind="primary"
             icon={throughProvider ? "enter" : undefined}
-            aria-disabled={(second && locked !== null) || undefined}
+            aria-disabled={lockedOut || undefined}
             busy={busy && (throughProvider ? t("sso.opening", { provider: props.way.name }) : props.busy)}
           >
             {throughProvider ? t("sso.continueWith", { provider: props.way.name }) : props.action}

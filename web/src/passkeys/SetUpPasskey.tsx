@@ -3,13 +3,13 @@
 // with, then Add the passkey, which asks the browser to make it; then the
 // recovery codes. Loaded once chosen, with Account's words for naming it.
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, mayBeDone } from "../api";
 import { fieldError } from "../settings/common";
 import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { guessName } from "./AccountSection";
-import { addedAllTheSame, turnedDown } from "./data";
+import { turnedDown, useUnanswered } from "./data";
 import { canceled, forgetPasskey, makePasskey } from "./webauthn";
 import { usePasskeyWindow } from "./window";
 
@@ -19,17 +19,15 @@ import { usePasskeyWindow } from "./window";
  * make it; then the recovery codes: none where the answer with them was
  * lost, though the passkey was added.
  */
-export default function SetUpPasskey(props: { className?: string; onSet: (codes: string[]) => void }) {
+export default function SetUpPasskey(props: { className?: string; onSet: (codes: string[] | null) => void }) {
   const { t } = useTranslation(["signin", "account"]);
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
   // Closed as they go another way (the app instead, Sign out): a passkey made all the same isn't sent.
   const browser = usePasskeyWindow();
-  /** The names those made were sent with, for want of an answer: one of them may have been added all the same. */
-  const unanswered = useRef<string[]>([]);
-  const added = async () =>
-    unanswered.current.length > 0 && (await addedAllTheSame(unanswered.current, [])) ? { recovery_codes: null } : null;
+  const unanswered = useUnanswered();
+  const added = async () => ((await unanswered.added()) ? { recovery_codes: null } : null);
   const add = useMutation({
     networkMode: "always",
     mutationFn: async (named: string) => {
@@ -44,7 +42,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         // Another try makes another.
         if (turnedDown(error)) forgetPasskey(options, credential);
         if (mayBeDone(error)) {
-          unanswered.current.push(named);
+          unanswered.note(named);
           // Not read either, why it wasn't answered is what's said.
           const there = await added().catch(() => null);
           if (there) return there;
@@ -52,7 +50,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         throw error;
       }
     },
-    onSuccess: (answer) => props.onSet(answer.recovery_codes ?? []),
+    onSuccess: (answer) => props.onSet(answer.recovery_codes ?? null),
   });
   const refused = fieldError(add.error, "name");
   // A name changed since it was sent isn't the one refused: why is said, and the field isn't marked.
@@ -94,9 +92,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         ) : (
           <>
             <Problem error={asError(failed)} />
-            {unanswered.current.length > 0 && (
-              <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>
-            )}
+            {unanswered.any() && <p className="text-base text-ink-soft">{t("account:passkeys.maybeAdded")}</p>}
           </>
         ))}
       <div>

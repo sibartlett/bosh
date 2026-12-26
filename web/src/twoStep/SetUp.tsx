@@ -90,10 +90,10 @@ export function SetUpApp(props: {
   // Required, a passkey sets it up as well as an app, where passkeys work.
   const [passkey, setPasskey] = useState(false);
   const app = useNewApp(!passkey);
-  const [codes, setCodes] = useState<string[] | null>(null);
+  const [codes, setCodes] = useState<string[] | "lost" | null>(null);
   const passkeyOffered = !props.offered && !!where?.usable;
   // A passkey added, though the answer with its codes was lost.
-  if (codes?.length === 0)
+  if (codes === "lost")
     return (
       <>
         <Title>{t("twoStep.codesLostTitle")}</Title>
@@ -124,7 +124,7 @@ export function SetUpApp(props: {
         )}
       </>
     );
-  const shown = (recovery: string[]) => {
+  const shown = (recovery: string[] | "lost") => {
     props.onCodes?.();
     setCodes(recovery);
   };
@@ -134,7 +134,7 @@ export function SetUpApp(props: {
         <Title>{t("twoStep.setUpTitle")}</Title>
         <Lede>{t("twoStep.passkeySetUpLede")}</Lede>
         <Suspense fallback={<Skeleton className="mt-8 h-44 w-full" />}>
-          <SetUpPasskey className="mt-8" onSet={shown} />
+          <SetUpPasskey className="mt-8" onSet={(codes) => shown(codes ?? "lost")} />
         </Suspense>
         <button
           type="button"

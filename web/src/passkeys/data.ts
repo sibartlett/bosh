@@ -1,6 +1,7 @@
 // What passkeys ask the server, and where they work
 // (specs/accounts.md#passkeys; DESIGN.md#signing-in-safely).
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api, call, Failure } from "../api";
 import { SWITCHED } from "../askedAs";
 import { t } from "../i18n";
@@ -82,15 +83,23 @@ export function working(own: OwnPasskeys | undefined): Passkey[] {
 }
 
 /**
- * One sent to be added as one of `names`, whose answer was lost: it as the
- * server has it, or none. Those `before` it aren't it. Fails where the list
- * can't be read, as it isn't known then.
+ * Passkeys sent to be added whose answers were lost: `note` the name each
+ * was sent with, and `added` is the one the server has all the same, or
+ * none. Those `before` it aren't it. It fails where the list can't be read,
+ * as it isn't known then.
  */
-export async function addedAllTheSame(names: string[], before: Passkey[]) {
-  // Asked now, not joined to a read on its way since before it was sent.
-  return working(await ownPasskeysQuery.queryFn()).find(
-    (p) => names.includes(p.name) && !before.some((b) => b.id === p.id),
-  );
+export function useUnanswered(before: Passkey[] = []) {
+  const names = useRef<string[]>([]);
+  return {
+    any: () => names.current.length > 0,
+    note: (name: string) => void names.current.push(name),
+    added: async () => {
+      if (!names.current.length) return undefined;
+      // Asked now, not joined to a read on its way since before it was sent.
+      const own = working(await ownPasskeysQuery.queryFn());
+      return own.find((p) => names.current.includes(p.name) && !before.some((b) => b.id === p.id));
+    },
+  };
 }
 
 /**

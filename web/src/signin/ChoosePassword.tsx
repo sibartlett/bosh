@@ -26,6 +26,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   const rulesId = useId();
   const name = me.account.name;
   const change = useMutation({
+    networkMode: "always",
     mutationFn: (body: { current: string; new: string }) =>
       call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })),
     onSuccess: async () => {

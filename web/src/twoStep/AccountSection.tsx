@@ -35,6 +35,7 @@ import { ownPasskeysQuery, usePasskeysWhere, working, type Passkey } from "../pa
 import {
   aboutProof,
   CHANGING,
+  codeMissing,
   codeProblem,
   lockedFor,
   useLockedFor,
@@ -375,12 +376,7 @@ function Prove(props: {
   const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
-      code:
-        !withCode || sendable(code)
-          ? undefined
-          : props.appWorks
-            ? t("signin:twoStep.sixDigits")
-            : t("twoStep.enterRecovery"),
+      code: withCode ? codeMissing(code, props.appWorks) : undefined,
     };
     setProblems(now);
     if (!now.password && !now.code) return false;

@@ -262,8 +262,8 @@ export function SecondStep(props: {
   );
 }
 
-/** Another kind of code, beside what's asked: off while it `waits`. */
-function OtherWay(props: { waits: boolean; onClick: () => void; children: ReactNode }) {
+/** Something else to do, beside what's asked: off while it `waits`. */
+function OtherWay(props: { waits?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <BareButton
       className={cx("min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline", offLook)}
@@ -315,13 +315,5 @@ export function RecoveryUsed(props: { left: number; stopped: boolean; onContinue
 /** Going on without doing what's offered. */
 export function NotNow({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation("signin");
-  return (
-    <button
-      type="button"
-      className="min-h-11 cursor-pointer text-base font-medium text-primary-strong hover:underline"
-      onClick={onClick}
-    >
-      {t("twoStep.notNow")}
-    </button>
-  );
+  return <OtherWay onClick={onClick}>{t("twoStep.notNow")}</OtherWay>;
 }
