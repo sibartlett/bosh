@@ -192,6 +192,8 @@ pub(crate) struct BusyViewerView {
     name: Option<String>,
     device: Option<String>,
     small: bool,
+    /// The channel is still starting: nothing plays there yet.
+    starting: bool,
 }
 
 /// What holds each connection, as `caller` may see it: a device by the name
@@ -227,7 +229,12 @@ fn busy_view(busy: Busy, sees: bool, caller: &Caller, names: &Names) -> BusyConn
         .map(|v| {
             let shown = caller.admin || v.account == caller.account;
             let device = names.of(Some(v.account), v.client.kind, v.client.account_device, v.client.device);
-            BusyViewerView { name: shown.then_some(v.name), device: device.filter(|_| shown), small: v.small }
+            BusyViewerView {
+                name: shown.then_some(v.name),
+                device: device.filter(|_| shown),
+                small: v.small,
+                starting: v.starting,
+            }
         })
         .collect();
     BusyConnection {
@@ -283,11 +290,11 @@ pub(crate) async fn tune_error(state: &AppState, err: TuneError, caller: &Caller
         TuneError::NoTranscoder(unplayed) => no_transcoder(unplayed).into_response(),
         // As a play's stream the transcoder can't make says it.
         TuneError::NotConverted(_) => ApiError::new(ErrorCode::Unavailable, "play.streamNotMade").into_response(),
-        // A later change of channel on the device took its place: as its
-        // session would have ended.
-        TuneError::Replaced => ApiError::new(ErrorCode::Gone, "liveTv.sessionEnded")
-            .with_details(reason_details(&EndReason::Replaced))
-            .into_response(),
+        // As its session would have ended.
+        TuneError::Ended(reason) => {
+            let words = reason.words().unwrap_or_else(|| Text::new("liveTv.sessionEnded"));
+            ApiError::new(ErrorCode::Gone, words).with_details(reason_details(&reason)).into_response()
+        }
         TuneError::Live(err) => failed(err),
         TuneError::Io(err) => {
             tracing::error!("a channel's pause buffer can't be made: {err}");
@@ -349,7 +356,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 403, description = "The profile doesn't watch Live TV, or can't take that connection over", body = ApiError),
         (status = 404, description = "No such channel the profile sees", body = ApiError),
         (status = 409, description = "No connection free: `details.connections` says what holds each", body = ApiError),
-        (status = 410, description = "A later change of channel on the device played first (`details.reason`: `replaced`)", body = ApiError),
+        (status = 410, description = "It didn't start: a later change of channel on the device played first, or its connection went to another channel meanwhile (`details.reason`: `replaced`, `taken_over`, `recording`)", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
         (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
         (status = 503, description = "The server has no Live TV, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),

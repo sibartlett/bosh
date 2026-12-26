@@ -42,18 +42,19 @@ impl Tuning {
         let mut out: Vec<ConnectionUse> = tuners
             .into_iter()
             .map(|t| {
-                // Each profile once, by its id: two may share a name.
+                // Each profile once, by its id: two may share a name. One
+                // whose channel is still starting holds it too.
                 let mut watching: Vec<(&str, Uuid)> = Vec::new();
-                for s in state.sessions.values().filter(|s| s.tuner.id == t.id) {
-                    if !watching.iter().any(|(_, p)| *p == s.viewer.profile) {
-                        watching.push((&s.viewer.name, s.viewer.profile));
+                for viewer in state.viewers_on(t.id) {
+                    if !watching.iter().any(|(_, p)| *p == viewer.profile) {
+                        watching.push((&viewer.name, viewer.profile));
                     }
                 }
                 watching.sort_unstable();
                 let viewers: Vec<String> = watching.into_iter().map(|(name, _)| name.to_owned()).collect();
-                let holder = if state.recordings.contains_key(&t.id) {
+                let holder = if state.records(t.id) {
                     ConnectionHolder::Recording
-                } else if !viewers.is_empty() || state.joining.contains_key(&t.id) {
+                } else if !viewers.is_empty() {
                     ConnectionHolder::Viewers
                 } else {
                     ConnectionHolder::Idle
@@ -224,9 +225,9 @@ pub(super) fn holding(state: &State, provider: Uuid, except: Option<Uuid>, repla
         .values()
         .filter(|t| Some(t.id) != except && t.holds(provider))
         .map(|t| {
-            let recording = state.recordings.contains_key(&t.id);
+            let recording = state.records(t.id);
             let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
-                || state.joining.contains_key(&t.id);
+                || state.joiners(t.id).next().is_some();
             let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
             (t.clone(), InUse { holder, idle: !recording && !watched })
         })
@@ -256,6 +257,7 @@ mod tests {
     use crate::tuning::ChannelRow;
     use crate::tuning::buffer::Buffer;
     use crate::tuning::connections::{Decision, decide};
+    use crate::tuning::starting::Joiner;
     use crate::tuning::tuner::TunerState;
 
     /// A provider that's never asked anything.
@@ -344,7 +346,7 @@ mod tests {
         let mut state = State::default();
         state.tuners.insert(tuner.id, tuner.clone());
         // Watched: not idle, so its connections aren't let go.
-        state.joining.insert(tuner.id, 1);
+        state.joining.insert(Uuid::from_u128(7), Joiner { tuner: tuner.id, viewer: None, taken: None });
         // Both connections are held: neither provider's one is free.
         for provider in [old, new] {
             let held = uses(&state, &holding(&state, provider, None, None), provider);
