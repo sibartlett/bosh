@@ -109,7 +109,7 @@
       "backups": "backups",
       "none": "Bosh couldn't read its disks.",
       "low": "Space is low. What counts as low is set in Settings → Playback.",
-      "lowData": "New downloads wait until there's room.",
+      "lowData": "Downloads already collected are cleared from the server first, then new ones wait until there's room.",
       "lowTranscoding": "Conversions may not fit.",
       "lowBackups": "Backups may not fit: make room, or keep them on a bigger disk.",
       "lowBackupsLibrary": "Backups and new files may not fit: make room, or keep them on a bigger disk.",
@@ -341,7 +341,12 @@
       "download": "converted",
       "someFailed": "{{shown}} failed",
       "because": "{{what}}. {{why}}.",
-      "cutOff": "It stopped part way"
+      "cutOff": "It stopped part way",
+      "downloadWhy": {
+        "conversion": "The server couldn't convert it",
+        "copy_gone": "The copy to make it from is no longer in the library",
+        "no_room": "The server's disk doesn't have room for it"
+      }
     },
     "counts": {
       "previews": {

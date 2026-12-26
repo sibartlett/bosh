@@ -233,12 +233,22 @@ test.each<[string, Partial<Run>, string]>([
   [
     "playback.downloads",
     { failed: 1, summary: "The download couldn't be made", error: "conversion" },
-    "The download couldn't be made. The server couldn’t convert it.",
+    "The download couldn't be made. The server couldn't convert it.",
   ],
   [
     "playback.downloads",
     { failed: 1, summary: "The download couldn't be made", error: "no_room" },
-    "The download couldn't be made. The server’s disk doesn’t have room for it.",
+    "The download couldn't be made. The server's disk doesn't have room for it.",
+  ],
+  [
+    "playback.downloads",
+    { failed: 1, summary: "The download couldn't be made", error: "copy_gone" },
+    "The download couldn't be made. The copy to make it from is no longer in the library.",
+  ],
+  [
+    "playback.downloads",
+    { failed: 1, summary: "The download couldn't be made", error: "new_one" },
+    "The download couldn't be made",
   ],
   // One of a kind this client doesn't know keeps its key unshown too.
   ["live.new_kind", { failed: 1, error: "live.not_found" }, "it failed"],

@@ -7,7 +7,6 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date, dayKey, timeOfDay } from "../format";
-import { whyFailed } from "../downloads/data";
 import { i18n, locale, t } from "../i18n";
 import { knownTrouble } from "../live/data";
 import type { components } from "../schema";
@@ -325,11 +324,25 @@ function sourceTrouble(key: string): string | null {
   return key === "live.guide_cut_off" ? t("activity:tasks.did.cutOff") : knownTrouble(key);
 }
 
-/** Job kinds whose runs finish but keep why their one thing couldn't be done, as a key: worded as its own page does. */
+/** Why a download couldn't be made; null for a key this client has no words for. */
+function downloadTrouble(key: string): string | null {
+  switch (key) {
+    case "conversion":
+      return t("activity:tasks.did.downloadWhy.conversion");
+    case "copy_gone":
+      return t("activity:tasks.did.downloadWhy.copy_gone");
+    case "no_room":
+      return t("activity:tasks.did.downloadWhy.no_room");
+    default:
+      return null;
+  }
+}
+
+/** Job kinds whose runs finish but keep why their one thing couldn't be done, as a key, and its words. */
 const WHY: Record<string, (key: string) => string | null> = {
   "live.guide": sourceTrouble,
   "live.refresh": sourceTrouble,
-  "playback.downloads": (error) => whyFailed({ error, collected: null }),
+  "playback.downloads": downloadTrouble,
 };
 
 /**
