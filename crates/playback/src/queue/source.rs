@@ -44,7 +44,7 @@ impl Queue {
         if keeps {
             return;
         }
-        let in_list = self.next.iter().any(|entry| entry.from_list);
+        let in_list = self.visible(&self.next).any(|entry| entry.from_list);
         self.source = from.filter(|from| from.named || !in_list).map(|from| Source {
             kind: from.source.kind,
             id: from.source.id,

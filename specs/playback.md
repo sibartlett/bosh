@@ -1258,8 +1258,8 @@ all see and change the same one.
   with nothing named is played from its show, so its next one follows
   wherever it was started: a client that names nothing, an address opened
   again once the queue has gone, a title sent to a player from an app. Not
-  while a list's titles wait in Up next (after the first of Play shuffled,
-  say), nor in a Jellyfin app's own queue, which finds the next itself. For
+  while a list's titles wait in Up next (as the first of several shuffled
+  plays, say), nor in a Jellyfin app's own queue, which finds the next itself. For
   a show it's
   the next episode by [Next up](catalog.md#next-up)'s rules from the last
   of its episodes played (from a special, the next special), worked out
