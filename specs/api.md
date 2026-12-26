@@ -1226,9 +1226,9 @@ profile it's for:
   answer says so.
 - **A check, never a choice**: the session's profile decides what a
   request may see and do, whatever it names.
-- **Naming none** works as it did before: other clients, older web
-  clients, and addresses that carry a key of their own. So does a request
-  with no session cookie (a token, an app).
+- **Naming none** isn't checked: other clients, and addresses that carry a
+  key of their own. Nor is a request with no session cookie (a token, an
+  app).
 - **Streams** (the events, the logs being followed) are refused as they're
   opened, and one already open ends within 30 seconds of the switch.
 - The remote control's socket names none as it opens: it

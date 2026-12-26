@@ -7370,8 +7370,6 @@ What the mockup uses, and the rules for the client:
   - *No least count on Home's new rows*: a single Coming soon card
     shows (recommended), as Home's rows do; Discover's six-card floor
     would hide the one show airing tomorrow.
-  - *Top Unwatched on servers from before*: put on Home once, after
-    Recently Added (recommended), rather than only on new libraries.
   - *Requests stays in the Libraries sheet on phones* (recommended), not
     the bottom bar, though it's now where titles are found: a sixth
     item crowds the labels.
