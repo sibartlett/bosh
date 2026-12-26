@@ -716,3 +716,37 @@ test("the guide opened from the channels past midnight is on the new day", () =>
     await labeled("At 25T14 on 2");
     expect(dayName()).toBe("TodayDecember 25");
   }));
+
+test("a program's name has the direction it's written in, and what marks it is within the name", async () => {
+  const names = ["Late News", "חדשות הערב 24"];
+  const guide = rows(new URL("http://bosh/?limit=2"), 2);
+  guide.rows.forEach((row, i) => (row.programs[1]!.title = names[i]!));
+  signedIn(2, {
+    "GET /api/v1/live/guide": () => ({ status: 200, body: guide }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: {
+        items: guide.rows.map(({ channel, programs: [, next] }, i) => ({
+          id: `r${i}`,
+          profile: me.profile.id,
+          channel: channel.id,
+          program_start: next!.start,
+          start: next!.start,
+          stop: next!.stop,
+          title: next!.title,
+          state: "scheduled",
+          conflicts: [],
+        })),
+      },
+    }),
+  });
+  for (const [i, name] of names.entries()) {
+    const cell = await labeled(name);
+    const shown = cell.querySelector("strong")!;
+    expect(shown.dir).toBe(["ltr", "rtl"][i]);
+    // The dot takes its room from the name, so no line can hold it alone.
+    await waitFor(() => expect(shown.querySelector(".lv-cell-marked > .lv-cell-marks > .lv-dot")).toBeTruthy());
+    expect(shown.querySelector(".lv-cell-marked")!.textContent).toBe(name);
+  }
+});

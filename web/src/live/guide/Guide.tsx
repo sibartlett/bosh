@@ -29,7 +29,7 @@ import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
 import { MINI_GAP } from "../../player/store";
 import { useRemote } from "../../remote/socket";
-import { Icon, matches, PHONE } from "../../ui";
+import { directionOf, Icon, matches, PHONE } from "../../ui";
 import { directional, onTv, putThere, showWhole } from "../../shell/tv";
 import { drawnScale, shown } from "../../ui/focusable";
 import { useChannelCasts, watchGoesTo } from "../cast";
@@ -1009,6 +1009,7 @@ const Row = memo(function Row(props: {
   const key = (which: string) => `${props.row}:${which}`;
   const spoken = spokenName(channel, props.under);
   const label = channel.number ? `${channel.number} ${spoken}` : spoken;
+  const region = twinRegion(channel, props.under);
   return (
     <div ref={box} className="lv-item" role="none" style={{ top: props.top }}>
       <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
@@ -1040,16 +1041,17 @@ const Row = memo(function Row(props: {
                 </i>
               )}
             </span>
-            <span className="lv-chan-text">
+            {/* One paragraph on a phone, so the name's end is the whole's; a twin's name isn't drawn there. */}
+            <span className="lv-chan-text" dir={props.phone && !region ? directionOf(channel.name) : undefined}>
               {channel.number && (
                 <b>
                   {channel.number}
                   <i> </i>
                 </b>
               )}
-              <span className={twinRegion(channel, props.under) ? "lv-chan-name has-region" : "lv-chan-name"}>
-                <RegionTag region={twinRegion(channel, props.under)} className="lv-region" />
-                <span>{channel.name}</span>
+              <span className={region ? "lv-chan-name has-region" : "lv-chan-name"}>
+                <RegionTag region={region} className="lv-region" />
+                <span dir="auto">{channel.name}</span>
               </span>{" "}
               {channel.offline ? (
                 <small className="lv-off">{t("guide.offline")}</small>
@@ -1101,6 +1103,9 @@ const Row = memo(function Row(props: {
             const x = xOf(Math.max(p.start, window.from));
             const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
             const short = w + 2 < SHORT_PX;
+            // A narrow one on a phone gives its title the time line's room.
+            const narrow = !short && props.phone && w < 120;
+            const direction = directionOf(p.title);
             const art = !!p.work && w >= STILL_FROM;
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
@@ -1116,6 +1121,7 @@ const Row = memo(function Row(props: {
             if (on) words.push(t("guide.at", { time: timeOfDay(p.start) }), t("guide.onNowShort"));
             const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
             if (mark) words.push(markWords(mark));
+            const records = mark && mark.state !== "conflict";
             const cast = on && props.castOn;
             if (cast) words.push(t("cast.playingOnNow", { device: props.castOn }));
             return (
@@ -1131,9 +1137,9 @@ const Row = memo(function Row(props: {
                   mark?.state === "conflict" && "is-clash",
                   // Too short for words: an outlined cell with a dot, the recording mark's when it records.
                   short && "is-short",
-                  short && mark && mark.state !== "conflict" && "is-rec",
-                  // A narrow one on a phone gives its title the time line's room.
-                  !short && props.phone && w < 120 && "is-narrow",
+                  short && records && "is-rec",
+                  narrow && "is-narrow",
+                  direction === "rtl" && "is-rtl",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -1149,13 +1155,24 @@ const Row = memo(function Row(props: {
                 {art && <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />}
                 <span className="lv-cell-clip">
                   <span className="lv-cell-words">
-                    <strong>
-                      {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
-                      {cast && <Icon name="cast" className="lv-cell-cast" />}
-                      {p.title}
-                    </strong>{" "}
-                    <small>{under}</small>{" "}
-                    {(p.new || p.live) && w > 100 && (
+                    <span className="lv-cell-text">
+                      <strong dir={direction}>
+                        {records || cast ? (
+                          <span className="lv-cell-marked">
+                            <span className="lv-cell-marks">
+                              {records && <RecordDot now={mark.state === "recording"} />}
+                              {/* Room for one mark: the channel beside it says it's casting. */}
+                              {cast && !(narrow && records) && <Icon name="cast" className="lv-cell-cast" />}
+                            </span>
+                            {p.title}
+                          </span>
+                        ) : (
+                          p.title
+                        )}
+                      </strong>{" "}
+                      <small>{under}</small>
+                    </span>{" "}
+                    {(p.new || p.live) && w > 100 && !props.phone && (
                       <span className="lv-cell-tags">
                         {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}{" "}
                         {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
