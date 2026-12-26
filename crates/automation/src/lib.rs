@@ -60,6 +60,7 @@ impl From<automation_api::FulfillerError> for AutomationError {
 /// A want that changed, for the event stream (`want_changed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WantChange {
+    /// Nil for a request that left by itself, told of by its title.
     pub want: Uuid,
     /// Nil for a fulfiller's want taken away.
     pub work: Uuid,
@@ -150,6 +151,12 @@ impl Automation {
     /// The connection's fulfiller, if it's open.
     pub fn open_fulfiller(&self, connection: Uuid) -> Option<Arc<dyn automation_api::Fulfiller>> {
         self.inner.connections.get(connection).as_deref().and_then(automation_api::fulfiller_of)
+    }
+
+    /// Tells the event stream `request` left by itself: once, by its title,
+    /// as it may have no want left, or none its profile sees.
+    pub(crate) fn tell_left(&self, request: &catalog::RequestRow) {
+        self.tell_removed(&[(Uuid::nil(), request.work)], request.library, vec![request.profile]);
     }
 
     /// Tells the event stream `wants` (each with its work) in `library` are

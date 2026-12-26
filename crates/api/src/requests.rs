@@ -884,7 +884,9 @@ pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<:
             Err(RecvError::Closed) => return,
         };
         let mut data = serde_json::Map::new();
-        data.insert("want".into(), change.want.to_string().into());
+        if !change.want.is_nil() {
+            data.insert("want".into(), change.want.to_string().into());
+        }
         if !change.work.is_nil() {
             data.insert("work".into(), change.work.to_string().into());
             data.insert("library".into(), change.library.to_string().into());

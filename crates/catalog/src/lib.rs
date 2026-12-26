@@ -180,7 +180,7 @@ pub use tmdb_lists::{
 };
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
 pub use viewing::Viewing;
-pub use wants::{NewWant, WANT_STATES, WantMade};
+pub use wants::{NewWant, WANT_STATES, WANTS_KEPT_MS, WantMade};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,
     WatchPass, WatchStates,

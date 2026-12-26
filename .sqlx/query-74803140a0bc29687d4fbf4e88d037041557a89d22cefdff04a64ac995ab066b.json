@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.work_id AS \"work!: Uuid\", l.added AS \"added!: i64\",\n                      (SELECT id FROM wants WHERE work_id = l.work_id AND library_id = ?1 AND reason = 'request'\n                         AND state = 'met' AND ended >= ?3 ORDER BY ended LIMIT 1) AS \"met?: Uuid\"\n               FROM library_works l\n               WHERE l.library_id = ?1 AND l.work_id IN (SELECT unhex(value) FROM json_each(?2)) AND l.copies > 0\n                 AND l.added >= ?3",
+  "query": "SELECT l.work_id AS \"work!: Uuid\", l.added AS \"added!: i64\",\n                      (SELECT id FROM wants WHERE work_id = l.work_id AND library_id = ?1 AND reason = 'request'\n                         AND state = 'met' AND ended >= max(?3, l.added) ORDER BY ended LIMIT 1) AS \"met?: Uuid\"\n               FROM library_works l\n               WHERE l.library_id = ?1 AND l.work_id IN (SELECT unhex(value) FROM json_each(?2)) AND l.copies > 0\n                 AND l.added >= ?3",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "fad5699899ab17ce3f58ca8665cafa1bfaeac3cedd2958e9ba31c2d8487ea9a1"
+  "hash": "74803140a0bc29687d4fbf4e88d037041557a89d22cefdff04a64ac995ab066b"
 }

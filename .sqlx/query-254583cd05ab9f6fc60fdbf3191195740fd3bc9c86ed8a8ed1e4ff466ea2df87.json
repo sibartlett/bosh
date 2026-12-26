@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.work_id AS \"w!: Uuid\" FROM wants d JOIN works w ON w.id = d.work_id\n               WHERE w.root_id = ?1 AND d.library_id = ?2 AND d.reason = 'request' AND d.state = 'met'\n                 AND d.ended >= ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "wants",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "254583cd05ab9f6fc60fdbf3191195740fd3bc9c86ed8a8ed1e4ff466ea2df87"
+}

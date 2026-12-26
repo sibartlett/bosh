@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM requests WHERE made < ?1\n                 AND (episodes = 'seasons'\n                      OR (episodes = 'all' AND (SELECT kind FROM works WHERE id = requests.work_id) = 'movie')\n                      -- Its show may go on since.\n                      OR (id IN (SELECT unhex(value) FROM json_each(?2))\n                          AND (SELECT status FROM works WHERE id = requests.work_id) IN ('ended', 'canceled')))\n                 AND NOT EXISTS (SELECT 1 FROM want_requests wr JOIN wants w ON w.id = wr.want_id\n                                 WHERE wr.request_id = requests.id\n                                   AND (w.ended IS NULL OR w.ended >= ?1 OR w.state = 'failed'))\n               RETURNING id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\",\n                         library_id AS \"library!: Uuid\", connection_id AS \"connection!: Uuid\", episodes, seasons, made,\n                         coming_since",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "made"
+          }
+        }
+      },
+      {
+        "name": "coming_since",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "coming_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "c0068d282dd1d2423f8cf28f98651195c9e178a94a4511a75435809a3dc2881d"
+}

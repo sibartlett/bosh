@@ -53,6 +53,7 @@ struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
     fake: FakeServarr,
+    automation: automation::Automation,
     api: Served,
     jobs: jobs::Jobs,
     signed: Arc<Mutex<Option<Viewer>>>,
@@ -105,8 +106,8 @@ async fn server() -> Server {
     let api =
         Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(signed.clone())))
             .with_hooks(hooks)
-            .with_automation(automation);
-    Server { _dir: dir, db, fake, api: api.into(), jobs, signed }
+            .with_automation(automation.clone());
+    Server { _dir: dir, db, fake, automation, api: api.into(), jobs, signed }
 }
 
 /// The owner's account with its main profile and another; a member's with
@@ -459,6 +460,38 @@ async fn a_want_s_changes_are_told_to_who_asked_and_administrators() {
     assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
     let told = told_until(&mut members, "event: want_changed\n").await;
     assert!(told.contains(&format!(r#""work":"{HEAT}""#)), "{told}");
+}
+
+#[tokio::test]
+async fn a_request_that_leaves_by_itself_is_told_to_who_asked_and_administrators() {
+    let s = server().await;
+    s.ready().await;
+    s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(json!({ "wanting": true }))).await;
+    // The owner's leaves; the member's was made since.
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    s.sign_in(MEMBER);
+    assert_eq!(s.request(json!({ "work": HEAT })).await.status(), StatusCode::CREATED);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE wants SET state = 'met', ended = 1").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE requests SET made = 1 WHERE profile_id = ?1")
+        .bind(OWNER.profile)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut owners = s.events("owner").await;
+    let mut members = s.events("member").await;
+    s.automation.forget().await;
+    let told = told_until(&mut owners, r#""state":"removed""#).await;
+    assert!(told.contains(&format!(r#""work":"{HEAT}""#)) && !told.contains(r#""want":"#), "{told}");
+
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE requests SET made = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.automation.forget().await;
+    let told = told_until(&mut members, r#""state":"removed""#).await;
+    assert_eq!(told.matches("event: want_changed\n").count(), 1, "nothing of the owner's: {told}");
+    told_until(&mut owners, r#""state":"removed""#).await;
 }
 
 #[tokio::test]
