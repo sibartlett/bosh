@@ -240,7 +240,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
       if (isUnanswered() && profile === profileTakenUp()) {
         const me = await readPressed(client, { ...meQuery, staleTime: 0 });
-        if (me.profile.id === profile) return { me, dropped: false, gone: () => undefined, stayed: true };
+        if (me.profile.id === profile) return { me, dropped: false, gone: null };
       }
       const [by, heard] = [profileTakenUp(), takenUpElsewhere()];
       await Promise.all([settleWatching(), saved()]);
@@ -249,7 +249,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
         throw new Error(t("server.switched"));
       const gone = goingHere(profile);
       try {
-        return { ...(await switchTo(profile, pin)), gone, stayed: false };
+        return { ...(await switchTo(profile, pin)), gone };
       } catch (error) {
         if (answerLost(error)) unanswered.add(gone);
         else gone();
@@ -259,9 +259,10 @@ export function useSwitchProfile(done?: (me: Me) => void) {
         throw error;
       }
     },
-    onSuccess: ({ me, dropped, gone, stayed }, _, round) => {
+    onSuccess: ({ me, dropped, gone }, _, round) => {
       usedHere(me.profile.id);
-      if (stayed) return done?.(me);
+      // No switch was needed.
+      if (!gone) return done?.(me);
       // Taken up already where another request was refused before this was answered.
       if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
       // Made after any before it.

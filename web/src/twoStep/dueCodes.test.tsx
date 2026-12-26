@@ -4,6 +4,7 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { focused, held, press } from "../forms/testing";
+import { meWith, sentTo } from "../passkeys/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, kid, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE } from "../testing";
 import { noteCodesShown } from "./data";
@@ -36,20 +37,7 @@ const LOST = "Bosh couldn't show your recovery codes, so make new ones in Accoun
 /** Someone signed in with codes due, which `make` makes; `made` says they're due no more, whoever made them. */
 function dueServer(make: (made: () => Answer) => Answer | Promise<Answer>) {
   let due = true;
-  const who = () => ({
-    account: {
-      id: "a1",
-      name: "simon",
-      password_change_needed: false,
-      second_step: true,
-      two_step: true,
-      two_step_offer: false,
-      two_step_setup_needed: false,
-      passkeys: true,
-      recovery_codes_due: due,
-    },
-    profile: { id: "p1", name: "Simon", role: "owner", main: true },
-  });
+  const who = () => meWith({ second_step: true, two_step: true, passkeys: true, recovery_codes_due: due });
   const session = { who: null as unknown };
   const made = (): Answer => {
     due = false;
@@ -67,7 +55,7 @@ function dueServer(make: (made: () => Answer) => Answer | Promise<Answer>) {
     due = true;
     return who();
   };
-  return { session, dueAgain, made, asked: () => sent.filter((s) => s.route === DUE).length };
+  return { session, dueAgain, made, asked: () => sentTo(sent, DUE).length };
 }
 /** They're made, and the answer with them never comes. */
 const lost = (made: () => Answer): Answer => {

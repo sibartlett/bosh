@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetCollecting } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
+import { ok } from "../forms/testing";
 import { noteLost } from "../shell/serverReach";
-import { at, me, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE } from "../testing";
+import { at, me, noConnection, serve, settled, start, type Route, UNREACHABLE } from "../testing";
 import { noteListening, streaming } from "./testing";
 
 // What's kept here: IndexedDB and the private storage, stood in for (downloads/testing.ts).
@@ -68,7 +69,7 @@ const decision = {
   parts: [],
 };
 
-function server(work: () => Answer, more: Record<string, Route> = {}) {
+function server(work: Route, more: Record<string, Route> = {}) {
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/server/setup": () => ({
@@ -89,23 +90,27 @@ function server(work: () => Answer, more: Record<string, Route> = {}) {
     reads: () => asked("GET /api/v1/works/w1").length,
   };
 }
-const ok = (body: unknown) => (): Answer => ({ status: 200, body });
 
 describe("the player opened at its own address with no connection", () => {
-  /** At Home, then at the player's address once the connection has gone, as Back or a link of its own leads there. */
-  async function open(answers: ReturnType<typeof server>) {
+  /** At Home, with everything it asks for answered. */
+  async function home() {
     const { client } = start("/");
     await screen.findByRole("button", { name: /user menu/i });
     await settled(client);
+    return client;
+  }
+  /** At Home, then at the player's address once the connection has gone, as Back or a link of its own leads there. */
+  async function open() {
+    const client = await home();
     const { back } = noConnection(client);
     act(() => at.navigate("/play/w1"));
-    return { answers, client, back };
+    return { client, back };
   }
   const card = async () => within(await screen.findByRole("alert"));
 
   test("says so on its card at once; Try again, still with none, says it again, and once there's one asks where to start", async () => {
     const answers = server(ok({ ...heat, resume: { position_ms: 3_734_000, duration_ms: 6_000_000 } }));
-    const { client, back } = await open(answers);
+    const { client, back } = await open();
     expect((await card()).getByText(UNREACHABLE)).toBeTruthy();
     expect((await card()).getByRole("heading", { name: "This can't play now" })).toBeTruthy();
     const said = screen.getByRole("alert");
@@ -127,7 +132,7 @@ describe("the player opened at its own address with no connection", () => {
 
   test("with nothing to resume, Try again plays it once there's a connection, by its title", async () => {
     const answers = server(ok(heat));
-    const { back } = await open(answers);
+    const { back } = await open();
     const again = (await card()).getByRole("button", { name: "Try again" });
     await back();
     await userEvent.click(again);
@@ -161,9 +166,7 @@ describe("the player opened at its own address with no connection", () => {
       if (stopped) throw new TypeError("Failed to fetch");
       return { status: 200, body: { ...heat, resume: { position_ms: 60_000, duration_ms: 6_000_000 } } };
     });
-    const { client } = start("/");
-    await screen.findByRole("button", { name: /user menu/i });
-    await settled(client);
+    await home();
     stopped = true;
     act(() => at.navigate("/play/w1"));
     if (kept) return vi.waitFor(() => expect(at.current).toBe("/play/w1/downloaded"));
@@ -176,9 +179,7 @@ describe("the player opened at its own address with no connection", () => {
 
   test("the browser offline with the server on this computer, it asks and plays as ever", async () => {
     const answers = server(ok(heat));
-    const { client } = start("/");
-    await screen.findByRole("button", { name: /user menu/i });
-    await settled(client);
+    await home();
     act(() => onlineManager.setOnline(false));
     act(() => at.navigate("/play/w1"));
     await streaming();
@@ -190,9 +191,7 @@ describe("the player opened at its own address with no connection", () => {
     server(() => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }), {
       "POST /api/v1/play": () => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }),
     });
-    const { client } = start("/");
-    await screen.findByRole("button", { name: /user menu/i });
-    await settled(client);
+    await home();
     act(() => onlineManager.setOnline(false));
     act(() => at.navigate("/play/w1"));
     expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();

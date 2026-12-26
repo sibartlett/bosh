@@ -6,9 +6,9 @@
 // browser, or another player of the account, named on the button. A work
 // none of whose copies can be reached says so beneath, and that nothing has
 // been removed, with Try again, which says when it's the server that can't
-// be reached (mockups/web/states.js, the unavailable notice): trouble, not a problem, with the offline icon, and who can
-// bring it back. Where this device keeps a download of it, Play plays
-// that when Bosh can't be reached or away from home, and says so ("Play ·
+// be reached (mockups/web/states.js, the unavailable notice): trouble, not a
+// problem, with the offline icon, and who can bring it back. Where this
+// device keeps a download of it, Play plays that when Bosh can't be reached or away from home, and says so ("Play ·
 // downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNode } from "react";
@@ -633,9 +633,8 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   const offline = admin ? offlineFolders(copies, folders) : [];
   const missing = admin ? missingFolders(copies, folders) : [];
   const [trying, setTrying] = useState(false);
-  // Asked again and still unavailable (else this is gone), or not answered: it's said.
-  const [still, setStill] = useState(false);
-  const [unanswered, setUnanswered] = useState<Sentence | null>(null);
+  // Asked again and still unavailable (else this is gone), or not answered, in the words that say so.
+  const [tried, setTried] = useState<"still" | Sentence | null>(null);
   const [forgetting, setForgetting] = useState(false);
   useFocusNearby(forgetting);
   const [forgot, setForgot] = useState("");
@@ -644,24 +643,26 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   const unplayable = useUnplayable(forgets.work, admin);
   const retry = async () => {
     setTrying(true);
-    setStill(false);
-    setUnanswered(null);
+    setTried(null);
+    const query = workQuery(work);
     try {
-      const { queryKey } = workQuery(work);
-      await readPressed(client, { ...workQuery(work), staleTime: 0 }).catch((error: unknown) => {
-        // Refused or failing, it's as it was; with no answer, nothing is known of its folder.
-        if (noAnswer(error)) throw error;
-      });
       await Promise.all([
+        readPressed(client, { ...query, staleTime: 0 }).catch((error: unknown) => {
+          // Refused or failing, it's as it was; with no answer, nothing is known of its folder.
+          if (noAnswer(error)) throw error;
+        }),
         // What else is read of it: how many of its files can't play.
-        client.refetchQueries({ queryKey, predicate: (query) => query.queryKey.length > queryKey.length }),
+        client.refetchQueries({
+          queryKey: query.queryKey,
+          predicate: (q) => q.queryKey.length > query.queryKey.length,
+        }),
         client.refetchQueries({ queryKey: ["home"] }),
         // Whether its folders are back.
         ...(admin ? [client.refetchQueries({ queryKey: ["settings", "library"] })] : []),
       ]);
-      setStill(true);
+      setTried("still");
     } catch (error) {
-      setUnanswered(asSaid((error as Error).message));
+      setTried(asSaid((error as Error).message));
     } finally {
       setTrying(false);
     }
@@ -739,7 +740,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
         {nothingRemoved}
       </p>
       <p role="status" className="text-sm">
-        {forgot || (unanswered ? worded(unanswered) : still && !trying ? stillWords : "")}
+        {forgot || (tried === "still" ? stillWords : tried ? worded(tried) : "")}
       </p>
       {forgetting && (
         <ForgetFiles

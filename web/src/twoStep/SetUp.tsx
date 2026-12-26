@@ -407,9 +407,9 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         {due ? (
           <DueCodes
-            onStay={(stays) => {
-              setStays(stays);
-              onCodes(stays);
+            onStay={(asked) => {
+              setStays(asked);
+              onCodes(asked);
             }}
             onKept={onKept}
             going={going}
@@ -486,12 +486,11 @@ function DueCodes(props: { onStay: (stays: boolean) => void; onKept: () => void;
     },
     mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
     onSuccess: noteCodesShown,
-    onError: (error, _, asked) => {
-      if (mayBeDone(error)) unanswered.current ??= asked ?? Date.now();
+    onError: (error, _, since) => {
+      if (mayBeDone(error)) unanswered.current ??= since!;
       else if (notDue(error)) {
-        const since = unanswered.current;
         // Shown meanwhile in another tab, or before they were asked for here: nothing to show, so on in.
-        if (since === null || codesShownSince(since)) props.onKept();
+        if (unanswered.current === null || codesShownSince(unanswered.current)) props.onKept();
         else setLost(true);
       } else if (!wasUnsent(error) || unanswered.current === null) props.onStay(false);
     },

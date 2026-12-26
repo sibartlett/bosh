@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
+import { Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
@@ -162,8 +162,7 @@ export function PlayerPage(props: {
   const admin = isAdmin(me);
   // The work, for its title, picture, place and copies' tracks: as its page has it.
   const info = useQuery({
-    queryKey: ["work", work],
-    queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id: work } } })),
+    ...workQuery(work),
     retry: false,
     // The place as it is now, not as a page had it before this played.
     refetchOnMount: "always",
@@ -238,12 +237,13 @@ export function PlayerPage(props: {
   useEffect(() => {
     if (!finding || info.isFetching) return;
     let over = false;
-    const unanswered = async (failed: Error) => {
-      // Refused or failing, it plays from the server's place, unasked.
-      if (!noAnswer(failed)) return over || setAsk(firstAsk(opened));
+    const notRead = async (failed: Error) => {
+      const unreachable = noAnswer(failed);
       // A download of it kept here plays while Bosh can't be reached (downloads/playHere.ts); not from the corner.
-      const kept = !mini && (await isKept(work));
+      const kept = unreachable && !mini && (await isKept(work));
       if (over) return;
+      // Refused or failing, it plays from the server's place, unasked.
+      if (!unreachable) return setAsk(firstAsk(opened));
       if (!kept) return setError(failed);
       const at = info.data?.resume?.position_ms;
       void navigate(downloadedPath(work), { replace: true, state: at ? { fromMs: at } : null });
@@ -259,8 +259,8 @@ export function PlayerPage(props: {
       else setAsk(firstAsk(opened));
     } else if (info.isPaused) {
       // The page's own read waits for a connection: opened, the player says at once that there's none.
-      readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).catch(unanswered);
-    } else if (info.error) void unanswered(info.error);
+      readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).catch(notRead);
+    } else if (info.error) void notRead(info.error);
     return () => {
       over = true;
     };
