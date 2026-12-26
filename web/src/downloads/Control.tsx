@@ -1483,8 +1483,6 @@ export function EndButton(props: {
       disabled={props.busy}
       aria-disabled={props.ending || undefined}
       onClick={props.onClick}
-      // Its row gone, focus may be on the next one's: a key still held isn't a press of that.
-      onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
     >
       <Icon name={props.icon} />
     </button>

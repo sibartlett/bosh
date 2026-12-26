@@ -188,11 +188,22 @@ async function journey(browser, scenario, path, tv, run, options = {}) {
   });
   page.setDefaultTimeout(8000);
   const focus = (selector) => page.locator(selector).and(page.locator(":focus")).waitFor({ state: "attached" });
+  // A press straight after one that took its own button away isn't heard (web/src/pressedTwice.ts,
+  // 200 ms): a person sees what has focus now before pressing it. An arrow between them ends that.
+  let pressed = false;
+  const see = async (presses) => {
+    if (presses && pressed) await page.waitForTimeout(300);
+    pressed = presses;
+  };
   const key = async (key, selector) => {
+    await see(key === "Enter" || key === "Space");
     await page.keyboard.press(key);
     if (selector) await focus(selector);
   };
-  const pad = (i) => page.evaluate((i) => window.pressPad(i), i);
+  const pad = async (i) => {
+    await see(i === 0);
+    await page.evaluate((i) => window.pressPad(i), i);
+  };
   // Presses a key until focus is on what the selector names, a few times at most.
   const until = async (key, selector, most = 12) => {
     const there = () => page.evaluate((selector) => document.activeElement.matches(selector), selector);
@@ -935,10 +946,21 @@ for (const engine of [chromium, webkit]) {
     await journey(browser, "undo", "", true, async ({ page, focus, key }) => {
       await focus(".resume-card");
       const count = await page.locator(".resume-hide").count();
+      // A second press as Undo takes focus, from the page itself: one sent from here can come too late to be quick.
+      await page.evaluate(() => {
+        window.again = new Promise((done) =>
+          document.addEventListener("focusin", ({ target }) => {
+            if (target.matches(".home-continue .link-button")) done(window.pressPad(0));
+          }),
+        );
+      });
       for (let i = 0; i < count; i++) {
         await key("ArrowUp", ".resume-hide");
         await key("Enter", i === count - 1 ? ".home-continue .link-button" : ".resume-card");
       }
+      await page.evaluate(() => window.again);
+      await focus(".home-continue .link-button");
+      assert.equal(await page.locator(".home-continue .resume-card").count(), 0, "a second quick press undid it");
       await key("Enter", ".resume-card");
       // Only Continue watching's cards: Coming soon's cards look the same.
       assert.equal(await page.locator(".home-continue .resume-card").count(), 1);

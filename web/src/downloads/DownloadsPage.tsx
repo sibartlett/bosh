@@ -746,9 +746,6 @@ function useEnd(end: () => Ended | undefined): [() => void, boolean] {
 /** The one whose × was pressed as it came, and where the page was scrolled to then. */
 type Canceling = { id: string; scrollY: number };
 
-/** How long after the trash can takes focus from × a press is still the second of two on ×. */
-const PRESSED_TWICE_MS = 500;
-
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
 function HereRow(props: {
   kept: Kept;
@@ -777,7 +774,6 @@ function HereRow(props: {
   const [remove, removing] = useEnd(() => props.onRemove(k, info));
   const row = useRef<HTMLLIElement>(null);
   const { canceling } = props;
-  const tookFocus = useRef(-PRESSED_TWICE_MS);
   const [took, setTook] = useState(false);
   useLayoutEffect(() => {
     const pressed = canceling.current;
@@ -787,7 +783,6 @@ function HereRow(props: {
     // Someone who has scrolled since isn't brought back.
     const preventScroll = window.scrollY !== pressed.scrollY;
     row.current?.querySelector<HTMLElement>(":scope > button")?.focus({ preventScroll });
-    tookFocus.current = performance.now();
     setTook(true);
   }, [canceling, k.id]);
   // Canceled after all, this row goes too, and hands focus on.
@@ -795,8 +790,6 @@ function HereRow(props: {
   useEffect(() => {
     if (took) setTook(false);
   }, [took]);
-  // The trash can doesn't ask: a second press of × mustn't remove what the first left.
-  const press = () => performance.now() - tookFocus.current >= PRESSED_TWICE_MS && remove();
   return (
     <Row
       ref={row}
@@ -813,7 +806,7 @@ function HereRow(props: {
           ending={removing}
           label={t("end.removeHere", { title: name })}
           title={t("row.remove")}
-          onClick={press}
+          onClick={remove}
         />
       }
     />

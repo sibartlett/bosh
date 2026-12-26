@@ -995,6 +995,10 @@ export function stopTv() {
 
 // Keys a game controller made up (gamepad.ts).
 const fromPad = new WeakSet<Event>();
+// What its A is pressing.
+let padOn: Element | null = null;
+/** Whether a key or a click is a controller's, rather than the page's own. */
+export const madeByPad = (event: Event) => fromPad.has(event) || (padOn !== null && event.target === padOn);
 
 /**
  * A controller's press, as the key it stands for, sent to what has focus:
@@ -1006,6 +1010,16 @@ export function padPress(key: string, repeat = false): KeyboardEvent {
   fromPad.add(e);
   (document.activeElement ?? document.body).dispatchEvent(e);
   return e;
+}
+
+/** A controller's A on a control that takes no key for it. */
+export function padClick(el: HTMLElement) {
+  padOn = el;
+  try {
+    el.click();
+  } finally {
+    padOn = null;
+  }
 }
 
 /** Whether focus is nowhere in particular (gamepad.ts's A). */
