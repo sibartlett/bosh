@@ -19,6 +19,8 @@ const channelsOn = (casting: Pick<LiveCasting, "start" | "step">): LiveCasting =
   queued: () => {},
   clear: () => {},
   ...casting,
+  name: () => {},
+  giveUp: async () => {},
 });
 
 test("the demo opens as the owner and exposes the household profiles", async () => {

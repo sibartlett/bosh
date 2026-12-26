@@ -2294,8 +2294,8 @@ the device name and playback protocol.
   Choosing one there or in the cast menu does the same:
   - The title pauses here and a card says it's starting on the device, with
     Keep watching here. It goes on there from the same place, with the same
-    copy, audio and subtitles, and its queue with it to a Google Cast or
-    AirPlay device (another browser or app doesn't take the queue yet). The
+    copy, audio and subtitles, and its queue with it, to a device, another
+    browser or an app. The
     quality is the device's own. A device that wants a PIN asks for it over
     the picture, with Keep watching here until it's typed.
   - Once it plays there the player closes, back to the page it was opened
@@ -2313,7 +2313,9 @@ the device name and playback protocol.
   - The small player has no button of its own: the cast menu moves what it
     plays, and a line in it says how that goes. It opens whole only for a PIN.
   - Closing the player, or playing something else here, while the device
-    starts stops it there. Another device chosen meanwhile takes its place. A channel moved to a
+    starts gives that cast up, by its name
+    ([casting.md](casting.md#casting-a-title)): what played there before the
+    title reached it plays on. Another device chosen meanwhile takes its place. A channel moved to a
     device from its remote leaves the title here.
   - A title played from its download has no button, as the server casts and
     has no part in that. Nor is there one with nothing to move to, or nothing

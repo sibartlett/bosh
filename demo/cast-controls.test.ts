@@ -31,8 +31,10 @@ function household() {
   api = fetch;
   const target = (name: string) => remote.targets.find((target) => target.name === name)!;
   const command = (name: string, command: Command) => remote.command(target(name).id, command);
-  const send = async (path: string, method: string, body?: object) =>
-    (await fetch(url(path), { method, body: body && JSON.stringify(body) })).json();
+  const send = async (path: string, method: string, body?: object) => {
+    const answer = await fetch(url(path), { method, body: body && JSON.stringify(body) });
+    return answer.status === 204 ? undefined : answer.json();
+  };
   return {
     send,
     target,
@@ -148,6 +150,20 @@ test("a title the player moves to a device goes on there from its place, and one
   });
   expect(target("Living Room Apple TV").state).toMatchObject({ work: "sintel", position_ms: 5000, playing: "playing" });
   expect((await queue("Living Room Apple TV")).next).toEqual(["spring"]);
+});
+
+test("a cast given up by its name stops, unless something else plays there since", async () => {
+  const { send, target, play } = household();
+  const [den, bedroom] = remote.targets.map(({ name }) => name) as [string, string];
+  const cast = (id: string, to: string) =>
+    send("/cast", "POST", { id, device: target(to).id, work: "sintel", start_ms: 0 });
+  await cast("one", den);
+  await cast("two", bedroom);
+  await play(bedroom, "charge");
+  await send("/cast/one", "DELETE");
+  await send("/cast/two", "DELETE");
+  expect(target(den).state.playing).toBe("idle");
+  expect(target(bedroom).state.work).toBe("charge");
 });
 
 test("a channel moved to another device stops on the first, and nothing else there does", async () => {

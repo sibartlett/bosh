@@ -2791,11 +2791,14 @@
   }
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
-    `Channels can’t be sent to ${esc((devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
+    `Channels can’t be sent to ${esc((devices[LP.notSentTo] ?? devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
   function drawNotice() {
     const n = lp.querySelector(".lv-failover");
     if (!n) return;
-    for (const said of lp.querySelectorAll(".lv-notsent")) said.hidden = !LP.notSent;
+    for (const said of lp.querySelectorAll(".lv-notsent")) {
+      said.hidden = !LP.notSent;
+      said.innerHTML = notSentLine();
+    }
     n.hidden = !LP.failedOver;
     n.innerHTML = LP.failedOver
       ? `<p>${icon("swap")}<span><strong>Switched to another feed.</strong> Northwind IPTV’s stopped, so this is Seven from your HDHomeRun, at the same place.</span></p>`
@@ -3260,6 +3263,9 @@
     }
     return false;
   }
+  // Channel up or down from the cast menu: past the one the last press the same way came to, which the device couldn't play.
+  const stepFrom = (k, way) =>
+    neighbor(chById(k.tried?.way === way && k.tried.on === k.live ? k.tried.to : k.live), way);
   // The cast menu's Now playing, for a channel: its mark, live (no pause), channel up and down, Stop, and what's next with the way to its remote.
   window.liveCastRow = (i, k) => {
     const c = chById(k.live);
@@ -3269,8 +3275,8 @@
       return `<div class="cast-now lv-cast-now is-stopped">${logo(c)}<p><strong>${d}</strong><small>Stopped · ${esc(k.stopped)}</small></p><button type="button" data-lv-cast-dismiss="${i}" aria-label="Dismiss: ${d} stopped" title="Dismiss">${icon("close")}</button></div>`;
     const p = onNow(c),
       n = p && nextOf(c, p),
-      up = neighbor(c, 1),
-      down = neighbor(c, -1);
+      up = stepFrom(k, 1),
+      down = stepFrom(k, -1);
     const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
     return `<div class="cast-now lv-cast-now">${logo(c)}<p><strong>${d}</strong><small>${namesLine([{ html: `<span class="lv-cast-live"><i aria-hidden="true"></i>Live</span>` }, " · ", ...channelled(c)])}</small>${p ? `<small>${namesLine([named(p.title), ` · ${p.at + p.len - NOW} min left`])}</small>` : ""}${p ? `<span class="lv-cast-prog" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ""}</p>
       <a class="cast-next lv-cast-remote" href="#live/watch/${c.id}/on-${i}" aria-label="Open the remote for ${d}${n ? `. Next on ${esc(c.name)}: ${esc(n.title)} at ${clock(n.at)}` : ""}"><span>Remote</span>${icon("right", "lv-cast-go")}</a>
@@ -3295,9 +3301,11 @@
         const i = Number(chB.dataset.dev),
           k = casts.get(i),
           c = chById(k.live),
-          to = neighbor(c, Number(chB.dataset.lvCastCh));
+          way = Number(chB.dataset.lvCastCh),
+          to = stepFrom(k, way);
         // A channel that can't start leaves the device on the one it plays (casting.md: a cast that fails leaves the old playing).
         if (to.offline || noConnFor(to)) {
+          k.tried = { way, to: to.id, on: k.live };
           k.note = to.offline
             ? `${esc(to.name)} is off air, so ${esc(devName(i))} stays on ${esc(c.name)}.`
             : `No connection free for ${esc(to.name)}, so ${esc(devName(i))} stays on ${esc(c.name)}. <a href="#live/watch/${to.id}/on-${i}" class="lv-cast-why">Who’s using them</a>`;
@@ -3351,7 +3359,19 @@
       const dev = b.closest("#device-list [data-device]");
       if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
         const i = Number(dev.dataset.device);
-        if (i === selectedDevice || ownPlayer(i)) return;
+        if (i === selectedDevice) return;
+        // One that takes no channel: it stays here, and says why at once.
+        if (ownPlayer(i)) {
+          LP.notSent = true;
+          LP.notSentTo = i;
+          drawNotice();
+          announce(notSentLine());
+          setTimeout(() => {
+            LP.notSent = false;
+            drawNotice();
+          }, 8000);
+          return;
+        }
         e.stopPropagation();
         moveToDevice(i);
         updateDevices();

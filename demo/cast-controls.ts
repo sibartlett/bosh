@@ -44,6 +44,10 @@ export interface LiveCasting {
     direction: Schema["StepDirection"],
     from?: string | null,
   ): Schema["ChannelCastStarted"] | undefined;
+  /** `session` was cast as `id`, to be given up by. */
+  name(id: string | null | undefined, session: string): void;
+  /** Stops the cast named `id`, where it still plays. */
+  giveUp(id: string): Promise<void>;
   clear(): void;
 }
 
@@ -51,6 +55,7 @@ export function startDevices(assets: Assets): LiveCasting {
   const clocks = schedule(assets);
   let listed = targets;
   const casting = new Map<string, Schema["ChannelCastStarted"]>();
+  const named = new Map<string, string>();
   const findTarget = (device: string) => listed.find((target) => target.id === device || target.device === device);
   let queues: DeviceQueues | undefined;
   let boundary: ReturnType<typeof setTimeout> | undefined;
@@ -173,7 +178,7 @@ export function startDevices(assets: Assets): LiveCasting {
       });
       return started;
     },
-    async cast({ device, ...title }) {
+    async cast({ device, id: _, ...title }) {
       const target = findTarget(device);
       if (!target) return;
       await commandHandler(target.id, { type: "play", ...title });
@@ -188,7 +193,17 @@ export function startDevices(assets: Assets): LiveCasting {
       const next = target && at && stepChannel(at, direction);
       return next ? this.start(target.id, next.id) : undefined;
     },
+    name(id, session) {
+      if (id) named.set(id, session);
+    },
+    async giveUp(id) {
+      const session = named.get(id);
+      const plays = listed.find((t) => session && (t.queue?.session ?? casting.get(t.id)?.session) === session);
+      named.delete(id);
+      if (plays) await commandHandler(plays.id, { type: "stop" });
+    },
     clear() {
+      named.clear();
       // What plays stays on, without the queue: it's the profile's before.
       listed = listed.map((target) =>
         casting.has(target.id) ? targets.find(({ id }) => id === target.id)! : { ...target, queue: null },

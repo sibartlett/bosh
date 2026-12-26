@@ -1447,9 +1447,13 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   playlist's or a show's page; an episode with none named is played from its
   show), `autoplayed` when autoplay played it, and
   `queue_from` with the session whose queue it takes when what plays
-  moves to another player (a cast: `POST /api/v1/cast` takes it too). A
-  remote's Play command takes `from` too, for a player or a cast device
-  it's sent to (Play from a playlist while casting), and `then`, up to
+  moves to another player (a cast: `POST /api/v1/cast` takes it too). Only
+  the same profile's queue moves. Another browser or a Bosh player, told
+  `queue_from` with a remote's Play, asks for its own stream with it. A
+  Jellyfin app keeps its own queue, so it's sent the titles after the one that
+  moves, up to 100, unless that's an extra, and the queue here is let go once
+  the app has taken them, if it hasn't changed since. A remote's Play
+  command takes `from` too, for a player or a cast device it's sent to (Play from a playlist while casting), and `then`, up to
   100 titles that go in Up next once it plays (a list shuffled, or in
   another order than its own, while casting): the player adds them, a cast
   device's are added by the server within the caster's limits, in the same
