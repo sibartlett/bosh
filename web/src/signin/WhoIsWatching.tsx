@@ -17,7 +17,7 @@ import { BackTo, Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
 import { useSignOut } from "./signOut";
-import { lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
+import { isUnanswered, lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
 
 export function WhoIsWatchingPage() {
   const { t } = useTranslation("profiles");
@@ -42,7 +42,8 @@ export function WhoIsWatchingPage() {
   const signOut = useSignOut();
   const choose = (pick: Pick) => {
     if (switching.isPending) return;
-    if (pick.current) {
+    // Not known to be watching while a switch from it isn't answered: the server is asked.
+    if (pick.current && !isUnanswered()) {
       usedHere(pick.id);
       return navigate(landing(pick.main), { replace: true });
     }

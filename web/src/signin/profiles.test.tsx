@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { at, serve, start, type Handler } from "../testing";
+import { at, serve, settled, start, type Handler, UNREACHABLE } from "../testing";
 import { forgetEmailLink, keepEmailLink } from "../account/emailLink";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "./Door";
@@ -481,4 +481,72 @@ test("a kept verification link is opened by the main profile only", async () => 
   } finally {
     forgetEmailLink();
   }
+});
+
+const switchedTo = (sent: Parameters<typeof switches>[0]) =>
+  switches(sent).map((body) => (body as { profile?: string }).profile);
+
+/** At "Who's watching?" as Simon, having chosen Kids, whose answer was lost, as was who's signed in, asked at once. */
+async function switchLost(made: boolean) {
+  const server = { stopped: false, ended: false, now: simon };
+  const answer = (body: () => unknown) => (): ReturnType<Handler> => {
+    if (server.stopped) throw new TypeError("Failed to fetch");
+    return { status: 200, body: body() };
+  };
+  const sent = household(simon, switched, {
+    "GET /api/v1/me": () =>
+      server.ended
+        ? { status: 401, body: { code: "unauthorized", message: "Sign in first." } }
+        : answer(() => ({ account, profile: server.now }))(),
+    "GET /api/v1/account/profiles": answer(() => picksFrom(server.now)),
+    "POST /api/v1/auth/switch": (body) => {
+      const to = (body as { profile: string }).profile;
+      if (to === kids.id) {
+        if (made) server.now = kids;
+        server.stopped = true;
+      } else if (!server.stopped) server.now = simon;
+      return answer(() => ({ account, profile: server.now }))();
+    },
+  });
+  const { client } = start("/profiles");
+  await userEvent.click(await screen.findByRole("button", { name: "Kids" }));
+  expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+  await settled(client);
+  return { sent, server, choose: () => userEvent.click(screen.getByRole("button", { name: /^Simon/ })) };
+}
+
+test("choosing the profile that's watching, after a switch whose answer was lost: with no answer it says so, and stays", async () => {
+  const { choose } = await switchLost(true);
+  await choose();
+  await waitFor(() => expect(screen.getByText(UNREACHABLE)).toBeTruthy());
+  expect(at.current).toBe("/profiles");
+});
+
+test("choosing the profile that's watching, after a switch that was made and not answered, switches back to it", async () => {
+  const { sent, server, choose } = await switchLost(true);
+  server.stopped = false;
+  await choose();
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(server.now).toBe(simon);
+  expect(switchedTo(sent)).toEqual([kids.id, simon.id]);
+  expect(await screen.findByRole("button", { name: /user menu/i })).toBeTruthy();
+});
+
+test("choosing the profile that's watching, after a switch that was never made, asks who it is and goes in", async () => {
+  const { sent, server, choose } = await switchLost(false);
+  server.stopped = false;
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/me").length;
+  const before = asked();
+  await choose();
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(asked()).toBeGreaterThan(before);
+  expect(switchedTo(sent)).toEqual([kids.id]);
+});
+
+test("choosing the profile that's watching, after a switch whose answer was lost, once signed out: on to sign in", async () => {
+  const { server, choose } = await switchLost(false);
+  server.stopped = false;
+  server.ended = true;
+  await choose();
+  await waitFor(() => expect(at.current).toBe("/sign-in"));
 });

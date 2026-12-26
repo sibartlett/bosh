@@ -2062,6 +2062,7 @@
         <a href="#two-step/setup-passkey/required">… with a passkey instead</a>
         <a href="#two-step/codes/required">… recovery codes</a>
         <a href="#two-step/codes-lost">… a passkey added, its codes not shown</a>
+        <a href="#two-step/codes-lost/due">… passkeys already met it, the codes not shown</a>
         <a href="#two-step/offer">The firm offer: an administrator, Bosh on the internet</a>
         <a href="#two-step/setup/offered">… setting it up</a>
         <h2>First start</h2>
@@ -2561,13 +2562,13 @@
     <div class="actions"><button class="button">Add the passkey</button><button type="button" class="text-button" data-go="#two-step/setup${extra === "offered" ? "/offered" : ""}">Use an authenticator app instead</button></div>
    </form>
    <div class="aside">${extra === "offered" ? '<button type="button" class="text-button" data-go="#profiles">Not now</button>' : '<a href="#signin" data-signout>Sign out</a>'}</div></div>`;
-          // A passkey added, though the answer with its recovery codes was lost.
+          // A passkey added, or passkeys that met it already (`due`), though the answer with the recovery codes was lost.
           if (step === "codes-lost")
             return `<div class="panel">
-   <h1 tabindex="-1">Your passkey was added</h1>
+   <h1 tabindex="-1">${extra === "due" ? "You need new recovery codes" : "Your passkey was added"}</h1>
    <p class="lede">Bosh couldn't show your recovery codes, so make new ones in Account → Sign-in.</p>
    <div class="actions"><button type="button" class="button" data-go="#profiles">Continue</button></div>
-   <div class="aside"><p>Your Jellyfin apps were signed out too. Sign them in again with Quick Connect, in Account.</p></div></div>`;
+   ${extra === "due" ? "" : '<div class="aside"><p>Your Jellyfin apps were signed out too. Sign them in again with Quick Connect, in Account.</p></div>'}</div>`;
           // After a recovery code: how many are left; after the app stopped, what that means.
           if (step === "used")
             return extra === "stopped"

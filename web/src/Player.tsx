@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
+import { Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
@@ -79,6 +79,7 @@ import {
 import { QIcon } from "./queue/icons";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
+import { readPressed } from "./queries";
 import type { components } from "./schema";
 import { dialogUnsaved } from "./ui/backOut";
 import { keptBy, playEnded } from "./downloads/collector";
@@ -161,8 +162,7 @@ export function PlayerPage(props: {
   const admin = isAdmin(me);
   // The work, for its title, picture, place and copies' tracks: as its page has it.
   const info = useQuery({
-    queryKey: ["work", work],
-    queryFn: () => call(api.GET("/api/v1/works/{id}", { params: { path: { id: work } } })),
+    ...workQuery(work),
     retry: false,
     // The place as it is now, not as a page had it before this played.
     refetchOnMount: "always",
@@ -233,16 +233,50 @@ export function PlayerPage(props: {
   const lastSubtitles = useRef<number | null>(null);
 
   // Not told where to start: the place, if there is one, is asked about.
+  const finding = ask === null && !prompt && !error;
+  // Since Try again was pressed, if it was: an answer from before it isn't what it asks for.
+  const askedAt = useRef(0);
   useEffect(() => {
-    if (ask !== null || prompt || info.isFetching || !info.isFetchedAfterMount) return;
-    // Only as fetched now: a failed fetch plays from the server's place, unasked.
-    const resume = info.status === "success" ? info.data.resume : null;
-    // Left for the corner meanwhile: nobody to ask; it plays on from the place.
-    if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
-    else if (resume && resume.position_ms > 0)
-      setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
-    else setAsk(firstAsk(opened));
-  }, [ask, prompt, mini, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
+    if (!finding || info.isFetching) return;
+    let over = false;
+    const notRead = async (failed: Error) => {
+      const unreachable = noAnswer(failed);
+      // A download of it kept here plays while Bosh can't be reached (downloads/playHere.ts); not from the corner.
+      const kept = unreachable && !mini && (await isKept(work));
+      if (over) return;
+      // Refused or failing, it plays from the server's place, unasked.
+      if (!unreachable) return setAsk(firstAsk(opened));
+      if (!kept) return setError(failed);
+      const at = info.data?.resume?.position_ms;
+      void navigate(downloadedPath(work), { replace: true, state: at ? { fromMs: at } : null });
+      closePlayer();
+    };
+    const read = ({ resume, duration_ms }: WorkDetail) => {
+      if (over) return;
+      // Left for the corner meanwhile: nobody to ask; it plays on from the place.
+      if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
+      else if (resume && resume.position_ms > 0)
+        setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? duration_ms ?? null });
+      else setAsk(firstAsk(opened));
+    };
+    // Only as fetched now.
+    if (info.isFetchedAfterMount && info.status === "success" && info.dataUpdatedAt >= askedAt.current) read(info.data);
+    // The page's own read waits for a connection: opened, the player says at once that there's none.
+    else if (info.isPaused) readPressed(client, { ...workQuery(work), staleTime: 0, retry: false }).then(read, notRead);
+    else if (info.error) void notRead(info.error);
+    return () => {
+      over = true;
+    };
+  }, [
+    finding,
+    mini,
+    info.isFetching,
+    info.isPaused,
+    info.isFetchedAfterMount,
+    info.status,
+    info.data,
+    info.dataUpdatedAt,
+  ]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
@@ -739,7 +773,13 @@ export function PlayerPage(props: {
         onRetry={() => {
           failures.current = 0;
           if (error instanceof NotLoaded) again(error.at, undefined, error.copy);
-          else setAsk(ask ? { ...ask } : firstAsk(opened));
+          else if (ask) setAsk({ ...ask });
+          else {
+            // Not asked to play yet: its place is found out again first.
+            askedAt.current = Date.now();
+            setError(null);
+            if (!info.isPaused) void info.refetch();
+          }
         }}
         onBack={props.onClose}
       />
