@@ -4,8 +4,12 @@ import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import { held } from "./forms/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "./ahead";
 import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 // The player's own work isn't tested here: it's asked to play, and fails.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1152,16 +1156,21 @@ test("search finds titles as the person types, and keeps what was sent", async (
       },
     }),
   });
-  const user = userEvent.setup();
+  // The pause that sends a search passes when it's told to: a busy computer could make one between two letters.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   start();
 
   const field = await screen.findByRole("searchbox", { name: "Search" });
   await user.type(field, "matirx");
   expect(at.current).toBe("/search?q=matirx");
+  // Sent once typing paused, not for each letter.
+  const searches = () => sent.filter((s) => s.route === "GET /api/v1/search").length;
+  expect(searches()).toBe(0);
+  await act(() => vi.advanceTimersByTimeAsync(250));
   expect((await screen.findByRole("link", { name: "The Matrix 1999" })).getAttribute("href")).toBe("/works/w1");
   expect(screen.getByText("1 match")).toBeTruthy();
-  // Sent once typing paused, not for each letter.
-  expect(sent.filter((s) => s.route === "GET /api/v1/search").length).toBe(1);
+  expect(searches()).toBe(1);
   await user.type(field, "{Enter}");
 
   await user.clear(field);
