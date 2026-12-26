@@ -84,7 +84,7 @@ const SEASON_IN_FOLDER: &[(&str, &[&str])] = &[
 /// lower case, the folders that hold one movie, and how names are read.
 pub struct Listed<'a> {
     pub by_stem: &'a HashMap<String, Vec<Entry>>,
-    pub one_movie: &'a HashSet<String>,
+    pub one_movie: &'a HashSet<&'a str>,
     pub(crate) kind: Kind,
     pub(crate) max_year: i32,
 }
@@ -96,6 +96,9 @@ pub struct Listed<'a> {
 /// compared ignoring case, the same case first, then by extension in
 /// [`EXTENSIONS`]' order.
 pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
+    if listed.by_stem.is_empty() {
+        return Vec::new();
+    }
     if listed.kind == Kind::Shows {
         return episode_pictures(listed, path);
     }
@@ -386,7 +389,7 @@ mod tests {
             let stem = path.rsplit_once('.').unwrap().0.to_lowercase();
             by_stem.entry(stem).or_default().push(entry(path));
         }
-        let one_movie: HashSet<String> = one_movie.iter().map(|f| (*f).to_owned()).collect();
+        let one_movie = one_movie.iter().copied().collect();
         let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
         pictures_for(&listed, video)
             .into_iter()
@@ -583,7 +586,7 @@ mod tests {
         for path in ["Heat/Heat-fanart.png", "Heat/fanart.jpg", "Heat/backdrop.jpg", "Heat/Heat-backdrop.jpg"] {
             by_stem.entry(path.rsplit_once('.').unwrap().0.to_lowercase()).or_default().push(entry(path));
         }
-        let one_movie: HashSet<String> = ["Heat".to_owned()].into();
+        let one_movie = HashSet::from(["Heat"]);
         let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
         let found = pictures_for(&listed, "Heat/Heat.mkv");
         let tried: Vec<&str> = found[0].1.iter().map(|e| e.path.as_str()).collect();

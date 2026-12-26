@@ -2119,6 +2119,27 @@ async fn the_owners_choice_stays_chosen() {
 }
 
 #[tokio::test]
+async fn losing_the_last_sidecars_clears_all_their_files() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995) 1080p.mkv", 100_000);
+    s.file("Heat (1995)/Heat (1995) 2160p.mkv", 90_000);
+    s.text("Heat (1995)/movie.nfo", HEAT_NFO, OLD);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.file("Heat (1995)/Heat (1995) 1080p.en.srt", 100);
+    let added = s.scan().await;
+    assert_eq!((added.nfos, added.artwork, added.subtitles), (2, 2, 1));
+    assert_eq!(s.scan().await, Scanned::default());
+    for name in ["movie.nfo", "poster.jpg", "Heat (1995) 1080p.en.srt"] {
+        std::fs::remove_file(s.media.path().join("Heat (1995)").join(name)).unwrap();
+    }
+    let removed = s.scan().await;
+    assert_eq!((removed.nfos, removed.artwork, removed.subtitles), (2, 2, 1));
+    let files = s.catalog.location_files(s.location).await.unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|f| f.nfo.is_none() && f.artwork.is_empty() && f.subtitles.is_empty()));
+}
+
+#[tokio::test]
 async fn a_folders_pictures_are_its_one_movies_only() {
     let s = setup().await;
     s.file("Films/Heat (1995).mkv", 300_000);
@@ -2874,8 +2895,7 @@ async fn browsing_during_scans() {
     let expected = browse().await.unwrap();
     assert_eq!(expected.total, 512);
     let mut originals = Vec::new();
-    for stage in ["bare", "adding posters", "with posters"] {
-        let adding = stage == "adding posters";
+    for (stage, walks, adding) in [("bare", 9, false), ("adding posters", 1, true), ("with posters", 9, false)] {
         if adding {
             for i in 0..12 {
                 let pixels = image::RgbImage::from_fn(780, 1170, |x, y| image::Rgb([x as u8, y as u8, i * 20]));
@@ -2893,7 +2913,7 @@ async fn browsing_during_scans() {
         let cache = resizer.clone();
         let task = tokio::spawn(async move {
             let mut times = Vec::new();
-            for _ in 0..if adding { 1 } else { 9 } {
+            for _ in 0..walks {
                 let start = clock.clock().elapsed();
                 let scanned = scanner.scan(location, || false).await.unwrap();
                 times.push((clock.clock().elapsed() - start).as_micros());

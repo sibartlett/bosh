@@ -747,7 +747,9 @@ impl Scanner {
         // Where each key's last new file is in the reading.
         let last_of: HashMap<&str, usize> = keys.iter().enumerate().map(|(n, key)| (key.as_str(), n)).collect();
         let mut moved_into: HashSet<&str> = HashSet::new();
-        let one_movie = one_movie_folders(kind, &listing.movies, max_year);
+        // NFOs and pictures use the same listing, even if a file moves
+        // in the catalog between the two passes.
+        let one_movie = one_movie_folders(kind, &listing, max_year);
         let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
         let mut nfos = Nfos::default();
         let mut replaced: HashSet<Uuid> = HashSet::new();
@@ -1094,8 +1096,12 @@ impl Scanner {
         let mut videos: HashMap<String, Vec<String>> = HashMap::new();
         for entry in &listing.movies {
             let (folder, name) = subtitles::split(entry.path.as_str());
-            videos.entry(folder.to_owned()).or_default().push(subtitles::fold(subtitles::stem(name)));
+            if listing.subtitles.contains_key(folder) {
+                videos.entry(folder.to_owned()).or_default().push(subtitles::fold(subtitles::stem(name)));
+            }
         }
+        // Still check every present file below. An empty folder listing
+        // can mean the last subtitle was removed.
         let listed = subtitles::Listed { by_folder: &listing.subtitles, videos: &videos };
         let mut settling: HashSet<&str> = HashSet::new();
         for k in files.iter().filter(there_now) {
@@ -1126,7 +1132,6 @@ impl Scanner {
         // Pictures beside them: one that came or changed is read, and its
         // work's chosen pictures follow.
         if let Some(blobs) = &self.blobs {
-            let one_movie = one_movie_folders(kind, &listing.movies, max_year);
             let listed = artwork::Listed { by_stem: &listing.pictures, one_movie: &one_movie, kind, max_year };
             // A picture another file took as it is now isn't read again.
             let taken: HashMap<&str, &ArtworkSidecar> =
@@ -1722,7 +1727,7 @@ struct NfoChange {
 /// `movie.nfo` is that movie's.
 struct ListedNfos<'a> {
     by_path: &'a HashMap<String, Vec<Entry>>,
-    one_movie: &'a HashSet<String>,
+    one_movie: &'a HashSet<&'a str>,
     kind: Kind,
     max_year: i32,
 }
@@ -1829,15 +1834,17 @@ impl Nfos {
 /// `movie.nfo` in its folder when that holds one movie, below the
 /// location's root. Names are compared ignoring case, the same case first.
 fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
-    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    if listed.by_path.is_empty() {
+        return None;
+    }
+    let (folder, file) = folder_and_name(path);
     let at = |wanted: String| {
         let found = listed.by_path.get(&wanted.to_lowercase())?;
         found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
     };
     let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
-    let stack = listed.kind.stack_key(path);
-    let beside = in_folder(&format!("{stem}.nfo")).or_else(|| at(format!("{}.nfo", stack.trim_start_matches('/'))));
+    let beside = in_folder(&format!("{}.nfo", subtitles::stem(file)))
+        .or_else(|| at(format!("{}.nfo", listed.kind.stack_key(path).trim_start_matches('/'))));
     match listed.kind {
         Kind::Movies => beside.or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten()),
         // An episode without its own takes its show folder's.
@@ -1856,26 +1863,19 @@ fn show_nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
     found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
 }
 
-/// The folders below the root whose movie files are all one movie, by
-/// their names' titles and years.
-fn one_movie_folders(kind: Kind, movies: &[Entry], max_year: i32) -> HashSet<String> {
-    let mut seen: HashMap<String, Option<(String, Option<i32>)>> = HashMap::new();
-    if kind != Kind::Movies {
+/// Folders below the root where a movie can take the folder's NFO and pictures.
+fn one_movie_folders(kind: Kind, listing: &Listing, max_year: i32) -> HashSet<&str> {
+    if kind != Kind::Movies || (listing.nfos.is_empty() && listing.pictures.is_empty()) {
         return HashSet::new();
     }
-    for entry in movies {
-        let Some((folder, _)) = entry.path.as_str().rsplit_once('/') else { continue };
-        let name = names::parse_movie(entry.path.as_str(), max_year);
-        let movie = (catalog::alike(&name.title), name.year);
-        seen.entry(folder.to_owned())
-            .and_modify(|one| {
-                if one.as_ref() != Some(&movie) {
-                    *one = None;
-                }
-            })
-            .or_insert(Some(movie));
+    let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
+    for entry in &listing.movies {
+        let path = entry.path.as_str();
+        if let Some((folder, _)) = path.rsplit_once('/') {
+            folders.entry(folder).or_default().push(path);
+        }
     }
-    seen.into_iter().filter_map(|(folder, one)| one.map(|_| folder)).collect()
+    folders.into_iter().filter(|(_, paths)| names::one_movie(paths, max_year)).map(|(folder, _)| folder).collect()
 }
 
 fn same_nfo(had: &NfoSidecar, entry: &Entry) -> bool {

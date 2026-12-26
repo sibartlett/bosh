@@ -409,6 +409,21 @@ fn part_of<'a>(stem: &'a str, folder: Option<&str>) -> (Option<u32>, &'a str) {
     (caps[2].parse().ok().filter(|n| *n > 0), rest)
 }
 
+/// Whether a folder's files can share its NFO and pictures. A single
+/// file needs no name comparison, and two different movies settle it.
+pub(crate) fn one_movie(paths: &[&str], max_year: i32) -> bool {
+    let [first, rest @ ..] = paths else { return false };
+    let title = |path: &str| {
+        let name = parse_movie(path, max_year);
+        (catalog::alike(&name.title), name.year)
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let movie = title(first);
+    rest.iter().all(|path| title(path) == movie)
+}
+
 /// What a movie file at `path` (from its location's root) is called. Years
 /// after `max_year` are taken for part of a title (`2049`).
 pub fn parse_movie(path: &str, max_year: i32) -> MovieName {
