@@ -331,16 +331,56 @@
         "provider": "waiting for a metadata provider",
         "sources": "waiting for artwork sites to answer"
       },
-      "previews_one": "made {{shown}}",
-      "previews_other": "made {{shown}}",
-      "reading_one": "read {{shown}} file",
-      "reading_other": "read {{shown}} files",
-      "identifying_one": "identified {{shown}} title",
-      "identifying_other": "identified {{shown}} titles",
-      "artwork_one": "artwork for {{shown}} title",
-      "artwork_other": "artwork for {{shown}} titles",
       "done_one": "{{shown}} done",
-      "done_other": "{{shown}} done"
+      "done_other": "{{shown}} done",
+      "refreshed_one": "refreshed {{shown}} title",
+      "refreshed_other": "refreshed {{shown}} titles",
+      "guide": "updated the guide",
+      "lineup": "updated the lineup",
+      "download": "converted",
+      "someFailed": "{{shown}} failed"
+    },
+    "counts": {
+      "previews": {
+        "did_one": "made {{shown}}",
+        "did_other": "made {{shown}}",
+        "fails_one": "{{shown}} video couldn't be made",
+        "fails_other": "{{shown}} videos couldn't be made",
+        "but_one": "Up to date, but for {{shown}} video",
+        "but_other": "Up to date, but for {{shown}} videos"
+      },
+      "scans": {
+        "did_one": "{{shown}} file added or changed",
+        "did_other": "{{shown}} files added or changed",
+        "fails_one": "{{shown}} folder can't be read",
+        "fails_other": "{{shown}} folders can't be read",
+        "but_one": "Up to date, but for {{shown}} folder",
+        "but_other": "Up to date, but for {{shown}} folders"
+      },
+      "reading": {
+        "did_one": "read {{shown}} file",
+        "did_other": "read {{shown}} files",
+        "fails_one": "{{shown}} file couldn't be read",
+        "fails_other": "{{shown}} files couldn't be read",
+        "but_one": "Up to date, but for {{shown}} file",
+        "but_other": "Up to date, but for {{shown}} files"
+      },
+      "identifying": {
+        "did_one": "identified {{shown}} title",
+        "did_other": "identified {{shown}} titles",
+        "fails_one": "{{shown}} title couldn't be identified",
+        "fails_other": "{{shown}} titles couldn't be identified",
+        "but_one": "Up to date, but for {{shown}} title",
+        "but_other": "Up to date, but for {{shown}} titles"
+      },
+      "artwork": {
+        "did_one": "fetched {{shown}} picture",
+        "did_other": "fetched {{shown}} pictures",
+        "fails_one": "{{shown}} picture couldn't be fetched",
+        "fails_other": "{{shown}} pictures couldn't be fetched",
+        "but_one": "Up to date, but for {{shown}} picture",
+        "but_other": "Up to date, but for {{shown}} pictures"
+      }
     },
     "took": {
       "underASecond": "under a second",
@@ -368,10 +408,6 @@
       "starting": "Starting in a moment",
       "nothingYet": "Nothing to do yet",
       "upToDate": "Up to date",
-      "upToDateBut_one": "Up to date, but for {{shown}} file",
-      "upToDateBut_other": "Up to date, but for {{shown}} files",
-      "upToDateButFolders_one": "Up to date, but for {{shown}} folder",
-      "upToDateButFolders_other": "Up to date, but for {{shown}} folders",
       "noTranscoder": "Can't run without the transcoder",
       "givingWay": "Giving way: something's playing",
       "givingWayBusy": "Giving way: the processors are busy",
@@ -381,14 +417,6 @@
     "fails": {
       "runs_one": "{{shown}} run failed and waits to try again",
       "runs_other": "{{shown}} runs failed and wait to try again",
-      "files_one": "{{shown}} file couldn't be done",
-      "files_other": "{{shown}} files couldn't be done",
-      "reading_one": "{{shown}} file couldn't be read",
-      "reading_other": "{{shown}} files couldn't be read",
-      "folders_one": "{{shown}} folder can't be read",
-      "folders_other": "{{shown}} folders can't be read",
-      "previews_one": "{{shown}} video couldn't be made",
-      "previews_other": "{{shown}} videos couldn't be made",
       "retry": "Try them again",
       "retryOne": "Try it again",
       "retryLabel": "{{kind}}: try the failures again",

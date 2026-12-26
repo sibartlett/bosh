@@ -183,13 +183,15 @@ test.each<[string, Partial<Run>, string]>([
   ["playback.previews", { failed: 2 }, "2 videos couldn't be made"],
   ["playback.previews", { failed: 2, outcome: "stopped", stopped_for: "playback" }, "2 videos couldn't be made"],
   ["playback.probe", { failed: 1 }, "1 file couldn't be read"],
-  ["metadata.artwork", { failed: 1234 }, "1,234 files couldn't be done"],
+  ["metadata.artwork", { failed: 1 }, "1 picture couldn't be fetched"],
+  ["metadata.artwork", { failed: 1234 }, "1,234 pictures couldn't be fetched"],
+  ["metadata.match", { failed: 2 }, "2 titles couldn't be identified"],
   ["scan.location", { failed: 2 }, "2 folders can't be read"],
   // Some of each.
   ["playback.previews", { done: 3, failed: 1 }, "made 3, but 1 failed"],
   ["playback.previews", { done: 3, failed: 1, outcome: "stopped" }, "made 3, but 1 failed"],
   ["playback.probe", { done: 40, failed: 2 }, "read 40 files, but 2 failed"],
-  ["live.guide", { done: 2, failed: 1 }, "2 done, but 1 failed"],
+  ["metadata.artwork", { done: 1234, failed: 2 }, "fetched 1,234 pictures, but 2 failed"],
   ["playback.probe", { failed: 2, outcome: "canceled" }, "canceled, but 2 failed"],
   // The server's line says what failed.
   ["live.guide", { failed: 1, summary: "The guide couldn't be read" }, "The guide couldn't be read"],
@@ -198,9 +200,21 @@ test.each<[string, Partial<Run>, string]>([
   [
     "metadata.artwork",
     { failed: 2, outcome: "waiting", waiting_for: "sources" },
-    "2 files couldn't be done · waiting for artwork sites to answer",
+    "2 pictures couldn't be fetched · waiting for artwork sites to answer",
   ],
+  // One thing, not a count of them.
+  ["live.guide", { done: 1 }, "updated the guide"],
+  ["live.refresh", { done: 1 }, "updated the lineup"],
+  ["live.guide", { failed: 1 }, "it failed"],
+  ["backups.now", { failed: 1, summary: "The backup failed: no folder" }, "The backup failed: no folder"],
+  ["playback.downloads", { done: 1 }, "converted"],
+  // A kind with no words of its own names nothing it can't be sure of.
+  ["something.new", { done: 1234 }, "1,234 done"],
+  ["something.new", { failed: 2 }, "2 failed"],
   // None failed.
+  ["metadata.artwork", { done: 1 }, "fetched 1 picture"],
+  ["metadata.match", { done: 1 }, "identified 1 title"],
+  ["metadata.refresh", { done: 1234 }, "refreshed 1,234 titles"],
   ["playback.previews", {}, "nothing new"],
   ["playback.previews", { skipped: 2 }, "nothing new"],
   ["playback.previews", { outcome: "stopped", stopped_for: "playback" }, "stopped partway"],
@@ -225,6 +239,63 @@ test("a last run that made none says what failed, in Tasks as in Past runs", asy
   expect(await within(past).findByText("2 videos couldn't be made")).toBeTruthy();
   expect(within(past).getByText("1 file couldn't be read")).toBeTruthy();
   expect(screen.queryByText(/nothing new/)).toBeNull();
+});
+
+test("a guide or a backup that failed says what failed once, under its row, with no count", async () => {
+  const guide = run("live.guide", { failed: 1, summary: "The guide couldn't be read" });
+  const backup = run("backups.daily", { failed: 1, summary: "The backup failed: the backups folder isn't there" });
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([
+        summary("live.guide", { next: soon(3 * HOUR), last_run: guide }),
+        // With the daily one off, there's no next.
+        summary("backups.daily", { last_run: backup }),
+      ]),
+    }),
+  });
+  start("/activity/tasks");
+  const [guides, backups] = [await card("Live TV guide"), await card("Backups")];
+  expect(
+    within(guides)
+      .getAllByText(/couldn't/)
+      .map((p) => p.textContent),
+  ).toEqual(["The guide couldn't be read"]);
+  expect(within(guides).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  expect(within(guides).getByText(/^Next /)).toBeTruthy();
+  expect(within(backups).getByText("The backup failed: the backups folder isn't there")).toBeTruthy();
+  expect(within(backups).getByText(/^Last ran .*: it failed$/)).toBeTruthy();
+  expect(within(backups).getByText("Its last run failed")).toBeTruthy();
+  for (const row of [guides, backups]) {
+    expect(groupOf(row)).toBe("Needs attention");
+    expect(row.textContent).not.toMatch(/\bfiles?\b/);
+  }
+});
+
+test("a kind's row names what it counts", async () => {
+  const last = (kind: string, failed: number) => summary(kind, { last_run: run(kind, { done: 1, failed }) });
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([last("metadata.artwork", 2), last("playback.probe", 1), last("playback.previews", 0)]),
+    }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: hours,
+        kinds: [previews({ state: "done", waiting: null, done: 7160, to_go: 0, failed: 2 })],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const artwork = within(await card("Artwork"));
+  expect(artwork.getByText("Up to date, but for 2 pictures")).toBeTruthy();
+  expect(artwork.getByText("2 pictures couldn't be fetched")).toBeTruthy();
+  expect(artwork.getByText(/^Last ran .*: fetched 1 picture, but 2 failed$/)).toBeTruthy();
+  expect(within(await card("Reading files")).getByText("Up to date, but for 1 file")).toBeTruthy();
+  const made = within(await card("Seek previews"));
+  expect(made.getByText("Up to date, but for 2 videos")).toBeTruthy();
+  expect(made.getByText("2 videos couldn't be made")).toBeTruthy();
 });
 
 test("a kind's past runs don't say about under a second", async () => {
@@ -420,14 +491,14 @@ test("a library of one video says so once its preview is made", async () => {
 });
 
 test.each([
-  { say: "some failed", files: 64, done: 62, more: { failed: 2 }, state: "Up to date, but for 2 files" },
-  { say: "the one video failed", files: 1, done: 0, more: { failed: 1 }, state: "Up to date, but for 1 file" },
+  { say: "some failed", files: 64, done: 62, more: { failed: 2 }, state: "Up to date, but for 2 videos" },
+  { say: "the one video failed", files: 1, done: 0, more: { failed: 1 }, state: "Up to date, but for 1 video" },
   {
     say: "one is being tried again",
     files: 64,
     done: 63,
     more: { retrying: [{ file: "a", title: "Heat (1995)", making: false, progress: null }] },
-    state: "Up to date, but for 1 file",
+    state: "Up to date, but for 1 video",
   },
 ])("seek previews don't say every video has them when $say", async ({ files, done, more, state }) => {
   signedIn({
@@ -580,7 +651,7 @@ test("failures put an up-to-date kind under Needs attention, with Try them again
   start("/activity/tasks");
   const seek = await card("Seek previews");
   expect(groupOf(seek)).toBe("Needs attention");
-  expect(within(seek).getByText("Up to date, but for 2 files")).toBeTruthy();
+  expect(within(seek).getByText("Up to date, but for 2 videos")).toBeTruthy();
   expect(within(seek).getByText("2 videos couldn't be made")).toBeTruthy();
   await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: try the failures again" }));
   await waitFor(() =>
@@ -740,7 +811,7 @@ test("failures being tried again say which it's on and how far, in place of Try 
   start("/activity/tasks");
   const seek = await card("Seek previews");
   // Still failures till they're made.
-  expect(within(seek).getByText("Up to date, but for 3 files")).toBeTruthy();
+  expect(within(seek).getByText("Up to date, but for 3 videos")).toBeTruthy();
   const box = within(seek)
     .getByText(/^Trying 2 videos again/)
     .closest(".wl-fail") as HTMLElement;

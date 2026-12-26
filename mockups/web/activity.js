@@ -1037,21 +1037,23 @@
   // Failures sit under it, across the last three columns.
   function row(id, name, s) {
     const fails = s.fails || [];
+    // What it counts: seek previews are made for videos.
+    const unit = id === "previews" ? "video" : "file";
     // While failures are tried again, the line says which it's on and how far,
     // until each is made or fails again (the server keeps them marked till then).
     const trying = fails.filter((f) => f.id in TK.retrying);
     const tryingOn = trying.find((f) => TK.retrying[f.id] !== "line") || trying[0];
     const failLine = trying.length
-      ? `<div class="wl-fail is-trying">${svg("busy", "spin")}<p>Trying ${trying.length === 1 ? "it" : plural(trying.length, id === "previews" ? "video" : "file")} again<span>${esc(tryingOn.subject)}: ${TK.retrying[tryingOn.id] === "line" ? "next in line" : pct(TK.retrying[tryingOn.id])}</span></p>
+      ? `<div class="wl-fail is-trying">${svg("busy", "spin")}<p>Trying ${trying.length === 1 ? "it" : plural(trying.length, unit)} again<span>${esc(tryingOn.subject)}: ${TK.retrying[tryingOn.id] === "line" ? "next in line" : pct(TK.retrying[tryingOn.id])}</span></p>
         <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button></div>`
       : fails.length
-        ? `<div class="wl-fail">${svg("alert")}<p>${id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
+        ? `<div class="wl-fail">${svg("alert")}<p>${plural(fails.length, unit)} couldn’t be ${id === "previews" ? "made" : "read"}</p>
         <button type="button" class="btn quiet small" data-tk-retry-all="${id}" aria-label="${esc(name)}: try the failures again">Try ${fails.length === 1 ? "it" : "them"} again</button>
         <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button>
         ${fails.every((f) => TK.untried[f.id]) ? `<p class="wl-why">${untriedWords(fails)}</p>` : ""}</div>`
         : "";
     const stateWords =
-      fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
+      fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, unit)}` : s.state;
     const history =
       id === "mv"
         ? ""

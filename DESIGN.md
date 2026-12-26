@@ -4833,7 +4833,9 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   ("Last ran 8:31 PM: matched 2 episodes of The X-Files"; with some that
   failed, "read 40 files, but 2 failed"; with none done, only what
   failed: "2 videos couldn't be made", never "nothing new", in the same
-  words as Past runs, but for a night of seek previews, one row there) | its
+  words as Past runs, but for a night of seek previews, one row there, and
+  a run that failed as a whole: "it failed", its failures' line saying what
+  and why) | its
   **actions**, at the right. More than two actions (seek previews waiting
   for quiet hours have four) go on a line of their own under the rest,
   across the last three columns and still at the right, as failures do
@@ -4895,10 +4897,15 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     nights, and **Transcoder settings** (to Settings → Playback).
     Coming up says seek previews need the transcoder first.
   - *Failures*: an up-to-date kind's state says it ("Up to date, but for
-    1 file"), and it sits under Needs attention; then a `caution-soft`
+    1 file"), named everywhere as what the kind counts (seek previews'
+    videos, scans' folders, reading's files, identifying's titles,
+    artwork's pictures), and it sits under Needs attention; then a `caution-soft`
     line under the row, across its last three columns, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
-    and **See which** (Past runs, the kind and Failed chosen). Never
+    and **See which** (Past runs, the kind and Failed chosen). A backup or
+    a guide is one thing, so it has no count: its row has the state's
+    alert, and the line says what failed ("The guide couldn't be read").
+    Never
     `danger`: they still play, so nothing is added to the attention
     badge. Trying again tries all, one at a time, ahead of the backlog;
     until they end the box stays, its alert a small spinner in

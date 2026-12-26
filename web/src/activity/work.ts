@@ -274,14 +274,45 @@ export function ranAt(at: Date, now = new Date(), zone?: string): string {
   return t("activity:tasks.ran.on", { day: date(at, { month: "short", day: "numeric", timeZone: zone }), time });
 }
 
-/** How many files, folders or videos a kind of work couldn't do. */
+/**
+ * Which kinds count what they do, each with its words for how many it did, how many it couldn't and what an up-to-date
+ * kind still lacks, all together in the catalog (`tasks.counts`), so they name the same thing. One that isn't
+ * counted does one thing (a backup, a guide): its words say what came of it. A new kind says which it is here.
+ */
+const COUNTED = {
+  previews: true,
+  scans: true,
+  reading: true,
+  identifying: true,
+  artwork: true,
+  backups: false,
+  guide: false,
+  moving: false,
+  ordering: false,
+} as const satisfies Record<WorkId, boolean>;
+type Counted = { [K in WorkId]: (typeof COUNTED)[K] extends true ? K : never }[WorkId];
+
+function counted(work: WorkId | null): work is Counted {
+  return !!work && COUNTED[work];
+}
+
+/** How many a kind of work couldn't do, named as what it counts: "2 pictures couldn't be fetched". */
 export function failsWords(work: WorkId | null, failed: number): string {
   const values = { count: failed, shown: count(failed) };
-  if (work === "previews") return t("activity:tasks.fails.previews", values);
-  if (work === "reading") return t("activity:tasks.fails.reading", values);
-  // A scan's failures are folders that just became unreadable.
-  if (work === "scans") return t("activity:tasks.fails.folders", values);
-  return t("activity:tasks.fails.files", values);
+  return counted(work) ? t(`activity:tasks.counts.${work}.fails`, values) : t("activity:tasks.did.someFailed", values);
+}
+
+/** The state of a kind that's up to date but for some it couldn't do: "Up to date, but for 2 pictures". */
+export function upToDateBut(work: WorkId, failed: number): string {
+  const values = { count: failed, shown: count(failed) };
+  return counted(work) ? t(`activity:tasks.counts.${work}.but`, values) : t("activity:tasks.state.lastFailed");
+}
+
+/** Whether a run failed as a whole: it says so itself, or it does one thing and couldn't. */
+export function failedWhole(run: Run): boolean {
+  if (run.outcome === "failed" || run.outcome === "gave_up") return true;
+  const work = workOf(run.kind);
+  return !!work && !counted(work) && run.failed > 0 && run.done === 0;
 }
 
 /** What a run did and couldn't do, in a few words, by its kind's way of counting: Tasks' last run, and Past runs. */
@@ -303,18 +334,30 @@ function butFailed(what: string, { failed }: Run): string {
   return failed > 0 ? t("activity:tasks.did.butFailed", { what, count: failed, shown: count(failed) }) : what;
 }
 
-/** Kinds with words of their own for what they count. */
-const COUNTED = ["previews", "reading", "identifying", "artwork"] as const satisfies WorkId[];
+/** Job kinds whose runs say what they did in words of their own: they do one thing, or not what their kind of work counts. */
+const DID = {
+  "live.guide": "guide",
+  "live.refresh": "lineup",
+  "playback.downloads": "download",
+  "metadata.refresh": "refreshed",
+} as const;
 
-/** What a run counted, by its kind's way of counting, or its own line; null for neither. One that did none says only what failed. */
+/** How many a run did, named as what its kind counts: "fetched 9 pictures"; "9 done" for a kind with no words. */
+function doneWords({ kind, done }: Run): string {
+  const values = { count: done, shown: count(done) };
+  const work = workOf(kind);
+  if (Object.hasOwn(DID, kind)) return t(`activity:tasks.did.${DID[kind as keyof typeof DID]}`, values);
+  return counted(work) ? t(`activity:tasks.counts.${work}.did`, values) : t("activity:tasks.did.done", values);
+}
+
+/** What a run did, in the server's own line or by its count; null for nothing. One that did none says only what failed. */
 function didWords(run: Run): string | null {
-  const work = workOf(run.kind);
-  const own = COUNTED.find((id) => id === work);
-  // The server's own line says what failed itself: "The guide couldn't be read".
-  if (run.summary && !(own && run.done > 0)) return run.summary;
-  if (run.done > 0)
-    return butFailed(t(`activity:tasks.did.${own ?? "done"}`, { count: run.done, shown: count(run.done) }), run);
-  return run.failed > 0 ? failsWords(work, run.failed) : null;
+  // The server's own line says what failed itself: "The guide couldn't be read". Identifying's is a list of all
+  // it changed: the titles it identified are enough.
+  if (run.summary && !(run.kind === "metadata.match" && run.done > 0)) return run.summary;
+  if (run.done > 0) return butFailed(doneWords(run), run);
+  if (failedWhole(run)) return t("activity:tasks.did.failed");
+  return run.failed > 0 ? failsWords(workOf(run.kind), run.failed) : null;
 }
 
 /** What a run that ended waiting waits for, as the server names it: "waiting for Plex to answer", or "waiting". */

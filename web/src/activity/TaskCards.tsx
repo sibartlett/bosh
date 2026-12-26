@@ -31,6 +31,7 @@ import { backgroundQuery, hourOf } from "./background";
 import {
   BACKLOG,
   comingTime,
+  failedWhole,
   failsWords,
   jobsOf,
   kindsQuery,
@@ -44,6 +45,7 @@ import {
   ranAt,
   runWords,
   settle,
+  upToDateBut,
   workName,
   WORK,
   type KindStats,
@@ -95,8 +97,8 @@ export interface CardModel {
     | { done: number; total: number; unit: "videos"; left?: string }
     | { done: number; total: number; unit: "steps"; label: string };
   last?: string;
-  /** What failed: files of a run, runs waiting to try again, or the last run itself. */
-  fails?: { of: "files" | "runs" | "run"; count: number; words: string; retry: boolean };
+  /** What failed: items of a run, runs waiting to try again, or the last run itself. */
+  fails?: { of: "items" | "runs" | "run"; count: number; words: string; retry: boolean };
   /** Failures being tried again, in place of the failures' box until they end: how many, and which it's on. */
   trying?: { count: number; on: string; making: boolean; progress: number | null };
   actions: Action[];
@@ -176,9 +178,15 @@ function lastRun(summaries: KindSummary[]): Run | null {
     .reduce<Run | null>((latest, r) => (!latest || r.ended > latest.ended ? r : latest), null);
 }
 
-/** What came of the last run; nothing for a kind that checked and found nothing to do: that isn't "Hasn't run yet". */
+/**
+ * What came of the last run, but why one failed, which the failures' box says; nothing for a kind that checked and
+ * found nothing to do: that isn't "Hasn't run yet".
+ */
 function lastWords(run: Run | null, summaries: KindSummary[], { now, zone }: CardData): string | undefined {
-  if (run) return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
+  if (run) {
+    const what = failedWhole(run) ? tr("tasks.did.failed") : runWords(run);
+    return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what });
+  }
   return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
 }
 
@@ -221,7 +229,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // A kind the server runs but has nothing to show for: no guide yet, say.
   if (id === "guide" && !run && !next && state("idle") && summaries.every((k) => k.state === "idle")) return null;
   const retrying = data.jobs?.retrying.filter((j) => jobKinds.includes(j.kind)) ?? [];
-  const failedLast = run && run.outcome !== "failed" && run.outcome !== "gave_up" ? run.failed : 0;
+  const whole = !!run && failedWhole(run);
   const fails =
     retrying.length > 0
       ? {
@@ -230,19 +238,19 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
           words: tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) }),
           retry: true,
         }
-      : failedLast > 0
+      : whole
         ? {
-            of: "files" as const,
-            count: failedLast,
-            words: failsWords(id, failedLast),
+            of: "run" as const,
+            count: 1,
+            // The row already says the run failed; the box says why.
+            words: run.error ?? run.summary ?? tr("tasks.fails.noReason"),
             retry: false,
           }
-        : run && (run.outcome === "gave_up" || run.outcome === "failed")
+        : run && run.failed > 0
           ? {
-              of: "run" as const,
-              count: 1,
-              // The card's state already says the run failed; the box says why.
-              words: run.error ?? tr("tasks.fails.noReason"),
+              of: "items" as const,
+              count: run.failed,
+              words: failsWords(id, run.failed),
               retry: false,
             }
           : undefined;
@@ -305,7 +313,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
     };
   }
   if (scheduled && next) {
-    const failedRun = fails && fails.of !== "files";
+    const failedRun = fails && fails.of !== "items";
     return {
       id,
       tone: failedRun ? "problem" : "done",
@@ -326,19 +334,16 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       actions: extra,
     };
   }
-  // Files that failed leave the kind up to date; a run that failed doesn't.
-  const upToDate = !fails || fails.of === "files";
+  // Items that failed leave the kind up to date; a run that failed doesn't.
+  const upToDate = !fails || fails.of === "items";
   return {
     id,
     tone: upToDate ? "done" : "problem",
     icon: upToDate ? "check" : "alert",
     state: !fails
       ? tr("tasks.state.upToDate")
-      : fails.of === "files"
-        ? tr(id === "scans" ? "tasks.state.upToDateButFolders" : "tasks.state.upToDateBut", {
-            count: fails.count,
-            shown: count(fails.count),
-          })
+      : fails.of === "items"
+        ? upToDateBut(id, fails.count)
         : tr("tasks.state.lastFailed"),
     last,
     fails,
@@ -397,7 +402,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   const failed = b?.failed ?? 0;
   const fails = failed
     ? {
-        of: "files" as const,
+        of: "items" as const,
         count: failed,
         words: failsWords(id, failed),
         retry: true,
@@ -518,13 +523,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       tone: "done",
       icon: "check",
       // Those being tried again are still failures until they're made.
-      state:
-        failed + retrying.length
-          ? tr("tasks.state.upToDateBut", {
-              count: failed + retrying.length,
-              shown: count(failed + retrying.length),
-            })
-          : tr("tasks.state.upToDate"),
+      state: failed + retrying.length ? upToDateBut(id, failed + retrying.length) : tr("tasks.state.upToDate"),
       // Not with some that couldn't be made: the state says how many.
       line: b.done >= b.files ? tr("tasks.previews.all", { count: b.files, shown: count(b.files) }) : undefined,
       // Made longer ago than runs are kept, say.
