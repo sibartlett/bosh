@@ -1700,6 +1700,13 @@ test("a switch cancels the downloads the profile before removed, and nobody else
   await change("/auth/switch", "POST", { profile: ownerId, removed: [kept.id] });
   expect(await held()).toContain(kept.id);
   expect(await held()).not.toContain(mine.id);
+  // Canceled on its way: one that's reached its device since stays.
+  const there = (await get("/conversions")).downloads.find((d: { state: string }) => d.state === "on_device");
+  await change("/auth/switch", "POST", { profile: ownerId, canceled: [kept.id, there.id] });
+  expect(await held()).not.toContain(kept.id);
+  expect((await get("/conversions")).downloads).toContainEqual(
+    expect.objectContaining({ id: there.id, removing: false }),
+  );
 });
 
 test("a second profile sees a pending request without the requester's identity", async () => {

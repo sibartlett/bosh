@@ -211,7 +211,13 @@ export function seasonWords(every: SeasonShare[], count: number, number: number,
       icon: { icon: "device", ring: null },
     } as const;
   if (!shares.length)
-    return { ...none, text: t("downloads:state.failed"), icon: { icon: "alert", ring: null }, failed: true } as const;
+    return {
+      ...none,
+      text: t("downloads:state.failed"),
+      short: t("downloads:state.failedShort"),
+      icon: { icon: "alert", ring: null },
+      failed: true,
+    } as const;
   if (!first) {
     const on = shares.every((x) => x.done === count);
     return {

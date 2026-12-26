@@ -15,7 +15,8 @@ import { deviceName, keepsNone } from "./device";
 import { smooth } from "./smooth";
 import type { components } from "../schema";
 import type { Here } from "./collector";
-import type { Kept, Rung, Size } from "./kept";
+import { hasArrived } from "./gone";
+import { keptById, type Kept, type Rung, type Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
 export type OtherDownload = components["schemas"]["OtherDownloadView"];
@@ -92,9 +93,17 @@ export const endDownload = (d: Pick<Download, "id">) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
+/** Whether it's whole on this device, though the server may still have to be told. */
+const isWholeHere = async (d: Pick<Download, "id" | "device">) =>
+  forHere(d) && (await keptById(d.id).catch(() => undefined))?.state === "on_device";
+
 /** Cancels a download still on its way to its device, and whether it did: one there meanwhile, or that failed, stays, and one gone already is gone. */
-export const cancelComing = (d: Pick<Download, "id">) =>
-  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
+export async function cancelComing(d: Pick<Download, "id" | "device">): Promise<boolean> {
+  const cancel = forNow(() =>
+    call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })),
+  );
+  if (await isWholeHere(d)) return false;
+  return cancel().then(
     () => true,
     (error: unknown) => {
       // A switch of profile refuses with a 409 of its own.
@@ -102,6 +111,14 @@ export const cancelComing = (d: Pick<Download, "id">) =>
       throw error;
     },
   );
+}
+
+/** Cancels one title's as `cancelComing` does; "arrived" where it stays as it's on its device. */
+export async function cancelOneComing(d: Pick<Download, "id" | "device">): Promise<boolean | "arrived"> {
+  const arrived = forNow(() => hasArrived(d.id));
+  if (await cancelComing(d)) return true;
+  return ((await isWholeHere(d)) || (await arrived())) && "arrived";
+}
 
 /** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */
 export const goesAtOnce = (d: Pick<Download, "device">) => forHere(d) && !keepsNone();
@@ -276,7 +293,7 @@ export async function smoothHere(): Promise<Set<Rung>> {
 }
 
 /**
- * The size suggested for a device: the largest offered that fits its
+ * The ladder's size suggested for a device: the largest offered that fits its
  * screen's long side and decodes smoothly, one step smaller where it has
  * room for fewer than five such files. For another device, from what its
  * name says: a phone 720p, else 1080p.

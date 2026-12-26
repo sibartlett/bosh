@@ -223,7 +223,7 @@ export async function confirming(
 }
 
 /** Whether the server refused with `status` for the reason `code` says; the answer can still be read. */
-async function refusedWith(response: Response, status: number, code: string): Promise<boolean> {
+export async function refusedWith(response: Response, status: number, code: string): Promise<boolean> {
   return response.status === status && (await codeOf(response)) === code;
 }
 

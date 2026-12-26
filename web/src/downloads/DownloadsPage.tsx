@@ -34,7 +34,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
-import { carryOut, useGone } from "./gone";
+import { alreadyThere, carryOut, useGone, type Coming, type Gone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -1333,8 +1333,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       device={shortName(device.id, server.devices)}
                       canRetry={!s.owner && server.maySend && device.may_download && device.id !== deviceId()}
                       me={everyone ? me : null}
-                      gone={gone.has(s.download.id)}
-                      onGone={(on) => setGone(s.download.id, on)}
+                      gone={gone.get(s.download.id)}
+                      onGone={(on, comingTo) => setGone(s.download.id, on, comingTo)}
                       fixed={fixed}
                     />
                   ))}
@@ -1461,8 +1461,8 @@ function ElsewhereRow(props: {
   seen: Seen;
   device: string;
   me: { id: string; name: string } | null;
-  gone: boolean;
-  onGone: (on: boolean) => void;
+  gone: Gone | undefined;
+  onGone: (on: boolean, comingTo?: Coming | null) => void;
   /** It can't be removed or put back now. */
   fixed: boolean;
 }) {
@@ -1483,8 +1483,19 @@ function ElsewhereRow(props: {
   }, [props.gone]);
   const put = (gone: boolean) => {
     pressed.current = true;
-    props.onGone(gone);
+    props.onGone(gone, under ? { title: name, device: props.device } : null);
   };
+  // Canceled, but it got there first: it stays, put back before this is seen. Focus is the row's only where it was
+  // on Undo. One that failed first is only cleared.
+  const canceled = (props.gone?.comingTo ?? null) !== null;
+  useLayoutEffect(() => {
+    if (!canceled || props.fixed) return;
+    if (s.shown === "failed") return props.onGone(true);
+    if (s.shown !== "on_device") return;
+    pressed.current = row.current?.contains(document.activeElement) ?? false;
+    props.onGone(false);
+    announce(alreadyThere({ title: name, device: props.device }));
+  });
   // Removed elsewhere since, it's no longer this page's to undo. However it ended, it's drawn as one that's
   // going, as it's listed once the page is left: no failure any more.
   if (props.gone && s.shown !== "removing")
@@ -1499,14 +1510,14 @@ function ElsewhereRow(props: {
         owner={s.owner}
         line={
           <StateLine shown="removing">
-            {ends === "goes" ? t("other.removedThere") : ends === "canceled" ? t("other.canceled") : t("other.removed")}
+            {canceled ? t("other.canceled") : ends === "goes" ? t("other.removedThere") : t("other.removed")}
           </StateLine>
         }
         end={
           <button
             type="button"
             className="dl-small-button"
-            aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
+            aria-label={canceled ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
             aria-disabled={props.fixed || undefined}
             onClick={() => {
               if (props.fixed) return;
