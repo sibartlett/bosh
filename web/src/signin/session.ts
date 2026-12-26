@@ -176,6 +176,14 @@ export async function hasChoice(client: QueryClient): Promise<boolean> {
   return picks.length > 1;
 }
 
+/** Who's signed in now, for a press that waits for it. */
+const whoNow = (client: QueryClient) =>
+  readPressed(client, { ...meQuery, staleTime: 0 }).catch((error: unknown) => {
+    // Signed out meanwhile: the pages hear of it by their own read.
+    if (signedOut(error)) void client.invalidateQueries({ queryKey: meQuery.queryKey });
+    throw error;
+  });
+
 /**
  * The way in, for a press that changed what let nobody in yet (the password
  * to choose, two-step sign-in to set up): where to, and who's signed in read
@@ -185,12 +193,7 @@ export async function hasChoice(client: QueryClient): Promise<boolean> {
 export async function goIn(client: QueryClient): Promise<string> {
   // One on its way may be from before what was changed.
   await client.cancelQueries({ queryKey: meQuery.queryKey });
-  const me = readPressed(client, { ...meQuery, staleTime: 0 }).catch((error: unknown) => {
-    // Signed out meanwhile: the pages hear of it by their own read.
-    if (signedOut(error)) void client.invalidateQueries({ queryKey: meQuery.queryKey });
-    throw error;
-  });
-  const [choose] = await Promise.all([hasChoice(client), me]);
+  const [choose] = await Promise.all([hasChoice(client), whoNow(client)]);
   return choose ? "/profiles" : landing();
 }
 
@@ -239,7 +242,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
     onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
       if (isUnanswered() && profile === profileTakenUp()) {
-        const me = await readPressed(client, { ...meQuery, staleTime: 0 });
+        const me = await whoNow(client);
         if (me.profile.id === profile) return { me, dropped: false, gone: null };
       }
       const [by, heard] = [profileTakenUp(), takenUpElsewhere()];

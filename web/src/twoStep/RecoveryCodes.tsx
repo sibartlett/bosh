@@ -2,10 +2,13 @@
 // columns on `well`, mono, with Copy, Print and "I've kept them". Print
 // prints only the codes (a print stylesheet applied for that print alone);
 // a TV has no Print. Nothing saves them to a file.
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { Me } from "../api";
 import { useTvMode } from "../shell/tv";
 import { Button, cx } from "../ui";
+import { forgetCodesLost } from "./data";
 import "./twoStep.css";
 
 /** The codes and their buttons; `done` is "I've kept them". */
@@ -13,6 +16,9 @@ export function RecoveryCodes(props: { codes: string[]; done: ReactNode; classNa
   const { t } = useTranslation("signin");
   const tv = useTvMode();
   const [said, setSaid] = useState("");
+  const client = useQueryClient();
+  // Shown some, they need no others for any lost before.
+  useEffect(() => forgetCodesLost(client.getQueryData<Me>(["me"])?.account.id), [client, props.codes]);
   // The print's own look goes once it's printed (or the page leaves).
   useEffect(() => () => document.body.classList.remove("printing-codes"), []);
   const copy = async () => {

@@ -488,13 +488,16 @@ const switchedTo = (sent: Parameters<typeof switches>[0]) =>
 
 /** At "Who's watching?" as Simon, having chosen Kids, whose answer was lost, as was who's signed in, asked at once. */
 async function switchLost(made: boolean) {
-  const server = { stopped: false, now: simon };
+  const server = { stopped: false, ended: false, now: simon };
   const answer = (body: () => unknown) => (): ReturnType<Handler> => {
     if (server.stopped) throw new TypeError("Failed to fetch");
     return { status: 200, body: body() };
   };
   const sent = household(simon, switched, {
-    "GET /api/v1/me": answer(() => ({ account, profile: server.now })),
+    "GET /api/v1/me": () =>
+      server.ended
+        ? { status: 401, body: { code: "unauthorized", message: "Sign in first." } }
+        : answer(() => ({ account, profile: server.now }))(),
     "GET /api/v1/account/profiles": answer(() => picksFrom(server.now)),
     "POST /api/v1/auth/switch": (body) => {
       const to = (body as { profile: string }).profile;
@@ -538,4 +541,12 @@ test("choosing the profile that's watching, after a switch that was never made, 
   await waitFor(() => expect(at.current).toBe("/"));
   expect(asked()).toBeGreaterThan(before);
   expect(switchedTo(sent)).toEqual([kids.id]);
+});
+
+test("choosing the profile that's watching, after a switch whose answer was lost, once signed out: on to sign in", async () => {
+  const { server, choose } = await switchLost(false);
+  server.stopped = false;
+  server.ended = true;
+  await choose();
+  await waitFor(() => expect(at.current).toBe("/sign-in"));
 });

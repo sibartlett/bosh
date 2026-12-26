@@ -234,6 +234,8 @@ export function PlayerPage(props: {
 
   // Not told where to start: the place, if there is one, is asked about.
   const finding = ask === null && !prompt && !error;
+  // Since Try again was pressed, if it was: an answer from before it isn't what it asks for.
+  const askedAt = useRef(0);
   useEffect(() => {
     if (!finding || info.isFetching) return;
     let over = false;
@@ -250,7 +252,7 @@ export function PlayerPage(props: {
       closePlayer();
     };
     // Only as fetched now.
-    if (info.isFetchedAfterMount && info.status === "success") {
+    if (info.isFetchedAfterMount && info.status === "success" && info.dataUpdatedAt >= askedAt.current) {
       const { resume } = info.data;
       // Left for the corner meanwhile: nobody to ask; it plays on from the place.
       if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
@@ -264,7 +266,16 @@ export function PlayerPage(props: {
     return () => {
       over = true;
     };
-  }, [finding, mini, info.isFetching, info.isPaused, info.isFetchedAfterMount, info.status, info.data]);
+  }, [
+    finding,
+    mini,
+    info.isFetching,
+    info.isPaused,
+    info.isFetchedAfterMount,
+    info.status,
+    info.data,
+    info.dataUpdatedAt,
+  ]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
@@ -764,6 +775,7 @@ export function PlayerPage(props: {
           else if (ask) setAsk({ ...ask });
           else {
             // Not asked to play yet: its place is found out again first.
+            askedAt.current = Date.now();
             setError(null);
             if (!info.isPaused) void info.refetch();
           }

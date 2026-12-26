@@ -91,7 +91,8 @@ Play, Resume and From the start on a work go there, saying so (an AirPlay
 device that wants a PIN has it shown and typed beneath Play, then plays),
 while Play here (in Play's ▾) stays in this browser. A work that
 can't be reached says beneath Play that nothing has been removed, with Try
-again, which says when it's the server that can't be reached. Up Next at the credits, and next and previous, play from the
+again, which says when it's the server that can't be reached, or what else went
+wrong. Up Next at the credits, and next and previous, play from the
 [queue](#the-player); the seek bar's preview pictures show from the play
 answer's seek previews, or from `previews_ready` on the event stream once
 they're made while it plays (from the one stream the pages share); chapters, the intro and credits ranges on the seek
@@ -2567,8 +2568,9 @@ Recovery codes due to an account whose passkeys met Require
 that answer has them. The page stays once they're asked for, though who's signed in,
 read again, says none are due. With no answer it says so, with Try again. If they were
 made then, it says they couldn't be shown and to make new ones in Account → Sign-in.
-Made before they were asked for here, or shown since in another tab of this browser,
-none were lost, so it goes in.
+This browser remembers that they may be lost, so the page loaded again says it too,
+until it's read or the account is shown recovery codes in any tab. Made before they
+were asked for here, none were lost, so it goes in.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while

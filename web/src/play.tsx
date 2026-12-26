@@ -15,7 +15,7 @@ import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { type CopyInfo, isAdmin, type Me, noAnswer, workQuery } from "./api";
+import { type CopyInfo, isAdmin, type Me, type Failure, noAnswer, workQuery } from "./api";
 import { readPressed } from "./queries";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
@@ -647,10 +647,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
     const query = workQuery(work);
     try {
       await Promise.all([
-        readPressed(client, { ...query, staleTime: 0 }).catch((error: unknown) => {
-          // Refused or failing, it's as it was; with no answer, nothing is known of its folder.
-          if (noAnswer(error)) throw error;
-        }),
+        readPressed(client, { ...query, staleTime: 0 }),
         // What else is read of it: how many of its files can't play.
         client.refetchQueries({
           queryKey: query.queryKey,
@@ -662,6 +659,10 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
       ]);
       setTried("still");
     } catch (error) {
+      // Refused, as when it's gone or they're signed out: the page hears of it by its own read.
+      if (!noAnswer(error) && (error as Failure).status < 500)
+        await client.refetchQueries({ queryKey: query.queryKey, exact: true });
+      // Nothing is known of its folder.
       setTried(asSaid((error as Error).message));
     } finally {
       setTrying(false);

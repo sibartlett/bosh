@@ -5,13 +5,13 @@
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetCollecting } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { ok } from "../forms/testing";
 import { noteLost } from "../shell/serverReach";
-import { at, me, noConnection, serve, settled, start, type Route, UNREACHABLE } from "../testing";
+import { at, me, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE } from "../testing";
 import { noteListening, streaming } from "./testing";
 
 // What's kept here: IndexedDB and the private storage, stood in for (downloads/testing.ts).
@@ -130,6 +130,21 @@ describe("the player opened at its own address with no connection", () => {
     expect(answers.plays()).toEqual([expect.objectContaining({ start_ms: 3_734_000 })]);
   });
 
+  test("back, then gone again before Try again: it says so again, not going by what was read meanwhile", async () => {
+    const answers = server(ok({ ...heat, resume: { position_ms: 60_000, duration_ms: 6_000_000 } }));
+    const { client, back } = await open();
+    const again = (await card()).getByRole("button", { name: "Try again" });
+    await back();
+    await settled(client);
+    expect(answers.reads()).toBe(1);
+    noConnection(client);
+    const said = screen.getByRole("alert");
+    await userEvent.click(again);
+    await vi.waitFor(() => expect(screen.getByRole("alert")).not.toBe(said));
+    expect((await card()).getByText(UNREACHABLE)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Resume Heat?" })).toBeNull();
+  });
+
   test("with nothing to resume, Try again plays it once there's a connection, by its title", async () => {
     const answers = server(ok(heat));
     const { back } = await open();
@@ -180,11 +195,11 @@ describe("the player opened at its own address with no connection", () => {
   test("the browser offline with the server on this computer, it asks and plays as ever", async () => {
     const answers = server(ok(heat));
     await home();
+    onTestFinished(() => onlineManager.setOnline(true));
     act(() => onlineManager.setOnline(false));
     act(() => at.navigate("/play/w1"));
     await streaming();
     expect(answers.plays()).toHaveLength(1);
-    act(() => onlineManager.setOnline(true));
   });
 
   test("a refusal found with the browser offline is the server's to word", async () => {
@@ -192,10 +207,10 @@ describe("the player opened at its own address with no connection", () => {
       "POST /api/v1/play": () => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }),
     });
     await home();
+    onTestFinished(() => onlineManager.setOnline(true));
     act(() => onlineManager.setOnline(false));
     act(() => at.navigate("/play/w1"));
     expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();
-    act(() => onlineManager.setOnline(true));
   });
 });
 
@@ -237,5 +252,21 @@ describe("Try again on a title that can't play", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
     expect(screen.queryByText(STILL)).toBeNull();
+  });
+
+  test("gone meanwhile, the page says so; refused, the refusal's words are said, not the folder's", async () => {
+    let now: Answer = { status: 200, body: away };
+    server(() => now);
+    const { client } = start("/works/w1");
+    await screen.findByText("Can't play right now.");
+    await settled(client);
+    now = { status: 403, body: { code: "forbidden", message: "Not here." } };
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Not here.")).toBeTruthy();
+    expect(screen.queryByText(STILL)).toBeNull();
+    now = { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();
+    expect(screen.queryByText("Can't play right now.")).toBeNull();
   });
 });

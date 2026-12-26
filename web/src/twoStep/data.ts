@@ -201,23 +201,35 @@ export function returnPath(to: string | null | undefined): string | null {
   return to;
 }
 
-/** Where this browser keeps when recovery codes that were due were last shown, for its other tabs. */
-const CODES_SHOWN = "bosh-codes-shown";
+/** Where this browser keeps whose recovery codes that were due were asked for, and not answered. */
+const CODES_LOST = "bosh-codes-lost";
 
-/** Recovery codes that were due are shown in this tab. */
-export function noteCodesShown() {
+/** The recovery codes due to `account` were asked for with no answer: they may be made, and are shown nowhere else. */
+export function noteCodesLost(account: string) {
   try {
-    localStorage.setItem(CODES_SHOWN, String(Date.now()));
+    localStorage.setItem(CODES_LOST, account);
   } catch {
-    // Not kept: another tab may take them for lost.
+    // Not kept: loaded again, the page won't say so.
   }
 }
 
-/** Whether a tab of this browser has shown recovery codes that were due since `since`. */
-export function codesShownSince(since: number): boolean {
+/** `account` has been shown recovery codes, or told they were lost. */
+export function forgetCodesLost(account: string | undefined) {
   try {
-    return Number(localStorage.getItem(CODES_SHOWN)) >= since;
+    if (localStorage.getItem(CODES_LOST) === account) localStorage.removeItem(CODES_LOST);
+  } catch {
+    // None was kept.
+  }
+}
+
+/** Whether recovery codes due to `me` may have been made here and never shown, in any tab, and it hasn't been said. */
+export function codesMayBeLost({ account, profile }: Me): boolean {
+  try {
+    return profile.main && account.two_step && localStorage.getItem(CODES_LOST) === account.id;
   } catch {
     return false;
   }
 }
+
+/** Whether the recovery codes made as passkeys met Require come before anything else: they're due, or may be lost. */
+export const codesFirst = (me: Me) => (me.account.recovery_codes_due && me.profile.main) || codesMayBeLost(me);

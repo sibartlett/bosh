@@ -11,9 +11,9 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import { lazy, startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, Failure, mayBeDone, type Me, wasUnsent } from "../api";
+import { api, call, Failure, mayBeDone, type Me } from "../api";
 import { Door, Lede, Panel, Title } from "../signin/Door";
-import { goIn } from "../signin/session";
+import { goIn, meQuery, signedOut } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
 import {
   asError,
@@ -36,11 +36,13 @@ import {
   aboutProof,
   CHANGING,
   codeProblem,
-  codesShownSince,
+  codesFirst,
+  codesMayBeLost,
+  forgetCodesLost,
   lockedFor,
   useLockedFor,
   lockedWords,
-  noteCodesShown,
+  noteCodesLost,
   sixDigits,
   sendable,
   wrongPassword,
@@ -382,7 +384,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
   // Two-step is on already, with passkeys Require met: only the codes, once.
   // Its codes asked for, it stays so until they're in, though `me`, read again, says they're not due.
   const [stays, setStays] = useState(false);
-  const due = stays || (me.account.recovery_codes_due && !me.account.two_step_setup_needed);
+  const due = stays || (codesFirst(me) && !me.account.two_step_setup_needed);
   const { t } = useTranslation("signin");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -390,6 +392,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
   const going = useMutation({
     mutationFn: () => goIn(client),
     onSuccess: (to) => {
+      forgetCodesLost(me.account.id);
       // Together, or the page they were going to first shows for a moment.
       startTransition(() => {
         void navigate(to, { replace: true });
@@ -407,6 +410,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
         <input type="text" name="username" autoComplete="username" value={me.account.name} readOnly hidden />
         {due ? (
           <DueCodes
+            me={me}
             onStay={(asked) => {
               setStays(asked);
               onCodes(asked);
@@ -473,28 +477,33 @@ export function Offer(props: { onSetUp: () => void; onNotNow: () => void }) {
  * Recovery codes waiting since passkeys met Require: made now, shown once.
  * `onStay`: whether the page stays though they're not due any more, as once
  * they're asked for they may have been made, and are shown nowhere else.
+ * With no answer that's kept in this browser, so the page loaded again, or
+ * another tab, says so.
  */
-function DueCodes(props: { onStay: (stays: boolean) => void; onKept: () => void; going: Going }) {
+function DueCodes(props: { me: Me; onStay: (stays: boolean) => void; onKept: () => void; going: Going }) {
   const { t } = useTranslation("signin");
-  // When they were first asked for with no answer: made then, as far as is known.
-  const unanswered = useRef<number | null>(null);
+  const client = useQueryClient();
   const [lost, setLost] = useState(false);
   const make = useMutation({
-    onMutate: () => {
-      props.onStay(true);
-      return Date.now();
-    },
+    onMutate: () => props.onStay(true),
     mutationFn: () => call(api.POST("/api/v1/account/two-step/recovery-codes/due")),
-    onSuccess: noteCodesShown,
-    onError: (error, _, since) => {
-      if (mayBeDone(error)) unanswered.current ??= since!;
-      else if (notDue(error)) {
+    onError: (error) => {
+      if (mayBeDone(error)) return noteCodesLost(props.me.account.id);
+      if (notDue(error)) {
+        if (codesMayBeLost(props.me)) return setLost(true);
         // Shown meanwhile in another tab, or before they were asked for here: nothing to show, so on in.
-        if (unanswered.current === null || codesShownSince(unanswered.current)) props.onKept();
-        else setLost(true);
-      } else if (!wasUnsent(error) || unanswered.current === null) props.onStay(false);
+        return props.onKept();
+      }
+      // The pages hear by their own read that they're signed out.
+      if (signedOut(error)) void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      props.onStay(false);
     },
   });
+  const { main } = props.me.profile;
+  // Another profile meanwhile, in another tab: it has none to see. Any shown already stay until they're kept.
+  useEffect(() => {
+    if (!main && !make.data) props.onStay(false);
+  }, [main, make.data]);
   const asked = useRef(false);
   const { mutate } = make;
   useEffect(() => {

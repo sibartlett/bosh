@@ -1,13 +1,15 @@
 // The recovery codes an account whose passkeys met Require is shown once, at
 // its next sign-in (SetUp.tsx, `DueCodes`), and the answer with them lost.
-import { act, cleanup, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { focused, held, press } from "../forms/testing";
 import { meWith, sentTo } from "../passkeys/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, kid, noConnection, serve, settled, start, type Answer, type Route, UNREACHABLE } from "../testing";
-import { noteCodesShown } from "./data";
+import { forgetCodesLost } from "./data";
+import { RecoveryCodes } from "./RecoveryCodes";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.account();
@@ -35,10 +37,10 @@ const notTheirs: Answer = { status: 403, body: { code: "forbidden", message: "On
 const LOST = "Bosh couldn't show your recovery codes, so make new ones in Account → Sign-in.";
 
 /** Someone signed in with codes due, which `make` makes; `made` says they're due no more, whoever made them. */
-function dueServer(make: (made: () => Answer) => Answer | Promise<Answer>) {
+function dueServer(make: (made: () => Answer) => Answer | Promise<Answer>, more: Record<string, Route> = {}) {
   let due = true;
   const who = () => meWith({ second_step: true, two_step: true, passkeys: true, recovery_codes_due: due });
-  const session = { who: null as unknown };
+  const session = { who: null as unknown, refuse: null as Answer | null };
   const made = (): Answer => {
     due = false;
     return { status: 200, body: { recovery_codes: codes } };
@@ -49,13 +51,14 @@ function dueServer(make: (made: () => Answer) => Answer | Promise<Answer>) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
-    [DUE]: (() => (session.who ? notTheirs : due ? make(made) : notDue)) as Route,
+    [DUE]: (() => session.refuse ?? (session.who ? notTheirs : due ? make(made) : notDue)) as Route,
+    ...more,
   });
   const dueAgain = () => {
     due = true;
     return who();
   };
-  return { session, dueAgain, made, asked: () => sentTo(sent, DUE).length };
+  return { session, who, dueAgain, made, asked: () => sentTo(sent, DUE).length };
 }
 /** They're made, and the answer with them never comes. */
 const lost = (made: () => Answer): Answer => {
@@ -151,7 +154,7 @@ test("the answer lost before they were made, then shown in another tab: none wer
   start("/");
   await screen.findByText(UNREACHABLE);
   server.made();
-  noteCodesShown();
+  forgetCodesLost(meWith().account.id);
   await press("Try again");
   expect(await inside()).toBeTruthy();
   expect(screen.queryByText(LOST)).toBeNull();
@@ -177,6 +180,80 @@ test("their answer lost, then another tab on a profile that has none to be shown
   await screen.findByText(UNREACHABLE);
   server.session.who = kid;
   await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+  await press("Try again");
+  expect(await inside()).toBeTruthy();
+  expect(screen.queryByText(LOST)).toBeNull();
+});
+
+test("their answer lost, then the page loaded again: it says so, and once that's read, doesn't again", async () => {
+  dueServer(lost);
+  start("/");
+  await screen.findByText(UNREACHABLE);
+  cleanup();
+  start("/");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+  await press("Continue");
+  await inside();
+  cleanup();
+  start("/");
+  expect(await inside()).toBeTruthy();
+  expect(screen.queryByText(LOST)).toBeNull();
+});
+
+test("their answer lost, then refused by what's in front of the server: it stays, and says they were lost once it can", async () => {
+  const server = dueServer(lost);
+  const { client } = start("/");
+  await screen.findByText(UNREACHABLE);
+  await act(() => client.invalidateQueries());
+  server.session.refuse = { status: 403, body: { code: "forbidden", message: "Not here." } };
+  await press("Try again");
+  expect(await screen.findByText("Not here.")).toBeTruthy();
+  await settled(client);
+  expect(screen.queryByRole("button", { name: /user menu/i })).toBeNull();
+  server.session.refuse = null;
+  await press("Try again");
+  expect(await screen.findByText(LOST)).toBeTruthy();
+});
+
+test("their answer lost, then signed out: on to sign in", async () => {
+  const over: Answer = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
+  let signedOut = false;
+  const server = dueServer(lost, {
+    "GET /api/v1/me": () => (signedOut ? over : { status: 200, body: server.who() }),
+    "GET /api/v1/auth/options": () => ({ status: 200, body: { password: true, home: true, passkeys: null } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { name: "Bosh" } }),
+  });
+  start("/");
+  await screen.findByText(UNREACHABLE);
+  signedOut = true;
+  server.session.refuse = over;
+  await press("Try again");
+  await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
+});
+
+test("another tab on a profile that has none to be shown, as they're on their way: it goes on as it", async () => {
+  const it = held();
+  const server = dueServer(() => it.route(undefined, new URL("http://x")) as Promise<Answer>);
+  const { client } = start("/");
+  await it.sent();
+  server.session.who = kid;
+  await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+  await it.answer({ status: 409, body: { code: "profile_switched", message: "Bosh can't answer that now." } });
+  expect(await inside()).toBeTruthy();
+});
+
+test("their answer lost, then new ones made in Account in another tab: none are missing, and it goes in", async () => {
+  dueServer(lost);
+  start("/");
+  await screen.findByText(UNREACHABLE);
+  // As Account shows the new ones it made.
+  const client = new QueryClient();
+  client.setQueryData(["me"], meWith());
+  render(
+    <QueryClientProvider client={client}>
+      <RecoveryCodes codes={codes} done={null} />
+    </QueryClientProvider>,
+  );
   await press("Try again");
   expect(await inside()).toBeTruthy();
   expect(screen.queryByText(LOST)).toBeNull();

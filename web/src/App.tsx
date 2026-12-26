@@ -39,6 +39,7 @@ import { useTvFocus, useTvMode } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { ChoosePasswordPage } from "./signin/ChoosePassword";
+import { codesFirst, codesMayBeLost } from "./twoStep/data";
 import { TwoStepSetUpPage } from "./twoStep/SetUp";
 import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
@@ -376,7 +377,8 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
     (signedOut(me.error) ||
       me.data?.account.password_change_needed ||
       me.data?.account.two_step_setup_needed ||
-      me.data?.account.recovery_codes_due)
+      me.data?.account.recovery_codes_due ||
+      (me.data && codesMayBeLost(me.data)))
   )
     keepEmailLink(location.hash);
   // A session that ended while in use says so on the sign-in page.
@@ -394,11 +396,7 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
     return <ChoosePasswordPage me={me.data} onStay={setChoosing} />;
   // Then two-step sign-in, where the server requires it and the account has no second step.
   // Or, where passkeys met Require, the recovery codes it made for them, once (the main profile's to see).
-  if (
-    me.data.account.two_step_setup_needed ||
-    keepingCodes ||
-    (me.data.account.recovery_codes_due && me.data.profile.main)
-  )
+  if (me.data.account.two_step_setup_needed || keepingCodes || codesFirst(me.data))
     return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
