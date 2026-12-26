@@ -57,6 +57,28 @@
   }
 }
 
+/* "Removed from iPad" is "Removed" where it has no room: on a phone, and in
+   that shared row; the control's name still says where. */
+.dl-control .dl-short {
+  display: none;
+}
+@media (max-width: 680px) {
+  .dl-control .dl-full {
+    display: none;
+  }
+  .dl-control .dl-short {
+    display: inline;
+  }
+}
+@container actions (max-width: 600px) {
+  .dl-control .dl-full {
+    display: none;
+  }
+  .dl-control .dl-short {
+    display: inline;
+  }
+}
+
 /* A season's, beside Mark as watched. */
 .season-bar .dl-season {
   min-height: 40px;
@@ -446,6 +468,24 @@
 .dl-where .dl-bar {
   margin-top: 6px;
 }
+/* On a phone, Try again goes under why it failed, as on the Downloads page. */
+@media (max-width: 680px) {
+  .dl-where-main:has(.dl-small-button) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dl-where-main:has(.dl-small-button) .dl-where-end {
+    display: contents;
+  }
+  .dl-where-main .dl-small-button {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin-block-end: 8px;
+  }
+  .dl-where-main:has(.dl-small-button) .dl-x {
+    margin-inline-end: -4px;
+  }
+}
 /* A season's Download the other N, right under its device's line. */
 .dl-rest {
   display: flex;
@@ -602,6 +642,16 @@
   margin: -4px 0 6px;
   font-size: var(--text-sm);
   color: var(--color-muted);
+}
+/* An older device of a name another has: that it can be removed. */
+.dl-older {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
 }
 .dl-count {
   font-size: var(--text-sm);
@@ -847,6 +897,19 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   .dl-main {
     gap: 12px;
     padding-inline: 0;
+  }
+  /* Try again goes under why it failed, from where the words start, past the
+     80px picture and its gap, as Recorded's do: beside it, a long reason has
+     no room. × keeps its column. */
+  .dl-row:has(> .is-secondary) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dl-row > .is-secondary {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin-block-end: 12px;
+    margin-inline-start: 92px;
   }
 }
 

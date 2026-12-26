@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
-use crate::downloads::Convertible;
+use crate::downloads::{Convertible, Decodes};
 use crate::sessions::SubtitleTrack;
 use crate::subtitles::{self, Wanted};
 
@@ -234,7 +234,7 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
         subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
         audio_plays: audio_plays.map(|a| a.index),
         subtitles_show: shown.map(|s| s.index),
-        original_kbps: Convertible::of(copy, &media).and_then(|made| made.original_kbps),
+        original_kbps: Convertible::of(copy, &media, Decodes::default()).and_then(|made| made.original_kbps),
         download_usual: download_usual(&media, wanted, audio_languages),
         download_subtitles: download_subtitles(&media),
     }

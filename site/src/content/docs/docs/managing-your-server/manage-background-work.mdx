@@ -114,8 +114,13 @@ previews on later, Bosh will need to make them again.
 Check **Activity → Dashboard → Free space**. Bosh warns when a disk
 has less than 5 GB or 5% free, whichever is smaller.
 
+To be warned earlier or later, open **Settings → Playback → Low disk space**.
+Set the free space in GB, the share of the disk, or both. Bosh uses
+whichever is smaller on each disk. On a disk over 100 GB, that’s the 5 GB
+until you change it, so raise that one to be warned earlier.
+
 On the data disk, Bosh can clear server copies of downloads that
 devices have already collected. If space is still low, new conversions
-for downloads wait. Below 1 GB free (or the warning threshold if lower),
-even a conversion in progress goes back in the queue. Make room on
+for downloads wait. Below 1 GB free (or 5% of a disk smaller than 20 GB),
+even a conversion in progress goes back in the queue. This limit can’t be changed. Make room on
 that disk, then [check the download again](/docs/managing-your-server/monitor-your-server/#has-a-download-reached-the-device).

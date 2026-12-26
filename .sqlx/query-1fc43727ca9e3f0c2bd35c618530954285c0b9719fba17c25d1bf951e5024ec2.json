@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.probe, f.size FROM copy_parts p JOIN files f ON f.id = p.file_id\n               WHERE p.copy_id = ?1 ORDER BY p.position LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "probe",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "1fc43727ca9e3f0c2bd35c618530954285c0b9719fba17c25d1bf951e5024ec2"
+}

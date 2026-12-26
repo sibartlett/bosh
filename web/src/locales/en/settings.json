@@ -446,7 +446,16 @@
     "inUseOver": "{{used}} is in use now, so some are cleared within the hour, those already collected first.",
     "seeQueue": "See the queue in Activity",
     "spaceDefault": "Use the default, {{size}}",
-    "spaceDefaultSaid": "Saved: the default, 50 GB."
+    "spaceDefaultSaid": "Saved: the default, 50 GB.",
+    "lowDisk": "Low disk space",
+    "lowDiskLine": "When a disk has less free than the smaller of these, administrators are told and new downloads wait.",
+    "lowDiskSpace": "Free space, in GB",
+    "lowDiskSpaceRange": "Enter from 1 to {{most, number}} GB.",
+    "lowDiskShare": "Share of the disk, in %",
+    "lowDiskShareRange": "Enter from 1 to {{most, number}}%.",
+    "lowDiskHint": "On a large disk, the free space is usually the smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk smaller than 20 GB, and a disk is always low by then.",
+    "lowDiskDefaults": "Use the defaults, 5 GB and 5%",
+    "lowDiskDefaultsSaid": "Saved: the defaults, 5 GB and 5%."
   },
   "libraries": {
     "orderSaid": "Order saved.",
