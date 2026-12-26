@@ -1139,9 +1139,9 @@ impl Jobs {
     }
 
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
-    /// went. The one that says some things in a [source](Handler::sources)
-    /// can't be read is kept while they can't, as only the run that first
-    /// found each says so. None go while that isn't known. History's daily
+    /// went. The last to say that something in a [source](Handler::sources)
+    /// can't be read is kept while anything there can't, as a run says so
+    /// only when it's new. None go while that isn't known. History's daily
     /// prune does it.
     pub async fn prune_runs(&self) -> Result<u64, DbError> {
         let mut keep = Vec::new();
