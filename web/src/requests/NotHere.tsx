@@ -28,6 +28,7 @@ import {
 } from "../ui";
 import { Sheet, WorkHero } from "../work";
 import {
+  askedFor,
   notHerePath,
   notHereQuery,
   REQUESTS,
@@ -239,13 +240,13 @@ function BackLink() {
 export function MissingFilmRequest({ tmdb, title }: { tmdb: string; title: string }) {
   // Request gives way to the state line, which takes its focus (or the
   // focus lost while it was busy), so it isn't left on the page.
-  const { asked, made, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
+  const { asked, made, offered, box, onClickCapture, ask } = useAskedHere("movie", tmdb, ".rq-line");
   return (
     <div ref={box} className="contents" onClickCapture={onClickCapture}>
       {asked ? (
         <RequestLine request={asked} focusable={!!made} />
       ) : (
-        <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" {...ask} />
+        offered && <RequestButton subject={{ tmdb, kind: "movie", title }} size="card" {...ask} />
       )}
     </div>
   );
@@ -263,7 +264,10 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   const me = useMe();
   const [made, setMade] = useState<RequestView | null>(null);
   const now = useRequestNow(made, me);
-  const before = useShownRequests(me).find((r) => r.kind === kind && r.state !== "available" && r.tmdb === tmdb);
+  // A show's, whatever it asks for; a film's, till it has come, and gone.
+  const requests = useShownRequests(me).filter((r) => r.kind === kind && r.tmdb === tmdb);
+  const film = askedFor(requests, null, me);
+  const before = kind === "movie" ? film.asked : requests.find((r) => r.state !== "available");
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useLayoutEffect(() => {
@@ -274,6 +278,7 @@ function useAskedHere(kind: string, tmdb: string, focus: string) {
   return {
     asked: now ?? before ?? null,
     made,
+    offered: kind !== "movie" || film.ask,
     box,
     onClickCapture: (e: MouseEvent) => {
       if ((e.target as Element).closest(".rq-control")) pressed.current = true;

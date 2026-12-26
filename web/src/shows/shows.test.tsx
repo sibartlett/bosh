@@ -174,6 +174,7 @@ const showRequest = (asked: { episodes: string; seasons: number[] } & Record<str
   profile: me.profile.id,
   by: [me.profile.id],
   names: [me.profile.name],
+  gone: [],
   made: Date.now() - 60_000,
   state: "requested",
   wanted: 3,
@@ -1208,6 +1209,46 @@ test.each([
   start(`/works/s1/season-${number}`);
   expect((await screen.findByText(/Requested by/)).textContent).toBe(line);
   expect(screen.getByRole("button", { name: /Remove request/ })).toBeTruthy();
+});
+
+// What came for the whole show's request and has gone since.
+test.each([
+  ["all of a season", false, "Partly here", "1 episode isn’t here"],
+  ["some of a season, the rest on its way", true, "Requested", "Waiting for a copy · Every season"],
+])("a season is requested again once it has gone: %s", async (_, waiting, mark, line) => {
+  const asked = showRequest({ episodes: "all", seasons: [], seasons_waiting: true, gone: [{ season: 2, waiting }] });
+  const sent = signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [1, 2].map((n) => season(n, { copied: 2, missing: 1 })) },
+    }),
+    "GET /api/v1/requests/options": () => ({ status: 200, body: requestOptions(true) }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked] } }),
+    "POST /api/v1/requests": () => {
+      asked.gone = [];
+      return { status: 201, body: asked };
+    },
+  });
+  start("/works/s1/season-2");
+  const again = await screen.findByRole("button", { name: /Request season 2/ });
+  expect(screen.getByText(line, { exact: false })).toBeTruthy();
+  const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
+  expect(tabs).toEqual(["Season 1Requested", `Season 2${mark}`]);
+  // The hero's choice has that season alone, and not the coming episodes the request follows.
+  await userEvent.click(screen.getByRole("button", { name: "Request" }));
+  expect(screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual(["season-2"]);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await userEvent.click(again);
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
+      work: "s1",
+      library: tv.id,
+      seasons: [2],
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Request season 2/ })).toBeNull());
+  expect(screen.getByRole("button", { name: /Remove request/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Request" })).toBeNull();
 });
 
 test("the chosen season's tab comes back into view once the requests' words widen the tabs", async () => {

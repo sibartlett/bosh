@@ -2154,7 +2154,9 @@ version 1.
   missing season says how many episodes aren't here, with Request season
   N, and its tab is marked; once asked for, its tab shows the request's
   state, who made it, what it covers when that's more than the season, and
-  Remove request, which takes all of it; a box set's films that aren't here, a
+  Remove request, which takes all of it; what came for a request and has
+  gone since is offered again, a season's beside the state while others of
+  it are on their way; a box set's films that aren't here, a
   person's other work, More like this, My List and Home's My List row
   show cards that aren't here, each with Request and its state after.
   An administrator lets a member's profile request with Requests in its

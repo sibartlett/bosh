@@ -449,6 +449,46 @@ test("a box set's change on the server refreshes its page", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Hunger Games" })).toBeTruthy();
 });
 
+test("a box set's film its asker had is requested again once it has gone, not while its file is only missing", async () => {
+  const parts = [2012, 2013].map((year) => ({ missing: { title: `Film of ${year}`, year, tmdb: String(year) } }));
+  const had = (tmdb: string, gone: unknown[]) => ({
+    id: `r-${tmdb}`,
+    work: `w-${tmdb}`,
+    kind: "movie",
+    title: `Film of ${tmdb}`,
+    tmdb,
+    library: "l1",
+    episodes: "all",
+    seasons: [],
+    profile: me.profile.id,
+    by: [me.profile.id],
+    names: [me.profile.name],
+    state: "available",
+    made: 1,
+    gone,
+  });
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: { ...hungerGames, parts } }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: {
+        may: true,
+        not_here: "on",
+        libraries: [{ library: "l1", name: "Movies", kind: "movies" }],
+        requests: true,
+      },
+    }),
+    "GET /api/v1/requests": () => ({
+      status: 200,
+      body: { requests: [had("2012", [{ season: null, waiting: false }]), had("2013", [])] },
+    }),
+  });
+  const { client } = start("/box-sets/b1");
+  expect(await screen.findByRole("button", { name: "Request Film of 2012" })).toBeTruthy();
+  await settled(client);
+  expect(screen.queryByRole("button", { name: "Request Film of 2013" })).toBeNull();
+});
+
 test("a box set's film that isn't here, once requested, keeps the focus on its state", async () => {
   const withIds = {
     ...hungerGames,
@@ -487,6 +527,7 @@ test("a box set's film that isn't here, once requested, keeps the focus on its s
         since: "2026-12-19T10:00:00Z",
         tmdb: "2013",
         wants: [],
+        gone: [] as unknown[],
         watched: false,
       };
       requests = [made];

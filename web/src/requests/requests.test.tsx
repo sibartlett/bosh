@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, settled, start, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
-import { goingOfWants, stateWords, whatAsked } from "./data";
+import type { Me } from "../api";
+import { askedFor, goingOfWants, stateWords, whatAsked, type RequestView } from "./data";
 import { missingSeasons } from "./WorkRequest";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -63,6 +64,7 @@ const asked = (state: string, more: Record<string, unknown> = {}) => ({
   state,
   wanted: 1,
   here: 0,
+  gone: [],
   ...more,
 });
 
@@ -164,6 +166,69 @@ test("a film that isn't here is requested from its page, and the request removed
   await userEvent.click(screen.getByRole("button", { name: "Remove request" }));
   expect(await screen.findByRole("button", { name: "Request" })).toBeTruthy();
   expect(sent.some((s) => s.route === "DELETE /api/v1/requests/r1")).toBe(true);
+});
+
+test("a film that has gone since it was ready is requested again, on the request there is", async () => {
+  let requests = [asked("available", { gone: [{ season: null, waiting: false }] })];
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+    "POST /api/v1/requests": () => {
+      requests = [asked("requested")];
+      return { status: 201, body: requests[0] };
+    },
+  });
+  start("/works/w1");
+  await userEvent.click(await screen.findByRole("button", { name: "Request" }));
+  expect(await screen.findByText("Requested")).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({ work: "w1", library: "l1" });
+});
+
+test("a film whose file is only missing for now isn't offered to its asker again", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked("available")] } }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+  });
+  const { client } = start("/works/w1");
+  await screen.findByRole("button", { name: "My List" });
+  await waitFor(() => expect(client.getQueryData(["requests", "list", true])).toBeTruthy());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Request" })).toBeNull());
+});
+
+test("what's asked for is offered again by what has gone of it", () => {
+  const own = (state: string, more = {}) =>
+    asked(state, { kind: "show", episodes: "seasons", ...more }) as unknown as RequestView;
+  const gone = (waiting: boolean) => ({ gone: [{ season: 2, waiting }] });
+  const who = me as unknown as Me;
+  const told = (requests: RequestView[], season: number | null = 2) => {
+    const { asked, ask } = askedFor(requests, season, who);
+    return [asked?.id, ask];
+  };
+  expect(told([])).toEqual([undefined, true]);
+  expect(told([own("requested", { seasons: [1] })])).toEqual([undefined, true]);
+  // On its way, here, or gone: all of the season, or some with the rest on its way.
+  expect(told([own("requested", { seasons: [2] })])).toEqual(["r1", false]);
+  expect(told([own("available", { seasons: [2] })])).toEqual([undefined, false]);
+  expect(told([own("available", { seasons: [2], ...gone(false) })])).toEqual([undefined, true]);
+  expect(told([own("requested", { episodes: "all", ...gone(false) })])).toEqual([undefined, true]);
+  expect(told([own("requested", { episodes: "all", ...gone(true) })])).toEqual(["r1", true]);
+  expect(told([own("requested", { episodes: "all", ...gone(true) })], 1)).toEqual(["r1", false]);
+  // Request again brings what has gone too; another season's failure doesn't stand in its way.
+  expect(told([own("failed", { seasons: [2], ...gone(true) })])).toEqual(["r1", false]);
+  expect(told([own("failed", { seasons: [1, 2], ...gone(false) })])).toEqual([undefined, true]);
+  // The whole show's never asked for its specials.
+  expect(told([own("available", { episodes: "all" })], 0)).toEqual([undefined, true]);
+  // Someone else's, for an administrator: its state while it's on its way, and nothing said of theirs.
+  const alexs = { id: "r9", profile: "m", by: ["m"], seasons: [2] };
+  expect(told([own("requested", alexs)])).toEqual(["r9", false]);
+  expect(told([own("available", alexs)])).toEqual([undefined, true]);
+  expect(told([own("requested", { ...alexs, ...gone(true) })])).toEqual(["r9", false]);
+  expect(told([own("requested", { ...alexs }), own("available", { seasons: [2], ...gone(false) })])).toEqual([
+    "r9",
+    false,
+  ]);
 });
 
 test("Request keeps focus while it's asked, and the page keeps the keyboard's place as it goes", async () => {

@@ -39,6 +39,8 @@ export type Subject =
 export interface ShowChoice {
   /** A show here: its seasons with episodes missing, each with how many and whether all are. */
   missing?: { number: number; missing: number; all: boolean }[];
+  /** The profile's request for it follows it already: coming episodes aren't offered. */
+  following?: boolean;
   /** A show that isn't here: its seasons. */
   seasons?: number[];
 }
@@ -265,7 +267,7 @@ function Choice(props: {
           ) : (
             option("all", t("choice.all"), t("choice.allLine"))
           )}
-          {option("coming", t("choice.coming"), t("choice.comingLine"))}
+          {!props.show?.following && option("coming", t("choice.coming"), t("choice.comingLine"))}
           {missing.length === 0 && seasons.length > 1 && (
             <>
               {option("some", t("choice.some"))}

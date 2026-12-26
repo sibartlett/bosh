@@ -20,6 +20,8 @@
 //   ?rq=trouble   Radarr can't be reached.
 //   ?rq=failing   Radarr answers, but it's having trouble.
 //   ?rq=empty     Nobody has requested anything yet.
+//   ?rq=gone      Silo's season 2 was requested: one of its episodes came and
+//                 was deleted since, and the other is on its way.
 //   ?rq=done      Nothing in progress: Simon's requests are watched or followed.
 //   ?lists=none   TMDB's lists not fetched yet: Requests has no rows.
 //   ?lists=thin   Only one of Requests' rows has a line's worth.
@@ -585,6 +587,19 @@
           ],
   };
   // Nothing in progress (?rq=done): Simon's only requests are watched or followed.
+  if (rqMode === "gone")
+    R.list.unshift({
+      id: "r21",
+      ref: "show-silo",
+      what: "Season 2",
+      library: "shows",
+      by: ["simon"],
+      state: "downloading",
+      pct: 60,
+      left: "about 10 min",
+      when: "yesterday",
+      gone: true,
+    });
   if (rqMode === "done") R.list = R.list.filter((r) => ["r6", "r7", "r8"].includes(r.id));
   // A request for a title only one of the household asked for.
   const wantOf = (ref) => R.list.find((r) => r.ref === ref && r.state !== "available");
@@ -686,6 +701,8 @@
     );
     if (same) {
       if (same.state === "failed") return again(same.id);
+      // What had gone is wanted anew, on the same request.
+      delete same.gone;
       if (!same.by.includes(me())) same.by.push(me());
     } else
       R.list.unshift({ id: "r" + ++seq, ref, what, library: lib, by: [me()], state: "requested", when: "just now" });
@@ -1070,8 +1087,8 @@
         if (panel.isConnected && !panel.querySelector(".rq-season")) showPage(id);
       }).observe(panel, { childList: true });
     }
-    // The hero: Request beside My List, until every missing season is asked for.
-    const open = missing.filter((n) => !seasonRequest(id, n));
+    // The hero: Request beside My List, until every missing season is asked for, and none has gone since.
+    const open = missing.filter((n) => !seasonRequest(id, n) || seasonRequest(id, n).gone);
     const actions = view.querySelector(".sheet-actions");
     if (open.length && actions && !actions.querySelector(".rq-ask-quiet")) {
       const list = actions.querySelector("[data-save-film], .sheet-secondary:not(.tv-start)");
@@ -1109,7 +1126,9 @@
     if (marked) revealTab(view.querySelector(".season-tabs [aria-selected=true]"));
     if (!withSpecials.includes(n)) return;
     const st = r && stateText(r);
-    // As on a page: its state, its bar, the sub-line, what was asked and who made it; Request again once it failed.
+    // As on a page: its state, its bar, the sub-line, what was asked and who made it; Request again once it failed,
+    // or Request season 2 where some of it came and has gone.
+    const request = `<button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button>`;
     const bar =
       r?.state === "downloading"
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(st.head)}"></progress>`
@@ -1121,8 +1140,8 @@
     const who = r && whoMade(r);
     const count = missingCount(show, n);
     const html = r
-      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, who].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
-      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button></div>`;
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, who].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${r.gone ? request : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
+      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p>${request}</div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
     // The box says how many aren't here, so the season's line doesn't say it again.
     const summary = !r && view.querySelector(".season-summary");
@@ -2068,6 +2087,7 @@
     <a href="${go("rq=radarr", "#tmdb/tm-shogun")}">A show with only Radarr: not offered</a>
     ${stateSelect}
     <a href="${go("", "#show/show-silo/season-2")}">Silo: 2 episodes not here, Request season 2</a>
+    <a href="${go("rq=gone", "#show/show-silo/season-2")}">Silo: season 2 on its way, with an episode that came and was deleted</a>
     <a href="${go("", "#show/show-ted-lasso/season-0")}">Ted Lasso: a special not here, Request specials</a>
     <a href="${go("", "#show/show-silo/season-3")}">Silo: season 3 requested, looking for a copy</a>
     <a href="${go("", "#box-set/hunger-games")}">A box set’s films that aren’t here</a>
