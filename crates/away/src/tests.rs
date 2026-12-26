@@ -493,7 +493,7 @@ async fn a_look_from_before_the_clock_was_set_back_doesnt_hold_the_next() {
 #[tokio::test]
 async fn a_tailscale_name_isnt_looked_up() {
     let (away, _, _dir) = away().await;
-    away.set(proxy("bosh.tail1234.ts.net"), OWNER).await.unwrap();
+    away.set(proxy("bosh.example.ts.net"), OWNER).await.unwrap();
     away.checked(&away.due(false).unwrap(), Lookup::NotFound).await.unwrap();
     // As an earlier version left it: looked up, and failing.
     let mut tx = away.0.db.write().await.unwrap();

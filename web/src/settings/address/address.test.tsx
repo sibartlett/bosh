@@ -834,7 +834,7 @@ test("a check this page blocked isn't kept as a failed one", async () => {
 });
 
 test("a Tailscale name, which the server doesn't look up, has no Address health", async () => {
-  signedIn(() => ({ status: 200, body: { ...proxy, way: "tailscale", name: "bosh.tail1234.ts.net" } }));
+  signedIn(() => ({ status: 200, body: { ...proxy, way: "tailscale", name: "bosh.example.ts.net" } }));
   start("/settings/network/address");
   expect(await screen.findByRole("heading", { name: "Check from home" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Address health" })).toBeNull();

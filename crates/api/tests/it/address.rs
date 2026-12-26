@@ -354,7 +354,7 @@ async fn a_phone_away_checks_and_settings_shows_it() {
 #[tokio::test]
 async fn a_phone_behind_address_translation_without_headers_is_taken_for_home() {
     let server = server().await;
-    server.set("funnel", "bosh.tail4f2a9.ts.net").await;
+    server.set("funnel", "bosh.example.ts.net").await;
     let (_, view) = server
         .send(
             "owner",
@@ -365,7 +365,7 @@ async fn a_phone_behind_address_translation_without_headers_is_taken_for_home() 
         )
         .await;
     let id = view["open"]["id"].as_str().unwrap();
-    let (status, started) = server.phone("127.0.0.1", "bosh.tail4f2a9.ts.net", id).await;
+    let (status, started) = server.phone("127.0.0.1", "bosh.example.ts.net", id).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!((started["result"].as_str(), started["seen"].as_str()), (Some("taken_for_home"), Some("127.0.0.1")));
     let view = server.view("owner", "192.168.1.20").await;
