@@ -378,7 +378,7 @@ impl Downloads {
     async fn stopped_for_room(&self, job: &JobCx, file: Uuid) -> Result<Done, JobError> {
         self.queued_again(file).await.map_err(retry)?;
         tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
-        job.summary("Stopped: the data folder's disk is nearly full");
+        job.summary("Stopped partway");
         Ok(self.waits(job, file, "disk_space"))
     }
 

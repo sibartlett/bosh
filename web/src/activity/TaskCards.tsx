@@ -181,18 +181,48 @@ function lastRun(summaries: KindSummary[]): Run | null {
 }
 
 /**
+ * Of kinds that read each of their sources with runs of its own, the last run of each source that couldn't be read, but
+ * for `retrying` jobs' own. A connection with both a guide and a lineup is one source: the later of the two says why.
+ */
+function failingSources(summaries: KindSummary[], retrying: Jobs["retrying"] = []): Run[] {
+  const latest = summaries
+    .flatMap((k) => k.failing ?? [])
+    .filter((r) => !retrying.some((j) => j.id === r.job))
+    // The first of two in the same second stays first, as it's the last run.
+    .sort((a, b) => b.ended.localeCompare(a.ended));
+  return latest.filter((r, i) => !r.connection || latest.findIndex((l) => l.connection === r.connection) === i);
+}
+
+/**
+ * The runs that failed as a whole and still say how the work stands: each source's that couldn't be read, whatever was
+ * read since; else the last run. A kind that reads sources is judged by them alone: its last run may be of one removed.
+ */
+function failedRuns(run: Run | null, summaries: KindSummary[]): Run[] {
+  const sources = failingSources(summaries);
+  const readsSources = !!summaries.find((k) => k.kind === run?.kind)?.failing;
+  return run && !readsSources && failedWhole(run) ? [run, ...sources] : sources;
+}
+
+/** What the failures' box says of `failed`: why the only one did, or how many. */
+function failedWords(id: WorkId, failed: Run[]): string {
+  if (failed.length > 1) return failsWords(id, failed.length);
+  return wholeFailure(failed[0]!) ?? tr("tasks.fails.noReason");
+}
+
+/**
  * What came of the last run, `whySaid` when the failures' box says what failed and why; nothing for a kind that checked
- * and found nothing to do: that isn't "Hasn't run yet".
+ * and found nothing to do: that isn't "Hasn't run yet". One that read its source says how many `others` failed.
  */
 function lastWords(
   run: Run | null,
   summaries: KindSummary[],
   { now, zone }: CardData,
   whySaid = false,
+  others = 0,
 ): string | undefined {
   if (run) {
     const why = endedFailed(run) ? run.error : undefined;
-    const what = whySaid ? tr("tasks.did.failed") : (why ?? runWords(run));
+    const what = whySaid ? tr("tasks.did.failed") : (why ?? runWords(run, others));
     return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what });
   }
   return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
@@ -236,23 +266,32 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   // A kind the server runs but has nothing to show for: no guide yet, say.
   if (id === "guide" && !run && !next && state("idle") && summaries.every((k) => k.state === "idle")) return null;
   const retrying = data.jobs?.retrying.filter((j) => jobKinds.includes(j.kind)) ?? [];
+  const failed = failedRuns(run, summaries);
+  const others = failed.filter((r) => r.id !== run?.id).length;
+  // Sources that couldn't be read, and don't wait to try again: the box says them first.
+  const unread = failingSources(summaries, retrying);
+  const boxed = retrying.length ? unread : failed;
+  const waiting = tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) });
   const fails =
     retrying.length > 0
       ? {
           of: "runs" as const,
           count: retrying.length,
-          words: tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) }),
+          words: unread.length
+            ? tr("tasks.did.because", { what: failedWords(id, unread).replace(/\.$/, ""), why: waiting })
+            : waiting,
           retry: true,
         }
-      : run && failedWhole(run)
+      : failed.length > 0
         ? {
             of: "run" as const,
-            count: 1,
-            // The row already says the run failed; the box says why.
-            words: wholeFailure(run) ?? tr("tasks.fails.noReason"),
+            count: failed.length,
+            // The row already says the run failed; the box says why, or how many did.
+            words: failedWords(id, failed),
             retry: false,
           }
-        : run && run.failed > 0
+        : // One that failed as a whole here was of a source since removed.
+          run && run.failed > 0 && !failedWhole(run)
           ? {
               of: "items" as const,
               count: run.failed,
@@ -260,7 +299,13 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
               retry: false,
             }
           : undefined;
-  const last = lastWords(run, summaries, data, fails?.of === "run");
+  const last = lastWords(
+    run,
+    summaries,
+    data,
+    boxed.some((r) => r.id === run?.id),
+    others,
+  );
   if (state("paused")) {
     const paused = data.jobs?.waiting.find((k) => jobKinds.includes(k.kind) && k.paused)?.paused;
     return {
@@ -295,8 +340,8 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       .sort()[0];
     return {
       id,
-      tone: "waiting",
-      icon: "refresh",
+      tone: unread.length ? "problem" : "waiting",
+      icon: unread.length ? "alert" : "refresh",
       timed: true,
       state: at
         ? tr("tasks.state.retryingAt", { time: comingTime(new Date(at), data.now, data.zone) })

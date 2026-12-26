@@ -330,7 +330,9 @@
         "sign_in": "waiting for the Plex sign-in",
         "backup": "waiting for the backup to finish",
         "provider": "waiting for a metadata provider",
-        "sources": "waiting for artwork sites to answer"
+        "sources": "waiting for artwork sites to answer",
+        "disk_space": "waiting for room on the server's disk",
+        "space_for_downloads": "waiting for room in the space for downloads"
       },
       "done_one": "{{shown}} done",
       "done_other": "{{shown}} done",

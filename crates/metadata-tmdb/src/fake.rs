@@ -24,6 +24,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use url::Url;
 
 /// A movie the fake knows.
@@ -249,6 +250,8 @@ struct State {
     unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
     /// How long each answer waits, as TMDB's would across the internet.
     delay: Mutex<Duration>,
+    /// The start of the paths whose answers are held, where any are.
+    held: Mutex<Option<Hold>>,
     /// What `movie/{id}` and `tv/{id}` relate a work to.
     related: Mutex<Vec<RelatedLists>>,
     /// Each person's credits: (person, `movie` or `tv`, title id, `cast`
@@ -258,6 +261,33 @@ struct State {
     /// (`trending/all/week`): (`movie` or `tv`, id), and the date its
     /// made-up titles come out.
     lists: Mutex<Vec<FakeList>>,
+}
+
+/// Answers held ([`FakeTmdb::hold`]), as the fake has them.
+#[derive(Clone)]
+struct Hold {
+    path: String,
+    asked: watch::Sender<bool>,
+    go: watch::Receiver<bool>,
+}
+
+/// Answers held ([`FakeTmdb::hold`]), as a test has them: they go when it's
+/// dropped too.
+pub struct Held {
+    asked: watch::Receiver<bool>,
+    go: watch::Sender<bool>,
+}
+
+impl Held {
+    /// Waits for the first request held.
+    pub async fn asked(&mut self) {
+        self.asked.wait_for(|asked| *asked).await.unwrap();
+    }
+
+    /// Answers those held, and those to come.
+    pub fn go(&self) {
+        self.go.send_replace(true);
+    }
 }
 
 /// A person's part in a title, as the fake's credits give it.
@@ -303,6 +333,7 @@ impl FakeTmdb {
             failing_images: Mutex::new(Vec::new()),
             unmade: Mutex::new(Vec::new()),
             delay: Mutex::new(Duration::ZERO),
+            held: Mutex::new(None),
             related: Mutex::new(Vec::new()),
             credits: Mutex::new(Vec::new()),
             lists: Mutex::new(Vec::new()),
@@ -329,6 +360,11 @@ impl FakeTmdb {
                     let delay = *state.delay.lock().unwrap();
                     if !delay.is_zero() {
                         tokio::time::sleep(delay).await;
+                    }
+                    let held = state.held.lock().unwrap().clone();
+                    if let Some(mut hold) = held.filter(|h| head.contains(&format!(" /3/{}", h.path))) {
+                        hold.asked.send_replace(true);
+                        let _ = hold.go.wait_for(|go| *go).await;
                     }
                     let (status, body) = answer(&state, &head);
                     let body = body.to_string();
@@ -457,6 +493,15 @@ impl FakeTmdb {
     /// From now on, each answer waits `delay` first.
     pub fn set_delay(&self, delay: Duration) {
         *self.state.delay.lock().unwrap() = delay;
+    }
+
+    /// From now on, answers for the paths that start with `path`
+    /// (`collection/`) wait until what's returned lets them go.
+    pub fn hold(&self, path: &str) -> Held {
+        let (asked, was_asked) = watch::channel(false);
+        let (let_go, go) = watch::channel(false);
+        *self.state.held.lock().unwrap() = Some(Hold { path: path.to_owned(), asked, go });
+        Held { asked: was_asked, go: let_go }
     }
 
     /// While down, every request fails with a 500.

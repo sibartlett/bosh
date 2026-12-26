@@ -36,6 +36,25 @@ pub(super) async fn waits(s: &Server, download: &str) -> bool {
     panic!("neither held nor made");
 }
 
+/// One stopped by a disk nearly full is kept as a run, which says by a key
+/// what it waits for, not in the server's own words as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversion_stopped_by_a_nearly_full_disk_says_it_waits_for_room() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // The disk fills once the transcoder has been asked for it.
+    let asked = s.fake.conversions.clone();
+    s.downloads.set_disk_space(Arc::new(move |folder: &std::path::Path| {
+        let free = if asked.lock().unwrap().is_empty() { 900 } else { 1 };
+        disk(free, 1_000)(folder)
+    }));
+    let download = s.ask_size("720p").await;
+    let run = s.until_runs(&jobs::RunFilter::default(), 1).await.remove(0);
+    assert_eq!((run.outcome, run.waiting_for.as_deref()), (jobs::Outcome::Waiting, Some("disk_space")), "{run:?}");
+    assert_eq!((run.summary.as_deref(), run.done, run.failed), (Some("Stopped partway"), 0, 0));
+    assert_eq!(s.state_of(&s.list("sam").await, &download), "queued");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_download_waits_with_less_free_than_is_set() {
     // 20 GB of 1 TB: past the 5 GB unless set.

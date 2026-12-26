@@ -2108,9 +2108,11 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
     device has still to collect is never let go for the disk. A conversion
     starts only if its file (guessed as above, never more than the copy's
     own size) would leave the disk above that, and a finished one is taken
-    only if it does. While it waits, Activity → Tasks says what for
-    (`disk_space`, or `space_for_downloads` for the budget), and it keeps
-    its class: a download someone sits waiting for stays in Waiting. It
+    only if it does. Its run keeps what it waits for (`disk_space`, or
+    `space_for_downloads` for the budget), which Activity → Tasks says in
+    Past runs for one stopped under way; one that hadn't started counts as a
+    check ([overview.md](overview.md#work-and-the-scheduler)). It keeps
+    its class while it waits: a download someone sits waiting for stays in Waiting. It
     takes the transcoder in its turn, but no running conversion is asked
     to stop for it, as that wouldn't make room; nor does its class age
     while it waits. A file the
