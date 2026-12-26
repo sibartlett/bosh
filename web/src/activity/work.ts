@@ -312,27 +312,29 @@ export function endedFailed(run: Run): boolean {
   return run.outcome === "failed" || run.outcome === "gave_up";
 }
 
-/** The queue's kind that makes a download: it has no card, so no kind of work says how it counts. */
-const DOWNLOAD = "playback.downloads";
-
-/** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't. */
+/** Whether a run failed as a whole: it ended in a failure, or it does one thing and couldn't, with why or without. */
 export function failedWhole(run: Run): boolean {
-  if (endedFailed(run)) return true;
+  if (endedFailed(run) || run.error) return true;
   const work = workOf(run.kind);
-  return (work ? !counted(work) : run.kind === DOWNLOAD) && run.failed > 0 && run.done === 0;
+  return !!work && !counted(work) && run.failed > 0 && run.done === 0;
 }
 
+/** Job kinds whose runs finish but keep why their one thing couldn't be done, as a key: worded as its own page does. */
+const WHY: Record<string, (key: string) => string | null> = {
+  "live.guide": knownTrouble,
+  "live.refresh": knownTrouble,
+  "playback.downloads": (error) => whyFailed({ error, collected: null }),
+};
+
 /**
- * Why a run failed as a whole, or null where it didn't say: "The guide couldn't be read. There's nothing at its address
- * or path." One that finished keeps why as a key (none before that was kept), worded as the guide's or the download's
- * own page words it.
+ * What a run that failed as a whole couldn't do, and why, or null where it says neither: "The guide couldn't be read.
+ * There's nothing at its address or path." The key itself is never shown.
  */
 export function wholeFailure(run: Run): string | null {
   const { kind, summary, error } = run;
-  if (endedFailed(run)) return error ?? null;
-  if (kind === DOWNLOAD) return error ? whyFailed({ error, collected: null }) : null;
-  const why = knownTrouble(error);
-  if (!summary || !why) return summary ?? null;
+  if (endedFailed(run)) return error ?? summary ?? null;
+  const why = (error && WHY[kind]?.(error)) ?? null;
+  if (!summary || !why) return why ?? summary ?? null;
   return t("activity:tasks.did.because", { what: summary, why: why.replace(/\.$/, "") });
 }
 
@@ -377,7 +379,7 @@ function doneWords({ kind, done }: Run): string {
 /** What a run did, in the server's own line or by its count; null for nothing. One that did none says only what failed. */
 function didWords(run: Run): string | null {
   if (failedWhole(run)) return wholeFailure(run) ?? t("activity:tasks.did.failed");
-  // The server's own line says what failed itself: "The guide couldn't be read". Identifying's is a list of all
+  // The server's own line says what failed itself: "Files: 1 added; can't read A". Identifying's is a list of all
   // it changed: the titles it identified are enough.
   if (run.summary && !(run.kind === "metadata.match" && run.done > 0)) return run.summary;
   if (run.done > 0) return butFailed(doneWords(run), run);

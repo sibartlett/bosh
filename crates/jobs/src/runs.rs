@@ -153,8 +153,7 @@ pub(crate) struct Report {
     pub failed: u64,
     pub skipped: u64,
     pub summary: Option<String>,
-    /// Why the one thing it does couldn't be done
-    /// ([`JobCx::failed_because`](crate::JobCx::failed_because)).
+    /// [`JobCx::failed_because`](crate::JobCx::failed_because)'s key.
     pub because: Option<String>,
     pub stopped_for: Option<StopWhy>,
     pub nothing: bool,
@@ -237,9 +236,8 @@ pub struct Run {
     pub failed: u64,
     pub skipped: u64,
     pub summary: Option<String>,
-    /// Why it failed, once or for good; or, for one that finished, why the
-    /// one thing it does couldn't be done, as a key the client words
-    /// ([`JobCx::failed_because`](crate::JobCx::failed_because)).
+    /// Why it failed, once or for good; for one that finished, the key
+    /// [`JobCx::failed_because`](crate::JobCx::failed_because) kept.
     pub error: Option<String>,
     /// It only tried an item of an earlier run again: Past runs leave it
     /// out ([`page`]), as that run's item says what came of it.
@@ -298,8 +296,8 @@ pub(crate) fn bounded_reason(name: &str) -> Option<String> {
     named(name, REASON_AT_MOST, "_")
 }
 
-/// Why the one thing a run does couldn't be done, as kept: a key of
-/// lowercase letters, digits, underscores and dots, or nothing.
+/// [`JobCx::failed_because`](crate::JobCx::failed_because)'s key, as kept,
+/// or nothing.
 pub(crate) fn bounded_key(key: &str) -> Option<String> {
     named(key, KEY_AT_MOST, "_.")
 }

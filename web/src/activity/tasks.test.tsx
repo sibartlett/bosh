@@ -226,7 +226,8 @@ test.each<[string, Partial<Run>, string]>([
   ],
   ["playback.downloads", { failed: 1, error: "conversion" }, "The server couldn’t convert it."],
   ["playback.downloads", { failed: 1, error: "no_room" }, "The server’s disk doesn’t have room for it."],
-  ["playback.downloads", { failed: 1 }, "it failed"],
+  // One of a kind this client doesn't know keeps its key unshown too.
+  ["live.new_kind", { failed: 1, error: "live.not_found" }, "it failed"],
   ["backups.now", { failed: 1, summary: "The backup failed: no folder" }, "The backup failed: no folder"],
   ["playback.downloads", { done: 1 }, "converted"],
   // A kind with no words of its own names nothing it can't be sure of.

@@ -50831,7 +50831,7 @@
               "string",
               "null"
             ],
-            "description": "For `failed` and `gave_up`, why. For `finished`, why the one thing\nits kind does couldn't be done, as a key the client words, where it\nsays: a guide's or a lineup's (`live.not_found`, as the guide's own\n`refresh_error`), or a download's (`no_room`, as the download's own\n`error`)."
+            "description": "For `failed` and `gave_up`, why. For `finished`, a key for why its\none thing couldn't be done, where kept: a guide's or a lineup's\n`refresh_error`, or a download's `error`."
           },
           "failed": {
             "type": "integer",

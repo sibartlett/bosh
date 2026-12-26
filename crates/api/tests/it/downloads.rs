@@ -486,10 +486,11 @@ impl Server {
     }
 
     /// Waits for `count` runs `filter` finds to be kept: a run is, once its job has ended.
-    async fn until_runs(&self, filter: &jobs::RunFilter, count: usize) {
+    async fn until_runs(&self, filter: &jobs::RunFilter, count: usize) -> Vec<jobs::Run> {
         for _ in 0..2_000 {
-            if self.jobs.runs(filter, 200).await.unwrap().len() == count {
-                return;
+            let runs = self.jobs.runs(filter, 200).await.unwrap();
+            if runs.len() == count {
+                return runs;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -2836,8 +2837,7 @@ async fn a_download_that_cannot_be_made_is_not_tried_again() {
     s.holds(&[]).await;
     // Its run says it failed and why, by the key the download has.
     let failures = jobs::RunFilter { failures: true, ..Default::default() };
-    s.until_runs(&failures, 1).await;
-    let run = s.jobs.runs(&failures, 2).await.unwrap().remove(0);
+    let run = s.until_runs(&failures, 1).await.remove(0);
     assert_eq!((run.kind.as_str(), run.done, run.failed), (playback::downloads::DOWNLOADS, 0, 1), "{run:?}");
     assert_eq!((run.outcome, run.error.as_deref()), (jobs::Outcome::Finished, Some("conversion")));
 }
