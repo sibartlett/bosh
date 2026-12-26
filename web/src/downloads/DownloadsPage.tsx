@@ -64,7 +64,7 @@ import {
 } from "./data";
 import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
-import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
+import { alsoKept, ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
 import { allowPush, pushBlocked, pushPossible, pushRefusal, usePushAnswer, usePushRefusal } from "./push";
 import { downloadedPath, playsFrom, useAway, useReachable } from "./playHere";
 import { elsewhereWords, endedWords, endsAs, wordsOf } from "./words";
@@ -230,14 +230,14 @@ interface RowInfo {
   picture: string | null;
 }
 
-/** An episode's code ("S5 E1"), from its season and number, and the last its file holds. */
-const codeOf = (show: { season?: number | null; number?: number | null; last_number?: number | null } | null) =>
-  show && show.season != null && show.number != null ? episodeCode(show.season, show.number, show.last_number) : null;
+/** An episode's code ("S5 E1"), from its season and number, and those of the others in its row. */
+const codeOf = (show: { season?: number | null; number?: number | null; also_numbers?: number[] } | null) =>
+  show && show.season != null && show.number != null ? episodeCode(show.season, show.number, show.also_numbers) : null;
 
 /** A row's details from what's kept here, with its picture. */
 const keptInfo = (k: Kept, picture: string | null): RowInfo => ({
   title: k.title,
-  code: codeOf(k.show),
+  code: k.show && codeOf({ ...k.show, also_numbers: alsoKept(k.show) }),
   show: k.show?.title ?? null,
   poster: !k.show,
   picture,

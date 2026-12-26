@@ -522,7 +522,7 @@ async fn recently_added(
     let mut rows = Vec::new();
     let mut read = HashMap::new();
     for library in libraries {
-        let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
+        let works = state.catalog.recently_added(access, library.id, None, ROW_AT_MOST).await?;
         let row = HomeRow {
             kind: RowKind::RecentlyAdded,
             title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
@@ -595,7 +595,7 @@ pub(crate) async fn library_home(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let here = Access::new(Some(vec![library]), effective.access.rules().to_vec());
+    let here = effective.access.narrowed(vec![library]);
     let access = RowAccess { here, all: effective.access };
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
         Ok(rows) => Json(Home { rows, featured: Vec::new(), moving_in: None }).into_response(),

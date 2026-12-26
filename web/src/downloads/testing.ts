@@ -65,7 +65,7 @@ const dropFiles = (id: string) => {
 };
 
 /** kept.ts, its storage in `stored`. */
-export function keptInMemory<T extends object>(real: T) {
+export function keptInMemory<T extends Pick<typeof import("./kept"), "leftToSend">>(real: T) {
   return {
     ...real,
     keptOf: async (profile: string) =>
@@ -95,8 +95,13 @@ export function keptInMemory<T extends object>(real: T) {
       const play = stored.played.get(`${profile}/${work}`);
       if (play && !play.copy) storePlayed({ ...play, copy });
     },
-    sentPlayed: async (sent: Played[]) => {
-      for (const p of sent) stored.played.delete(`${p.profile}/${p.work}`);
+    sentPlayed: async (sent: Played[], counted?: Set<string>) => {
+      for (const p of sent) {
+        const now = stored.played.get(`${p.profile}/${p.work}`);
+        const left = now && real.leftToSend(now, p, !!counted?.has(p.work));
+        if (left) storePlayed(left);
+        else stored.played.delete(`${p.profile}/${p.work}`);
+      }
     },
   };
 }

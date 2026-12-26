@@ -64,6 +64,7 @@ impl Catalog {
             return Ok(RunTimes::default());
         }
         let works = crate::ids_json(works);
+        let rules = access.rules_json();
         let libraries = access.and(&Access::new(libraries, Vec::new())).libraries_json();
         let rows = sqlx::query!(
             r#"WITH asked AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
@@ -77,13 +78,24 @@ impl Catalog {
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                         JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                         AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                  ) WHERE nth = 1)
                SELECT id AS "work!: Uuid", length AS "ms!: i64", file AS "file: Uuid" FROM held
                UNION ALL
                SELECT w.id, w.runtime, NULL FROM asked a CROSS JOIN works w ON w.id = a.id
                WHERE w.kind <> 'show' AND w.runtime > 0 AND a.id NOT IN (SELECT id FROM held)"#,
             works,
-            libraries
+            libraries,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;

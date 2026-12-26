@@ -34,7 +34,7 @@ import {
   type Flash,
 } from "../work";
 import { bylines, CastRow, Details, FactsLine, facts, MoreLikeThis, pictureAndSound, sharedFacts } from "../aboutWork";
-import { airs, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
+import { airs, alsoOf, episodeCode, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
 import { ListButton, RatingButton } from "../myList/actions";
@@ -159,7 +159,7 @@ function Loaded({
   const allWatched = count.here > 0 && count.watched >= count.here;
 
   // Play: the next episode, else the first from the start.
-  const code = plays ? episodeCode(plays.season, plays.number, plays.last_number) : undefined;
+  const code = plays ? episodeCode(plays.season, plays.number, plays.also_numbers) : undefined;
   const resume = plays?.resume ?? null;
   const title = plays?.title ?? "";
   // Caught up, its first is named too where it resumes.
@@ -178,7 +178,7 @@ function Loaded({
     !going && (plays?.why === "caught_up" || !plays)
       ? coming
         ? t("next.caughtUp", {
-            code: episodeCode(coming.season, coming.episode.number, lastOf(coming.episode)),
+            code: episodeCode(coming.season, coming.episode.number, alsoOf(coming.episode)),
             title: rowTitle(coming.episode),
             when: coming.episode.date ? airs(coming.episode.date, undefined, true) : t("next.soon"),
           })

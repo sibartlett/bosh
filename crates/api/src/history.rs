@@ -92,10 +92,10 @@ pub(crate) struct PlayedPlace {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
-    /// The last episode its file holds, for two episodes in one file
+    /// The numbers of the others in its row, for two episodes in one file
     /// ("S1 E1–2").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_number: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_numbers: Vec<i64>,
 }
 
 /// The device it played on, as its app named it then.
@@ -285,7 +285,7 @@ fn play_view(play: Play, pictures: &HashMap<Uuid, PictureInfo>, places: &HashMap
             place: places.get(&play.work).map(|p| PlayedPlace {
                 season: p.season,
                 number: p.number,
-                last_number: p.last_number,
+                also_numbers: p.also.iter().map(|also| also.number).collect(),
             }),
             picture: pictures.get(&play.work).cloned(),
         },

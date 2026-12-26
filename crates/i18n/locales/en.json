@@ -892,7 +892,9 @@
       "withinAllAges": "It's rated {{rating}}, for all ages, within {{name, possessive}} {{limit}}.",
       "aboveAgeLabelled": "It's rated {{rating}}, above {{limit}}, but it's labeled {{label}}, which {{name}} always sees.",
       "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name, possessive}} {{limit}}.",
-      "mainFirst": "{{main, possessive}} own limits come first. {{why}}"
+      "mainFirst": "{{main, possessive}} own limits come first. {{why}}",
+      "sameFile": "It's in one file with “{{title}}”, which {{name}} doesn't see.",
+      "sameFileUnnamed": "It's in one file with another episode that {{name}} doesn't see."
     }
   },
   "apps": {

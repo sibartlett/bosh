@@ -46,6 +46,9 @@ labels you want to keep, clear any you want to remove, or type a **New label**.
 Choose **Save**. The page lists the labels you kept. A change can affect
 who can watch, so check the title on the affected profile’s **Sees** tab.
 
+If one video file holds several episodes, hiding any one of them hides the
+whole file. An episode that also has a file of its own still shows.
+
 ## Check a title
 
 In **What Maya sees**, find **Check a title**. On a small screen, choose

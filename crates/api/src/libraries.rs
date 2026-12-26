@@ -1372,10 +1372,10 @@ pub(crate) struct EpisodeCard {
     /// Its number in its season.
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
-    /// The last episode its file holds, for two episodes in one file
+    /// The numbers of the others in its row, for two episodes in one file
     /// ("S1 E1–2").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_number: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_numbers: Vec<i64>,
     /// The show's next episode, not begun: the card says "Next episode"
     /// rather than the time left.
     next: bool,
@@ -1484,7 +1484,7 @@ pub(crate) async fn cards_with(
                 show_title: place.show_title,
                 season: place.season,
                 number: place.number,
-                last_number: place.last_number,
+                also_numbers: place.also.iter().map(|also| also.number).collect(),
                 next: next.contains(&w.id),
                 duration_ms: durations.get(&w.id).copied().or_else(|| runtimes.get(&w.id).copied()),
                 still: stills.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),

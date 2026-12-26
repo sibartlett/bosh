@@ -30,6 +30,7 @@ use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::access::WorkAccess;
+use crate::double_files::Files;
 use crate::{Access, Catalog, CatalogError};
 
 /// What a kind's results come to unless the request says.
@@ -212,13 +213,14 @@ impl Search {
                 work.libraries.push(row.library);
             }
         }
+        let files = Files::read(&mut read, None).await?;
         drop(read);
         // On a thread of its own, so it neither waits behind a scan's
         // pictures on the processor pool nor, as long work, takes a turn
         // from a search or a library's page ([`CpuPool::run_soon`]).
         // [`Self::refresh`] starts one build at a time.
         let words =
-            tokio::task::spawn_blocking(move || Words::build(seq, &names, works)).await.map_err(|_| CpuError)?;
+            tokio::task::spawn_blocking(move || Words::build(seq, &names, works, files)).await.map_err(|_| CpuError)?;
         let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
         // A build that read the catalog earlier never replaces a later
         // one's.
@@ -237,7 +239,8 @@ impl Search {
     }
 
     /// The works whose names `query` finds that `access` sees, best
-    /// first, with whether `profile` watched each, `limit` at most (catalog.md#search).
+    /// first, with whether `profile` watched each, `limit` at most
+    /// (catalog.md#search): a double file's episodes as the row they're in.
     pub async fn works(
         &self,
         query: &str,
@@ -245,8 +248,23 @@ impl Search {
         access: &Access,
         limit: u32,
     ) -> Result<Vec<Found>, CatalogError> {
+        self.looked_up(query, Asking { profile, access, limit: at_most(limit), by_row: true }).await
+    }
+
+    /// [`Self::works`], with a double file's episodes each by itself: for
+    /// what's asked of one of them alone.
+    pub async fn works_apart(
+        &self,
+        query: &str,
+        profile: Uuid,
+        access: &Access,
+        limit: u32,
+    ) -> Result<Vec<Found>, CatalogError> {
+        self.looked_up(query, Asking { profile, access, limit: at_most(limit), by_row: false }).await
+    }
+
+    async fn looked_up(&self, query: &str, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
         self.refresh();
-        let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
         // Names kept in fullwidth letters are matched in them too.
         let fullwidth = has_fullwidth(query);
@@ -260,34 +278,28 @@ impl Search {
             && let Some(year) = year(last)
         {
             for (words, year) in [(rest, Some(year)), (words.as_slice(), None)] {
-                let found = self.find(words, year, profile, access, limit, fullwidth).await?;
+                let found = self.find(words, year, asking, fullwidth).await?;
                 if !found.is_empty() {
                     return Ok(found);
                 }
             }
-            let found = self.alike(rest, Some(year), profile, access, limit).await?;
+            let found = self.alike(rest, Some(year), asking).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
-            return self.alike(&words, None, profile, access, limit).await;
+            return self.alike(&words, None, asking).await;
         }
-        let found = self.find(&words, None, profile, access, limit, fullwidth).await?;
+        let found = self.find(&words, None, asking, fullwidth).await?;
         if !found.is_empty() {
             return Ok(found);
         }
-        self.alike(&words, None, profile, access, limit).await
+        self.alike(&words, None, asking).await
     }
 
     /// The works with a name alike enough to `words`' letters, of `year` or
     /// one either side if given, the most alike first.
-    async fn alike(
-        &self,
-        words: &[String],
-        year: Option<i64>,
-        profile: Uuid,
-        access: &Access,
-        limit: usize,
-    ) -> Result<Vec<Found>, CatalogError> {
+    async fn alike(&self, words: &[String], year: Option<i64>, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
+        let Asking { profile, access, .. } = asking;
         let Some(index) = self.words().filter(|_| !words.is_empty() && !words.iter().any(|w| has_cjk(w))) else {
             return Ok(Vec::new());
         };
@@ -311,8 +323,8 @@ impl Search {
         }
         let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
         rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
-        rows.truncate(limit);
-        Ok(rows.into_iter().map(|(_, row)| row.found()).collect())
+        let found = rows.into_iter().map(|(_, row)| row.found()).collect();
+        self.inner.catalog.by_row(found, asking).await
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -321,20 +333,18 @@ impl Search {
         &self,
         words: &[String],
         year: Option<i64>,
-        profile: Uuid,
-        access: &Access,
-        limit: usize,
+        asking: Asking<'_>,
         fullwidth: bool,
     ) -> Result<Vec<Found>, CatalogError> {
         if words.is_empty() {
             return Ok(Vec::new());
         }
+        let Asking { profile, access, limit, .. } = asking;
         let catalog = &self.inner.catalog;
         let names = catalog.names_as_typed(words, year, profile, access, fullwidth).await?;
-        let mut found = rank_as_typed(words, names);
+        let mut found = catalog.by_row(rank_as_typed(words, names), asking).await?;
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
-            found.truncate(limit);
             return Ok(found);
         };
         // Slips, when a word is one nothing it sees has or the words as
@@ -355,7 +365,8 @@ impl Search {
         if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
             let names = catalog.names_matching(&slips, year, profile, access).await?;
-            found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
+            let slipped = catalog.by_row(rank_slipped(words, names), asking).await?;
+            found.extend(slipped.into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
         Ok(found)
@@ -526,14 +537,34 @@ impl Catalog {
                        AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
-                       AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (
+                       AND (?8 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?8, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?8, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?6) c
                JOIN works w ON w.id = c.id"#,
             words,
@@ -574,14 +605,34 @@ impl Catalog {
                        AND (?4 IS NULL OR w.year BETWEEN ?4 - 1 AND ?4 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?6 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?6))))
-                       AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
+                       AND (?7 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?7, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?7, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?5) c
                JOIN works w ON w.id = c.id"#,
             chars,
@@ -623,14 +674,34 @@ impl Catalog {
                        AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
-                       AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+                       AND (?6 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?6, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?6, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                      ORDER BY length(sn.name), sn.rowid LIMIT ?4) c
                JOIN works w ON w.id = c.id"#,
             scan,
@@ -642,6 +713,42 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
+        Ok(rows)
+    }
+
+    /// The most asked for of `found`, as lists have them: a double file's
+    /// episode as the one whose row it's in, once, where the first of them
+    /// was found. One that row doesn't name (it's of another season) stays
+    /// itself.
+    async fn by_row(&self, mut found: Vec<Found>, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
+        let Asking { profile, access, limit, by_row } = asking;
+        if !by_row {
+            found.truncate(limit);
+            return Ok(found);
+        }
+        let mut listed = HashSet::new();
+        let mut rows = Vec::new();
+        // As many at a time as are asked for: a word or two may find a
+        // thousand.
+        for some in found.chunks(limit.max(1)) {
+            let episodes: Vec<Uuid> = some.iter().filter(|f| f.kind == "episode").map(|f| f.id).collect();
+            let follows = self.follows(access, &episodes).await?;
+            let mut row_of: HashMap<Uuid, Found> = HashMap::new();
+            if !follows.is_empty() {
+                let firsts: Vec<Uuid> = follows.values().copied().collect();
+                let also = self.also_in_row(access, &firsts).await?;
+                for row in self.names_of(&firsts, None, profile, access).await? {
+                    let first = row.found();
+                    let named = also.get(&first.id).into_iter().flatten();
+                    row_of.extend(named.map(|also| (also.id, first.clone())));
+                }
+            }
+            rows.extend(some.iter().map(|f| row_of.get(&f.id).unwrap_or(f)).filter(|f| listed.insert(f.id)).cloned());
+            if rows.len() >= limit {
+                rows.truncate(limit);
+                break;
+            }
+        }
         Ok(rows)
     }
 
@@ -668,14 +775,34 @@ impl Catalog {
                  AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
-                       AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+                       AND (?5 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?5, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?5, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))"#,
             wanted,
             profile,
             year,
@@ -686,6 +813,22 @@ impl Catalog {
         .await?;
         Ok(rows)
     }
+}
+
+/// Who a search is for, and how its results are listed.
+#[derive(Clone, Copy)]
+struct Asking<'a> {
+    profile: Uuid,
+    access: &'a Access,
+    /// How many are asked for.
+    limit: usize,
+    /// A double file's episodes as the row they're in, or each by itself.
+    by_row: bool,
+}
+
+/// How many results are given of `limit` asked for.
+fn at_most(limit: u32) -> usize {
+    usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX)
 }
 
 /// How well a name has the query's words, best first: the whole name, the
@@ -887,10 +1030,16 @@ struct Words {
     names: Vec<(u32, Box<[char]>)>,
     /// The works, by place.
     works: Vec<(Uuid, Indexed)>,
+    /// The files with several episodes, and what an access reads of each
+    /// of those: a file with one it doesn't see is hidden whole.
+    files: Files,
+    together: HashMap<Uuid, WorkAccess>,
 }
 
 impl Words {
-    fn build(seq: i64, names: &[(Uuid, String)], mut indexed: HashMap<Uuid, Indexed>) -> Self {
+    fn build(seq: i64, names: &[(Uuid, String)], mut indexed: HashMap<Uuid, Indexed>, files: Files) -> Self {
+        let together =
+            files.episodes().filter_map(|id| indexed.get(&id).map(|work| (id, work.access.clone()))).collect();
         let mut works: Vec<(Uuid, Indexed)> = Vec::new();
         let mut places: HashMap<Uuid, u32> = HashMap::new();
         let mut all: HashMap<Box<str>, Vec<u32>> = HashMap::new();
@@ -925,16 +1074,22 @@ impl Words {
             }
         }
         let (sorted, holders) = sorted.into_iter().map(|(word, works)| (word, works.into_boxed_slice())).unzip();
-        Self { seq, sorted, holders, by_first, names: letters, works }
+        Self { seq, sorted, holders, by_first, names: letters, works, files, together }
     }
 
     /// The works `access` sees: in a library it sees, and let through by
     /// its rules, as the catalog's queries check them.
     fn seen_by(&self, access: &Access) -> Seen {
+        let allowed: HashSet<Uuid> =
+            self.together.iter().filter(|(_, work)| access.allows(work)).map(|(id, _)| *id).collect();
         let seen = self
             .works
             .iter()
-            .map(|(_, work)| work.libraries.iter().any(|l| access.sees_library(*l)) && access.allows(&work.access))
+            .map(|(id, work)| {
+                work.libraries.iter().any(|l| access.sees_library(*l))
+                    && access.allows(&work.access)
+                    && self.files.sees(access, &allowed, *id)
+            })
             .collect();
         Seen { works: Some(seen), seq: self.seq }
     }
@@ -1268,7 +1423,7 @@ mod tests {
                 (Uuid::from_u128(n as u128 + 1), Indexed { access, libraries: vec![LIBRARY] })
             })
             .collect();
-        Words::build(1, &names, indexed)
+        Words::build(1, &names, indexed, Files::default())
     }
 
     #[test]

@@ -141,10 +141,10 @@ pub(crate) struct ShowNextInfo {
     season: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
-    /// The last episode its file holds, for two episodes in one file
+    /// The numbers of the others in its row, for two episodes in one file
     /// ("S1 E1–2").
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_number: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also_numbers: Vec<i64>,
     title: String,
     why: NextReason,
     /// How long it runs: its copy's duration, else the provider's runtime.
@@ -355,11 +355,12 @@ async fn show(
     let next = match catalog::show_next(&episodes_seen) {
         Some(next) => {
             let durations = catalog.durations(access, &[next.episode.id]).await?;
+            let also = catalog.also_in_row(access, &[next.episode.id]).await?.remove(&next.episode.id);
             Some(ShowNextInfo {
                 id: next.episode.id,
                 season: next.episode.season,
                 number: next.episode.number,
-                last_number: catalog.last_numbers(access, &[next.episode.id]).await?.remove(&next.episode.id),
+                also_numbers: also.unwrap_or_default().iter().map(|also| also.number).collect(),
                 duration_ms: durations.get(&next.episode.id).copied().or(next.episode.runtime),
                 resume: next.episode.resume.filter(|_| next.resumes).map(ResumeInfo::from),
                 title: next.episode.title,

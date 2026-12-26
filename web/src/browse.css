@@ -1753,11 +1753,13 @@ progress.home-strip-bar {
   font-weight: 500;
 }
 .episode-hit-text small {
+  display: -webkit-box;
   color: var(--color-ink-soft);
   font-size: var(--text-sm);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Two lines, for the names of two episodes in one file: either may be what was typed. */
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 @media (pointer: coarse) {

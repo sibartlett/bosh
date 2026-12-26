@@ -1409,7 +1409,7 @@ impl NowPlayingItem {
             self.series_name = Some(episode.show_title.clone());
             self.parent_index_number = episode.season;
             self.index_number = episode.number;
-            self.index_number_end = episode.last_number;
+            self.index_number_end = episode.end;
             self.series_primary_image_tag = episode.show_poster.clone();
             if let Some(backdrop) = &episode.show_backdrop {
                 self.parent_backdrop_item_id = Some(hex(episode.show));
@@ -1436,7 +1436,7 @@ struct ShownEpisode {
     show_title: String,
     season: Option<i64>,
     number: Option<i64>,
-    last_number: Option<i64>,
+    end: Option<i64>,
     show_poster: Option<String>,
     show_backdrop: Option<String>,
 }
@@ -1486,7 +1486,7 @@ async fn try_shown_of(
                 show_title: place.show_title.clone(),
                 season: place.season,
                 number: place.number,
-                last_number: place.last_number,
+                end: place.number.and_then(|n| crate::shows::run_end(n, place.also.iter().map(|e| e.number))),
                 show_poster: tag_of(&posters, &place.show),
                 show_backdrop: tag_of(&backdrops, &place.show),
             });
