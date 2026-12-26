@@ -198,7 +198,17 @@ export default function CastRemote(props: {
 
   // ---- Said aloud ----
   const [said, setSaid] = useState({ text: "", n: 0 });
-  const say = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
+  const sayHere = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
+  /** Over a dialog, the remote behind isn't heard. */
+  const say = (text: string) => (modalOpen() ? sayOver(text) : sayHere(text));
+  /** What's said as this remote goes, which its own words and dialogs go with: over what's open then. */
+  const farewell = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (farewell.current) sayOver(farewell.current);
+    },
+    [],
+  );
 
   // ---- Stopping the device ----
   // The remote may have been left or opened by the time a cast or Stop is answered.
@@ -430,14 +440,16 @@ export default function CastRemote(props: {
       // Its own channel stopped meanwhile for a reason of its own, which its card says.
       if (phaseRef.current.kind === "stopped" && answer.kind !== "playing" && answer.kind !== "stopped") return;
       switch (answer.kind) {
-        case "playing":
-          say(t("cast.said.playing", { name: answer.channel.name, device }));
+        case "playing": {
+          const plays = t("cast.said.playing", { name: answer.channel.name, device });
           // The only channel it sees, or round to it past those refused: it plays on, the same.
           if (answer.channel.id === channel) {
+            say(plays);
             steps.refused(direction, null);
             session.current = answer.session;
             setPhase({ kind: "playing" });
-          } else
+          } else {
+            farewell.current = plays;
             latest.current.onSwitch(answer.channel.id, {
               name: answer.channel.name,
               number: answer.channel.number,
@@ -445,7 +457,9 @@ export default function CastRemote(props: {
               device,
               session: answer.session,
             });
+          }
           return;
+        }
         case "busy":
           setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: again });
           return;
@@ -537,12 +551,15 @@ export default function CastRemote(props: {
   const tellWhy = (why: string) => {
     // A refusal still to be said is older news.
     clearTimeout(refusal.current);
-    if (latest.current.mini && !latest.current.onCard()) {
+    const { mini, onCard } = latest.current;
+    if (mini && !onCard()) {
       setWaits(why);
       sayOver(why);
       return;
     }
-    say(why);
+    // Opened by now, over a dialog that goes with its page.
+    if (mini) sayHere(why);
+    else say(why);
     setNotice(why);
   };
   useEffect(() => {
@@ -606,7 +623,7 @@ export default function CastRemote(props: {
     if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   };
   const closeStopped = () => {
-    say(t("cast.said.stopped", { name, device }));
+    farewell.current = t("cast.said.stopped", { name, device });
     closeNow();
   };
   const stopHere = () => {

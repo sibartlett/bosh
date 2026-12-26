@@ -302,14 +302,17 @@ impl Casting {
         if self.channel_caster(key) != Some(from.profile) {
             return Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.onlyWhoCast")));
         }
+        // In the order they were pressed, however long its name takes to read.
+        let mut asked = Noted::channel(self, key, from.profile, None, Vec::new());
         let (name, admin) = crate::store::profile_name(&self.inner.db, from.profile)
             .await
             .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
         let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
         let didnt_play = |why| TargetError::Said(Refusal::Failed, said_alone(&CastError::Failed(why)));
-        // It can't say which the device refused, as Bosh's own remote does.
-        let past = self.steps_from(key, from.profile, forward);
-        match self.step_channel(who, key, forward, past, None, None).await {
+        // It can't say where it counts from, as Bosh's own remote does.
+        asked.goes_on = true;
+        let past = self.counts_from(key, from.profile, forward, asked.id).await;
+        match self.step(who, key, forward, past, None, asked).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(CastError::Failed(why))) => Err(didnt_play(why)),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
@@ -363,7 +366,7 @@ impl Casting {
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
         let asked = Noted::title(self, &key, caster.profile, None);
         tokio::spawn(async move {
-            let cast = match casting.plays_on(caster, &cast).await {
+            let cast = match casting.plays_on(caster, &cast, &asked).await {
                 Ok(true) => Ok(()),
                 Ok(false) => casting.cast_noted(caster, cast, asked).await.map(|_| ()),
                 Err(err) => Err(err),

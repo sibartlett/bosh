@@ -17,7 +17,7 @@ use super::feeds::FeedRow;
 use super::hls::end_hls;
 use super::limits::{Holding, holding, uses};
 use super::tuner::{self, Tuner, TunerState};
-use super::{Busy, BusyViewer, ChannelRow, EndReason, Inner, Session, State, TuneError, Viewer, Watch};
+use super::{Busy, BusyViewer, ChannelRow, EndReason, Inner, Session, State, TuneError, Tuning, Viewer, Watch};
 
 /// Someone joining a tuner, whose session or claim doesn't hold it yet.
 pub(super) struct Joiner {
@@ -148,6 +148,53 @@ fn quality_fit(quality: Option<Quality>, max_height: Option<u32>) -> u32 {
         Some(q) if q <= wanted => wanted - q,
         Some(q) => 4 + (q - wanted),
         None => 3,
+    }
+}
+
+impl Tuning {
+    /// What `profile` asked for on `device` before `asked` ([`Tuning::asks`]),
+    /// and hasn't started yet, gives way to it, as to a later channel that
+    /// plays: something else is to play there, a film even. So do its sessions
+    /// there, at once, but `plays`, which the device still plays. Ready once
+    /// their connections are let go.
+    pub fn give_way(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        asked: u64,
+        plays: Option<Uuid>,
+    ) -> impl Future<Output = ()> + Send + use<> {
+        let inner = self.0.clone();
+        let own = Own { session: None, profile, device, zap: asked };
+        let ends = |s: &Session| own.watches(s) && Some(s.id) != plays;
+        let mut tuners: Vec<Arc<Tuner>> = {
+            let mut state = inner.state();
+            let now = inner.now();
+            let last = state.played_zaps.entry((profile, device)).or_insert((asked, now));
+            if last.0 < asked {
+                *last = (asked, now);
+            }
+            state.sessions.values().filter(|s| ends(s)).map(|s| s.tuner.clone()).collect()
+        };
+        inner.end_where(ends, &EndReason::Replaced);
+        async move {
+            // One choosing its tuner now is among those starting once it has.
+            let _starting = inner.starting.lock().await;
+            {
+                let mut state = inner.state();
+                let State { joining, tuners: running, .. } = &mut *state;
+                let starts = |j: &Joiner| j.taken.is_none() && j.viewer.as_ref().is_some_and(|v| own.starts(v));
+                for joiner in joining.values_mut().filter(|j| starts(j)) {
+                    joiner.taken = Some(EndReason::Replaced);
+                    tuners.extend(running.get(&joiner.tuner).cloned());
+                }
+                tuners.retain(|t| {
+                    let watched = state.sessions.values().any(|s| s.tuner.id == t.id);
+                    !watched && !state.records(t.id) && state.joiners(t.id).all(|j| j.taken.is_some())
+                });
+            }
+            futures_util::future::join_all(tuners.iter().map(|t| inner.halt(t))).await;
+        }
     }
 }
 
