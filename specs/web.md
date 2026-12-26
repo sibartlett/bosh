@@ -3159,11 +3159,10 @@ confirmed web-client session:
   (`limits.sees.in` in `crates/i18n/locales/en.json`), so the limits
   editor and What … sees name them alike. One with no words there goes by
   its code.
-- The areas seen only on pages loaded on demand (`player`, `settings`,
-  `setup`, `backups`, `account`, `users`, `limits`) come with those
-  pages rather than with the first load: `withWords` fetches them beside
-  the page's code. What of them shows before (the play buttons, the
-  Settings menu, the first account's form) is in
+- Words used only on pages loaded on demand come with those pages.
+  `withWords` fetches the areas listed in [`LATER`](../web/src/i18n.ts)
+  alongside the code that uses them. Words needed earlier (the play
+  buttons, the Settings menu, the first account's form) are in
   `locales/<language>/early/<area>.json`, built in, in the same
   namespace.
 - The checks: `tsc` fails on a key English lacks (`i18next.d.ts`); the
@@ -3416,17 +3415,20 @@ confirmed web-client session:
 
 ## Performance
 
-- The targets are an interactive first screen within 2 seconds on a
-  mid-range phone over a home network and at most 250 KB (250,000 bytes)
-  of initial JavaScript. The temporary build limit is 351,000 bytes,
-  rounded up to allow for differences between builds. It counts each script
-  and script preload in the built page once, including module preloads,
-  using the Brotli file where available and the original otherwise.
+- The first screen should be interactive within 2 seconds on a mid-range
+  phone over a home network. The build enforces the initial JavaScript
+  budget of 250 KB (250,000 bytes). It counts each script and script
+  preload in the built page once, including module preloads, using the
+  Brotli file where available and the original otherwise.
   [CI](practices.md#ci) also measures how soon Home responds to a tap in
   Chromium with local data. Checking the phone target takes a real device
   and network.
-- The player, Live TV's guide, administration and the music bar load on
-  demand.
+- Home and the shell load first. The client loads sign-in and profile
+  pages, libraries, search, title and person pages, lists, requests,
+  Downloads, the player, Live TV and administration on demand. The worker
+  keeps those files too, so Downloads and the player can open offline.
+  A failed page load offers Reload. The shell stays available to open
+  another page. The planned music bar also loads on demand.
 - Posters at the size shown, from the server's fixed widths
   ([api.md](api.md#media-addresses)), lazily, with their dominant color
   first.
@@ -3617,10 +3619,14 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   nothing until it stops. A touch opens the title at once, so nothing is
   fetched ahead for it; nor while the browser asks to save data or is
   offline.
-- Pages loaded on demand (Settings, Activity, Account, Live TV) load their
-  code once a link to them is pointed at or focused the same way; a
-  title's page loads the player's code once the browser is idle. Neither
-  while the browser asks to save data or is offline.
+- Pointing at or focusing a link in the shell for the same time loads
+  the destination page's code and words. A title's card fetches these
+  alongside its details. Focusing the search field loads the search page.
+  A title's page loads the player's code once the browser is idle.
+  On a device that keeps downloads, a tab the worker doesn't yet
+  control loads Downloads ahead in case the connection drops.
+  The client skips all of this while the browser asks to save data or
+  is offline.
 
 ## Security
 

@@ -15,7 +15,7 @@ function notLoaded(error: unknown): boolean {
 
 export class LoadBoundary extends Component<
   /** `at`: the address. A failure is left behind on moving to another, without drawing what works again. */
-  { what: string; at?: string; children: ReactNode },
+  { what: string; at?: string; wrapFailure?: (notice: ReactNode) => ReactNode; children: ReactNode },
   { failed: "load" | "fault" | null }
 > {
   state: { failed: "load" | "fault" | null } = { failed: null };
@@ -30,7 +30,8 @@ export class LoadBoundary extends Component<
 
   render() {
     if (!this.state.failed) return this.props.children;
-    return <Failed failed={this.state.failed} what={this.props.what} />;
+    const notice = <Failed failed={this.state.failed} what={this.props.what} />;
+    return this.props.wrapFailure ? this.props.wrapFailure(notice) : notice;
   }
 }
 

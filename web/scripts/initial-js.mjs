@@ -2,9 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { JSDOM } from "jsdom";
 
-// PERF2 lowers the temporary ceiling as the client approaches the target (specs/web.md).
-const target = 250_000;
-const ceiling = 351_000;
+const limit = 250_000;
 
 export function initialScripts(folder) {
   const origin = "https://bosh.test";
@@ -29,8 +27,8 @@ export function initialScripts(folder) {
 }
 
 export function checkBudget(bytes) {
-  const report = `Initial JavaScript: ${bytes} bytes (Brotli where available), limit ${ceiling}, target ${target}.`;
-  if (bytes > ceiling) throw Error(`${report} Exceeds the initial JavaScript limit.`);
+  const report = `Initial JavaScript: ${bytes} bytes (Brotli where available), limit ${limit}.`;
+  if (bytes > limit) throw Error(`${report} Exceeds the initial JavaScript limit.`);
   return report;
 }
 

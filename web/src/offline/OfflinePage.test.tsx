@@ -3,16 +3,18 @@ import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-libr
 import { useContext, type ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pages } from "../ahead";
 import { lastHere, noteLastHere } from "../downloads/device";
 import { build } from "../screens";
 import { forgetPageVersion, startAtKeptVersion, useServerReach } from "../shell/serverReach";
 import { me, serve } from "../testing";
 import { OfflinePage, OfflineSwitch } from "./OfflinePage";
 import { answerWithin } from "./keep";
-import { GoOffline, reachable } from "./reach";
+import { CheckConnection, GoOffline, reachable } from "./reach";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   noteLastHere(null);
 });
@@ -89,6 +91,22 @@ describe("opened offline", () => {
 });
 
 describe("switching in place", () => {
+  it.each([null, {}])("prepares Downloads only before the worker controls the tab (controller %j)", (controller) => {
+    vi.stubGlobal("navigator", { serviceWorker: { controller } });
+    const load = vi.spyOn(pages, "downloads").mockImplementation(() => new Promise(() => {}));
+    serve({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+    const client = new QueryClient();
+    const shell = (goOffline?: () => void) => (
+      <QueryClientProvider client={client}>
+        <CheckConnection profile="p" lost={vi.fn()} goOffline={goOffline} />
+      </QueryClientProvider>
+    );
+    const view = render(shell());
+    expect(load).not.toHaveBeenCalled();
+    view.rerender(shell(vi.fn()));
+    expect(load).toHaveBeenCalledTimes(controller === null ? 1 : 0);
+  });
+
   function Whole() {
     const goOffline = useContext(GoOffline);
     const { pathname, search, hash, state } = useLocation();

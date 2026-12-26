@@ -28,27 +28,25 @@ import {
   useNavigate,
   useParams,
 } from "react-router";
-import { Downloads } from "../downloads/DownloadsPage";
+import "../downloads/downloads.css";
+import { PendingShelf } from "../browse";
+import { loadOfflinePlayer, page, pages } from "../ahead";
 import { showNoOthers } from "../downloads/collector";
 import { lastHere } from "../downloads/device";
 import type { Me } from "../api";
-import { withWords } from "../i18n";
 import { useTheirs } from "../player/whose";
 import { newQueryClient } from "../queries";
 import { comeBackTo } from "../shell/scrollPlace";
 import { noteLost, startAtKeptVersion } from "../shell/serverReach";
 import { navItem } from "../shell/Shell";
 import { meQuery } from "../signin/session";
-import { announce, Icon, Logo, usePageTitle } from "../ui";
+import { announce, Icon, LoadBoundary, Logo, usePageTitle } from "../ui";
 import { GoOffline, useAnswersAt, whoIsIn } from "./reach";
 
+const Downloads = page(pages.downloads, (m) => m.Downloads);
+
 // The player's words come with it, from the build the worker keeps.
-const OfflinePlayer = lazy(() =>
-  withWords(
-    import("../downloads/OfflinePlayer").then((m) => ({ default: m.OfflinePlayer })),
-    ["player"],
-  ),
-);
+const OfflinePlayer = lazy(loadOfflinePlayer);
 
 function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
@@ -185,7 +183,11 @@ export function OfflinePage(props: { profile?: string; reconnect: () => void; as
         </nav>
       </aside>
       <main id="content" tabIndex={-1} className="focus:outline-none">
-        <Downloads online={false} profile={profile} />
+        <LoadBoundary what={t("downloads:title")}>
+          <Suspense fallback={<PendingShelf />}>
+            <Downloads online={false} profile={profile} />
+          </Suspense>
+        </LoadBoundary>
       </main>
     </div>
   );

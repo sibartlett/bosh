@@ -4,7 +4,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { providerName } from "./aboutWork";
 import { api, call, Failure, type WorkDetail } from "./api";
 import { andList, date } from "./format";
 import { t } from "./i18n";
@@ -23,7 +22,7 @@ import {
   useErrorFocus,
 } from "./ui";
 import { refreshWatchState } from "./watchState";
-import { fieldLabel, fieldSaid, sourceName, valueOf, valueText } from "./workFields";
+import { fieldLabel, fieldSaid, providerName, sourceName, valueOf, valueText } from "./workFields";
 
 type WorkFields = components["schemas"]["WorkFields"];
 type FieldInfo = components["schemas"]["FieldInfo"];

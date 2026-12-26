@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOCUSED_FOR, pageAt, POINTED_FOR, titleAt, useFetchAhead } from "./ahead";
+import { FOCUSED_FOR, pageAt, pages, POINTED_FOR, titleAt, useFetchAhead } from "./ahead";
 
 function Cards({ count }: { count: number }) {
   useFetchAhead();
@@ -26,10 +27,12 @@ function pointer(type: "pointerover" | "pointerout", target: Element, pointerTyp
 let client: QueryClient;
 let prefetch: ReturnType<typeof vi.spyOn>;
 
-function show(count = 3) {
+function show(count = 3, base = "/") {
   return render(
     <QueryClientProvider client={client}>
-      <Cards count={count} />
+      <MemoryRouter basename={base} initialEntries={[base]}>
+        <Cards count={count} />
+      </MemoryRouter>
     </QueryClientProvider>,
   ).container;
 }
@@ -44,15 +47,34 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("fetching ahead", () => {
   it("asks for a title's details once a card has been pointed at for a moment", () => {
+    const load = vi.spyOn(pages, "work").mockImplementation(() => new Promise(() => {}));
     const cards = show().querySelectorAll("a");
     pointer("pointerover", cards[1]!.querySelector("span")!);
     vi.advanceTimersByTime(POINTED_FOR - 1);
     expect(asked()).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
+    expect(load).toHaveBeenCalledOnce();
+    expect(asked()).toEqual([["work", "w1"]]);
+  });
+
+  it("only loads links under the router's base, as in the demo", () => {
+    const load = vi.spyOn(pages, "work").mockImplementation(() => new Promise(() => {}));
+    const link = show(1, "/demo/").querySelector("a")!;
+    pointer("pointerover", link);
+    vi.advanceTimersByTime(POINTED_FOR);
+    expect(load).not.toHaveBeenCalled();
+    expect(asked()).toEqual([]);
+    link.href = "/demo/works/w1";
+    pointer("pointerover", link);
+    vi.advanceTimersByTime(POINTED_FOR);
+    expect(load).toHaveBeenCalledOnce();
     expect(asked()).toEqual([["work", "w1"]]);
   });
 
@@ -77,11 +99,24 @@ describe("fetching ahead", () => {
     expect(asked()).toEqual([["work", "w19"]]);
   });
 
-  it("doesn't on a touch, which opens it at once, nor for other links", () => {
+  it("loads a person's page on focus without asking for title details", () => {
+    const load = vi.spyOn(pages, "person").mockImplementation(() => new Promise(() => {}));
+    show().querySelector<HTMLAnchorElement>('a[href="/people/p1"]')!.focus();
+    vi.advanceTimersByTime(FOCUSED_FOR - 1);
+    expect(load).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(load).toHaveBeenCalledOnce();
+    expect(asked()).toEqual([]);
+  });
+
+  it.each(["offline", "saving data", "touch"])("skips code and details for %s", (why) => {
+    if (why === "offline") vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    if (why === "saving data") vi.stubGlobal("navigator", { connection: { saveData: true } });
+    const load = vi.spyOn(pages, "work").mockImplementation(() => new Promise(() => {}));
     const container = show();
-    pointer("pointerover", container.querySelector("a")!, "touch");
-    pointer("pointerover", container.querySelector('a[href="/people/p1"]')!);
-    vi.advanceTimersByTime(1000);
+    pointer("pointerover", container.querySelector("a")!, why === "touch" ? "touch" : "mouse");
+    vi.advanceTimersByTime(POINTED_FOR);
+    expect(load).not.toHaveBeenCalled();
     expect(asked()).toEqual([]);
   });
 });
@@ -92,6 +127,17 @@ describe("addresses", () => {
     expect(titleAt("/works/abc/season-2")).toBeNull();
     expect(titleAt("/people/abc")).toBeNull();
     expect(titleAt("/works/50%")).toBeNull();
+    expect(pageAt("/works/abc")).toBe("work");
+    expect(pageAt("/works/abc/season-2/episode-4")).toBe("work");
+    expect(pageAt("/works/abc/cast")).toBe("cast");
+    expect(pageAt("/people/p1/actor")).toBe("person");
+    expect(pageAt("/libraries/l/collections")).toBe("library");
+    expect(pageAt("/libraries/l/collections/new")).toBe("editor");
+    expect(pageAt("/libraries/l/rows")).toBe("rows");
+    expect(pageAt("/collections/c/edit")).toBe("editor");
+    expect(pageAt("/playlists/new")).toBe("editor");
+    expect(pageAt("/playlists/p")).toBe("playlists");
+    expect(pageAt("/downloads/other")).toBe("downloads");
     expect(pageAt("/settings/libraries")).toBe("settings");
     expect(pageAt("/activity")).toBe("activity");
     expect(pageAt("/account/profile")).toBe("account");

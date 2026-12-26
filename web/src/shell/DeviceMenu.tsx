@@ -13,12 +13,16 @@ import { api } from "../api";
 import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
-import { cx, Icon, Menu, namesInTitle, NamesLine } from "../ui";
+import { cx, Icon, LoadBoundary, Menu, namesInTitle, NamesLine } from "../ui";
 import { BAR_BUTTON } from "./barButton";
 import { entryName, entryNames, queueQuery, upcoming } from "../queue/data";
 import { QIcon } from "../queue/icons";
-import { QueueView } from "../queue/QueueView";
+import "../queue/queue.css";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
+
+const QueueView = lazy(() =>
+  withWords(import("../queue/QueueView"), ["collections", "player"]).then((m) => ({ default: m.QueueView })),
+);
 
 // A channel cast's rows, with its guide's words: loaded once a channel is cast.
 const ChannelNowPlaying = lazy(() =>
@@ -584,13 +588,17 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
       </div>
       <div className="-mx-1.5 max-h-[min(62vh,560px)] overflow-auto overscroll-contain px-1.5 max-wide:max-h-none">
         {queue.data ? (
-          <QueueView
-            queue={queue.data}
-            id="cq"
-            nowLine={paused ? t("paused") : t("playing")}
-            ownDevice={target.name}
-            say={props.say}
-          />
+          <LoadBoundary what={t("queueOn", { name: target.name })}>
+            <Suspense fallback={<div className="min-h-32" aria-busy="true" />}>
+              <QueueView
+                queue={queue.data}
+                id="cq"
+                nowLine={paused ? t("paused") : t("playing")}
+                ownDevice={target.name}
+                say={props.say}
+              />
+            </Suspense>
+          </LoadBoundary>
         ) : queue.error ? (
           <p role="alert" className="px-1 text-sm text-danger">
             {queue.error.message}

@@ -10,7 +10,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
-import { providerName } from "../aboutWork";
+import { providerName } from "../workFields";
 import { api, call } from "../api";
 import { libraryKindOf } from "../browse";
 import { useFocusNearby } from "../focusNearby";

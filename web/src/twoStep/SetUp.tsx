@@ -55,7 +55,7 @@ import { usePasskeysWhere } from "../passkeys/data";
 import { withWords } from "../i18n";
 
 /** Adding a passkey on the way in, with Account's words for naming it: loaded once chosen. */
-const SetUpPasskey = lazy(() => withWords(import("../passkeys/SetUpPasskey"), ["account"]));
+const SetUpPasskey = lazy(() => withWords(import("../passkeys/SetUpPasskey"), ["signin", "account"]));
 import { NotNow, OtherWay } from "./SecondStep";
 
 /**

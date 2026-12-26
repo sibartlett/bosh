@@ -1,0 +1,37 @@
+{
+  "enterPassword": "Enter your password.",
+  "name": "Sign-in name",
+  "password": "Password",
+  "or": "or",
+  "sso": {
+    "signInWith": "Sign in with {{name}}",
+    "opening": "Opening {{name}}…",
+    "yourProvider": "Your provider",
+    "unlink": {
+      "ownBrowsers_one": "Also sign out the other browser it signed in",
+      "ownBrowsers_other": "Also sign out the {{count}} other browsers it signed in",
+      "browsers_one": "Also sign out the browser it signed in",
+      "browsers_other": "Also sign out the {{count}} browsers it signed in",
+      "thisStays": "This one stays signed in.",
+      "otherwise": "Otherwise they stay signed in to {{name, possessive}} account."
+    }
+  },
+  "twoStep": {
+    "appLabel": "Code from your app",
+    "recoveryLabel": "Recovery code",
+    "sixDigits": "Type the 6 digits the app shows.",
+    "enterRecovery": "Enter a recovery code.",
+    "codeNeeded": "Enter a code from your authenticator app, or a recovery code.",
+    "wrong": "That code didn't work. Codes change every 30 seconds, so enter the newest one.",
+    "wrongRecovery": "That code didn't work. Check it, or try another recovery code.",
+    "used": "That code was just used. Wait for your app's next one.",
+    "stoppedField": "Codes from your app stopped working after too many wrong ones, so enter a recovery code.",
+    "locked": "Too many wrong codes."
+  },
+  "passkeys": {
+    "notSetUp": "Passkeys aren't set up on this server yet. The owner chooses where they work, in Settings.",
+    "openThere": "Open Bosh at its HTTPS address, {{address}}, to use passkeys.",
+    "belongElsewhere": "Passkeys here belong to {{name}}. Open Bosh there to use them.",
+    "waiting": "Waiting for your passkey…"
+  }
+}

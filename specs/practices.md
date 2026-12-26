@@ -296,9 +296,9 @@ Checked by hand, in two tiers:
 - **The Web workflow** runs client checks and tests in one job. Beside it, the build job builds the client and
   demo, tests the demo, startup and navigation, then builds the site with the demo and checks the guides.
   - In `web/`, `bun run build` prints the [initial JavaScript](web.md#performance) files and fails above
-    the limit in [initial-js.mjs](../web/scripts/initial-js.mjs). As the total falls, lower `ceiling`
-    and its [boundary test](../web/scripts/initial-js.test.mjs) together. Round the largest measured build
-    up to the next 1,000 bytes until the limit reaches 250,000 bytes.
+    [250,000 bytes](../web/scripts/initial-js.mjs). Check both runtimes when close to the limit.
+    After the normal build with Node, run `bun --bun run vite build` and `bun scripts/initial-js.mjs`
+    to check the files Docker builds with Bun.
   - After that build, with the site dependencies installed, run
     `node site/node_modules/playwright-core/cli.js install chromium` once from the root (add
     `--with-deps` on Linux if needed), then `node site/capture/startup.mjs`. The

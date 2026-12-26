@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { workQuery } from "../api";
-import { withWords } from "../i18n";
+import { loadOfflinePlayer } from "../ahead";
 import { within } from "../offline/keep";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
@@ -19,12 +19,7 @@ import { beginsInTurn, toldOf } from "./inTurn";
 import type { Kept } from "./kept";
 import { downloadedPath, type NextPlay } from "./playHere";
 
-const OfflinePlayer = lazy(() =>
-  withWords(
-    import("./OfflinePlayer").then((m) => ({ default: m.OfflinePlayer })),
-    ["player"],
-  ),
-);
+const OfflinePlayer = lazy(loadOfflinePlayer);
 
 /** An episode, by its season and number. */
 interface Episode {

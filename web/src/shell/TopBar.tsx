@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from "react-router";
+import { loadAhead } from "../ahead";
 import { type Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
@@ -66,6 +67,7 @@ export function TopBar({ me }: { me: Me }) {
           aria-keyshortcuts="/"
           maxLength={200}
           value={typed}
+          onFocus={() => loadAhead("search")}
           onChange={(e) => {
             const value = e.target.value;
             setTyped(value);

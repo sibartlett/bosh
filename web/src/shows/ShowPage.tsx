@@ -26,13 +26,12 @@ import {
   PlaybackLine,
   shownCopy,
   RowBreak,
-  Sheet,
   Unmatched,
   useMe,
-  WorkHero,
   type Chosen,
   type Flash,
 } from "../work";
+import { Sheet, WorkHero } from "../workHero";
 import { bylines, CastRow, Details, FactsLine, facts, MoreLikeThis, pictureAndSound, sharedFacts } from "../aboutWork";
 import { airs, alsoOf, episodeCode, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";

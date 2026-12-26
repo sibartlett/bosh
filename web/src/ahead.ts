@@ -1,13 +1,13 @@
 // Fetching ahead (specs/web.md#fetching-ahead): what's likely opened next
 // is asked for a moment before. A title's details once its card has been
 // pointed at for a moment, or focused by keyboard or remote and left there;
-// a page loaded on demand (Settings, Activity, Account, Live TV) once a link
-// to it is; the player's code once a title's page shows. One wait at a
-// time, started again by each card reached, so moving across a grid or
-// holding an arrow down asks for nothing until it stops; and nothing
-// already current is asked for again (queries.ts).
+// a page loaded on demand once a link to it is; the player's code once
+// a title's page shows. Each card reached starts the wait again, so
+// moving across a grid or holding an arrow down asks for nothing until
+// it stops. Nothing already current is asked for again (queries.ts).
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { lazy, useEffect, type ComponentType } from "react";
+import { useHref } from "react-router";
 import { workQuery } from "./api";
 import { withWords } from "./i18n";
 
@@ -28,11 +28,40 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
+// Share the import with the links that load a page ahead.
+export function page<M, P extends object>(load: () => Promise<M>, select: (module: M) => ComponentType<P>) {
+  return lazy(async () => ({ default: select(await load()) }));
+}
+
+// Both the signed-in app and the offline shell play a downloaded copy.
+export const loadOfflinePlayer = () =>
+  withWords(
+    import("./downloads/OfflinePlayer").then((m) => ({ default: m.OfflinePlayer })),
+    ["downloads", "player"],
+  );
+
 // The pages loaded on demand, with their words, each its own statement
 // for i18n.test.tsx to check: App.tsx and player/layer.tsx lazy-load them
 // by these, so a page loaded ahead isn't loaded again.
+const library = once(() => withWords(import("./library"), ["collections", "player"]));
+const boxSets = once(() => withWords(import("./boxSets/BoxSets"), ["collections", "player"]));
+const collection = once(() => withWords(import("./collections/CollectionPage"), ["collections", "player"]));
+const editor = once(() => withWords(import("./collections/Editor"), ["collections", "player"]));
+const playlists = once(() => withWords(import("./collections/Playlists"), ["collections", "player"]));
+const rows = once(() => withWords(import("./collections/RowsPage"), ["collections", "player"]));
+const myList = once(() => import("./myList/MyListPage"));
+const downloads = once(() => withWords(import("./downloads/DownloadsPage"), ["downloads"]));
+const person = once(() => withWords(import("./person"), ["work"]));
+const search = once(() => withWords(import("./search"), ["collections", "player", "work"]));
+const notHere = once(() => withWords(import("./requests/NotHerePage"), ["work"]));
+const requests = once(() => import("./requests/RequestsPage"));
+const work = once(() => withWords(import("./work"), ["collections", "downloads", "player", "work"]));
+const cast = once(() => withWords(import("./aboutWork"), ["work"]));
+const profiles = once(() => withWords(import("./signin/WhoIsWatching"), ["signin"]));
 const settings = once(() =>
   withWords(import("./settings/SettingsPage"), [
+    "signin",
+    "work",
     "settings",
     "backups",
     "users",
@@ -43,24 +72,78 @@ const settings = once(() =>
   ]),
 );
 const activity = once(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "movingIn", "live"]));
-const account = once(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings", "live"]));
-const live = once(() => withWords(import("./live/LivePage"), ["live", "settings"]));
+const account = once(() =>
+  withWords(import("./account/AccountPage"), ["signin", "work", "account", "limits", "settings", "live"]),
+);
+const live = once(() => withWords(import("./live/LivePage"), ["downloads", "live", "settings"]));
 const player = once(() =>
   withWords(
     import("./Player").then((m) => ({ default: m.PlayerPage })),
-    ["player"],
+    ["collections", "player"],
   ),
 );
 
 /** The pages loaded on demand, by name. */
-export const pages = { settings, activity, account, live, player };
+export const pages = {
+  library,
+  boxSets,
+  collection,
+  editor,
+  playlists,
+  rows,
+  myList,
+  downloads,
+  person,
+  search,
+  notHere,
+  requests,
+  work,
+  cast,
+  profiles,
+  settings,
+  activity,
+  account,
+  live,
+  player,
+};
 
 type PageName = keyof typeof pages;
 
 /** The page loaded on demand that an address opens, if it's one. */
 export function pageAt(path: string): PageName | null {
-  const first = path.split("/")[1];
-  if (first === "settings" || first === "activity" || first === "account") return first;
+  const [, first, id, section, action] = path.split("/");
+  switch (first) {
+    case "works":
+      return section === "cast" ? "cast" : "work";
+    case "people":
+      return "person";
+    case "libraries":
+      if (section === "rows") return "rows";
+      if (section === "collections" && action === "new") return "editor";
+      return "library";
+    case "rows":
+      return "rows";
+    case "box-sets":
+      return "boxSets";
+    case "collections":
+      return section === "edit" ? "editor" : "collection";
+    case "playlists":
+      return section === "edit" || id === "new" ? "editor" : "playlists";
+    case "my-list":
+      return "myList";
+    case "not-here":
+      return "notHere";
+    case "discover":
+      return "requests";
+    case "settings":
+    case "activity":
+    case "account":
+    case "profiles":
+    case "requests":
+    case "downloads":
+    case "search":
+      return first;
+  }
   if (first === "live" && !path.startsWith("/live/watch/")) return "live";
   return null;
 }
@@ -100,6 +183,8 @@ function sparing(): boolean {
  */
 export function useFetchAhead() {
   const client = useQueryClient();
+  // The link includes the router's base (such as /demo/), its route doesn't.
+  const base = useHref("/").replace(/\/$/, "");
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The address waited on, or last fetched ahead.
@@ -108,18 +193,18 @@ export function useFetchAhead() {
       target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]") : null;
     const reached = (link: HTMLAnchorElement | null, wait: number) => {
       if (!link || link.origin !== globalThis.location.origin) return;
-      const path = link.pathname;
-      if (path === waiting) return;
-      const title = titleAt(path);
-      const page = title ? null : pageAt(path);
-      if (!title && !page) return;
+      if (link.pathname === waiting || !link.pathname.startsWith(`${base}/`)) return;
+      const path = link.pathname.slice(base.length);
+      const page = pageAt(path);
+      if (!page) return;
       clearTimeout(timer);
-      waiting = path;
+      waiting = link.pathname;
       timer = setTimeout(() => {
         timer = undefined;
         if (sparing()) return;
+        const title = page === "work" ? titleAt(path) : null;
         if (title) void client.prefetchQuery(workQuery(title));
-        else if (page) loadAhead(page);
+        loadAhead(page);
       }, wait);
     };
     const left = (link: HTMLAnchorElement | null, to: EventTarget | null) => {
@@ -149,5 +234,5 @@ export function useFetchAhead() {
       document.removeEventListener("focusin", focused);
       document.removeEventListener("focusout", blurred);
     };
-  }, [client]);
+  }, [base, client]);
 }

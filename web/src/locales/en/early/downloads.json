@@ -1,0 +1,36 @@
+{
+  "title": "Downloads",
+  "download": "Download",
+  "audio": "Audio",
+  "anotherDevice": "another device",
+  "failed": {
+    "conversion": "The server couldn’t convert it.",
+    "gaveUp": "The server tried to convert it for about 3 days, then gave up.",
+    "noRoom": "The server’s disk doesn’t have room for it.",
+    "copyGone": "The copy it was made from is no longer in the library.",
+    "notAllowed": "Downloads aren’t allowed for this profile any more.",
+    "damaged": "The file arrived damaged.",
+    "lost": "The device no longer has the file.",
+    "other": "It couldn’t be downloaded."
+  },
+  "said": {
+    "canceled": "Canceled {{title}}.",
+    "alreadyThere": "{{title}} had already reached {{device}}.",
+    "notComing": "{{title}} was no longer on its way to {{device}}.",
+    "canceledNone": "Nothing was still on its way to {{device}}."
+  },
+  "offline": {
+    "unreached": "The server can’t be reached.",
+    "unreachedOwner": "{{owner, possessive(mark: ’)}} server can’t be reached."
+  },
+  "whose": "{{name, possessive(mark: ’)}}",
+  "device": {
+    "appOn": "{{app}} on {{device}}",
+    "opened": "opened {{when}}",
+    "openedLine": "Opened {{when}}",
+    "openedNth_ordinal_one": "{{count}}st, opened {{when}}",
+    "openedNth_ordinal_two": "{{count}}nd, opened {{when}}",
+    "openedNth_ordinal_few": "{{count}}rd, opened {{when}}",
+    "openedNth_ordinal_other": "{{count}}th, opened {{when}}"
+  }
+}
