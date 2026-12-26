@@ -301,8 +301,9 @@ A cast is a playback session like any other
   new channel. The old viewer ends as the new one starts, freeing its
   connection. After a channel the device couldn't play (off air, refused, no
   connection free) they count from that one, so each press goes one further,
-  past a run of them: on its card in the web client's remote, and in the cast
-  menu's row for presses the same way. One press tries one channel.
+  past a run of them: from its card in the web client's remote, and for
+  presses the same way in the remote and the cast menu's row, where the old
+  channel plays on. One press tries one channel.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one

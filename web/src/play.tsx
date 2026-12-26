@@ -160,18 +160,11 @@ export function usePlayWhere(props: {
   /** Pauses it on the device Play goes to, or has it go on there. */
   const toggle = ({ target, paused }: PlaysThere) => {
     const words = { title: props.title, name: target.name };
-    if (paused)
-      tell(
-        target,
-        "resume",
-        sentence((t) => t("player:play.playingOn", words)),
-      );
-    else
-      tell(
-        target,
-        "pause",
-        sentence((t) => t("player:play.pausedOn", words)),
-      );
+    tell(
+      target,
+      paused ? "resume" : "pause",
+      sentence((t) => (paused ? t("player:play.playingOn", words) : t("player:play.pausedOn", words))),
+    );
   };
   const stop = (target: Target) =>
     tell(

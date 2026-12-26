@@ -363,12 +363,7 @@ impl Casting {
     pub fn give_up_cast(&self, profile: Uuid, named: Uuid) {
         let now = self.now();
         let mut state = self.state();
-        let playing = state.sessions.values().filter(|l| l.caster.profile == profile && l.named == Some(named));
-        let stops: Vec<_> = playing.map(|live| live.stop.clone()).collect();
-        let starting = state.asked_for.values().filter(|a| a.profile == profile && a.named == Some(named));
-        let stops: Vec<_> = stops.into_iter().chain(starting.map(|asked| asked.given_up.clone())).collect();
-        stops.iter().for_each(CancellationToken::cancel);
-        if !stops.is_empty() {
+        if give_up_where(&state, |cast| cast.profile == profile && cast.named == Some(named)) {
             return;
         }
         state.given_up.retain(|g| now.saturating_sub(g.at) < GIVEN_UP_WITHIN);
@@ -992,13 +987,13 @@ impl Casting {
 /// asked for: the casts that `which` takes, by their number as they were
 /// asked for and whether they're a channel's.
 fn give_up(state: &State, key: &str, profile: Uuid, which: impl Fn(u64, bool) -> bool) {
-    give_up_where(state, |on, by, asked, channel| on == key && by == profile && which(asked, channel));
+    give_up_where(state, |cast| cast.key == key && cast.profile == profile && which(cast.asked, cast.channel));
 }
 
 /// Gives up what the profiles of `gone` have on every device, playing or
 /// still asked for.
 pub(crate) fn give_up_all(state: &State, gone: &HashSet<Uuid>) {
-    give_up_where(state, |_, by, _, _| gone.contains(&by));
+    give_up_where(state, |cast| gone.contains(&cast.profile));
 }
 
 /// The profiles with a cast that plays or is still asked for.
@@ -1007,22 +1002,42 @@ pub(crate) fn casters(state: &State) -> HashSet<Uuid> {
     playing.chain(state.asked_for.values().map(|asked| asked.profile)).collect()
 }
 
-/// Gives up the casts, playing or still asked for, that `which` takes, by
-/// their device's key, their caster's profile, their number as they were
-/// asked for and whether they're a channel's.
-fn give_up_where(state: &State, which: impl Fn(&str, Uuid, u64, bool) -> bool) {
+/// A cast that plays or is still asked for, as those to give up are chosen.
+struct Given<'a> {
+    /// Its device's key.
+    key: &'a str,
+    /// Its caster's.
+    profile: Uuid,
+    /// What its client calls it.
+    named: Option<Uuid>,
+    /// Its number, as it was asked for.
+    asked: u64,
+    /// It's a channel's.
+    channel: bool,
+}
+
+/// Gives up the casts, playing or still asked for, that `which` takes.
+/// Whether there were any.
+fn give_up_where(state: &State, which: impl Fn(Given) -> bool) -> bool {
+    let mut any = false;
+    let mut give_up = |given: Given, stop: &CancellationToken| {
+        if which(given) {
+            stop.cancel();
+            any = true;
+        }
+    };
     // What plays first, so it's stopped before its change is over, not told
     // that its change failed.
     for live in state.sessions.values() {
-        if which(&live.device.key(), live.caster.profile, live.asked, live.channel.is_some()) {
-            live.stop.cancel();
-        }
+        let (key, profile) = (&live.device.key(), live.caster.profile);
+        let (named, asked, channel) = (live.named, live.asked, live.channel.is_some());
+        give_up(Given { key, profile, named, asked, channel }, &live.stop);
     }
     for (id, asked) in &state.asked_for {
-        if which(&asked.key, asked.profile, *id, asked.channel) {
-            asked.given_up.cancel();
-        }
+        let (key, profile, named, channel) = (&asked.key, asked.profile, asked.named, asked.channel);
+        give_up(Given { key, profile, named, asked: *id, channel }, &asked.given_up);
     }
+    any
 }
 
 /// A channel of `profile`'s that was on the devices of `keys` isn't to play

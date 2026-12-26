@@ -52,8 +52,8 @@ export function titleDevices(remote: Remote): Target[] {
   return ordered(remote.targets.filter(takesTitles), playsOn(remote)?.id ?? null).first;
 }
 
-/** Plays `what` on `to`, cast as `id`: settles once it plays there (a player: once it takes it). */
-async function playThere(to: Target, id: string, work: string, title: string | null, what: Moves) {
+/** Plays `what` on `to`, as the cast `id` where the server casts to it: settles once it plays there (a player: once it takes it). */
+async function playThere(to: Target, id: string | undefined, work: string, title: string | null, what: Moves) {
   const asked = {
     work,
     start_ms: what.at,
@@ -63,7 +63,7 @@ async function playThere(to: Target, id: string, work: string, title: string | n
     queue_from: what.session,
   };
   // The server casts to these, and answers once it knows; the remote's Play says only that it has begun.
-  if (castsChannels(to)) {
+  if (id) {
     notePlay(to.id);
     await call(api.POST("/api/v1/cast", { body: { id, device: to.id, ...asked } }));
   } else await sendCommand(to.id, { type: "play", ...(title ? { title } : {}), ...asked });
@@ -76,8 +76,8 @@ interface Move {
   played: boolean;
   /** The device wants a PIN first. */
   pairing?: boolean;
-  /** What its cast is called, to give up that one alone. */
-  id?: string;
+  /** What its cast is called, to give up that one alone: a player has none. */
+  cast?: string;
   /** Which time its device was asked to play something (`notePlay`), once it was. */
   turn?: number;
   /** What came of that: no word at all may mean it plays there yet. */
@@ -181,7 +181,7 @@ export function useMoving(props: {
   const stopThere = (given: Move, quiet = false) => {
     if (given.pairing || !given.turn) return;
     const { id } = given.to;
-    const cast = castsChannels(given.to) ? given.id : undefined;
+    const { cast } = given;
     const stop = async () => {
       for (let left = STOPS; left > 0; left--) {
         if (given.stopped || given.came === "refused" || (!cast && lastPlay(id) !== given.turn)) return;
@@ -299,8 +299,8 @@ export function useMoving(props: {
     // profile's limit has room for one, this one's has ended by then.
     if (move.current === given && !castsChannels(given.to)) await endHere(given.what);
     if (move.current !== given) return;
-    given.id = newUuid();
-    const asking = playThere(given.to, given.id, work, title, given.what);
+    given.cast = castsChannels(given.to) ? newUuid() : undefined;
+    const asking = playThere(given.to, given.cast, work, title, given.what);
     given.turn = lastPlay(given.to.id);
     const answer = asking.then(
       () => null,

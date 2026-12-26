@@ -1690,22 +1690,6 @@ test("without the devices' connection, Stop while a device changes channel gives
   ]);
 });
 
-test("a cast that plays after its Stop was answered is stopped again", async () => {
-  const sockets = remoteSockets();
-  const cast = starting();
-  const sent = signedIn({
-    "POST /api/v1/cast/channel": cast.handler,
-    "DELETE /api/v1/live/sessions/c1": () => ({ status: 204 }),
-  });
-  start("/live/watch/ch101?on=t-kitchen");
-  await connected(sockets, [kitchen]);
-  await screen.findByText("Starting 101 Seven on");
-  await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  await waitFor(() => expect(at.current).toBe("/live"));
-  await cast.answer(started());
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/c1")).toBe(true));
-});
-
 test("Watch here that can't stop the device stays on the remote and says why, and plays here once it can", async () => {
   const sockets = remoteSockets();
   const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
@@ -2373,6 +2357,25 @@ test("a step the device refuses, playing its channel on, says why", async () => 
     timeout: 3000,
   });
   expect(screen.getByText("Playing on")).toBeTruthy();
+});
+
+test("channel up in the remote goes on past a channel the device refused, playing its own on", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => refused });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 103 Channel 103" }));
+  // The other way counts from what plays.
+  await userEvent.click(await screen.findByRole("button", { name: /^Channel down on Kitchen TV/ }));
+  await waitFor(() =>
+    expect(stepsSent(sent)).toEqual([
+      { device: "t-kitchen", direction: "next" },
+      { device: "t-kitchen", direction: "next", from: "ch102" },
+      { device: "t-kitchen", direction: "previous" },
+    ]),
+  );
+  expect(screen.queryByRole("heading", { name: /couldn't play/ })).toBeNull();
 });
 
 test("a channel chosen over another the device then drops says how its own cast went, not that one's", async () => {

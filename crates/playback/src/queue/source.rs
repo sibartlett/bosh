@@ -9,7 +9,7 @@ use catalog::{Access, ListKind, QueueTitle};
 use uuid::Uuid;
 
 use super::files::InTurn;
-use super::{Queue, QueueError, SOURCE_SHOWN, Source, SourceKind, SourceRef, Takeover, queueable, today};
+use super::{Queue, QueueError, Source, SourceKind, SourceRef, Takeover, queueable, today};
 use crate::sessions::Playback;
 
 /// Titles asked for at once at most.
@@ -148,7 +148,7 @@ impl Playback {
         // In pages, as some may not be queueable (an extra in a
         // collection, a show with nothing left), each larger than the last,
         // as Up next can hold hundreds of them.
-        let (mut rest, mut size) = (steps, SOURCE_SHOWN * 4);
+        let (mut rest, mut size) = (steps, (at_most * 4).min(PAGE_AT_MOST));
         while !rest.is_empty() && next.len() < at_most {
             let (page, after) = rest.split_at(size.min(rest.len()));
             (rest, size) = (after, (size * 4).min(PAGE_AT_MOST));

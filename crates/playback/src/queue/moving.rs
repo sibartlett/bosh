@@ -20,11 +20,28 @@ pub struct Moving {
 }
 
 impl Queue {
+    /// Whether it was left within [`KEPT_FOR`].
+    pub(super) fn kept(&self, now: Duration) -> bool {
+        self.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR)
+    }
+
+    /// What's left out of what follows in its source: Up next's titles, and
+    /// what the file playing holds unless it's of the source's own at a
+    /// known place (a title in a playlist twice).
+    pub(super) fn passed_over(&self) -> Vec<Uuid> {
+        let next = self.next.iter().filter(|e| !e.passed).map(|e| e.work);
+        let playing = self.now.as_ref().map(|now| now.work);
+        let last = self.source.as_ref().and_then(|source| source.last);
+        let placed = matches!(last, Some((work, Some(_))) if playing == Some(work));
+        let playing = playing.into_iter().chain(self.with.iter().copied()).filter(|_| !placed);
+        next.chain(playing).collect()
+    }
+
     /// Whether `session` holds it, or held it last and left it within
     /// [`KEPT_FOR`].
     pub(super) fn is_of(&self, session: Uuid, now: Duration) -> bool {
-        let kept = self.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
-        self.session == Some(session) || (self.session.is_none() && self.before.last() == Some(&session) && kept)
+        self.session == Some(session)
+            || (self.session.is_none() && self.before.last() == Some(&session) && self.kept(now))
     }
 }
 
@@ -43,7 +60,7 @@ impl Playback {
     /// app to find. `None` where that queue isn't the profile's to take, or
     /// waits behind an extra.
     pub async fn queue_moving(&self, session: Uuid, profile: Uuid, work: Uuid) -> Result<Option<Moving>, QueueError> {
-        let (access, source, mut works, mut skipped, moving) = {
+        let (access, source, mut works, skipped, moving) = {
             let state = self.queues();
             let now = self.now_elapsed();
             let Some(queue) = state.queues.all.iter().find(|q| {
@@ -56,17 +73,13 @@ impl Playback {
                 return Ok(None);
             };
             let works: Vec<Uuid> = queue.visible(&queue.next).map(|e| e.work).collect();
-            let skipped: Vec<Uuid> = queue.next.iter().filter(|e| !e.passed).map(|e| e.work).collect();
             let moving = Moving { works: Vec::new(), key: queue.key, version: queue.version };
             let source = queue.source.clone().filter(|source| source.kind.is_list());
-            (queue.access.clone(), source, works, skipped, moving)
+            (queue.access.clone(), source, works, queue.passed_over(), moving)
         };
         let room = ADD_AT_MOST.saturating_sub(works.len());
         if let Some(source) = source.filter(|_| room > 0) {
             let access = self.queue_access(profile, access).await?;
-            if !matches!(source.last, Some((last, Some(_))) if last == work) {
-                skipped.push(work);
-            }
             let rest = self.source_next(profile, &access, &source, &skipped, room).await?;
             works.extend(rest.into_iter().map(|(_, title)| title.id));
         }

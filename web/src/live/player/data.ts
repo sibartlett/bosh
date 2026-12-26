@@ -2,10 +2,13 @@
 // it shares with the guide: the channel's row (its logo and group, what's
 // on and next), the channels either side for channel up and down, and
 // times behind live in words.
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { api, call } from "../../api";
 import { clock, dateFormat, timeOfDay } from "../../format";
 import { t } from "../../i18n";
 import { episodeCode } from "../../shows/episodes";
+import type { CastChannel } from "../cast";
 import type { ChannelView, ProgramView } from "../watch";
 
 const HOUR = 3_600_000;
@@ -62,6 +65,30 @@ export function neighborsQuery(channel: string, number: string | null) {
       // Up is the higher number, as on a remote.
       return { up: page.items[mid + 1] ?? null, down: mid > 0 ? (page.items[mid - 1] ?? null) : null };
     },
+  };
+}
+
+type Way = "next" | "previous";
+
+/**
+ * Channel up and down on a device from `channel`: past the one the last
+ * press the same way came to, which it didn't play and stayed on this one
+ * (`refused`). `up` and `down`: where they go, once known. `from`: the
+ * channel a press counts from, null for the one that plays.
+ */
+export function useSteps(channel: string, number: string | null) {
+  const [last, setLast] = useState<{ way: Way; to: CastChannel; on: string } | null>(null);
+  const past = last?.on === channel ? last : null;
+  const beside = useQuery({ ...neighborsQuery(channel, number), retry: false }).data;
+  const beyond = useQuery({
+    ...neighborsQuery(past?.to.id ?? channel, past?.to.number ?? null),
+    retry: false,
+  }).data;
+  return {
+    up: (past?.way === "next" ? beyond : beside)?.up,
+    down: (past?.way === "previous" ? beyond : beside)?.down,
+    from: (way: Way) => (past?.way === way ? past.to.id : null),
+    refused: (way: Way, to: CastChannel | null) => setLast(to && { way, to, on: channel }),
   };
 }
 

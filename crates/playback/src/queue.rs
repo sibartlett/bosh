@@ -633,11 +633,7 @@ impl Queues {
         at: Option<At>,
     ) -> Result<Option<Change>, QueueError> {
         let found = self.left_last(|q| {
-            q.profile == profile
-                && q.device == device
-                && q.kind == kind
-                && q.held_by == HeldBy::Server
-                && q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR)
+            q.profile == profile && q.device == device && q.kind == kind && q.held_by == HeldBy::Server && q.kept(now)
         });
         let at_ = match found {
             Some(at_) => at_,
@@ -785,16 +781,14 @@ impl Queues {
         // One it may not take (a track's queue for a film) is passed over
         // for the next, and the device's own.
         let usable = |q: &Queue| takeover.may_take(q);
-        let kept = |q: &Queue| q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
         let waited_for = takeover.waited_for.as_ref().and_then(|was| {
             self.all.iter().position(|q| {
-                q.key == was.key && q.device == was.device && (q.session.is_some() || kept(q)) && usable(q)
+                q.key == was.key && q.device == was.device && (q.session.is_some() || q.kept(now)) && usable(q)
             })
         });
-        let found = waited_for
-            .or_else(|| self.named(&takeover, now))
-            .map(|at| (at, false))
-            .or_else(|| self.left_last(|q| q.device == takeover.device && kept(q) && usable(q)).map(|at| (at, true)));
+        let found = waited_for.or_else(|| self.named(&takeover, now)).map(|at| (at, false)).or_else(|| {
+            self.left_last(|q| q.device == takeover.device && q.kept(now) && usable(q)).map(|at| (at, true))
+        });
         let (mut queue, picked_up) = match found {
             Some((at, picked_up)) => (self.all.swap_remove(at), picked_up),
             None => (
@@ -1007,11 +1001,7 @@ impl Queues {
     pub(crate) fn forget(&mut self, now: Duration) {
         self.all.retain(|q| match q.left {
             None => q.session.is_some(),
-            Some(left) => {
-                now.saturating_sub(left) < KEPT_FOR
-                    && (!q.next.is_empty() || q.source.is_some())
-                    && q.held_by == HeldBy::Server
-            }
+            Some(_) => q.kept(now) && (!q.next.is_empty() || q.source.is_some()) && q.held_by == HeldBy::Server,
         });
         self.changes.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < Duration::from_secs(1)));
     }
@@ -1198,12 +1188,11 @@ impl Playback {
     /// [`Playback::queue_held`], within `read` where its profile's limits can't
     /// be read now: a change that read them, once made, isn't answered that.
     async fn queue_within(&self, session: Uuid, read: Option<Access>) -> Result<QueueView, QueueError> {
-        let (profile, access, works, mut skipped, with, source) = {
+        let (profile, access, works, skipped, source) = {
             let state = self.queues();
             let queue = state.queues.held(session).ok_or(QueueError::NotFound)?;
             let works: Vec<Uuid> = queue.now.iter().chain(&queue.next).map(|e| e.work).collect();
-            let plays: Vec<Uuid> = queue.next.iter().filter(|e| !e.passed).map(|e| e.work).collect();
-            (queue.profile, queue.access.clone(), works, plays, queue.with.clone(), queue.source.clone())
+            (queue.profile, queue.access.clone(), works, queue.passed_over(), queue.source.clone())
         };
         let access = match (self.queue_access(profile, access).await, read) {
             (Err(QueueError::LimitsUnreadable(_)), Some(read)) => read,
@@ -1211,16 +1200,7 @@ impl Playback {
         };
         let titles = self.inner_catalog().queue_titles(&access, &works).await?;
         let next_of_source = match source {
-            Some(source) => {
-                // Up next's titles are skipped, and what the file playing
-                // holds unless it's of the source's own at a known place (a
-                // title in a playlist twice).
-                let placed = matches!(source.last, Some((work, Some(_))) if works.first() == Some(&work));
-                if !placed {
-                    skipped.extend(works.first().into_iter().chain(&with));
-                }
-                self.source_next(profile, &access, &source, &skipped, SOURCE_SHOWN).await?
-            }
+            Some(source) => self.source_next(profile, &access, &source, &skipped, SOURCE_SHOWN).await?,
             None => Vec::new(),
         };
         let autoplay = self.autoplays(profile).await;

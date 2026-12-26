@@ -21,17 +21,12 @@ pub(super) async fn with_queue(
     let Command::Play { work, queue_from: Some(session), then: then @ None, .. } = &mut command else {
         return (command, None);
     };
-    match inner.playback.queue_moving(*session, app.who.profile, *work).await {
-        Ok(Some(moving)) => {
-            *then = Some(moving.works.clone());
-            (command, Some(moving))
-        }
-        Ok(None) => (command, None),
-        Err(err) => {
-            tracing::warn!("a queue moving to a Jellyfin app can't be read: {err}");
-            (command, None)
-        }
-    }
+    let moving = inner.playback.queue_moving(*session, app.who.profile, *work).await.unwrap_or_else(|err| {
+        tracing::warn!("a queue moving to a Jellyfin app can't be read: {err}");
+        None
+    });
+    *then = moving.as_ref().map(|moving| moving.works.clone());
+    (command, moving)
 }
 
 /// `works` as `app`'s own queue takes them, within its profile's limits;

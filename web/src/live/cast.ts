@@ -8,7 +8,16 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, call, streamsEvents } from "../api";
 import { profileTakenUp, streamFor } from "../askedAs";
 import { i18n } from "../i18n";
-import { notePlay, playsOn, Refused, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
+import {
+  answerWithin,
+  notePlay,
+  playsOn,
+  Refused,
+  sendCommand,
+  useRemote,
+  type Remote,
+  type Target,
+} from "../remote/socket";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */
@@ -166,6 +175,9 @@ export async function castChannel(
  */
 export const DROPPED_WITHIN_MS = 1000;
 
+/** Whether a refused change of channel reached the device, which may have just dropped its own for it. */
+export const mayHaveDropped = ({ status }: { status: number }) => status === 503 || status === 410;
+
 /**
  * Channel up (`next`) or down (`previous`) on `device`: the server's, round
  * at the ends. From the channel it plays, or from the channel `from` in its
@@ -199,9 +211,6 @@ export function stopOn(device: string): Promise<void> {
   return sendCommand(device, { type: "stop" });
 }
 
-/** How long giving up a cast waits for its answer, as a command to a device does. */
-const GIVEN_UP_WITHIN_MS = 10_000;
-
 /**
  * Gives up the cast asked for as `id`, a title or a channel, wherever it got:
  * also one the server hasn't heard of yet, which a Stop of its device could
@@ -213,7 +222,7 @@ export async function giveUpCast(id: string): Promise<void> {
       params: { path: { id } },
       // Heard as the page goes, too.
       keepalive: true,
-      signal: AbortSignal.timeout(GIVEN_UP_WITHIN_MS),
+      signal: AbortSignal.timeout(answerWithin),
     }),
   );
 }
