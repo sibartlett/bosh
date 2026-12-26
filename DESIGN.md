@@ -5902,6 +5902,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
   This player is its remote now."), playing, changing channel, stopping
   ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.
+  Each is said once, over an open dialog where there is one, as the remote
+  behind it isn't heard.
   Focus after moving stays on the cast button, which now names the
   device; after Watch here, on play and pause.
 
