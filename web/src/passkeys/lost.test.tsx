@@ -144,9 +144,14 @@ describe("naming one, in Account", () => {
     expect(sentTo(sent, ADD)).toHaveLength(1);
   });
 
-  test("two-step having come on with it, that's said, and where to make the codes its answer had", async () => {
+  test.each([
+    ["the only one", []],
+    // Two-step went as passkeys moved to another address.
+    ["the only one that works", [{ ...macBook, id: "pk0", credential: "k0", name: "Old", works: false }]],
+  ])("two-step having come on with %s, that's said, and where to make its codes", async (_, before) => {
     const it = held();
     const { keys, list } = listed();
+    keys.push(...before);
     let on = false;
     const { dialog, client } = await naming(it.route, list, {
       "GET /api/v1/account/two-step": () => ({

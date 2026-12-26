@@ -16,7 +16,7 @@ import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
-import { useSignIn } from "../signin/session";
+import { leaveSignIn, useSignIn, wasLeft } from "../signin/session";
 import { BareButton, Button, buttonClass, cx, Icon, Notice, offLook, useErrorFocus, useStayed } from "../ui";
 import { CodeField } from "./CodeField";
 import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, useLockedFor, type Asked } from "./data";
@@ -53,19 +53,14 @@ export function SecondStep(props: {
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
   // Left another way than Back (the browser's own, a remote's): whoever left isn't signed in after all.
-  const left = useRef(false);
-  useEffect(() => {
-    left.current = false;
-    return () => void (left.current = true);
-  }, []);
+  const sent = useRef<Promise<unknown> | null>(null);
+  useEffect(() => () => void (sent.current && leaveSignIn(sent.current)), []);
   const take = useSignIn(
-    async (sent: { code: string } | { passkey: Record<string, unknown> }) => {
-      const view = await call(api.POST("/api/v1/auth/two-step", { body: sent }));
-      if (left.current) {
-        // The session is this answer's, whoever signed in since: its cookie took the place of theirs.
-        await call(api.POST("/api/v1/auth/sign-out"));
-        throw new Error("left before it was answered");
-      }
+    async (body: { code: string } | { passkey: Record<string, unknown> }) => {
+      const answer = call(api.POST("/api/v1/auth/two-step", { body }));
+      sent.current = answer;
+      const view = await answer.finally(() => (sent.current = null));
+      if (wasLeft(answer)) throw new Error("left before it was answered");
       const { recovery_codes_left, stopped: gone, return_to, ...me } = view;
       taken.current = { left: recovery_codes_left ?? undefined, stopped: gone, returnTo: return_to };
       return me;

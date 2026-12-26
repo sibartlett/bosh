@@ -928,7 +928,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     stopped after 100 wrong codes in a row, only a recovery code is
     asked for. Once a code or a passkey is sent, Back waits for the
     answer; left another way (the browser's Back, a remote's), the page
-    signs that sign-in out again when it's answered. Signed in with a
+    signs that sign-in out again when it's answered, and the next
+    sign-in there waits for that. Signed in with a
     recovery code, a screen says how many
     are left; after the app stopped, that someone may know the password,
     leading to Account → Sign-in. A sign-in left waiting too long goes

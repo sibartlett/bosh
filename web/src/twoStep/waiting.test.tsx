@@ -6,7 +6,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { describedAs, focused, held, ok, paste, press, type, wrongCode } from "../forms/testing";
+import { broken, describedAs, focused, held, ok, paste, press, type, wrongCode } from "../forms/testing";
 import { limitsServer } from "../limits/testing";
 import { app, both, accountServer, challenge, heldWindow, macBook, sentTo, signInServer } from "../passkeys/testing";
 import { forgetShellShown } from "../shell/Shell";
@@ -28,6 +28,7 @@ afterEach(() => {
 const PROVIDER = "f0000000-0000-4000-8000-000000000001";
 const LEE_A = "a0000000-0000-4000-8000-000000000002";
 const LEE = "p0000000-0000-4000-8000-000000000002";
+const SIGN_IN = "POST /api/v1/auth/sign-in";
 const TWO_STEP = "POST /api/v1/auth/two-step";
 const SIGN_OUT = "POST /api/v1/auth/sign-out";
 const OWNERSHIP = `POST /api/v1/profiles/${LEE}/ownership`;
@@ -35,7 +36,11 @@ const off = (control: HTMLElement) =>
   (control as HTMLButtonElement).disabled || control.getAttribute("aria-disabled") === "true";
 
 /** Sign-in's second step, answered by `it`. */
-async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey", "recovery"]) {
+async function secondStep(
+  it: ReturnType<typeof held>,
+  ways = ["totp", "passkey", "recovery"],
+  more: Record<string, Route> = {},
+) {
   const browser = heldWindow();
   const session = { on: false };
   const sent = signInServer({
@@ -43,7 +48,7 @@ async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey"
       session.on
         ? { status: 200, body: both }
         : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
-    "POST /api/v1/auth/sign-in": () => ({
+    [SIGN_IN]: () => ({
       status: 401,
       body: { code: "two_step", message: "Confirm it's you.", details: { reason: "two_step", ways, stopped: false } },
     }),
@@ -57,6 +62,7 @@ async function secondStep(it: ReturnType<typeof held>, ways = ["totp", "passkey"
       session.on = false;
       return { status: 200, body: {} };
     },
+    ...more,
   });
   const { client } = start("/sign-in");
   await type("Sign-in name", "simon");
@@ -109,29 +115,57 @@ describe("sign-in's second step, sent", () => {
     await waitFor(() => expect(at.current).not.toMatch(/^\/sign-in/));
   });
 
-  test("left by the browser's Back, its answer signs out again, and nobody is in", async () => {
+  /** A code sent, then left by the browser's Back before its answer. */
+  async function leftWaiting(more: Record<string, Route> = {}) {
     const it = held();
-    const { sent, client, session } = await secondStep(it);
+    const page = await secondStep(it, undefined, more);
     await paste(await screen.findByLabelText("Code from your app"), "111111");
     await press("Continue");
     await it.sent();
     act(() => at.navigate("/invite/ABCD-EFGH-JKLM-NPQR"));
+    return { it, ...page };
+  }
+
+  test("left by the browser's Back, its answer signs out again, and nobody is in", async () => {
+    const { it, sent, client, session } = await leftWaiting();
     const here = at.current;
     await it.answer(signedIn);
+    await waitFor(() => expect(sentTo(sent, SIGN_OUT)).toHaveLength(1));
     await settled(client);
-    expect(sentTo(sent, SIGN_OUT)).toHaveLength(1);
     expect(session.on).toBe(false);
     expect(at.current).toBe(here);
     expect(client.getQueryData(["me"])).toBeFalsy();
   });
 
+  test("left, the next sign-in waits until that one's signed out", async () => {
+    const out = held();
+    const { it, sent, client } = await leftWaiting({ [SIGN_OUT]: out.route });
+    act(() => at.navigate("/sign-in"));
+    await type("Sign-in name", "lee");
+    await type("Password", "a long password");
+    await press("Sign in");
+    await it.answer(signedIn);
+    await out.sent();
+    expect(sentTo(sent, SIGN_IN)).toHaveLength(1);
+    await out.answer({ status: 204, body: undefined });
+    await waitFor(() => expect(sentTo(sent, SIGN_IN)).toHaveLength(2));
+    await settled(client);
+  });
+
+  test.each([
+    ["its answer lost, it may have been signed in: it's signed out", broken, false],
+    ["the signing out failing, it's tried once more", signedIn, true],
+  ])("left, %s", async (_, answer, fails) => {
+    const out = held();
+    const { it, sent } = await leftWaiting({ [SIGN_OUT]: out.route });
+    await it.answer(answer);
+    if (fails) await out.answer(broken);
+    await out.answer({ status: 204, body: undefined });
+    expect(sentTo(sent, SIGN_OUT)).toHaveLength(fails ? 2 : 1);
+  });
+
   test("left by the browser's Back, and refused: there's nobody to sign out", async () => {
-    const it = held();
-    const { sent, client } = await secondStep(it);
-    await paste(await screen.findByLabelText("Code from your app"), "111111");
-    await press("Continue");
-    await it.sent();
-    act(() => at.navigate("/invite/ABCD-EFGH-JKLM-NPQR"));
+    const { it, sent, client } = await leftWaiting();
     await it.answer(wrongCode);
     await settled(client);
     expect(sentTo(sent, SIGN_OUT)).toHaveLength(0);

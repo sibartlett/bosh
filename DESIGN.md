@@ -4390,7 +4390,8 @@ signs in by itself whether two-step is on or not.
   so it may not sign you in. Try again." Once Bosh can't take the one made
   any more (it took over five minutes to name, say), "Your passkey wasn't added", with how to remove it from the
   device. As two-step is set up at sign-in, one found that way leads to
-  "Your passkey was added" and where to make new recovery codes. **Removing** asks first ("It
+  "Your passkey was added" and where to make new recovery codes; not found, and the next try canceled,
+  "No passkey was made" adds "Bosh may not have the one made before, so it may not sign you in." **Removing** asks first ("It
   won't sign you in any more. Remove it from the device too."); the last
   passkey of an account whose only second step is passkeys can't be
   removed: "{name} is your only second step", with what to do first (add

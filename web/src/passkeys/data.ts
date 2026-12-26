@@ -88,7 +88,7 @@ export const renamePasskey = (id: string, name: string) =>
 /**
  * Passkeys sent to be added whose answers were lost: `note` the browser's
  * id of each. `added` is the one the server has all the same, `named` as it
- * is by now, or none, and whether it's the account's `only` one; ask it
+ * is by now, or none, and whether it's the `only` one that works; ask it
  * before sending one, too. It fails where the list can't be read, as it
  * isn't known then.
  */
@@ -100,10 +100,10 @@ export function useUnanswered() {
     added: async (named: string): Promise<{ passkey: Passkey; only: boolean } | null> => {
       if (!sent.current.length) return null;
       // Asked now, not joined to a read on its way since before it was sent.
-      const { passkeys } = await ownPasskeysQuery.queryFn();
-      const passkey = passkeys.find((p) => sent.current.includes(p.credential));
+      const own = await ownPasskeysQuery.queryFn();
+      const passkey = own.passkeys.find((p) => sent.current.includes(p.credential));
       if (!passkey) return null;
-      const only = passkeys.length === 1;
+      const only = working(own).length === 1;
       if (passkey.name === named) return { passkey, only };
       // It's added whatever comes of its name, which the list can change.
       const name = await renamePasskey(passkey.id, named).then(

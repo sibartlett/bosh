@@ -1,7 +1,7 @@
 // Who's signed in, and signing in: what sign-in, setup and the pages
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, mayBeDone, type Me } from "../api";
 import {
   goingHere,
   goneHere,
@@ -86,16 +86,43 @@ export function signedOut(error: unknown): boolean {
 /** What the sign-in page is told when a session ended while it was in use. */
 export type SignedOutState = { signedOut: string | true };
 
+/** Sign-ins left before they were answered, and what comes of them. */
+let leaving: Promise<unknown> = Promise.resolve();
+const left = new WeakSet<Promise<unknown>>();
+export const wasLeft = (answer: Promise<unknown>) => left.has(answer);
+
+/**
+ * A sign-in left before its `answer`: once it comes, the session it made
+ * is signed out, tried once more if that fails. The next sign-in here
+ * waits for that, as the browser holds one session at a time.
+ */
+export function leaveSignIn(answer: Promise<unknown>) {
+  left.add(answer);
+  const signOut = () => call(api.POST("/api/v1/auth/sign-out"));
+  const over = answer
+    .then(
+      () => true,
+      (error) => mayBeDone(error),
+    )
+    .then((made) => (made ? signOut().catch(signOut) : undefined))
+    .catch(() => undefined);
+  leaving = Promise.all([leaving, over]);
+}
+
 /**
  * Sends a form's fields; once signed in, keeps who it is, then `done`,
  * which may take a while (it's still signing in until it's done). Offline
- * it fails at once, never held to be sent later.
+ * it fails at once, never held to be sent later. One left before waits its
+ * turn out first (`leaveSignIn`).
  */
 export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) => void | Promise<unknown>) {
   const client = useQueryClient();
   return useMutation({
     networkMode: "always",
-    mutationFn: send,
+    mutationFn: async (fields: T) => {
+      await leaving;
+      return send(fields);
+    },
     onSuccess: (me) => {
       // First, so a profile this page had in use before isn't taken as chosen again.
       takeUp(me.profile.id);
