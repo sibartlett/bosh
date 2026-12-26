@@ -3,10 +3,14 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { at, events, me, nextFrame, serve, settled, start, type Route } from "../testing";
 import { Icon, type IconName } from "../ui";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 /** The path an icon draws, to tell which icon a page shows. */
 function drawn(name: IconName): string | null {

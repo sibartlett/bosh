@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { i18n, setLanguage, shipForTests } from "../i18n";
 import { describedAs, focused, goElsewhere, held, press, refused, type, wrongPassword } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
@@ -9,6 +10,9 @@ import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
 import { emailLanding } from "./emailLink";
 import { deviceId } from "../profile";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.account();
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const SIMON = "p0000000-0000-4000-8000-000000000001";

@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { me, serve, start } from "./testing";
 
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await import("./setup/SetupPage");
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

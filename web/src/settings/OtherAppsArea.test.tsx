@@ -1,10 +1,14 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start } from "../testing";
 import type { components } from "../schema";
 import { askAgainIn } from "./OtherAppsArea";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());

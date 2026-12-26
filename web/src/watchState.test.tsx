@@ -2,9 +2,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "./ahead";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
 import { PHONE } from "./ui";
 import { refreshWatchState } from "./watchState";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));

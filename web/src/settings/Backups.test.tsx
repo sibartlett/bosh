@@ -2,6 +2,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { held } from "../forms/testing";
@@ -18,6 +19,9 @@ import {
   type Route,
 } from "../testing";
 import { askEvery, longerAfter } from "./backups";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 const day = (d: number, h = 3) => new Date(2026, 10, d, h, 0).toISOString();
 const entry = (id: string, made: string, more: object = {}) => ({

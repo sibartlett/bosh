@@ -2,10 +2,14 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { Failure } from "../api";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
 import { at, DROPPED, me, noConnection, serve, settled, start, twoTabs, UNREACHABLE, type Route } from "../testing";
 import { aboutSpan, comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.activity();
 
 type Kind = components["schemas"]["BackgroundKind"];
 type Summary = components["schemas"]["KindSummaryView"];

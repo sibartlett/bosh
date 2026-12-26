@@ -4,6 +4,7 @@
 import { act, cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pages } from "../ahead";
 import { deviceId } from "../profile";
 import { STOPPED_EVENT } from "../shell/events";
 import { noteListening, streaming, takeOver, video } from "../player/testing";
@@ -11,6 +12,9 @@ import { at, serve, start, type Handler } from "../testing";
 import { checkIn, forgetCollecting, leaveHere, playEnded, startCollecting } from "./collector";
 import { sha256 } from "./chunks";
 import { forgetStored, keptDownload, storeKept, stored } from "./testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual()));
 vi.mock("./background", () => ({

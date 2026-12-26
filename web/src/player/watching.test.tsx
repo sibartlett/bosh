@@ -4,9 +4,13 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import { me, serve, start, type Answer, type Route } from "../testing";
 import { noteListening, streaming, takeOver, video } from "./testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 // Its code comes only while it `loads`: else importing it fails, as a browser's import does.
 const hls = vi.hoisted(() => ({ loads: true, opened: [] as string[] }));

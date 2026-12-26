@@ -6,6 +6,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
@@ -25,6 +26,9 @@ import {
   type Route,
 } from "../testing";
 import { browser, forgetArrival } from "./data";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.account(), pages.settings(), import("../signin/InvitePage")]);
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const PRIYA_A = "a0000000-0000-4000-8000-000000000003";

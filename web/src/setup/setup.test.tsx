@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-libr
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { refused } from "../forms/testing";
 import {
   alex,
@@ -22,6 +23,9 @@ import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetProgress, setupProgressQuery, useProgress, type Progress } from "./progress";
+
+// Settings' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 /** Setup's progress as the server keeps it: none until the account is made. */
 let kept: Progress | null = null;

@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
@@ -21,6 +22,9 @@ import {
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 import { connectionsPolledQuery, connectionsQuery } from "./tasks";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.settings(), pages.activity()]);
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const shows = { id: "l2", name: "Shows", kind: "shows" };

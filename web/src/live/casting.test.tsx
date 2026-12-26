@@ -35,7 +35,12 @@ vi.mock("./player/stream", async (original) => {
 });
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
-await Promise.all([pages.live(), import("./player/LivePlayer"), import("./player/CastRemote")]);
+await Promise.all([
+  pages.live(),
+  import("./player/LivePlayer"),
+  import("./player/CastRemote"),
+  import("./CastNowPlaying"),
+]);
 
 const channel = (n: number) => ({
   id: `ch${n}`,

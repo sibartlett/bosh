@@ -11,8 +11,8 @@ import { forgetShellShown } from "../shell/Shell";
 import { broken, held } from "../forms/testing";
 import { at, events, me, noConnection, serve, start, UNREACHABLE, type Route } from "../testing";
 
-// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
-await pages.live();
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.live(), pages.player()]);
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 const HOUR = 3_600_000;

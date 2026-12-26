@@ -1,9 +1,13 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { proxiesInBarQuery } from "../settings/proxies";
 import { forgetShellShown } from "../shell/Shell";
 import { at, DROPPED, kid, me, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.settings(), pages.account()]);
 
 const status = { casting: false, reachable: true, docker_bridge: false };
 const refused = {

@@ -5,11 +5,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import type { Me } from "../api";
 import { forgetTakenUp } from "../askedAs";
 import { nowWatching } from "../signin/session";
 import { at, kid, me, serve, settled, start, twoTabs } from "../testing";
 import { usePlaying, useWatching } from "./store";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.player(), import("../live/player/LivePlayer"), import("../downloads/OfflinePlayer")]);
 
 vi.mock("hls.js", () => ({ default: class {} }));
 // Only that they're opened counts: played, they fail here, and a small one that does opens its address by itself.

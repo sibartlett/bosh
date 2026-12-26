@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "./ahead";
 import { api, call, Failure, type Me } from "./api";
 import {
   droppedOn,
@@ -62,6 +63,9 @@ import {
   type Route,
   UNREACHABLE,
 } from "./testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.player(), import("./downloads/OfflinePlayer"), import("./live/player/LivePlayer")]);
 
 vi.mock("hls.js", () => ({ default: class {} }));
 /** Whose the player of a download kept here was, each time one closed. */

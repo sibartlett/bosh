@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "./ahead";
 import { forgetCollecting, readHere } from "./downloads/collector";
 import { Downloads } from "./downloads/DownloadsPage";
 import { forgetStored, keptDownload, storeKept } from "./downloads/testing";
@@ -12,6 +13,9 @@ import { entryName, episodeLine, type Entry } from "./queue/data";
 import { episodeCode, rowNumber, rowTitle, type EpisodeInfo } from "./shows/episodes";
 import { meQuery } from "./signin/session";
 import { me, serve, start, type Route } from "./testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 vi.mock("hls.js", () => ({ default: class {} }));
 vi.mock("./downloads/kept", async (actual) =>

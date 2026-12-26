@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetTakenUp, goingHere, goneHere, isDropped } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { nowWatching } from "../signin/session";
@@ -13,6 +14,9 @@ import * as thisDevice from "./device";
 import { clearedOf, controlWords, downloadsOf, seasonShares, seasonWords } from "./states";
 import { endsAs } from "./words";
 import { forgetStored, keptDownload, stored, storeKept } from "./testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.player();
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));

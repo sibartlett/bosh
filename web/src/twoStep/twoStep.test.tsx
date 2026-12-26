@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
 import {
   broken,
   describedAs,
@@ -16,6 +17,9 @@ import {
 } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, framesAtOnce, nextFrame, serve, settled, start, type Handler, type Route } from "../testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.account(), import("../signin/InvitePage")]);
 
 beforeEach(() => forgetDoorShown());
 

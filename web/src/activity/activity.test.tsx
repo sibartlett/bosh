@@ -1,10 +1,14 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { deviceWords } from "./data";
 import { broken, held } from "../forms/testing";
 import { at, events, me, serve, start, type Route } from "../testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.activity(), pages.settings()]);
 
 const hour = 3_600_000;
 

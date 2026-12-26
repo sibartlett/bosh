@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, within, render, waitFor } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
+import { pages } from "../ahead";
 import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
 import { Failure, retry } from "../api";
@@ -12,6 +13,9 @@ import { at, events, me, noConnection, serve, settled, start, type Route, UNREAC
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.activity(), pages.settings()]);
 
 /** Whether this device collects the profile's downloads. */
 const keeping = vi.hoisted(() => ({ on: false }));

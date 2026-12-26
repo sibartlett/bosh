@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import type { Me } from "../api";
 import { forgetTakenUp, isDropped, noteDropped, takeUp } from "../askedAs";
 import { forgetLook, savingFor } from "../shell/look";
@@ -13,6 +14,9 @@ import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { nowWatching } from "../signin/session";
 import { at, DROPPED, events, nextFrame, serve, start, type Handler } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.account();
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const SIMON = "p0000000-0000-4000-8000-000000000001";
