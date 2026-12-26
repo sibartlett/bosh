@@ -31,9 +31,8 @@ export function useHiding(mayHide: boolean, paused: boolean, setIdle: (idle: boo
     wait();
   };
   useEffect(() => {
-    if (paused) setIdle(false);
-    else poke();
+    poke();
+    return () => clearTimeout(hideTimer.current);
   }, [paused, mayHide]);
-  useEffect(() => () => clearTimeout(hideTimer.current), []);
   return { hovering, dragging, poke };
 }

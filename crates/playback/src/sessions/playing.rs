@@ -69,8 +69,7 @@ impl Playback {
         access: &catalog::Access,
         work: Uuid,
     ) -> Option<(crate::queue::SourceRef, String)> {
-        let found = self.inner.catalog.queue_titles(access, &[work]).await.ok()?;
-        let id = found.first()?.show_id?;
+        let (_, id) = self.inner.catalog.parents(&[work]).await.ok()?.remove(&work)?;
         let show = crate::queue::SourceRef { kind: crate::queue::SourceKind::Show, id, at: None };
         self.source_title(profile, access, show).await
     }

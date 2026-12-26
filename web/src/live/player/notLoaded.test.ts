@@ -1,7 +1,7 @@
 // The live player's code not coming (mpegts.js, hls.js): the stream is said
 // to have failed, for its card and Try again, not left on its spinner.
 import { afterEach, expect, test, vi } from "vitest";
-import { serve } from "../../testing";
+import { playsStreams, serve } from "../../testing";
 import { playHls, playTs, type StreamEvents } from "./stream";
 
 vi.mock("hls.js", () => {
@@ -24,7 +24,7 @@ const open = {
 test.each(["mpegts.js", "hls.js"] as const)(
   "a stream whose %s doesn't come has failed, unless closed",
   async (code) => {
-    vi.stubGlobal("MediaSource", class {});
+    playsStreams();
     const sent = serve({ "GET /api/v1/server": () => ({ status: 200, body: { version: "0.1.0" } }) });
     const events = () => ({
       onWaiting: vi.fn(),

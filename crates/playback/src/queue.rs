@@ -868,7 +868,6 @@ impl Queues {
             (false, _) => None,
         };
         queue.after_extra = takeover.extra;
-        queue.access = takeover.access.clone();
         queue.run = match (takeover.autoplayed, again && handed_over) {
             (true, _) => run.saturating_add(1),
             (false, true) => run,
@@ -908,12 +907,13 @@ impl Queues {
                 passed: false,
             },
         };
+        queue.starts_from(&mut takeover, again || back);
+        queue.access = takeover.access;
         // The entry named may be of another work than what plays (a work
         // merged meanwhile): what plays is what it is.
         if playing.work != takeover.work {
-            playing = Entry { work: takeover.work, title: takeover.title.clone(), ..playing };
+            playing = Entry { work: takeover.work, title: takeover.title, ..playing };
         }
-        queue.starts_from(&mut takeover, again || back);
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
             source.last = Some((takeover.work, at));
             source.last_since = takeover.at_ms;

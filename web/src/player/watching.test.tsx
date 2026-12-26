@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { held } from "../forms/testing";
 import { me, serve, start, type Answer, type Route } from "../testing";
 import { noteListening, streaming, takeOver, video } from "./testing";
 
@@ -217,14 +218,13 @@ test("a stream whose code doesn't come says so, and Try again fetches it again a
 });
 
 test("the small player's Play says it does nothing until the server answers", async () => {
-  let answer = (_: Answer) => {};
-  const answered = new Promise<Answer>((done) => (answer = done));
-  plays(direct, { "POST /api/v1/play": () => answered });
+  const asked = held();
+  plays(direct, { "POST /api/v1/play": asked.route });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await screen.findByRole("heading", { name: "Starting Heat" });
   leave();
   const play = await screen.findByRole("button", { name: "Play" });
   expect(play.getAttribute("aria-disabled")).toBe("true");
-  answer({ status: 200, body: direct });
+  await asked.answer({ status: 200, body: direct });
   await waitFor(() => expect(play.getAttribute("aria-disabled")).toBeNull());
 });

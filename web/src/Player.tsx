@@ -334,12 +334,16 @@ export function PlayerPage(props: {
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
   const failed = (position: number, d: Decision, why?: Failed) => {
-    if (why?.notLoaded !== undefined) {
+    // A browser's own failure sends no stop to answer.
+    const stopped = () => {
       setDecision(null);
       setNext(null);
       setHandle(null);
-      setError(new NotLoaded(why.notLoaded, position, d.copy));
       void playEnded(me);
+    };
+    if (why?.notLoaded !== undefined) {
+      setError(new NotLoaded(why.notLoaded, position, d.copy));
+      stopped();
       return;
     }
     const copy = info.data?.copies.find((c) => c.id === d.copy);
@@ -349,13 +353,9 @@ export function PlayerPage(props: {
     // once, and an audio codec once between two of them, so this ends.
     if (!(why?.decode && refuse(refused.current, d, why, copy, position, sourceAt(d, position)))) failures.current += 1;
     if (failures.current > RETRIES) {
-      setDecision(null);
-      setNext(null);
-      setHandle(null);
       endedOn.current = null;
       setEnded({ at: position, why: "failing" });
-      // A browser's own failure sends no stop to answer.
-      void playEnded(me);
+      stopped();
     } else {
       again(position, d.session);
     }
@@ -760,6 +760,8 @@ export function PlayerPage(props: {
       />
     );
   const blocked = card !== null || !decision;
+  /** Neither playing nor starting: Play and Pause have nothing to act on. */
+  const nothingPlays = !handle || (blocked && !starting);
 
   // ---- The controls hide while it plays ----
   const mayHide = !mini && !panel && !details && !help && !queueOpen && !blocked;
@@ -768,8 +770,8 @@ export function PlayerPage(props: {
   // ---- Doing what's asked ----
   const toggle = () => {
     if (cast.play()) return;
-    const video = handle?.video;
-    if (!video || (blocked && !starting)) return;
+    if (nothingPlays) return;
+    const { video } = handle;
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -1032,7 +1034,7 @@ export function PlayerPage(props: {
     touched.current = true;
     switch (command.type) {
       case "pause":
-        if (!handle || (blocked && !starting)) return false;
+        if (nothingPlays) return false;
         sessionActions.pause?.();
         return true;
       case "resume":
@@ -1655,7 +1657,7 @@ export function PlayerPage(props: {
           title={title}
           line={cast.line}
           paused={paused}
-          waits={!cast.card && (!handle || (blocked && !starting))}
+          waits={!cast.card && nothingPlays}
           share={share}
           onExpand={() => props.onExpand(title ?? undefined)}
           onToggle={toggle}
