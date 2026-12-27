@@ -115,6 +115,21 @@ on unchanged data. For the writes phase compare the first and median of the rema
 separately, even though the comparison command labels the latter "warm". See the
 [filtered page results](2026-12-27-filtered.md) for commands and samples.
 
+### Paging across commits
+
+Use the [library setup](#library-regressions) with `run --writes` on both revisions.
+In `writes-v1` a restricted profile reads all visible shows or just Started, in separate
+processes with saved watch states. Each case repeats this sequence six times.
+
+1. Read the first 60 titles, then the next page without a write (`control`).
+2. Update a session's last use and commit. Repeat that same next page (`after_session`).
+3. Commit a batch of 75 new movies in another library, as in the filtered workload.
+   Go back one page from the next page's first key (`after_scan`).
+
+Each page includes jump counts. Check every key, offset, total and count against the
+fixture. The session and scan timers include the transaction and commit. Page timers
+exclude writes and verification. See the [results](2026-12-27-library-writes.md).
+
 ### Watch reads and upkeep
 
 Use the same setup with `run --refresh` on both revisions. This workload (`refresh-v2`) uses one
