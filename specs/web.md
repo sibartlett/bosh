@@ -1670,7 +1670,9 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 The player plays what the server decides ([playback.md](playback.md)); it
 reports what it sees and does what the server answers.
 
-- **Starting**: it builds the browser's device profile
+- **Starting**: the player for a title or live channel opens as soon as its
+  code and words arrive, even if the loading message just appeared. Closing
+  it before then starts no session. For a title it builds the browser's device profile
   ([playback.md](playback.md#device-profiles)) from
   `MediaCapabilities.decodingInfo` and `MediaSource.isTypeSupported`,
   corrected by the web client's list of what each browser claims and fails,
