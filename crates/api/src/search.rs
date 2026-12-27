@@ -150,31 +150,46 @@ pub(crate) async fn search(
         return bad();
     }
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    let found = match state.search.works(&query.q, viewer.profile, &effective.access, limit).await {
-        Ok(found) => found,
+    let access = &effective.access;
+    let (found, people, box_sets) = match tokio::try_join!(
+        state.search.works(&query.q, viewer.profile, access, limit),
+        state.catalog.find_people(access, &query.q, limit),
+        state.catalog.find_box_sets(access, &query.q, usize::try_from(limit).unwrap_or(usize::MAX)),
+    ) {
+        Ok(results) => results,
         Err(err) => return internal(&err),
     };
+    let people = people
+        .into_iter()
+        .map(|p| PersonFound {
+            photo: p.photo.map(|photo| PhotoInfo::new(p.id, photo.hash)),
+            id: p.id,
+            name: p.name,
+            works: p.works,
+            role: p.role,
+        })
+        .collect();
+    let box_sets = box_sets.into_iter().map(|v| crate::box_sets::card(&v, false)).collect();
+    if found.is_empty() {
+        return Json(SearchResults { titles: Vec::new(), people, box_sets }).into_response();
+    }
     let ids: Vec<Uuid> = found.iter().map(|w| w.id).collect();
-    let mut posters = match state.catalog.chosen_pictures(&ids, "poster").await {
-        Ok(posters) => posters,
-        Err(err) => return internal(&err),
-    };
     let episodes: Vec<Uuid> = found.iter().filter(|w| w.kind == "episode").map(|w| w.id).collect();
-    let mut places = if episodes.is_empty() {
-        std::collections::HashMap::new()
-    } else {
-        match state.catalog.episode_places(&effective.access, &episodes).await {
-            Ok(places) => places,
-            Err(err) => return internal(&err),
+    let episode_details = async {
+        if episodes.is_empty() {
+            return Ok(Default::default());
         }
+        tokio::try_join!(
+            state.catalog.episode_places(access, &episodes),
+            state.catalog.chosen_pictures(&episodes, "thumb"),
+        )
     };
-    let mut stills = match state.catalog.chosen_pictures(&episodes, "thumb").await {
-        Ok(stills) => stills,
-        Err(err) => return internal(&err),
-    };
-    let ids: Vec<Uuid> = found.iter().map(|w| w.id).collect();
-    let listable = match state.catalog.listable(&ids).await {
-        Ok(listable) => listable,
+    let (mut posters, listable, (mut places, mut stills)) = match tokio::try_join!(
+        state.catalog.chosen_pictures(&ids, "poster"),
+        state.catalog.listable(&ids),
+        episode_details,
+    ) {
+        Ok(details) => details,
         Err(err) => return internal(&err),
     };
     let titles = found
@@ -197,27 +212,6 @@ pub(crate) async fn search(
             }
         })
         .collect();
-    let people = match state.catalog.find_people(&effective.access, &query.q, limit).await {
-        Ok(people) => people
-            .into_iter()
-            .map(|p| PersonFound {
-                photo: p.photo.map(|photo| PhotoInfo::new(p.id, photo.hash)),
-                id: p.id,
-                name: p.name,
-                works: p.works,
-                role: p.role,
-            })
-            .collect(),
-        Err(err) => return internal(&err),
-    };
-    let box_sets = match state
-        .catalog
-        .find_box_sets(&effective.access, &query.q, usize::try_from(limit).unwrap_or(usize::MAX))
-        .await
-    {
-        Ok(found) => found.iter().map(|v| crate::box_sets::card(v, false)).collect(),
-        Err(err) => return internal(&err),
-    };
     Json(SearchResults { titles, people, box_sets }).into_response()
 }
 

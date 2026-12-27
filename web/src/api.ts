@@ -351,16 +351,19 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   if (movedOnFrom(askedBy))
     throw new Failure(409, t("server.answered", { status: 409 }), {}, undefined, undefined, SWITCHED);
   if (response.ok) return data as T;
-  const body = (error ?? {}) as Partial<ErrorBody>;
+  throw failureFrom(response.status, (error ?? {}) as Partial<ErrorBody>, retryAfter(response));
+}
+
+/** The same error, whether for a whole request or one library in a search. */
+export function failureFrom(status: number, body: Partial<ErrorBody>, wait?: number): Failure {
   const details = (
     body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined
   ) as ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>) | undefined;
-  const message = body.message ?? t("server.answered", { status: response.status });
-  const wait = retryAfter(response);
+  const message = body.message ?? t("server.answered", { status });
   const reason = typeof details?.reason === "string" ? details.reason : undefined;
   const code = typeof body.code === "string" ? body.code : undefined;
-  throw new Failure(
-    response.status,
+  return new Failure(
+    status,
     wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message,
     details?.fields ?? {},
     wait,

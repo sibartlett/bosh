@@ -1174,6 +1174,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
 fn collections_and_playlists() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(collections::list, collections::add))
+        .routes(routes!(collections::search))
         .routes(routes!(collections::get, collections::change, collections::remove))
         .routes(routes!(collections::uses))
         .routes(routes!(collections::artwork))

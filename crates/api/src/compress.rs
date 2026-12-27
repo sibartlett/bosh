@@ -105,7 +105,7 @@ pub fn vary(headers: &mut HeaderMap) {
 /// sent, and carries no secret (no keys, tokens, codes, sessions or stream
 /// addresses). A route added later, even beside these, stays as it is
 /// until it's listed here.
-const COMPRESSED: [&str; 30] = [
+const COMPRESSED: [&str; 31] = [
     "/api/v1/home",
     "/api/v1/requests/rows",
     "/api/v1/requests/rows/{}",
@@ -124,6 +124,7 @@ const COMPRESSED: [&str; 30] = [
     "/api/v1/shows/{}/seasons/{}",
     "/api/v1/people/{}",
     "/api/v1/search",
+    "/api/v1/search/collections",
     "/api/v1/my-list",
     "/api/v1/collections/{}",
     "/api/v1/collections/{}/works",

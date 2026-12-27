@@ -58,9 +58,11 @@ export function libraryCollectionsPage(
   find: string,
   after: string,
   limit?: number,
+  signal?: AbortSignal,
 ) {
   return call(
     api.GET("/api/v1/libraries/{id}/collections", {
+      signal,
       params: {
         path: { id: library },
         query: {

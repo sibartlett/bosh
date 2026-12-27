@@ -397,6 +397,7 @@
       "notRows": "Send the rows as a list of collection ids.",
       "notARow": "That isn't one of the place's collections.",
       "badQuery": "That page can't be read: `sort` and `after` are given once each, and `limit` is a number.",
+      "badSearch": "Give the search text in `q` and one to eight library IDs in `libraries`, separated by commas.",
       "badListQuery": "That list can't be read: `sort`, `q` and `after` are given once each, and `limit` is a number.",
       "queryTooLong": "Search for up to 200 characters.",
       "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first.",

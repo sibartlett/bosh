@@ -1297,6 +1297,15 @@ none answers `404`, as a work it can't see does
   of its words, in any order and accents aside too, a built-in one's by
   the name in the request's language; up to 200 characters. An order there isn't,
   or a longer `q`, is `422`.
+- **Searching several libraries**: `GET /search/collections` takes the same
+  `q` and one to eight comma-separated library IDs in `libraries`. Both
+  are required. Missing or malformed parameters return 400 and a search
+  longer than 200 characters returns 422. The array holds each library's
+  first page in the order requested, up to 50 matches per library in
+  title order. Each uses the same profile limits and language as the
+  individual listing. A library that's gone or out of reach gets a 404
+  in its slot. A failed read gets a 500 there. Both include `status`,
+  `code`, `message` and the request ID so other pages can still be shown.
 - **How long one runs**: a collection answered by itself, read, made or
   changed, has `runtime_minutes`
   ([catalog.md](catalog.md#how-long-a-list-runs)), as a playlist does. In

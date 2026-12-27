@@ -21,6 +21,7 @@ use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionLook, CollectionOrder, CollectionPlace,
     CollectionsAfter, MoveTo, NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -160,7 +161,7 @@ pub(crate) struct CollectionList {
 }
 
 /// Which of a library's collections, in which order.
-#[derive(Deserialize, IntoParams)]
+#[derive(Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CollectionsQuery {
     /// `title` (A to Z, the default), `added` (newest first) or `updated`
@@ -323,28 +324,7 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badListQuery").into_response();
     };
-    let (order, code) = match query.sort.as_deref() {
-        None | Some("title") => (CollectionOrder::Title, "title"),
-        Some("added") => (CollectionOrder::Added, "added"),
-        Some("updated") => (CollectionOrder::Updated, "updated"),
-        Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
-    };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
-        Err(response) => return *response,
-    };
-    // Where the page before ended, in this order: its last collection's
-    // time made or changed, its sort title, and its id.
-    let after = match paging::after::<(String, i64, String)>(query.after.as_deref()) {
-        Ok(None) => None,
-        Ok(Some((id, (asked, at, sort_title)))) if asked == code => Some(CollectionsAfter { at, sort_title, id }),
-        Ok(Some(_)) => return paging::bad_after(),
-        Err(response) => return *response,
-    };
-    let wanted = query.q.as_deref().map(str::trim).unwrap_or_default();
-    if wanted.chars().count() > catalog::QUERY_AT_MOST {
-        return ApiError::invalid("q", "catalog.collections.queryTooLong").into_response();
-    }
+    let page = take!(query.page());
     if !access.sees_library(library) {
         return ApiError::not_found().into_response();
     }
@@ -353,38 +333,163 @@ pub(crate) async fn list(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let answer = async {
+    match page.read(&state, language, &viewer, &access, library).await {
+        Ok(list) => Json(list).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+struct Page<'a> {
+    order: CollectionOrder,
+    code: &'static str,
+    after: Option<CollectionsAfter>,
+    limit: usize,
+    wanted: &'a str,
+}
+
+impl CollectionsQuery {
+    fn page(&self) -> Result<Page<'_>, Box<Response>> {
+        let (order, code) = match self.sort.as_deref() {
+            None | Some("title") => (CollectionOrder::Title, "title"),
+            Some("added") => (CollectionOrder::Added, "added"),
+            Some("updated") => (CollectionOrder::Updated, "updated"),
+            Some(_) => {
+                return Err(Box::new(ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response()));
+            }
+        };
+        let limit = usize::try_from(paging::limit(self.limit)?).unwrap_or(usize::MAX);
+        // Where the page before ended, in this order: its last collection's
+        // time made or changed, its sort title, and its id.
+        let after = match paging::after::<(String, i64, String)>(self.after.as_deref())? {
+            None => None,
+            Some((id, (asked, at, sort_title))) if asked == code => Some(CollectionsAfter { at, sort_title, id }),
+            Some(_) => return Err(Box::new(paging::bad_after())),
+        };
+        let wanted = self.q.as_deref().map(str::trim).unwrap_or_default();
+        if wanted.chars().count() > catalog::QUERY_AT_MOST {
+            return Err(Box::new(ApiError::invalid("q", "catalog.collections.queryTooLong").into_response()));
+        }
+        Ok(Page { order, code, after, limit, wanted })
+    }
+}
+
+impl Page<'_> {
+    async fn read(
+        &self,
+        state: &AppState,
+        language: Lang,
+        viewer: &Viewer,
+        access: &Access,
+        library: Uuid,
+    ) -> Result<CollectionList, CatalogError> {
+        let Self { order, code, ref after, limit, wanted } = *self;
         let collections = state.catalog.library_collections_after(library, order, after.as_ref()).await?;
         // By the name people read: a built-in one's in their language.
         let mut found =
             collections.into_iter().filter(|c| wanted.is_empty() || catalog::found_by(&title_of(c, language), wanted));
         // What each holds for the profile is read a few at a time, to one
         // more than the page, so one left with nothing is passed over.
-        let mut read: HashMap<Uuid, Collection> = HashMap::new();
+        let mut places = HashMap::new();
         let mut items = Vec::with_capacity(limit + 1);
         while items.len() <= limit {
             let some: Vec<Collection> = found.by_ref().take(limit + 1 - items.len()).collect();
             if some.is_empty() {
                 break;
             }
-            read.extend(some.iter().map(|c| (c.id, c.clone())));
-            items.extend(infos(&state, language, viewer.profile, &access, some, viewer.admin).await?);
+            places.extend(some.iter().map(|c| (c.id, CollectionsAfter::of(c, order))));
+            items.extend(infos(state, language, viewer.profile, access, some, viewer.admin).await?);
         }
         let next = if items.len() > limit {
             items.truncate(limit);
-            items.last().and_then(|last| read.get(&last.id)).map(|c| {
-                let place = CollectionsAfter::of(c, order);
-                paging::write_keys(place.id, &(code, place.at, place.sort_title))
-            })
+            items
+                .last()
+                .and_then(|last| places.remove(&last.id))
+                .map(|place| paging::write_keys(place.id, &(code, place.at, place.sort_title)))
         } else {
             None
         };
-        Ok::<_, CatalogError>(CollectionList { items, next })
-    };
-    match answer.await {
-        Ok(list) => Json(list).into_response(),
-        Err(err) => internal(&err),
+        Ok(CollectionList { items, next })
     }
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CollectionSearch {
+    /// One to eight library ids, separated by commas.
+    libraries: String,
+    /// The same name filter as a library's collections, up to 200 characters.
+    q: String,
+}
+
+/// Each library answers separately, so one failure leaves the other results available.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub(crate) enum CollectionAnswer {
+    Page(CollectionList),
+    Failed { status: u16, code: ErrorCode, message: String, request_id: Option<String> },
+}
+
+/// The first page of matching collections in each library, in request order.
+/// A library that's gone or outside the profile's limits answers 404 in its place.
+#[utoipa::path(
+    get,
+    path = "/search/collections",
+    operation_id = "search_collections",
+    tag = "collections",
+    params(CollectionSearch),
+    responses(
+        (status = 200, description = "One page or failure per library", body = [CollectionAnswer]),
+        (status = 400, description = "Missing query or invalid libraries", body = ApiError),
+        (status = 422, description = "The search is too long", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    query: Result<Query<CollectionSearch>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
+    let bad = || ApiError::new(ErrorCode::BadRequest, "catalog.collections.badSearch").into_response();
+    let Ok(Query(query)) = query else { return bad() };
+    let listing = CollectionsQuery { q: Some(query.q), ..Default::default() };
+    let page = take!(listing.page());
+    const LIBRARIES: usize = 8;
+    let Ok(ids) = query.libraries.split(',').take(LIBRARIES + 1).map(Uuid::parse_str).collect::<Result<Vec<_>, _>>()
+    else {
+        return bad();
+    };
+    if ids.len() > LIBRARIES {
+        return bad();
+    }
+    // Check existence once for the group, without loading each library's folders.
+    let libraries = match state.catalog.libraries().await {
+        Ok(libraries) => libraries,
+        Err(err) => return internal(&err),
+    };
+    let read = async |library| {
+        let error = if !access.sees_library(library) || !libraries.iter().any(|l| l.id == library) {
+            ApiError::not_found()
+        } else {
+            match page.read(&state, language, &viewer, &access, library).await {
+                Ok(list) => return CollectionAnswer::Page(list),
+                Err(err) => {
+                    tracing::error!("the catalog can't be read: {err}");
+                    ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable")
+                }
+            }
+        };
+        CollectionAnswer::Failed {
+            status: error.code.status().as_u16(),
+            code: error.code,
+            message: error.message.render(language.0),
+            request_id: context::RequestId::current().map(|id| id.to_string()),
+        }
+    };
+    // Leave room for the main search and other readers. Dropping the request drops the pending reads.
+    Json(stream::iter(ids).map(read).buffered(2).collect::<Vec<_>>().await).into_response()
 }
 
 /// One collection, as the signed-in profile sees it.

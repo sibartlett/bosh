@@ -25588,6 +25588,81 @@
         "x-access": "session"
       }
     },
+    "/api/v1/search/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The first page of matching collections in each library, in request order.\nA library that's gone or outside the profile's limits answers 404 in its place.",
+        "operationId": "search_collections",
+        "parameters": [
+          {
+            "name": "libraries",
+            "in": "query",
+            "description": "One to eight library ids, separated by commas.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The same name filter as a library's collections, up to 200 characters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page or failure per library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionAnswer"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing query or invalid libraries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The search is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/search/everywhere": {
       "get": {
         "tags": [
@@ -35383,6 +35458,41 @@
             "minimum": 0
           }
         }
+      },
+      "CollectionAnswer": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CollectionList"
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "Each library answers separately, so one failure leaves the other results available."
       },
       "CollectionArtwork": {
         "type": "object",
