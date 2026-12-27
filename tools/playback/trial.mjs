@@ -197,7 +197,13 @@ export async function trial({ context, works, channels, api }, events, directOnl
       target,
       color: resume ? "blue" : "red",
     });
-    await page.waitForFunction(() => !document.querySelector("video").paused);
+    await page.waitForFunction(
+      (stopAfter) => {
+        const video = document.querySelector("video");
+        return !video.paused && (stopAfter === null || (!video.seeking && video.currentTime >= stopAfter));
+      },
+      directOnly && resume ? (target + 250) / 1000 : null,
+    );
     if (!resume) {
       await measure(page, events, page.locator(".p-bar"), {
         action: "seek",
@@ -207,12 +213,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
         target: 45_000,
         color: "green",
       });
-    }
-    if (directOnly && resume) {
-      await page.waitForFunction(() => {
-        const video = document.querySelector("video");
-        return !video.seeking && video.currentTime >= 68.25 && !video.paused;
-      });
+    } else if (directOnly) {
       await page.evaluate(() => {
         addEventListener(
           "click",

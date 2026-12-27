@@ -68,8 +68,7 @@ export function playVideo(video: HTMLVideoElement, events: Pick<StreamEvents, "o
   });
 }
 
-function bufferedEnd(video: HTMLVideoElement): number | null {
-  const ranges = video.buffered;
+function bufferedEnd(video: HTMLVideoElement, ranges = video.buffered): number | null {
   if (!ranges || ranges.length === 0) return null;
   for (let i = 0; i < ranges.length; i++) {
     if (ranges.start(i) <= video.currentTime + 0.5 && ranges.end(i) >= video.currentTime) return ranges.end(i);
@@ -135,8 +134,8 @@ export function playTs(
   const tick = () => {
     if (closed) return;
     const now = performance.now();
-    const end = bufferedEnd(video);
     const ranges = video.buffered;
+    const end = bufferedEnd(video, ranges);
     if (!started) {
       // Counted from the start of what's buffered: a stream's first
       // picture often comes a moment after 0.
