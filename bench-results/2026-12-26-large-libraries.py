@@ -1,14 +1,19 @@
-"""Compare the catalog reads in 2464bd4f7 and this checkout. Run from the repository root."""
+"""Compare catalog reads with an earlier revision. Run from the repository root."""
 
 import json
 import sqlite3
 import subprocess
+from argparse import ArgumentParser
 from functools import cache
 from pathlib import Path
 from random import Random
 from statistics import median
 from time import process_time
 
+parser = ArgumentParser(description=__doc__)
+parser.add_argument("--episode-lookups", action="store_true", help="time Home and metadata against 7f809d6e3")
+lookups = parser.parse_args().episode_lookups
+revision = "7f809d6e3" if lookups else "2464bd4f7"
 db = sqlite3.connect(":memory:")
 for migration in sorted(Path("crates/db/migrations").glob("*.sql")):
     db.executescript(migration.read_text())
@@ -58,7 +63,7 @@ db.commit()
 @cache
 def queries_for(file, function):
     path = f"crates/catalog/src/{file}.rs"
-    base = subprocess.check_output(["git", "show", "2464bd4f7:" + path], text=True)
+    base = subprocess.check_output(["git", "show", f"{revision}:{path}"], text=True)
     # The first raw string in each method is its SQLx query.
     return [source.split(f"fn {function}(", 1)[1].split('r#"', 1)[1].split('"#', 1)[0]
             for source in (base, Path(path).read_text())]
@@ -66,6 +71,10 @@ def queries_for(file, function):
 
 def compare(file, function, args):
     queries = queries_for(file, function)
+    if lookups:
+        for query in queries:
+            plan = db.execute("EXPLAIN QUERY PLAN " + query, args)
+            print(*(step for *_, step in plan if " lw " in step))
     expected = db.execute(queries[0], args).fetchall()
     actual = db.execute(queries[1], args).fetchall()
     if actual != expected:
@@ -84,10 +93,32 @@ def compare(file, function, args):
 today = "2026-11-18"
 allowed = [library.hex()]
 limits = [dict(age=13, hidden=["Hidden"], shown=[], only=0, unrated=0, libraries=allowed)]
+if lookups:
+    # Give the carousel arrival dates and leave four episodes of ten shows unidentified.
+    db.execute('UPDATE library_works SET added = (SELECT w."index" FROM works w WHERE w.id = work_id)')
+    db.executemany("""UPDATE works SET origin = 'unidentified'
+                      WHERE kind = 'episode' AND "index" = 1 AND root_id = ?""",
+                   [(show,) for n, show in enumerate(shows[:15], 1) if n % 3])
+    db.execute("""INSERT INTO locations(id, library_id, connection_id, root, position)
+                  VALUES (?1, ?1, ?1, '/tv', 0)""", (library,))
+    db.execute("""INSERT INTO files(id, location_id, path, size, change_seq, added)
+                  SELECT c.id, ?, hex(c.id), 1, 0, c.added FROM copies c JOIN works w ON w.id = c.work_id
+                  WHERE w.origin = 'unidentified'""", (library,))
+    db.execute("INSERT INTO copy_parts(copy_id, position, file_id) SELECT id, 1, id FROM files")
+    db.commit()
+
 print("SQLite", sqlite3.sqlite_version, "query / rows / before CPU ms / after CPU ms")
 for stats in (False, True):
     if stats:
         db.executescript("PRAGMA analysis_limit=1000; PRAGMA optimize=0x10002;")
+    if lookups:
+        print("Statistics", stats)
+        visible = [s.hex() for n, s in enumerate(shows, 1) if n % 5 and n % 7]
+        for size, rules in [(6, None), (6, json.dumps(limits)), (24, None)]:
+            print("Shows", size, "restricted", bool(rules))
+            compare("browse", "newest_episodes", (library, rules, json.dumps(visible[:size]), today, "[]"))
+        compare("shows", "shows_to_fill", (library, None, 32))
+        continue
     for libs, rules in [(None, None), (json.dumps(allowed), json.dumps(limits))]:
         print("Statistics", stats, "restricted", bool(rules))
         compare("filtered", "library_keys", (library, libs, rules, 1, None, None, None, today, None, "[]"))

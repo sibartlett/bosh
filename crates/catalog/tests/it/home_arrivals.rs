@@ -217,3 +217,24 @@ async fn a_title_the_profiles_limits_hide_takes_no_turn() {
     let movies_only = Access::new(Some(vec![MOVIES]), limited.rules().to_vec());
     assert_eq!(works(&f.carousel(&movies_only, &[MOVIES, SHOWS]).await), [film]);
 }
+
+#[tokio::test]
+async fn a_shows_arrival_uses_its_newest_visible_episode_in_that_library() {
+    let f = fixture().await;
+    let (show, episodes) = f.series(1, &[10, 30]).await;
+    let (other, _) = f.series(2, &[20]).await;
+    let more = Uuid::from_u128(1002);
+    f.exec(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'TV 4K', 'shows', 3, 'en', 'US', 0, 0)",
+        &[Id(&more)],
+    )
+    .await;
+    f.put(more, show, 40).await;
+    f.put(more, episodes[0], 40).await;
+    f.scary(episodes[1]).await;
+    let limited = Access::new(Some(vec![SHOWS]), crate::newest_seen::limited().rules().to_vec());
+    let found = f.carousel(&limited, &[SHOWS, more]).await;
+    assert_eq!(works(&found), [other, show]);
+    assert_eq!((found[1].library, found[1].added), (SHOWS, 10));
+}

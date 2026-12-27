@@ -1204,8 +1204,9 @@ impl Catalog {
             r#"SELECT s.id AS "id!: Uuid", s.revision
                FROM works s
                WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0
-                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
-                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
+                 AND EXISTS (SELECT 1 FROM library_works lw INDEXED BY library_works_by_root
+                             JOIN works e ON e.id = lw.work_id
+                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND lw.kind = 'episode'
                                AND e.origin = 'unidentified' AND lw.copies > 0
                                -- When its file here came, not when it was
                                -- added to the library (moving in may set that earlier).

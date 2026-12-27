@@ -458,3 +458,13 @@ async fn saved_watch_states_seek_to_their_shows_episodes_without_statistics() {
     }
     assert_eq!(found, 6, "every query with the lookup");
 }
+
+/// Both queries visit one show at a time. A seek on the library alone
+/// reads all its works for each show until SQLite gathers statistics.
+#[tokio::test]
+async fn home_and_metadata_seek_to_each_shows_episodes_without_statistics() {
+    for (file, query) in [("shows", "COALESCE(s.refreshed, 0)"), ("browse", "PARTITION BY lw.root_id")] {
+        let steps = plan(file, query).await;
+        assert_eq!(seeks(&steps), (0, 1), "{file}: {steps:#?}");
+    }
+}

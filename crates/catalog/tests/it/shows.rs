@@ -331,3 +331,34 @@ async fn shows_to_fill_uses_only_the_newest_copy_in_the_library_asked_for() {
     assert_eq!(shows.len(), 1);
     assert_eq!(shows[0].id, Uuid::from_u128(1000));
 }
+
+#[tokio::test]
+async fn shows_to_fill_pages_unlocked_shows_with_unidentified_episodes_in_id_order() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    for n in [5, 4, 3, 2, 1] {
+        show(&mut tx, n).await;
+    }
+    let [first, locked, missing, season_only, last] = [1, 2, 3, 4, 5].map(|n| Uuid::from_u128(1000 * n));
+    // Two unidentified episodes qualify the same show once. An unidentified
+    // season alone, or episodes without copies, don't qualify it.
+    for (sql, id) in [
+        (
+            "UPDATE works SET origin = 'unidentified' WHERE kind = 'season' OR (kind = 'episode' AND root_id != ?1)",
+            season_only,
+        ),
+        ("UPDATE works SET refresh_locked = 1 WHERE id = ?1", locked),
+        ("UPDATE library_works SET copies = 0 WHERE root_id = ?1", missing),
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let page = async |after, limit| {
+        catalog.shows_to_fill(LIBRARY, after, limit).await.unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>()
+    };
+    assert_eq!(page(None, 10).await, [first, last]);
+    assert_eq!(page(None, 1).await, [first]);
+    assert_eq!(page(Some(first), 1).await, [last]);
+    assert!(page(Some(last), 1).await.is_empty());
+}
