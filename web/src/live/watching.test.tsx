@@ -459,6 +459,19 @@ test("a channel that fails as it plays lets its session go, and Try again asks a
   }
 });
 
+/** The raw stream fails, and plays as HLS. */
+async function fallsBack() {
+  await waitFor(() => expect(playTs).toHaveBeenCalled());
+  act(() => vi.mocked(playTs).mock.lastCall![2].onFailed("Stream failed"));
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
+}
+
+/** The HLS fails too, and Try again is pressed. */
+async function failsAndTriesAgain() {
+  act(() => vi.mocked(playHls).mock.lastCall![2].onFailed("Stream failed"));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+}
+
 test("a raw channel that falls back to HLS starts raw again on Try again", async () => {
   vi.mocked(playTs).mockClear();
   vi.mocked(playHls).mockClear();
@@ -468,14 +481,75 @@ test("a raw channel that falls back to HLS starts raw again on Try again", async
   start("/live/watch/ch101");
   await waitFor(() => expect(playTs).toHaveBeenCalledTimes(1));
   expect(playHls).not.toHaveBeenCalled();
-  act(() => vi.mocked(playTs).mock.lastCall![2].onFailed("Stream failed"));
-  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
+  await fallsBack();
   expect(vi.mocked(playHls).mock.lastCall![1]).toBe(watching.hls);
-  act(() => vi.mocked(playHls).mock.lastCall![2].onFailed("Stream failed"));
-  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await failsAndTriesAgain();
   await waitFor(() => expect(playTs).toHaveBeenCalledTimes(2));
   expect(vi.mocked(playTs).mock.lastCall![1]).toBe(watching.stream);
   expect(playHls).toHaveBeenCalledTimes(1);
+});
+
+/** Seven, raw with 2 min held, then nothing held in the session Try again opens. */
+function rawTwice() {
+  vi.mocked(playTs).mockClear();
+  vi.mocked(playHls).mockClear();
+  let watches = 0;
+  return signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => {
+      watches += 1;
+      const session = `s${watches}`;
+      const state = sessionState({ session, delivery: "ts", held_ms: watches === 1 ? 120_000 : 0 });
+      const stream = `/api/v1/live/sessions/${session}/stream.ts`;
+      return { status: 201, body: { ...watching, session, delivery: "ts", stream, state } };
+    },
+    "POST /api/v1/live/sessions/s2/report": () => ({ status: 200, body: sessionState({ session: "s2" }) }),
+    "DELETE /api/v1/live/sessions/s2": () => ({ status: 204 }),
+  });
+}
+
+const SECOND_STREAM = "/api/v1/live/sessions/s2/stream.ts";
+
+test("a channel that failed behind live starts at live on Try again", async () => {
+  const sent = rawTwice();
+  start("/live/watch/ch101");
+  await waitFor(() => expect(playTs).toHaveBeenCalledTimes(1));
+  await userEvent.keyboard("jjjjjj");
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toBe(`${watching.stream}?behind_ms=60000`));
+  const bar = screen.getByRole("slider", { name: "Pause buffer" });
+  expect(bar.getAttribute("aria-valuetext")).not.toBe("Live");
+  await fallsBack();
+  await failsAndTriesAgain();
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toBe(SECOND_STREAM));
+  // At once, not at the bar's next look.
+  expect(bar.getAttribute("aria-valuetext")).toBe("Live");
+  // Shrinking it reports now.
+  await userEvent.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  const reports = () => sent.filter((s) => s.route === "POST /api/v1/live/sessions/s2/report");
+  await waitFor(() => expect(reports().length).toBeGreaterThan(0));
+  expect(reports().map((s) => (s.body as { behind_ms: number }).behind_ms)).toEqual([0]);
+});
+
+test("a channel that failed while paused plays on Try again", async () => {
+  rawTwice();
+  start("/live/watch/ch101");
+  await fallsBack();
+  await userEvent.keyboard("k");
+  expect(vi.mocked(playHls).mock.lastCall![4]?.()).toBe(false);
+  await failsAndTriesAgain();
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toBe(SECOND_STREAM));
+  expect(vi.mocked(playTs).mock.lastCall![3]()).toBe(true);
+});
+
+test("what's held since Try again can be rewound before the next report", async () => {
+  rawTwice();
+  start("/live/watch/ch101");
+  await fallsBack();
+  await failsAndTriesAgain();
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toBe(SECOND_STREAM));
+  const later = performance.now() + 8000;
+  vi.spyOn(performance, "now").mockImplementation(() => later);
+  await userEvent.keyboard("j");
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toMatch(/s2\/stream\.ts\?behind_ms=\d{4,5}$/));
 });
 
 test("a picture the browser can't decode is asked for smaller once, on the same session, and played again", async () => {

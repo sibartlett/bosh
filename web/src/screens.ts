@@ -9,7 +9,7 @@
 // days' wait. Where the browser keeps nothing (a private window, storage
 // turned off), nothing is kept and pages ask as before.
 import { hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
-import { Failure, type Me } from "./api";
+import { Failure, wasRefused, type Me } from "./api";
 
 /** Where this browser keeps them. */
 const KEY = "bosh-screens";
@@ -175,36 +175,45 @@ export function keepScreens(client: QueryClient): () => void {
   const cache = client.getQueryCache();
   // Who the cache's answers are for: not known until `me` answers.
   let owner: Owner = undefined;
-  // Moves on with each change of owner: only answers asked for since are kept.
-  let round = 0;
-  const askedIn = new WeakMap<Query, number>();
+  // Asked for since the owner last changed: only those answers are kept.
+  let asked = new WeakSet<Query>();
+  // Each one's state as it was last answered, which is what's kept: a refresh
+  // that fails doesn't change it, and one that's refused takes it out.
+  let answered = new WeakMap<Query, Query["state"]>();
+  // Holding what isn't this owner's to keep: an answer from before the owner
+  // changed, or one refused since. A change made by hand to it isn't an answer.
+  const leftOver = new WeakSet<Query>();
   // Shown by a page (a query with an observer), or brought back: one only
   // fetched ahead (ahead.ts) isn't a screen seen, and isn't kept.
   const shown = new WeakSet<Query>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // TanStack replaces the state on each update. Reuse only the last
-  // save's text, and just the sizes of answers left out.
+  // Each answer has a state of its own. Reuse only the last save's text,
+  // and just the sizes of answers left out.
   const sizes = new WeakMap<Query["state"], number>();
   let previous = new WeakMap<Query["state"], string>();
+  // The hashes of the screens in storage, whether or not they're still in memory.
+  let written = new Set<string>();
 
   const eligible = (query: Query) =>
-    query.state.status === "success" && shown.has(query) && askedIn.get(query) === round && isKept(query.queryKey);
+    query.state.data !== undefined && answered.has(query) && shown.has(query) && isKept(query.queryKey);
 
   const save = () => {
     clearTimeout(timer);
     timer = undefined;
     if (typeof owner !== "string") return;
     const now = Date.now();
-    const screens = cache
-      .getAll()
-      .filter(
-        (query) => eligible(query) && query.state.data !== undefined && now - query.state.dataUpdatedAt < KEPT_FOR,
-      );
+    const screens = cache.getAll().flatMap((query) => {
+      const state = eligible(query) ? answered.get(query) : undefined;
+      return state && now - state.dataUpdatedAt < KEPT_FOR
+        ? [{ queryKey: query.queryKey, queryHash: query.queryHash, state }]
+        : [];
+    });
     screens.sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
     // A smaller, older answer can still fit after a large one didn't.
     const queries: string[] = [];
     const next = new WeakMap<Query["state"], string>();
+    const hashes = new Set<string>();
     let left = AT_MOST;
     for (const { queryKey, queryHash, state } of screens) {
       if ((sizes.get(state) ?? 0) > left) continue;
@@ -214,7 +223,14 @@ export function keepScreens(client: QueryClient): () => void {
           queryKey,
           queryHash,
           dehydratedAt: now,
-          state: { ...state, data: firstPage(state.data, queryKey[0] === "works"), fetchStatus: "idle" },
+          // Changed by hand while it was asked for again, it can say that's failing.
+          state: {
+            ...state,
+            data: firstPage(state.data, queryKey[0] === "works"),
+            fetchStatus: "idle",
+            fetchFailureCount: 0,
+            fetchFailureReason: null,
+          },
         } satisfies DehydratedState["queries"][number]);
       if (text.length > left) {
         sizes.set(state, text.length);
@@ -223,8 +239,10 @@ export function keepScreens(client: QueryClient): () => void {
       left -= text.length;
       queries.push(text);
       next.set(state, text);
+      hashes.add(queryHash);
     }
     previous = next;
+    written = hashes;
     write(owner, now, queries);
   };
 
@@ -242,9 +260,11 @@ export function keepScreens(client: QueryClient): () => void {
     const queries = kept.state.queries.filter((query) => isKept(query.queryKey));
     hydrate(client, { mutations: [], queries });
     const hashes = new Set(queries.map((query) => query.queryHash));
+    written = hashes;
     for (const query of cache.getAll())
       if (hashes.has(query.queryHash)) {
-        askedIn.set(query, round);
+        asked.add(query);
+        answered.set(query, query.state);
         shown.add(query);
       }
     // Shown at once, and asked for afresh as each is shown.
@@ -256,8 +276,10 @@ export function keepScreens(client: QueryClient): () => void {
     if (now === undefined || now === owner) return;
     const before = owner;
     owner = now;
-    round += 1;
+    asked = new WeakSet();
+    answered = new WeakMap();
     previous = new WeakMap();
+    written = new Set();
     clearTimeout(timer);
     timer = undefined;
     // No one, or someone else: what was kept was the one before's.
@@ -276,9 +298,27 @@ export function keepScreens(client: QueryClient): () => void {
   const unsubscribe = cache.subscribe((event) => {
     const { query } = event;
     if (query.queryKey.length === 1 && query.queryKey[0] === "me") follow();
-    if (event.type === "updated" && event.action.type === "fetch") askedIn.set(query, round);
     if (event.type === "observerAdded") shown.add(query);
-    else if (event.type !== "updated" || event.action.type !== "success") return;
+    else if (event.type !== "updated") return;
+    else if (event.action.type === "fetch") {
+      asked.add(query);
+      if (query.state.data === undefined) leftOver.delete(query);
+      else if (!answered.has(query)) leftOver.add(query);
+      return;
+    } else if (event.action.type === "success") {
+      if (!event.action.manual) leftOver.delete(query);
+      // One known to be out of date already (timed 0) doesn't take the place of the last.
+      if (asked.has(query) && !leftOver.has(query) && query.state.dataUpdatedAt > 0) answered.set(query, query.state);
+    } else if (event.action.type === "error" && wasRefused(event.action.error)) {
+      // A next page whose place is gone, as when the order changed: the first, which is kept, still holds.
+      if (query.state.fetchMeta?.fetchMore && (event.action.error as Failure).status === 400) return;
+      // Gone, or hidden from this profile now: out of what's kept too,
+      // rather than whenever something else is saved.
+      if (query.state.data !== undefined) leftOver.add(query);
+      answered.delete(query);
+      if (written.has(query.queryHash)) later();
+      return;
+    } else return;
     // An answer fetched ahead first needs saving when its page opens.
     if (eligible(query)) later();
   });

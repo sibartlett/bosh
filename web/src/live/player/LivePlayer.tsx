@@ -69,6 +69,9 @@ const HIDE_AFTER_MS = 3000;
 /** Seeking steps by this much. */
 const STEP_MS = 10_000;
 
+/** The pause buffer before the server has said what it holds. */
+const NOTHING_HELD = { at: 0, held: 0, growing: true };
+
 /** Why nothing plays. */
 type Card =
   | { kind: "starting" }
@@ -145,6 +148,13 @@ export default function LivePlayer(props: {
     setWatching(null);
     setState(null);
     setCard({ kind: "starting" });
+    // Try again keeps this player: the new session plays, from live, whatever the last one did.
+    setFallback(false);
+    setPaused(false);
+    pausedAt.current = null;
+    behind.current = 0;
+    held.current = NOTHING_HELD;
+    setShown({ behind: 0, held: 0 });
     void (async () => {
       await stopping;
       if (cancelled) return;
@@ -159,7 +169,6 @@ export default function LivePlayer(props: {
       switch (asked.kind) {
         case "watching":
           mine = asked.watching.session;
-          setFallback(false);
           setWatching(asked.watching);
           setState(asked.watching.state);
           setCard(null);
@@ -245,7 +254,7 @@ export default function LivePlayer(props: {
   const behind = useRef(0);
   const pausedAt = useRef<number | null>(null);
   const [shown, setShown] = useState({ behind: 0, held: 0 });
-  const held = useRef({ at: 0, held: 0, growing: true });
+  const held = useRef(NOTHING_HELD);
   useEffect(() => {
     if (!state) return;
     const was = held.current;
