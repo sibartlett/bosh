@@ -1686,6 +1686,11 @@ reports what it sees and does what the server answers.
   sends it with the play request, and plays the decision's address: direct
   in `<video>`, or HLS. Safari, which plays HLS itself, says it takes
   QuickTime files (asked of `<video>`) and 5.1 sound, which it mixes down.
+  For HLS with one rendition played through hls.js, the player asks the
+  browser to preload the decision's master playlist while the library
+  loads. With several renditions hls.js makes every request. Canceling the
+  opening removes the hint and stops the session, even if the browser
+  has already fetched the playlist.
 - **Seeking back in a stream**: when the new place isn't buffered and
   hls.js is still downloading a later segment, the player starts loading
   at the new place without waiting for that segment. It keeps the video
