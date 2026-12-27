@@ -303,6 +303,7 @@ export function PosterGrid(props: {
   works: WorkSummary[];
   place: string;
   keep?: string;
+  positions?: ReadonlyMap<string, number>;
   /** Another order or search of it is loading: it's dimmed. */
   waiting?: boolean;
 }) {
@@ -315,6 +316,7 @@ export function PosterGrid(props: {
       items={works}
       reuseCells
       keep={keep}
+      positions={props.positions}
       itemKey={(work) => work.id}
       estimate={POSTER_ROW}
       place={place}

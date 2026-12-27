@@ -3,7 +3,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { startGamepad, stopGamepad } from "../shell/gamepad";
 import { startTv, stopTv } from "../shell/tv";
-import { forgetListSizes, VirtualList } from "./VirtualList";
+import { forgetListSizes, scrollForAnchor, VirtualList } from "./VirtualList";
 
 // A grid of three columns, each row 100 pixels with 20 between, laid out
 // as a browser would: jsdom lays nothing out.
@@ -145,6 +145,44 @@ test("scroll and focus can reuse cells, but a new position, item or renderer upd
   expect(link.textContent).toBe("Changed at 5");
   rerender(grid(changed, (item, index) => draw({ ...item, title: "New" }, index)));
   expect(link.textContent).toBe("New at 5");
+  expect(document.activeElement).toBe(link);
+});
+
+test("focus, kept rows and Back use the current item positions even after a prepend", () => {
+  const key = vi.fn(String);
+  const grid = (items: number[]) => (
+    <VirtualList
+      className="grid"
+      items={items}
+      itemKey={key}
+      positions={new Map(items.map((item, index) => [String(item), index]))}
+      keep="880"
+      place="library"
+      estimate={ROW}
+    >
+      {(item, index) => (
+        <li data-i={index}>
+          <a href={`/works/${item}`}>Title {item}</a>
+        </li>
+      )}
+    </VirtualList>
+  );
+  const items = many(1000);
+  const { rerender } = render(grid(items));
+  scrollTo(rowTop(900));
+  const link = screen.getByText("Title 900");
+  key.mockClear();
+  act(() => link.focus());
+  expect(screen.getByText("Title 880")).toBeTruthy();
+  expect(key).not.toHaveBeenCalledWith(0);
+  const back = (key: string) => scrollForAnchor({ place: "library", key, offset: 10 });
+  key.mockClear();
+  expect(back("900")).toBe(rowTop(900) - 10);
+  expect(back("gone")).toBeNull();
+  expect(key).not.toHaveBeenCalled();
+  rerender(grid([-3, -2, -1, ...items]));
+  expect(back("900")).toBe(rowTop(903) - 10);
+  expect(link.closest("li")?.ariaPosInSet).toBe("904");
   expect(document.activeElement).toBe(link);
 });
 

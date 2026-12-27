@@ -1239,8 +1239,12 @@ and its `logo_tone`.
   load a page and the next as the end comes into view, with Show more for
   a keyboard or when it can't tell ([api.md](api.md#listings)). If the
   next page of a library fails, keep the loaded titles and show the error
-  immediately above Show more. Only pressing it retries that page. A new
-  search or sort starts again from the top. Except in Needs a match and
+  immediately above Show more. Only pressing it retries that page. When
+  a library's pages overlap, the first occurrence of a title in the
+  current page order supplies its position and details. Each poster in
+  the grid gives its position among the distinct titles loaded so far
+  and their count to screen readers. A new search or sort starts again
+  from the top. Except in Needs a match and
   Files with problems, whose rows hold what's being typed, only the rows
   near the window are drawn; the list is as tall as what's loaded, so the scrollbar grows
   as pages come (the alphabet bar is for jumping ahead). On a TV, the
