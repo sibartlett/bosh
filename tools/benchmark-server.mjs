@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -12,6 +13,12 @@ export async function until(read) {
     await delay(200);
   }
   throw Error("Fixture did not become ready");
+}
+
+export function addMovies(api, name, root) {
+  // The scanner waits for recently written files to settle.
+  for (const file of readdirSync(root)) utimesSync(join(root, file), 1700000000, 1700000000);
+  return api("libraries", { name, kind: "movies", locations: [{ root }] });
 }
 
 export async function withServer(browser, folder, run) {

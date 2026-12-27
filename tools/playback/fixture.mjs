@@ -1,8 +1,8 @@
 // Only a fresh loopback server. Its data, account, media and two feeds live for one run.
-import { until, withServer } from "../benchmark-server.mjs";
+import { addMovies, until, withServer } from "../benchmark-server.mjs";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync, utimesSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,8 +31,6 @@ function media(folder) {
   ffmpeg("-i", mp4, "-t", "89", "-c", "copy", join(library, "Continue.mkv"));
   ffmpeg("-i", mp4, "-c", "copy", join(library, "Remux.mkv"));
   ffmpeg("-i", mp4, "-c:v", "mpeg2video", "-g", "24", "-c:a", "copy", join(library, "Transcode.mkv"));
-  // The scanner waits for recently written files to settle.
-  for (const file of readdirSync(library)) utimesSync(join(library, file), 1700000000, 1700000000);
   const feeds = new Map();
   for (const color of ["red", "blue"]) {
     const path = join(folder, color + ".ts");
@@ -77,7 +75,7 @@ export async function withFixture(browser, run) {
     source.listen(0, "127.0.0.1");
     await once(source, "listening");
     await withServer(browser, folder, async ({ context, api }) => {
-      const lib = await api("libraries", { name: "Clips", kind: "movies", locations: [{ root: library }] });
+      const lib = await addMovies(api, "Clips", library);
       await api("live/providers", {
         integration: "m3u",
         name: "Colors",

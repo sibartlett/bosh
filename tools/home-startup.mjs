@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "../site/node_modules/playwright-core/index.mjs";
 import { initialScripts } from "../web/scripts/initial-js.mjs";
-import { until, withServer } from "./benchmark-server.mjs";
+import { addMovies, until, withServer } from "./benchmark-server.mjs";
 
 const delay = 35;
 const scripts = initialScripts("web/dist");
@@ -35,9 +35,8 @@ async function prepare(folder, api) {
     generate("testsrc2=size=480x720,hue=h=" + i * 40, name + "-poster.jpg");
     generate("testsrc2=size=1280x720,hue=h=" + i * 40, name + "-fanart.jpg");
   }
-  for (const file of readdirSync(root)) utimesSync(join(root, file), 1700000000, 1700000000);
   assert.equal((await api("me")).profile.downloads, true);
-  await api("libraries", { name: "Movies", kind: "movies", locations: [{ root }] });
+  await addMovies(api, "Movies", root);
   return until(async () => {
     const { rows, featured } = await api("home");
     const titles = rows.find((row) => row.kind === "recently_added")?.items ?? [];
@@ -70,7 +69,9 @@ async function online(context, url, titles, cold, interrupt = false) {
     if (new URL(r.url()).pathname === "/api/v1/server") serverReads++;
   });
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.addInitScript(() => {
+  await page.addInitScript((interrupt) => {
+    // Keep the first tab from reaching idle time before the network goes.
+    if (interrupt) window.requestIdleCallback = () => 1;
     navigator.serviceWorker.ready.then(() => (window.readyAt = performance.now()));
     const visible = (el) => el?.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     const watch = () => {
@@ -82,15 +83,10 @@ async function online(context, url, titles, cold, interrupt = false) {
       const loaded = (img) => visible(img) && img.complete && img.naturalWidth;
       if (loaded(document.querySelector(".feature-hero img")) && loaded(document.querySelector(".poster-row img")))
         window.artAt ??= performance.now();
-      if (!window.menuAt || !window.artAt) requestAnimationFrame(watch);
+      if (!window.menuAt || (!interrupt && !window.artAt)) requestAnimationFrame(watch);
     };
     requestAnimationFrame(watch);
-  });
-  if (interrupt)
-    await page.addInitScript(() => {
-      // Keep the first tab from reaching idle time before the network goes.
-      window.requestIdleCallback = () => 1;
-    });
+  }, interrupt);
   await page.goto(url, { waitUntil: "commit" });
   const button = await page.waitForFunction(() => {
     if (!window.homeAt) return false;
@@ -114,17 +110,12 @@ async function online(context, url, titles, cold, interrupt = false) {
     assert.deepEqual(errors, []);
     return when;
   }
-  await page.waitForFunction(
-    (cold) =>
-      window.menuAt &&
-      window.artAt &&
-      window.readyAt &&
-      (!cold || performance.getEntriesByType("resource").some((r) => r.name.includes("/DownloadsPage-"))) &&
-      ["/home", "/libraries", "/downloads"].every((path) =>
-        performance.getEntriesByType("resource").some((r) => r.name.endsWith(path)),
-      ),
-    cold,
-  );
+  await page.waitForFunction((cold) => {
+    if (!window.menuAt || !window.artAt || !window.readyAt) return false;
+    const resources = performance.getEntriesByType("resource");
+    if (cold && !resources.some((r) => r.name.includes("/DownloadsPage-"))) return false;
+    return ["/home", "/libraries", "/downloads"].every((path) => resources.some((r) => r.name.endsWith(path)));
+  }, cold);
   assert.deepEqual(await page.locator(".poster-row a").evaluateAll((links) => links.map((a) => a.pathname)), titles);
   const result = await page.evaluate(
     (named) => {
@@ -160,8 +151,8 @@ async function sample(browser, url, cookies, titles, interrupt = false) {
   context.setDefaultTimeout(12000);
   try {
     await context.addCookies(cookies);
-    if (interrupt) return await online(context, url, titles, true, true);
-    const cold = await online(context, url, titles, true);
+    const cold = await online(context, url, titles, true, interrupt);
+    if (interrupt) return cold;
     const worker = context.serviceWorkers()[0];
     const files = await worker.evaluate(async () => {
       const names = (await caches.keys()).filter((name) => name.startsWith("bosh-build-"));
