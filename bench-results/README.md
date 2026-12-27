@@ -108,7 +108,8 @@ with both profiles' watch states populated. All page reads ask for Started, asce
 Read times exclude writes. Peak RSS includes the entire reader process through the last read
 after writes. The first measurement in each case starts cold. Only the first phase repeats
 on unchanged data. For the writes phase compare the first and median of the remaining five
-separately, even though the comparison command labels the latter "warm".
+separately, even though the comparison command labels the latter "warm". See the
+[filtered page results](2026-12-27-filtered.md) for commands and samples.
 
 ### Watch reads and upkeep
 
