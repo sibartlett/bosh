@@ -179,6 +179,19 @@ async fn same_pages_and_counts_with_and_without_kept_states() {
     db.close().await;
 }
 
+fn start_third_show() -> catalog::PlayedTo {
+    let episode = Uuid::from_u128(14);
+    catalog::PlayedTo {
+        profile: viewer(false).0,
+        work: episode,
+        copy: episode,
+        edition_key: String::new(),
+        position: 120_000,
+        duration: Some(1_800_000),
+        credits: None,
+    }
+}
+
 // One database for both profiles so a scan invalidates both and a play
 // invalidates just the viewer. Refresh only after the repeated reads.
 async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
@@ -196,20 +209,13 @@ async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
         match stage {
             "play" => {
                 db.gather_statistics().await.unwrap();
-                // The unrestricted viewer starts the third show.
-                let episode = Uuid::from_u128(14);
-                let play = catalog::PlayedTo {
-                    profile: viewer(false).0,
-                    work: episode,
-                    copy: episode,
-                    edition_key: String::new(),
-                    position: 120_000,
-                    duration: Some(1_800_000),
-                    credits: None,
-                };
+                let play = start_third_show();
                 let kept = time(&mut samples[0], "resume", catalog.played_to(&play)).await.unwrap();
                 assert_eq!(kept, catalog::Kept::Resume);
-                assert_eq!(catalog.progress(play.profile, episode, "").await.unwrap().unwrap().position, play.position);
+                assert_eq!(
+                    catalog.progress(play.profile, play.work, "").await.unwrap().unwrap().position,
+                    play.position
+                );
             }
             "scan" => {
                 // A scan finds the last copy of the second episode gone
@@ -329,14 +335,17 @@ async fn filtered(db: &db::Db, titles: u32, overlap: bool, runs: usize) -> Vec<V
         check(page, &begun, start);
         assert_eq!(page.stops.as_ref(), Some(&counts));
     };
+    let four = async |sample: &mut Value, name: &str| {
+        let calls = futures_util::future::join_all((0..4).map(|_| read(LibraryPlace::Start)));
+        for page in time(sample, name, calls).await {
+            verify(&page.unwrap(), 0);
+        }
+    };
     let jump = begun.partition_point(|&n| letter(n) < 'M');
     let mut samples = vec![json!({}); runs];
     for sample in &mut samples {
         if overlap {
-            let four = futures_util::future::join_all((0..4).map(|_| read(LibraryPlace::Start)));
-            for page in time(sample, "four", four).await {
-                verify(&page.unwrap(), 0);
-            }
+            four(sample, "four").await;
         } else {
             let first = time(sample, "first", read(LibraryPlace::Start)).await.unwrap();
             verify(&first, 0);
@@ -353,10 +362,7 @@ async fn filtered(db: &db::Db, titles: u32, overlap: bool, runs: usize) -> Vec<V
     for (i, sample) in samples.iter_mut().enumerate() {
         time(sample, "scan", other_scan(db, i)).await;
         if overlap {
-            let four = futures_util::future::join_all((0..4).map(|_| read(LibraryPlace::Start)));
-            for page in time(sample, "after_scan", four).await {
-                verify(&page.unwrap(), 0);
-            }
+            four(sample, "after_scan").await;
         } else {
             verify(&time(sample, "after_scan", read(LibraryPlace::Start)).await.unwrap(), 0);
             let mut tx = db.write().await.unwrap();
@@ -433,15 +439,7 @@ async fn watch_pages_follow_profile_day_and_commits_without_upkeep() {
     catalog.mark_watched(profile, Uuid::from_u128(7), catalog::Mark::Watched).await.unwrap();
     assert!(started(profile).await.is_empty());
 
-    let play = catalog::PlayedTo {
-        profile,
-        work: Uuid::from_u128(14),
-        copy: Uuid::from_u128(14),
-        edition_key: String::new(),
-        position: 120_000,
-        duration: Some(1_800_000),
-        credits: None,
-    };
+    let play = start_third_show();
     assert_eq!(catalog.played_to(&play).await.unwrap(), catalog::Kept::Resume);
     assert_eq!(started(profile).await, [12]);
     let mut tx = db.write().await.unwrap();
