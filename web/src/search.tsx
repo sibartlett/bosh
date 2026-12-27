@@ -7,7 +7,9 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { api, call, type Me } from "./api";
+import { api, call, Failure, type Me, usesServerTransport } from "./api";
+import { forNow } from "./askedAs";
+import type { components } from "./schema";
 import { useActiveTab } from "./ui/useActiveTab";
 import { caseless, foundBy } from "./caseless";
 import { count } from "./format";
@@ -66,6 +68,64 @@ function useRecent(profile: string) {
   };
 }
 
+/**
+ * Share a request among the libraries asked for together. Each still has
+ * its own cache entry, so a retry or a refresh can ask for just one and
+ * keep the other results. The demo serves the individual listings.
+ */
+function collectionSearch(q: string) {
+  let pending: ReturnType<typeof batch> | undefined;
+  function batch() {
+    const ids: string[] = [];
+    const controller = new AbortController();
+    const answer = Promise.resolve().then(
+      forNow(async (): Promise<components["schemas"]["CollectionAnswer"][]> => {
+        if (pending?.ids === ids) pending = undefined;
+        const signal = controller.signal;
+        if (ids.length === 1) return [await libraryCollectionsPage(ids[0]!, "title", q, "", undefined, signal)];
+        return call(
+          api.GET("/api/v1/search/collections", {
+            params: { query: { q, libraries: ids.join(",") } },
+            signal,
+          }),
+        );
+      }),
+    );
+    return { ids, controller, answer, waiting: 0 };
+  }
+  return async (id: string, signal: AbortSignal) => {
+    if (!usesServerTransport()) return libraryCollectionsPage(id, "title", q, "", undefined, signal);
+    const group = (pending ??= batch());
+    const slot = group.ids.push(id) - 1;
+    if (group.ids.length === 8) pending = undefined;
+    group.waiting++;
+    const cancel = () => {
+      if (--group.waiting === 0) {
+        if (pending === group) pending = undefined;
+        group.controller.abort();
+      }
+    };
+    signal.addEventListener("abort", cancel);
+    try {
+      const page = (await group.answer)[slot]!;
+      if ("status" in page)
+        throw new Failure(
+          page.status,
+          page.message,
+          {},
+          undefined,
+          undefined,
+          page.code,
+          {},
+          page.request_id ?? undefined,
+        );
+      return page;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  };
+}
+
 export function SearchPage({ me }: { me: Me }) {
   const { t } = useTranslation("search");
   const { t: tr } = useTranslation("requests");
@@ -92,21 +152,23 @@ export function SearchPage({ me }: { me: Me }) {
     if (sent && typed) recent.keep(typed);
     // Once per search sent.
   }, [sent, typed, location.key]);
+  // Stop observing the old query as soon as typing resumes, before the next pause.
+  const enabled = query !== "" && typed === query;
   const found = useQuery({
-    queryKey: ["search", query],
-    queryFn: () => call(api.GET("/api/v1/search", { params: { query: { q: query } } })),
-    enabled: query !== "",
+    queryKey: ["search", enabled ? query : ""],
+    queryFn: ({ signal }) => call(api.GET("/api/v1/search", { params: { query: { q: query } }, signal })),
+    enabled,
   });
 
   // Share the library filters and the current profile's playlist cache.
-  const enabled = query !== "" && typed === query;
   const libraries = useQuery({ ...librariesQuery, enabled });
   const lists = useQuery({ ...playlistsQuery, enabled, retry: false });
+  const searchCollections = collectionSearch(query);
   const pages = useQueries({
     queries: enabled
       ? (libraries.data?.items ?? []).map((library) => ({
           queryKey: ["collections", "library", library.id, "search", query],
-          queryFn: () => libraryCollectionsPage(library.id, "title", query, ""),
+          queryFn: ({ signal }: { signal: AbortSignal }) => searchCollections(library.id, signal),
           retry: false,
         }))
       : [],

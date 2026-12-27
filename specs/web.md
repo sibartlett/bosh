@@ -1645,6 +1645,12 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 - Typing from another page adds one history entry. Further edits replace it.
   Older results or address changes from typing never overwrite newer input.
   Back and Forward restore the query in the address.
+- After a quarter-second pause the client asks for matches and the first
+  page of matching collections in each library. It groups up to eight
+  libraries per request. Each page keeps its own place in library order,
+  cache entry and retry. Typing again cancels pending searches for the
+  old words when no one else needs them. Playlists are shared between
+  searches and filtered by name in the client.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
