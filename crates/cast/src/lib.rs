@@ -322,6 +322,8 @@ pub(crate) struct Inner {
     tuning: OnceLock<live::tuning::Tuning>,
     /// Channel casts that stopped, for their casters.
     stopped: tokio::sync::broadcast::Sender<ChannelStopped>,
+    #[cfg(test)]
+    channel_media_ended: tokio::sync::Notify,
     /// The device menu's targets, once the API serves them.
     targets: OnceLock<targets::Targets>,
     state: Mutex<State>,
@@ -425,6 +427,8 @@ impl Casting {
                 live_rules,
                 tuning: OnceLock::new(),
                 stopped: tokio::sync::broadcast::channel(64).0,
+                #[cfg(test)]
+                channel_media_ended: tokio::sync::Notify::new(),
                 targets: OnceLock::new(),
                 state: Mutex::new(State::default()),
                 looking: tokio::sync::Mutex::new(()),

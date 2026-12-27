@@ -1143,6 +1143,8 @@ impl ChannelFollowing {
                     // it not, this one was lost.
                     event @ (Some(Event::Ended(_)) | None) => {
                         let ended_at = casting.now();
+                        #[cfg(test)]
+                        casting.inner.channel_media_ended.notify_one();
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break Ok(match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
                             Settled::Over(over) => over.media_ended(),
