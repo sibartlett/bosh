@@ -40,12 +40,12 @@ def step(binary, folder, titles, name):
     samples = json.loads(data.split("\n", 1)[0])
     peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
     metrics = {"peak_MiB": [round(peak, 2)]}
-    for clock in ("cpu", "wall"):
-        for call in samples[0]:
-            # Refresh times each change and upkeep pass once, the reads six times.
-            calls = [sample[call] for sample in samples if call in sample]
-            if len(calls) != len(samples) and not (name == "refresh" and len(calls) == 1):
-                raise SystemExit(f"Missing samples for {titles} {name} {call}")
+    for call in samples[0]:
+        # Refresh times each change and upkeep pass once, the reads six times.
+        calls = [sample[call] for sample in samples if call in sample]
+        if len(calls) != len(samples) and not (name == "refresh" and len(calls) == 1):
+            raise SystemExit(f"Missing samples for {titles} {name} {call}")
+        for clock in ("cpu", "wall"):
             metrics[f"{call}_{clock}_ms"] = [entry[clock + "_us"] / 1000 for entry in calls]
     return metrics
 

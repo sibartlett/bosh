@@ -27,9 +27,9 @@ fn viewer(restricted: bool) -> (Uuid, Access) {
     }
 }
 
-fn catalog(db: &db::Db) -> Catalog {
+fn catalog(db: &db::Db) -> (Catalog, Arc<ManualClock>) {
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone())
+    (Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone()), clock)
 }
 
 // One season and two aired episodes suffice to distinguish all three
@@ -78,7 +78,7 @@ async fn seed(db: &db::Db, titles: u32) {
 }
 
 async fn keep(db: &db::Db, titles: u32) {
-    let catalog = catalog(db);
+    let (catalog, _) = catalog(db);
     for restricted in [false, true] {
         let (profile, access) = viewer(restricted);
         let pass = catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
@@ -124,7 +124,7 @@ fn jump_counts(begun: &[u32]) -> Vec<(String, usize)> {
 }
 
 async fn browse(db: &db::Db, titles: u32, restricted: bool, runs: usize) -> Vec<Value> {
-    let catalog = catalog(db);
+    let (catalog, _) = catalog(db);
     let cpu = CpuPool::new(2);
     let (profile, access) = viewer(restricted);
     let order = LibraryOrder::named("title", false, profile).unwrap();
@@ -182,8 +182,7 @@ async fn same_pages_and_counts_with_and_without_kept_states() {
 // One database for both profiles so a scan invalidates both and a play
 // invalidates just the viewer. Refresh only after the repeated reads.
 async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
-    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
+    let (catalog, clock) = catalog(db);
     let cpu = CpuPool::new(2);
     let mut samples = vec![json!({}); runs];
     let mut tx = db.write().await.unwrap();

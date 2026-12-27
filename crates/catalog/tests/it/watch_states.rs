@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use catalog::{
@@ -845,8 +846,8 @@ async fn upkeep_resumes_past_a_full_batch_including_the_first_possible_id() {
     let profile = PROFILES[0];
     let access = Access::everything();
     for everything in [false, true] {
-        let calls = std::sync::atomic::AtomicUsize::new(0);
-        let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0;
+        let started = AtomicBool::new(false);
+        let stop = || started.swap(true, Ordering::Relaxed);
         let first = catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
         assert!(first.stopped);
         assert_eq!(first.after, Some(Uuid::from_u128(199)));
