@@ -3,12 +3,13 @@
 // and the small player's Play.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import * as format from "../format";
 import * as subtitles from "../subtitles";
 import { inOtherWords, me, serve, start, type Answer, type Route } from "../testing";
+import { closePlayer } from "./store";
 import { noteListening, streaming, takeOver, video } from "./testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -17,6 +18,7 @@ await pages.player();
 // Its code comes only while it `loads`: else importing it fails, as a browser's import does.
 const hls = {
   loads: true,
+  importing: vi.fn<() => Promise<void>>(),
   opened: [] as string[],
   startLoad: vi.fn(),
   main: { state: "FRAG_LOADING", frag: { start: 132, sn: 33, loader: {} } },
@@ -27,10 +29,12 @@ beforeEach(() => {
   localStorage.clear();
   noteListening();
   Object.assign(hls, { loads: true, opened: [] });
+  hls.importing.mockReset();
   hls.startLoad.mockClear();
   hls.main.state = "FRAG_LOADING";
   hls.main.frag.start = 132;
-  vi.doMock("hls.js", () => {
+  vi.doMock("hls.js", async () => {
+    await hls.importing();
     if (!hls.loads) throw new TypeError("Failed to fetch dynamically imported module");
     return {
       default: class {
@@ -281,6 +285,43 @@ test.each([
   expect(sent.reports().map((r) => r.touched)).toEqual([true, true, undefined]);
 });
 
+const playlist = () => document.head.querySelector<HTMLLinkElement>('link[rel="preload"][href$=".m3u8"]');
+
+test.each([
+  { adaptive: false, close: false },
+  { adaptive: false, close: true },
+  { adaptive: true, close: false },
+])(
+  "only a single rendition preloads its playlist (adaptive $adaptive, close early $close)",
+  async ({ adaptive, close }) => {
+    let release!: () => void;
+    hls.importing.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    onTestFinished(release);
+    const sent = plays({ ...stream, adaptive });
+    start("/play/w1", { state: { title: "Heat", resume: true } });
+    const url = new URL(stream.url, location.origin).href;
+    await waitFor(() => expect(hls.importing).toHaveBeenCalledOnce());
+    if (adaptive) expect(playlist()).toBeNull();
+    else {
+      expect(playlist()?.href).toBe(url);
+      expect(playlist()?.as).toBe("fetch");
+      expect(playlist()?.crossOrigin).toBe("");
+    }
+    expect(hls.opened).toEqual([]);
+    if (close) {
+      act(() => closePlayer());
+      expect(playlist()).toBeNull();
+      await waitFor(() =>
+        expect(sent.reports().at(-1)).toMatchObject({ state: "stopped", position_ms: stream.start_ms }),
+      );
+    }
+    release();
+    await vi.dynamicImportSettled();
+    expect(hls.opened).toEqual(close ? [] : [url]);
+    expect(playlist()).toBeNull();
+  },
+);
+
 test("a stream whose code doesn't come says so, and Try again fetches it again and plays from the same place", async () => {
   hls.loads = false;
   let reached = false;
@@ -294,6 +335,7 @@ test("a stream whose code doesn't come says so, and Try again fetches it again a
   const why = (says: RegExp) =>
     waitFor(() => {
       const card = screen.getByRole("alert");
+      expect(playlist()).toBeNull();
       expect(within(card).getByRole("heading", { name: "This can't play now" })).toBeTruthy();
       expect(within(card).getByText(says)).toBeTruthy();
     });
