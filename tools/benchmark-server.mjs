@@ -15,10 +15,14 @@ export async function until(read, attempts = 150) {
   throw Error("Fixture did not become ready");
 }
 
-export function addMovies(api, name, root) {
+export function movieLibrary(name, root) {
   // The scanner waits for recently written files to settle.
   for (const file of readdirSync(root)) utimesSync(join(root, file), 1700000000, 1700000000);
-  return api("libraries", { name, kind: "movies", locations: [{ root }] });
+  return { name, kind: "movies", locations: [{ root }] };
+}
+
+export function addMovies(api, name, root) {
+  return api("libraries", movieLibrary(name, root));
 }
 
 export async function withServer(browser, folder, run) {

@@ -1,13 +1,13 @@
 // Browse, play and scan on a fresh loopback server. See bench-results/README.md.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, machine, tmpdir, type } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "../site/node_modules/playwright-core/index.mjs";
-import { addMovies, until, withServer } from "./benchmark-server.mjs";
+import { addMovies, movieLibrary, until, withServer } from "./benchmark-server.mjs";
 import { measure } from "./playback/trial.mjs";
 
 const files = 7800;
@@ -57,9 +57,9 @@ function media(folder) {
     const path = join(scan, name(i) + ".mp4");
     data.writeUInt32BE(i, data.length - 4);
     writeFileSync(path, data);
-    utimesSync(path, 1700000000, 1700000000);
   }
-  return { clips, scan };
+  // Settle the files before timing the request that starts the scan.
+  return { clips, scan: movieLibrary("Scan", scan) };
 }
 
 const library = "00000000-0000-0000-0000-000000000000";
@@ -117,8 +117,9 @@ function usage(pid) {
   return { cpu_ms: Math.round(seconds * 1000), rss_KiB: Number(rss) };
 }
 
-function percentile(values, p) {
-  return values.toSorted((a, b) => a - b)[Math.ceil((values.length * p) / 100) - 1];
+function percentiles(values) {
+  values.sort((a, b) => a - b);
+  return (p) => values[Math.ceil((values.length * p) / 100) - 1];
 }
 
 async function player(context, origin, work, errors) {
@@ -188,7 +189,7 @@ async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
   }
   samples.push(sample());
   const tasks = [];
-  if (scanning) tasks.push(api("libraries", { name: "Scan", kind: "movies", locations: [{ root: scan }] }));
+  if (scanning) tasks.push(api("libraries", scan));
   if (mode === "browse" || mode === "combined") {
     for (const offset of [0, 13]) {
       tasks.push(
@@ -218,7 +219,7 @@ async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
           position: document.querySelector("video").currentTime,
         }));
         assert.ok(position > 0);
-        plays.push({ ...frames.at(-1), worker, t, at, stalls, end: now() });
+        plays.push({ ...frames.pop(), worker, t, at, stalls, end: now() });
         if (t + period < starts * playEvery) await open();
         else await page.goto("about:blank");
       }),
@@ -247,17 +248,12 @@ function summarize(last, samples, errors, reads, plays) {
     peak_MiB: Math.max(...samples.map((s) => s.rss_KiB)) / 1024,
     errors: errors.length,
   };
-  if (reads.length)
-    for (const p of [50, 95, 99])
-      metrics["browse_p" + p + "_ms"] = percentile(
-        reads.map((r) => r.ms),
-        p,
-      );
+  if (reads.length) {
+    const browse = percentiles(reads.map((r) => r.ms));
+    for (const p of [50, 95, 99]) metrics["browse_p" + p + "_ms"] = browse(p);
+  }
   if (plays.length) {
-    metrics.frame_p95_ms = percentile(
-      plays.map((p) => p.frame_ms),
-      95,
-    );
+    metrics.frame_p95_ms = percentiles(plays.map((p) => p.frame_ms))(95);
     metrics.stalls = plays.reduce((n, p) => n + p.stalls, 0);
   }
   return metrics;
@@ -267,7 +263,7 @@ async function checkScan(db, progress, samples, metrics, now) {
   const last = samples.at(-1);
   const middle = samples[samples.length >> 1].files;
   assert.ok(middle > 0 && last.files > middle, "No sustained scan progress");
-  assert.ok(last.files > 0 && last.files < files);
+  assert.ok(last.files < files, "Scan finished before the window ended");
   metrics.files_per_s = (last.files * 1000) / last.at;
   metrics.unfinished = files - last.files;
   const done = db.prepare(

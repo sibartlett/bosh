@@ -61,8 +61,10 @@ storage, conversion, long playback or the release build.
 ## Checks and trials
 
 Each build checked 1,440 timed pages and 144 Play actions. All actions
-finished within their windows. No request started more than 16 ms from its
-scheduled time in the runner. In each combined trial the scan had committed
+finished within their windows. The runner began each browse request and
+Play action within 16 ms of its schedule. Sampling with `ps` blocks the
+runner briefly. It coincides with every fifth browse pair and can delay
+those starts on both builds. In each combined trial the scan had committed
 1,800 files before the change or 2,600–2,800 after it by halfway and kept
 adding files through the second half. The p95 time from sending Play to
 the answer went from 613–674 ms to 303–333 ms in those trials. Every scan
