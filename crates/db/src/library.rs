@@ -19,6 +19,8 @@ const TABLES: &[&str] = &[
     "show_watch",
 ];
 
+const EVENTS: [&str; 3] = ["INSERT", "UPDATE", "DELETE"];
+
 #[derive(Debug)]
 pub(super) struct Stamp {
     observed: i64,
@@ -31,12 +33,12 @@ impl Db {
     /// Like [Self::data_version], but allow library pages to survive
     /// local commits that left all their inputs alone.
     pub async fn library_version(&self) -> Result<i64, sqlx::Error> {
-        let mut last = self.library.lock().await;
         // sqlx returns a committed transaction's connection on a spawned
         // task. Let it start while the observer checks for commits.
         if self.write.num_idle() == 0 {
             tokio::task::yield_now().await;
         }
+        let mut last = self.library.lock().await;
         let observed = self.data_version().await?;
         if let Some(stamp) = last.as_ref()
             && stamp.observed == observed
@@ -59,7 +61,7 @@ impl Db {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let installed = triggers == 3 * TABLES.len() as i64;
+        let installed = triggers == (EVENTS.len() * TABLES.len()) as i64;
         if !installed {
             install(&mut tx).await?;
         }
@@ -82,7 +84,7 @@ async fn install(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
     let mut sql =
         String::from("CREATE TEMP TABLE IF NOT EXISTS library_page_marker (id INTEGER PRIMARY KEY) WITHOUT ROWID;");
     for table in TABLES {
-        for event in ["INSERT", "UPDATE", "DELETE"] {
+        for event in EVENTS {
             sql.push_str(&format!(
                 "CREATE TEMP TRIGGER IF NOT EXISTS library_page_{table}_{event} AFTER {event} ON main.{table}
                  BEGIN DELETE FROM library_page_marker; END;"
