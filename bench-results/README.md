@@ -439,3 +439,23 @@ python3 tools/show-formats.py "$dir/library.db" > "$dir/formats.json"
 
 It compares ordered rows on an in-memory copy, times each query with repeated and
 unique track titles, and estimates the cost of storing each audio object separately.
+
+### Home across many libraries
+
+Run the [Home benchmark](../crates/api/tests/it/bench/home.rs) alone from the repository root with
+the pinned Rust toolchain. For the [first comparison](2026-12-27-home-libraries.md), run
+`ecb55d772` (the benchmark on `c64b05d38`) and the changed branch on the same computer.
+You can also recreate the baseline in a clean checkout of `c64b05d38` by copying
+`crates/api/tests/it/bench.rs` and `crates/api/tests/it/bench/home.rs` from this change.
+
+```sh
+dir=$(mktemp -d)
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+cargo test --release -p api --test it bench::home::many_libraries -- --ignored --nocapture > "$dir/run.log" &&
+  grep '^{' "$dir/run.log" > "$dir/results.jsonl"
+```
+
+Check for a pass and 24 records. Match by `libraries`, `layout`, `restricted` and `clients`.
+Compare `sha256` (the complete response body), `rows`, `recent` (Recently Added rows) and
+`items` (cards in rows). The test compares each body byte for byte with the warm-up.
+Compare medians of the nine `us` values, each through the last body of the batch.
