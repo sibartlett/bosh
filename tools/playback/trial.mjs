@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+
+// Take both ends in the page. The old channel can keep presenting while its replacement opens.
+function arm({ seek, live }) {
+  window.sample = null;
+  window.playing = null;
+  addEventListener(
+    seek ? "pointerup" : "click",
+    () => {
+      const start = performance.now();
+      const ms = (t) => Math.round((t - start) * 10) / 10;
+      document.addEventListener(
+        seek ? "seeking" : "loadstart",
+        function listen(event) {
+          const video = event.target;
+          if (!(video instanceof HTMLVideoElement)) return;
+          document.removeEventListener(event.type, listen, true);
+          const load_ms = ms(performance.now());
+          if (live)
+            video.addEventListener(
+              "playing",
+              () => {
+                window.playing = ms(performance.now());
+              },
+              { once: true },
+            );
+          video.requestVideoFrameCallback((now, info) => {
+            const canvas = document.createElement("canvas");
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, 32, 18);
+            const rgb = [...ctx.getImageData(2, 2, 1, 1).data].slice(0, 3);
+            const decision = performance
+              .getEntriesByType("resource")
+              .find((r) => r.startTime >= start && /\/(play|watch)$/.test(r.name));
+            window.sample = {
+              frame_ms: ms(info.expectedDisplayTime),
+              load_ms,
+              media_ms: Math.round(info.mediaTime * 1000),
+              color: ["red", "green", "blue"][rgb.findIndex((c) => c > 200)],
+              visible: video.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+              ...(decision ? { request_ms: ms(decision.startTime), answer_ms: ms(decision.responseEnd) } : {}),
+            };
+          });
+        },
+        true,
+      );
+    },
+    { capture: true, once: true },
+  );
+}
+
+async function measure(page, name, button, method, expected, target, color, events) {
+  const seek = name.startsWith("seek");
+  const live = method === "ts";
+  const answers = [];
+  const streams = new Set();
+  const errors = [];
+  const response = (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.includes("/streams/")) streams.add(path);
+    if (r.status() >= 400) errors.push(r.status());
+    if (/\/(play|watch)$/.test(r.url())) answers.push(r);
+  };
+  const error = () => errors.push("page");
+  const failed = (request) => {
+    // Range requests and segments in flight can be canceled on a seek or a channel change.
+    if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push("network");
+  };
+  page.on("requestfailed", failed);
+  page.on("response", response);
+  page.on("pageerror", error);
+  await page.evaluate(arm, { seek, live });
+  await button.click();
+  try {
+    await page.waitForFunction((live) => window.sample && (!live || window.playing), live);
+  } catch {
+    throw Error(`${name} failed while waiting for the frame or live playback (${errors.join(", ")})`);
+  }
+  const sample = await page.evaluate(() => window.sample);
+  if (live) sample.playing_ms = await page.evaluate(() => window.playing);
+  page.off("requestfailed", failed);
+  page.off("response", response);
+  page.off("pageerror", error);
+  console.error(name, JSON.stringify(sample), errors);
+  assert.deepEqual(errors, []);
+  assert.equal(answers.length, seek ? 0 : 1);
+
+  if (!seek) {
+    const answer = await answers[0].json();
+    assert.ok(streams.has(live ? answer.stream : answer.url), "Did not read the chosen stream");
+    if (live) assert.ok(!streams.has(answer.hls), "Unexpected live fallback");
+    assert.equal(answer.method ?? answer.delivery, method);
+    if (live) {
+      assert.equal(answer.state.channel.id, expected.id);
+      assert.equal(answer.state.channel.name, expected.name);
+    } else {
+      assert.equal(answer.copy, expected.copies[0].id);
+      assert.equal(answer.start_ms, target);
+    }
+    assert.ok(sample.answer_ms >= 0);
+  }
+  assert.ok(sample.visible && sample.frame_ms >= 0);
+  assert.equal(sample.color, color);
+  assert.ok(Math.abs(sample.media_ms - target) < 250);
+  events.push({ name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample });
+}
+
+export async function trial({ context, works, channels, api }, events) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+
+  for (const title of ["Direct", "Remux", "Transcode", "Continue"]) {
+    const work = works[title];
+    const resume = title === "Continue";
+    if (resume) {
+      const { session } = await api("play", {
+        device: crypto.randomUUID(),
+        work: work.id,
+        profile: {
+          containers: ["mp4"],
+          video: [{ codec: "h264" }],
+          audio_decode: ["aac"],
+          audio_channels: 2,
+          hls: { segments: ["ts", "fmp4"], variants: true },
+        },
+      });
+      await api("playback/" + session + "/report", { state: "stopped", position_ms: 72000 });
+      assert.equal((await api("works/" + work.id)).resume.position_ms, 72000);
+    }
+    await page.goto("/works/" + work.id);
+    const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
+    const method = resume ? "remux" : title.toLowerCase();
+    await measure(
+      page,
+      resume ? "resume" : method,
+      button,
+      method,
+      work,
+      resume ? 72000 : 0,
+      resume ? "blue" : "red",
+      events,
+    );
+
+    await page.waitForFunction(() => !document.querySelector("video").paused);
+    if (!resume) await measure(page, "seek-" + method, page.locator(".p-bar"), method, work, 45000, "green", events);
+  }
+  await page.goto("/live");
+  await measure(page, "tune", page.getByRole("link", { name: "Watch 1 Red" }), "ts", channels[0], 0, "red", events);
+  await page.mouse.move(200, 200);
+  await measure(
+    page,
+    "change",
+    page.getByRole("button", { name: "Channel up: 2 Blue" }),
+    "ts",
+    channels[1],
+    0,
+    "blue",
+    events,
+  );
+  await page.mouse.move(300, 300);
+  const [stopped] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().endsWith("on_purpose=true")),
+    page.getByRole("button", { name: "Stop watching Blue" }).click(),
+  ]);
+  assert.equal(stopped.status(), 204);
+  await page.close();
+}

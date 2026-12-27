@@ -3658,6 +3658,8 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   and AA rules on the state it reached, and with those for names that
   hold the words shown and for target sizes. What fails one of those two
   while partly out of sight is looked at again in the middle of the page.
+- **Playback timings**: the local [first-frame benchmark](../bench-results/README.md#playback-to-first-frame)
+  drives the production client in Chromium against a temporary server with synthetic movies and live feeds.
 - **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and a passkey with a virtual
