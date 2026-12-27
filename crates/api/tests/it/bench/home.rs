@@ -1,8 +1,7 @@
 //! Home with many libraries. Run alone as described in bench-results/README.md.
 
 use super::{
-    Call, Guess, Library, NewLibrary, NewLocation, OTHERS, OWNER, Size, api, json, libraries, metadata, ok, send,
-    titles, viewing,
+    Call, Guess, Library, OTHERS, OWNER, Size, add_library, api, json, libraries, metadata, ok, send, titles, viewing,
 };
 use axum::http::Method;
 use catalog::{Access, RowPlace, Rule};
@@ -17,18 +16,8 @@ async fn populate(lib: &mut Library, count: usize) -> Vec<Uuid> {
     let mut ids = vec![lib.films, lib.family, lib.tv];
     for library in 3..count {
         let root = format!("/movies-{library}");
-        let added = lib
-            .catalog
-            .add_library(NewLibrary {
-                name: format!("Movies {library}"),
-                kind: "movies".into(),
-                language: "en".into(),
-                country: "US".into(),
-                locations: vec![NewLocation { connection: Uuid::from_u128(1), root: root.clone() }],
-            })
-            .await
-            .unwrap();
-        ids.push(added.library.id);
+        let (id, location) = add_library(&lib.catalog, &format!("Movies {library}"), "movies", &root).await;
+        ids.push(id);
         for i in 0..size.movies {
             // Every fourth fingerprint matches a film in the first library.
             let n = if i % 4 == 0 { 2 * i } else { library * size.movies + i };
@@ -40,7 +29,7 @@ async fn populate(lib: &mut Library, count: usize) -> Vec<Uuid> {
                 edition: None,
                 episode: None,
             };
-            let work = lib.copy(added.locations[0].id, format!("{root}/{n}.mkv"), n, &guess).await;
+            let work = lib.copy(location, format!("{root}/{n}.mkv"), n, &guess).await;
             if i % 4 == 0 {
                 assert_eq!(work, lib.movies[n].0);
             }
@@ -82,7 +71,7 @@ async fn many_libraries() {
             },
         )
         .await;
-        let limited = Access::new(Some(ids.clone()), vec![Rule { age: Some(12), ..Rule::default() }]);
+        let limited = Access::new(Some(ids), vec![Rule { age: Some(12), ..Rule::default() }]);
         for (profile, access) in [(OWNER.profile, Access::everything()), (kid, limited)] {
             lib.catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
         }
@@ -101,12 +90,10 @@ async fn many_libraries() {
         for layout in ["default", "recent"] {
             if layout == "recent" {
                 let mut rows = Vec::new();
-                for library in lib.catalog.profile_libraries(OWNER.profile).await.unwrap() {
+                let ordered = lib.catalog.profile_libraries(OWNER.profile).await.unwrap();
+                for library in ordered.into_iter().take(catalog::ROWS_AT_MOST - 1) {
                     let collections = lib.catalog.library_collections(library.library.id).await.unwrap();
                     rows.push(collections.iter().find(|c| c.builtin.as_deref() == Some("recently_added")).unwrap().id);
-                    if rows.len() == catalog::ROWS_AT_MOST - 1 {
-                        break;
-                    }
                 }
                 lib.catalog.set_rows(RowPlace::Home, &rows).await.unwrap();
                 ok(

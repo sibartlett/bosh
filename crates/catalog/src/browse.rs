@@ -98,6 +98,7 @@ impl Arrived {
 #[derive(Clone, Copy)]
 struct Unseen<'a> {
     access: &'a Access,
+    rules: Option<&'a str>,
     profile: Uuid,
     /// The movies and shows on its Continue Watching, as JSON.
     on_the_row: &'a str,
@@ -172,16 +173,14 @@ impl Catalog {
             works.retain(|w| !found.iter().any(|f| f.work.id == w.work.id));
             let ids: Vec<Uuid> =
                 works.iter().filter(|w| matches!(w.work.kind.as_str(), "show" | "season")).map(|w| w.work.id).collect();
-            let seen = if ids.is_empty() {
-                HashMap::new()
-            } else {
-                self.shows_arrived(access, &ids, Some(&[library])).await?
-            };
-            works.retain_mut(|w| {
-                let added = seen.get(&w.work.id).copied().unwrap_or(Some(w.added));
-                w.added = added.unwrap_or(w.added);
-                added.is_some()
-            });
+            if !ids.is_empty() {
+                let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
+                works.retain_mut(|w| {
+                    let added = seen.get(&w.work.id).copied().unwrap_or(Some(w.added));
+                    w.added = added.unwrap_or(w.added);
+                    added.is_some()
+                });
+            }
             found.extend(works);
             found.sort_unstable_by_key(|w| std::cmp::Reverse(w.place()));
             found.truncate(whole(limit));
@@ -300,7 +299,8 @@ impl Catalog {
         }
         let on_the_row: Vec<Uuid> = continuing.iter().map(|c| c.show.unwrap_or(c.work)).collect();
         let on_the_row = crate::ids_json(&on_the_row);
-        let unseen = Unseen { access, profile, on_the_row: &on_the_row };
+        let rules = access.rules_json();
+        let unseen = Unseen { access, rules: rules.as_deref(), profile, on_the_row: &on_the_row };
         let mut carousel = Carousel::default();
         // Two reads per library. A full carousel never needs a later batch.
         for batch in libraries.chunks(3) {
@@ -361,7 +361,7 @@ impl Catalog {
                 if found.get(limit.saturating_sub(1)).is_some_and(|last| (last.added, last.work) >= few[0]) {
                     return Ok(found);
                 }
-                found.extend(self.newest_episodes(unseen.access, library, few).await?);
+                found.extend(self.newest_episodes(unseen, library, few).await?);
                 newest_first(&mut found);
                 found.truncate(limit);
             }
@@ -373,14 +373,14 @@ impl Catalog {
     /// aired and plays, for [`Catalog::show_arrivals`].
     async fn newest_episodes(
         &self,
-        access: &Access,
+        unseen: Unseen<'_>,
         library: Uuid,
         shows: &[(i64, Uuid)],
     ) -> Result<Vec<HomeArrival>, CatalogError> {
         let shows: Vec<Uuid> = shows.iter().map(|(_, show)| *show).collect();
-        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows), Some(library)).await?);
+        let silent = crate::ids_json(&self.silent_episodes(unseen.access, Some(&shows), Some(library)).await?);
         let shows = crate::ids_json(&shows);
-        let (rules, today) = (access.rules_json(), self.context.today());
+        let (rules, today) = (unseen.rules, self.context.today());
         let rows = sqlx::query!(
             r#"SELECT show AS "show!: Uuid", season AS "season?: i64", added AS "added!: i64" FROM (
                    SELECT lw.root_id AS show, season."index" AS season, lw.added,
@@ -448,8 +448,7 @@ impl Catalog {
         from: (i64, Uuid),
         limit: usize,
     ) -> Result<Vec<(i64, Uuid)>, CatalogError> {
-        let Unseen { access, profile, on_the_row } = unseen;
-        let rules = access.rules_json();
+        let Unseen { rules, profile, on_the_row, .. } = unseen;
         let (from_added, from_work) = from;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         // INDEXED BY: read newest first until there are enough. With

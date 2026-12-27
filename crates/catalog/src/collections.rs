@@ -1557,13 +1557,14 @@ impl Catalog {
         first: u32,
     ) -> Result<HashMap<Uuid, Vec<RowWork>>, CatalogError> {
         let top = built_in_rule("top_unwatched", "movie");
+        let rules = &std::sync::LazyLock::new(|| access.rules_json());
         let each: Vec<_> = collections
             .iter()
             .map(|collection| {
                 let unwatched = collection.rule.as_ref() == Some(&top) && sort_order(&collection.sort).is_none();
                 async move {
                     let works = if unwatched {
-                        self.top_unwatched_movies(access, profile, collection.library, first).await?
+                        self.top_unwatched_movies(access, rules.as_deref(), profile, collection.library, first).await?
                     } else {
                         self.placed_works(access, profile, collection, None, 0, first).await?.0
                     };
@@ -1581,6 +1582,7 @@ impl Catalog {
     async fn top_unwatched_movies(
         &self,
         access: &Access,
+        rules: Option<&str>,
         profile: Uuid,
         library: Uuid,
         first: u32,
@@ -1588,7 +1590,6 @@ impl Catalog {
         if !access.sees_library(library) {
             return Ok(Vec::new());
         }
-        let rules = access.rules_json();
         let limit = i64::from(first.min(crate::QUERIED_AT_MOST));
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.sort_title, w.audience_rating AS "rating!: SortKey"
