@@ -2,10 +2,12 @@
    library's Box sets tab, a box set's page with the films the server
    doesn't have, the "Part of" strip on a film's page, and the
    administrators' editor. Builds on list-head.css's top, collections.css's
-   covers and browse.css's rows and grid. Tokens only. */
+   covers and browse.css's rows and grid. This file can load before or after
+   those, so what changes one of their rules names their class too. Tokens
+   only. */
 
 /* ---- The tab ---- */
-.bs-tab {
+.poster-grid.bs-tab {
   margin-top: 24px;
 }
 .bs-is-hidden .cover {
@@ -27,15 +29,6 @@
 }
 
 /* ---- A box set's films, in release order ---- */
-.bs-grid,
-.bs-row {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.bs-row {
-  padding: 6px 8px 10px;
-}
 /* The films the server doesn't have: an empty frame, their year, not a link. */
 .cover.bs-absent {
   display: grid;
@@ -52,11 +45,11 @@
   height: auto;
   color: var(--color-faint);
 }
-.bs-missing strong,
-.bs-missing small {
+.entry.bs-missing strong,
+.entry.bs-missing small {
   color: var(--color-muted);
 }
-.bs-missing:hover strong {
+.entry.bs-missing:hover strong {
   text-decoration: none;
 }
 /* On a film's page, the film itself. */
@@ -64,11 +57,11 @@
   outline: 3px solid var(--color-primary-soft);
   outline-offset: 3px;
 }
-.bs-current small {
+.entry.bs-current small {
   color: var(--color-primary-strong);
   font-weight: 500;
 }
-.bs-current:hover strong {
+.entry.bs-current:hover strong {
   text-decoration: none;
 }
 

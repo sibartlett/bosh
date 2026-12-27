@@ -8,6 +8,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./browse.css";
+@import "./more-menu.css";
 @source "./";
 
 @theme inline {

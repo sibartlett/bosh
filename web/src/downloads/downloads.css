@@ -2,7 +2,7 @@
    Downloads page, and playing offline. Ported from the mockup's
    downloads.css. */
 
-.dl-control .icon,
+.dl-group .dl-control .icon,
 .ep-dl .icon {
   width: 20px;
   height: 20px;

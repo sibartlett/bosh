@@ -128,6 +128,10 @@
   padding-inline: 12px;
   font: 500 var(--text-base) var(--font-sans);
 }
+.cl-actions .sheet-secondary .icon {
+  width: 18px;
+  height: 18px;
+}
 .cl-note {
   min-height: 0;
   margin: 8px 0 0;

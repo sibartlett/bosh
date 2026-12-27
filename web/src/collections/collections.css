@@ -1717,12 +1717,6 @@
 .more-menu .cl-menu-link:hover {
   background: var(--color-well);
 }
-.more-menu .cl-menu-link small,
-.more-menu button small {
-  display: block;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-}
 
 /* ---- Pieces the client adds to the mockup's ---- */
 .pl-page-head {

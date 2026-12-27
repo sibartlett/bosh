@@ -7,7 +7,7 @@
 }
 
 /* The rating: one star and its number, or an outlined star and Rate. */
-.rate-chip {
+.sheet-secondary.rate-chip {
   font-variant-numeric: tabular-nums;
 }
 .rate-chip b {
@@ -24,7 +24,7 @@
   min-width: 260px;
 }
 @media (min-width: 681px) {
-  .rate-menu {
+  .more-menu.rate-menu {
     width: auto;
   }
 }

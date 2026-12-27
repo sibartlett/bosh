@@ -1,0 +1,41 @@
+/* The menu More opens, and those like it (a card's, a download's): its place,
+   its rows and what each says under its name. Unlayered, as browse.css is. */
+
+/* By its trigger on wide screens; on phones, a sheet (Menu). */
+@media (min-width: 681px) {
+  .more-menu {
+    top: 50px;
+    left: 0;
+    width: min(300px, calc(100vw - 24px));
+  }
+}
+.more-menu :is(button, a) small {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.more-menu .icon {
+  margin-top: 3px;
+  color: var(--color-primary-soft);
+}
+
+/* A menu's rows: its buttons, but Done and those of a form or an aside
+   (.menu-aside) in it, which keep their own look. */
+.more-menu button:not(.menu-done, :where(form, .menu-aside) *) {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: 400 var(--text-base) var(--font-sans);
+}
+.more-menu button:not(:where(.menu-done, form *, .menu-aside *)):hover,
+.where-default button:hover {
+  background: var(--color-well);
+}

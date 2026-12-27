@@ -10,6 +10,9 @@ Follow the [repository instructions](../AGENTS.md). For local setup and what the
   `BareRadio` for a radio that goes off while it saves,
   `Dialog` for a modal, `DialogFoot` for its buttons and `useBackOut` for unsaved changes. Posters, shelves and grids live in
   [browse.tsx](src/browse.tsx). [styles.css](src/styles.css) maps the [tokens](src/tokens.css) to Tailwind.
+- **Don't rely on stylesheet order.** A page's styles load when it's first opened, before or after another page's.
+  A rule that changes one from another file needs to be more specific than it: name that file's class too
+  (`.poster-grid.bs-tab`, not `.bs-tab`).
 - **Keep words translatable.** Put copy in the relevant [English catalog](src/locales/en/). Use
   [format.ts](src/format.ts) for numbers, dates and media details. Check [which words load at startup](src/locales/en/index.ts)
   before adding a key to a page that loads later. See [i18n.ts](src/i18n.ts) and

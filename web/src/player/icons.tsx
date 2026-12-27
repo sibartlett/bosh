@@ -53,7 +53,7 @@ const paths = {
 
 export type PlayerIconName = keyof typeof paths;
 
-const filled = new Set<PlayerIconName>(["play", "pause"]);
+const filled = new Set<PlayerIconName>(["play", "pause", "toLive"]);
 
 export function PIcon({ name, className }: { name: PlayerIconName; className?: string }) {
   return (

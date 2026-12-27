@@ -1,7 +1,7 @@
 /* The guide's menus (Menu.tsx): the phones' Show and day, and a run of short
-   programs. Loaded after guide.css, whose dialogs they change: on paper, 400px
+   programs. They change guide.css's dialogs: on paper, 400px
    wide; sheets from the bottom on phones. */
-dialog.lv-menu-dlg {
+dialog.lv-dialog.lv-menu-dlg {
   width: min(400px, calc(100vw - 32px));
   padding: 0;
 }
@@ -63,7 +63,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   background: var(--color-tint);
   color: var(--color-primary-strong);
 }
-.lv-menu-check {
+.lv-icon.lv-menu-check {
   flex: none;
   width: 20px;
   height: 20px;
@@ -74,7 +74,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   outline-offset: -3px;
 }
 @media (max-width: 680px) {
-  dialog.lv-menu-dlg {
+  dialog.lv-dialog.lv-menu-dlg {
     width: 100%;
     max-width: none;
     margin: auto 0 0;
