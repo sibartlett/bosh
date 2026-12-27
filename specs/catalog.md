@@ -708,7 +708,12 @@ the administrator turns it off.
   beside a file by a scan, beside the run, one at a time and in a resize's turn as a request's
   ([api.md](api.md#media-addresses)): a grid's first screen is served
   those from the cache, not the whole picture, and not after waiting for
-  them to be made. When more than 256 wait, or the cache of made pictures
+  them to be made. When both widths are missing, one turn can make
+  both from the same decoded picture. The first copy goes to the cache
+  as soon as it's made. If the second would take a request's last free
+  turn or put the resize over its [memory limit](jellyfin.md#pictures),
+  it takes a separate turn. No decoded picture waits between turns.
+  When more than 256 wait, or the cache of made pictures
   is nearly full (past 95%, above the 90% it's cleaned down to), those
   fetched after are made when first asked for, so copies made ahead never
   set off its cleaning themselves. After the server starts, the first waits for the

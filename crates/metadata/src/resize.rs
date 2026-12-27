@@ -41,6 +41,8 @@
 //!   JPEG; a picture asked for as WebP comes as a JPEG or PNG, its
 //!   `Content-Type` saying which.
 
+mod prepare;
+
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -482,7 +484,7 @@ impl Resizer {
         // Its size on the disk saves reading the picture: no use when it's
         // been read, or the copy's name is known without it.
         let on_disk = by_width.is_none() && source.bytes.is_none();
-        let known = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner).seen.get(hash).copied();
+        let known = self.known_size(hash);
         let kept = if known.is_none() && on_disk { self.kept_size(hash).await } else { None };
         let size = match known.or(kept) {
             Some(size) => size,
@@ -548,18 +550,7 @@ impl Resizer {
                     caught(|| render(&bytes, plan)).unwrap_or(Err(RenderError::Panicked))
                 })
                 .await?;
-            match &made {
-                Ok((made, _)) => {
-                    resizer.keep(&task_name, made, true).await;
-                    // Again if it was before: it goes with a picture's last
-                    // copy, and this may be its first since.
-                    if on_disk || written {
-                        resizer.keep_size(&task_hash, size).await;
-                    }
-                }
-                // Before the next to ask for it has its turn (`_making`).
-                Err(_) => resizer.failed(&task_name),
-            }
+            resizer.record(&task_name, &task_hash, (on_disk || written).then_some(size), &made).await;
             Ok::<_, io::Error>(made)
         };
         let task = tokio::spawn(work.in_current_span());
@@ -568,103 +559,37 @@ impl Resizer {
             Ok(Ok((made, format))) => {
                 return Ok(Some(Made { bytes: made, format: Some(format), variant: Some(name) }));
             }
-            Ok(Err(err)) if err.is_expected() => tracing::debug!(hash, "a picture is served as it is: {err}"),
-            Ok(Err(err)) => tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}"),
+            Ok(Err(_)) => {}
             // The pool is stopping, say: it's tried again.
             Err(err) => tracing::warn!(hash, "a picture can't be resized now, so it's served as it is: {err}"),
         }
         Ok(source.take().await?.map(Made::stored_arc))
     }
 
-    /// Makes the picture whose SHA-256 is `hash`, seen `size`, at each of
-    /// `widths` beside the requests, and keeps what's made, so it's served
-    /// from the cache when it's first asked for: a card's copies, made as
-    /// its picture is fetched. Its bytes are read by `load` when its turn
-    /// comes, one picture at a time, each made in a resize's turn as a
-    /// request's is. Nothing is made without a cache, when
-    /// [`PREPARED_AT_MOST`] wait already, nor once the cache is nearly
-    /// full (or before what it holds is counted): those are made when
-    /// asked for, so copies made ahead never fill it themselves.
-    pub fn prepare<F, Fut>(&self, hash: &str, size: (u32, u32), widths: &'static [u32], load: F)
-    where
-        F: FnOnce() -> Fut + Send + 'static,
-        Fut: Future<Output = io::Result<Option<Vec<u8>>>> + Send + 'static,
-    {
-        let (width, height) = size;
-        let too_big = u64::from(width) * u64::from(height) > MAX_PIXELS || width.max(height) > MAX_SIDE;
-        if self.inner.cache.is_none() || !is_hash(hash) || too_big {
-            return;
-        }
-        if self.inner.counted.load(Ordering::Acquire) && self.nearly_full() {
-            return;
-        }
-        let Ok(waiting) = self.inner.waiting.clone().try_acquire_owned() else {
-            return;
-        };
-        self.remember(hash, Size { width, height, written: false });
-        let (resizer, hash) = (self.clone(), hash.to_owned());
-        tokio::spawn(async move {
-            let _waiting = waiting;
-            let Ok(_turn) = resizer.inner.ahead.clone().acquire_owned().await else { return };
-            // What the cache holds is counted by cleaning it, the first
-            // time: here, or by a request's cleaning, waited for.
-            if !resizer.inner.counted.load(Ordering::Acquire) {
-                let pruned = resizer.inner.pruned.notified();
-                tokio::pin!(pruned);
-                pruned.as_mut().enable();
-                if resizer.inner.pruning.swap(true, Ordering::AcqRel) {
-                    pruned.await;
+    /// Record the result before letting another request make the same copy.
+    async fn record(&self, name: &str, hash: &str, size: Option<Size>, made: &Rendered) {
+        match made {
+            Ok((bytes, _)) => {
+                self.keep(name, bytes, true).await;
+                // Again if it was before: it goes with a picture's last
+                // copy, and this may be its first since.
+                if let Some(size) = size {
+                    self.keep_size(hash, size).await;
+                }
+            }
+            Err(err) => {
+                self.failed(name);
+                if err.is_expected() {
+                    tracing::debug!(hash, "a picture is served as it is: {err}");
                 } else {
-                    resizer.prune().await;
+                    tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}");
                 }
             }
-            if resizer.nearly_full() {
-                return;
-            }
-            let asks: Vec<(Ask, PathBuf)> = widths
-                .iter()
-                .filter_map(|w| {
-                    let ask = Ask { max_width: Some(*w), ..Ask::default() };
-                    let plan = plan(width, height, &ask)?;
-                    Some((ask, resizer.path_of(&format!("{hash}-{}", plan.name()))?))
-                })
-                .collect();
-            // Those already made aren't read, nor made again.
-            let asks = tokio::task::spawn_blocking(move || {
-                asks.into_iter().filter(|(_, path)| !path.is_file()).map(|(ask, _)| ask).collect::<Vec<_>>()
-            })
-            .await
-            .unwrap_or_default();
-            if asks.is_empty() {
-                return;
-            }
-            let bytes = match load().await {
-                Ok(Some(bytes)) => Arc::new(bytes),
-                Ok(None) => return,
-                Err(err) => {
-                    tracing::debug!(hash, "a picture's card copies can't be made: {err}");
-                    return;
-                }
-            };
-            let mut bytes = Some(bytes);
-            let last = asks.len() - 1;
-            for (i, ask) in asks.into_iter().enumerate() {
-                // Share the original across widths. The last can take it even on a fallback.
-                let bytes = if i == last { bytes.take() } else { bytes.clone() };
-                let Some(bytes) = bytes else { return };
-                let source = Source::<Ready<_>> { load: None, bytes: Some(Some(bytes)) };
-                if let Err(err) = resizer.made_from(&hash, &ask, source).await {
-                    tracing::debug!(hash, "a picture's card copy can't be made: {err}");
-                }
-            }
-        });
+        }
     }
 
-    /// Whether copies made ahead would fill the cache: past 95%, above
-    /// the 90% it's cleaned down to, so they never set off its cleaning
-    /// themselves.
-    fn nearly_full(&self) -> bool {
-        self.inner.used.load(Ordering::Relaxed) > self.inner.limit / 20 * 19
+    fn known_size(&self, hash: &str) -> Option<Size> {
+        self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner).seen.get(hash).copied()
     }
 
     /// Remembers a picture's size: still as one written, if it was.
@@ -958,6 +883,8 @@ impl<D: ImageDecoder> Opened<'_, D> {
         if self.format == Format::Webp && webp::tables(self.bytes).ok_or(RenderError::Tables)? > webp::MAX_TABLES {
             return Err(RenderError::TooLarge);
         }
+        #[cfg(test)]
+        bench::DECODES.fetch_add(1, Ordering::Relaxed);
         Ok(DynamicImage::from_decoder(self.decoder)?)
     }
 }
@@ -1143,30 +1070,38 @@ impl RenderError {
     }
 }
 
-/// What a resize holds at once at most, in bytes: the picture decoded
-/// (`decoded`, as its decoder says), its 8-bit copy unless it's decoded as
-/// 8-bit RGB or RGBA already, and what's made of it (`made` pixels), with
-/// the few copies of that its turning, blurring and encoding take.
-fn held(decoded: u64, eight_bit: bool, stored: (u32, u32), made: (u32, u32), alpha: bool) -> u64 {
+/// Count the decoder's buffer and the conversion to 8-bit RGB or RGBA
+/// unless it's already in that form.
+fn source_bytes(decoded: u64, eight_bit: bool, (w, h): (u32, u32), alpha: bool) -> u64 {
     let channels = if alpha { 4 } else { 3 };
-    let pixels = |(w, h): (u32, u32)| u64::from(w) * u64::from(h);
-    let copy = if eight_bit { 0 } else { pixels(stored) * channels };
-    decoded.saturating_add(copy).saturating_add(pixels(made) * channels * 4)
+    let copy = if eight_bit { 0 } else { u64::from(w) * u64::from(h) * channels };
+    decoded.saturating_add(copy)
 }
 
-/// Decodes, resizes, blurs and encodes a picture, on the processor pool.
-/// It's made smaller as it's stored, then turned as its EXIF says: the
-/// whole picture is never turned, nor held twice at full size.
-fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
-    let format = Format::of(bytes).ok_or(RenderError::NotOne)?;
-    // Turned as its EXIF says, as the EXIF isn't written again.
-    let opened = open(bytes, format, BOUNDS)?;
-    let orientation = opened.orientation;
+/// Include the copies that turning, blurring and encoding can take.
+fn held(source: u64, (w, h): (u32, u32), alpha: bool) -> u64 {
+    let channels = if alpha { 4 } else { 3 };
+    source.saturating_add(u64::from(w) * u64::from(h) * channels * 4)
+}
+
+type Rendered = Result<(Vec<u8>, Format), RenderError>;
+
+/// A decoded original never leaves the processor pool. Each copy is
+/// scaled directly from it and turned only after scaling.
+struct Decoded {
+    source: DynamicImage,
+    orientation: Orientation,
+    source_bytes: u64,
+}
+
+fn target(
+    stored: (u32, u32),
+    orientation: Orientation,
+    plan: Plan,
+    already_held: u64,
+    alpha: bool,
+) -> Result<(u32, u32), RenderError> {
     let turned = on_its_side(orientation);
-    let color = opened.color_type();
-    let alpha = color.has_alpha();
-    // Its shape as it's stored, and as it's seen, from its header.
-    let stored = opened.dimensions();
     let (w, h) = if turned { (stored.1, stored.0) } else { stored };
     if w == 0 || h == 0 {
         return Err(RenderError::NotOne);
@@ -1176,11 +1111,23 @@ fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     let height = ((f64::from(h) * f64::from(width) / f64::from(w)).round() as u32).clamp(1, h);
     // Made smaller as it's stored, turned after.
     let target = if turned { (height, width) } else { (width, height) };
-    // The whole resize within its bound, before anything's decoded.
-    let eight_bit = matches!(color, ColorType::Rgb8 | ColorType::Rgba8);
-    if held(opened.total_bytes(), eight_bit, stored, target, alpha) > MAX_HELD {
+    if held(already_held, target, alpha) > MAX_HELD {
         return Err(RenderError::TooLarge);
     }
+    Ok(target)
+}
+
+fn decode(bytes: &[u8], plan: Plan) -> Result<(Decoded, (u32, u32)), RenderError> {
+    let format = Format::of(bytes).ok_or(RenderError::NotOne)?;
+    // Turned as its EXIF says, as the EXIF isn't written again.
+    let opened = open(bytes, format, BOUNDS)?;
+    let orientation = opened.orientation;
+    let stored = opened.dimensions();
+    let color = opened.color_type();
+    let alpha = color.has_alpha();
+    let eight_bit = matches!(color, ColorType::Rgb8 | ColorType::Rgba8);
+    let source_bytes = source_bytes(opened.total_bytes(), eight_bit, stored, alpha);
+    let target = target(stored, orientation, plan, source_bytes, alpha)?;
     let decoded = opened.decode()?;
     // An 8-bit RGB or RGBA picture is taken as it is, not copied.
     let source = if alpha {
@@ -1188,16 +1135,37 @@ fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     } else {
         DynamicImage::ImageRgb8(decoded.into_rgb8())
     };
-    let mut made = if target == stored {
-        source
-    } else {
-        let (tw, th) = target;
-        let mut made = if alpha { DynamicImage::new_rgba8(tw, th) } else { DynamicImage::new_rgb8(tw, th) };
+    Ok((Decoded { source, orientation, source_bytes }, target))
+}
+
+impl Decoded {
+    fn scale(&self, (w, h): (u32, u32)) -> Result<DynamicImage, RenderError> {
+        let mut made =
+            if self.source.color().has_alpha() { DynamicImage::new_rgba8(w, h) } else { DynamicImage::new_rgb8(w, h) };
         let options = fir::ResizeOptions::new().resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Lanczos3));
-        fir::Resizer::new().resize(&source, &mut made, &options)?;
-        drop(source);
-        made
-    };
+        fir::Resizer::new().resize(&self.source, &mut made, &options)?;
+        Ok(made)
+    }
+
+    fn render(self, plan: Plan, target: (u32, u32)) -> Rendered {
+        let orientation = self.orientation;
+        let made = if target == (self.source.width(), self.source.height()) {
+            self.source
+        } else {
+            let made = self.scale(target)?;
+            drop(self);
+            made
+        };
+        encode(made, orientation, plan)
+    }
+}
+
+fn render(bytes: &[u8], plan: Plan) -> Rendered {
+    let (decoded, target) = decode(bytes, plan)?;
+    decoded.render(plan, target)
+}
+
+fn encode(mut made: DynamicImage, orientation: Orientation, plan: Plan) -> Rendered {
     made.apply_orientation(orientation);
     let (width, height) = (made.width(), made.height());
     if plan.blur > 0 {
@@ -1281,7 +1249,12 @@ fn flat(picture: DynamicImage) -> RgbImage {
 }
 
 #[cfg(test)]
+mod bench;
+
+#[cfg(test)]
 pub(crate) mod tests {
+    mod cards;
+
     use std::sync::atomic::AtomicUsize;
 
     use image::{Rgb, Rgba};
@@ -1803,12 +1776,12 @@ pub(crate) mod tests {
         let (stored, made) = ((4000, 6000), (480, 720));
         let pixels = 4000 * 6000;
         // 8-bit RGB: the decoded picture is taken as it is.
-        assert!(held(pixels * 3, true, stored, made, false) <= MAX_HELD);
+        assert!(held(source_bytes(pixels * 3, true, stored, false), made, false) <= MAX_HELD);
         // 16-bit: decoded twice as large, then copied to 8-bit.
-        assert!(held(pixels * 6, false, stored, made, false) > MAX_HELD);
-        assert!(held(pixels * 8, false, stored, made, true) > MAX_HELD);
+        assert!(held(source_bytes(pixels * 6, false, stored, false), made, false) > MAX_HELD);
+        assert!(held(source_bytes(pixels * 8, false, stored, true), made, true) > MAX_HELD);
         // A 16-bit poster as providers give them is made.
-        assert!(held(780 * 1170 * 8, false, (780, 1170), (480, 720), true) <= MAX_HELD);
+        assert!(held(source_bytes(780 * 1170 * 8, false, (780, 1170), true), (480, 720), true) <= MAX_HELD);
     }
 
     #[tokio::test]
@@ -1842,28 +1815,17 @@ pub(crate) mod tests {
         let hash = hash_of(&poster);
         let given = poster.clone();
         resizer.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move { Ok(Some(given)) });
-        let kept = |width: u32| dir.path().join("pictures").join(&hash[..2]).join(format!("{hash}-w{width}-q90-b0-a"));
-        for _ in 0..1000 {
-            if CARD_WIDTHS.iter().all(|w| kept(*w).is_file()) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(CARD_WIDTHS.iter().all(|w| kept(*w).is_file()), "both made");
-        // Asked for, each is served without reading the poster.
-        for width in CARD_WIDTHS {
-            let made = resizer.made(&hash, &ask(*width), unread()).await.unwrap().unwrap();
-            assert_eq!(picture::read(&made.bytes).map(|(_, w, _)| w), Some(*width));
-            assert_eq!(made, Resizer::uncached().bytes(poster.clone(), &ask(*width)).await.unwrap());
-        }
+        resizer.prepared().await;
+        cards::check_cards(&resizer, &poster).await;
         // Without a cache, nothing is made.
         let read = Arc::new(AtomicUsize::new(0));
         let counted = read.clone();
-        Resizer::uncached().prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move {
+        let uncached = Resizer::uncached();
+        uncached.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move {
             counted.fetch_add(1, Ordering::SeqCst);
             Ok(None)
         });
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        uncached.prepared().await;
         assert_eq!(read.load(Ordering::SeqCst), 0);
     }
 
