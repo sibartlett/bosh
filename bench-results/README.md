@@ -406,3 +406,36 @@ The [index experiment](../tools/collection-index.py) needs Python 3 with SQLite 
 for `unhex`. It runs the resolution query from the checkout's SQLx data on a disposable
 copy, checks matching IDs and prints query plans for the files table, timings and file growth.
 See the [first comparison](2026-12-27-collections.md) for the workload and limitations.
+
+### Movie and show details
+
+Run the [details benchmark](../crates/api/tests/it/bench/details.rs) alone from the root
+with the pinned toolchain. For the [first comparison](2026-12-27-details.md), use
+`7afc6ea38` with the two benchmark files from this change, then this change on its own.
+Use a new directory for each run. The database copy is optional.
+
+```sh
+dir=$(mktemp -d)
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+BOSH_DETAILS_KEEP="$dir/library.db" cargo test -p api --features test-util --release --test it \
+  bench::details::pages -- --ignored --nocapture > "$dir/run.log" &&
+  grep '^{' "$dir/run.log" > "$dir/results.jsonl"
+```
+
+Check for a pass and 18 records per run. Match `sha256` by page, profile and client count
+across runs. Each digest covers the full JSON answer serialized from the parsed value,
+preserving array order. Each test compares every answer to its warm-up. Compare the
+medians of nine samples. The `us` values time all clients together, through reading
+the response bodies. Each `formats_episodes_seasons_us` triple times those catalog
+calls separately in that order. `no_probe_us` times formats again after clearing
+the probe text, leaving picture columns in place.
+
+With the copy from either run, Python 3, SQLite 3.51 or later and Git history through
+`7afc6ea38`, run the [SQL experiment](../tools/show-formats.py) from the changed tree.
+
+```sh
+python3 tools/show-formats.py "$dir/library.db" > "$dir/formats.json"
+```
+
+It compares ordered rows on an in-memory copy, times each query with repeated and
+unique track titles, and estimates the cost of storing each audio object separately.
