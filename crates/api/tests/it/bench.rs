@@ -4,7 +4,7 @@
 //! other tests; run it alone, in a release build:
 //!
 //! ```text
-//! cargo nextest run -p api --release --run-ignored only bench:: --no-capture
+//! cargo nextest run -p api --release --run-ignored only bench::main_pages --no-capture
 //! ```
 //!
 //! It prints a table of each call's median and 90th percentile, in

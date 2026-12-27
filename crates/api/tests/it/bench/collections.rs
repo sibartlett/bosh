@@ -108,7 +108,7 @@ async fn browsing() {
     .unwrap();
     tx.commit().await.unwrap();
     lib.db.gather_statistics().await.unwrap();
-    if let Ok(path) = std::env::var("BOSH_BENCH_KEEP") {
+    if let Ok(path) = std::env::var("BOSH_COLLECTIONS_KEEP") {
         lib.db.copy_to(std::path::Path::new(&path)).await.unwrap();
     }
     lib.db.close().await;
