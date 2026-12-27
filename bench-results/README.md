@@ -126,3 +126,53 @@ Keep raw events alongside the summary so percentiles can be checked.
   first-frame p95, stalls, errors and files scanned per second. Compare percentiles calculated within each
   trial. Check the same pages and counts, playback outcomes and final inventory, including unfinished work.
   Check scan progress alongside latency so a faster foreground cannot hide background starvation.
+
+### Playback to first frame
+
+Use a quiet Mac or Linux computer with the same tools on both revisions. From the repository root use
+the pinned Rust toolchain, Bun, Node 22, FFmpeg and FFprobe (with libx264, MPEG-2 video, AAC and the
+lavfi test sources). Install Chromium once as in [CI](../specs/practices.md#ci). Copy
+[tools/playback](../tools/playback/) into the earlier checkout if it predates the benchmark. Run from a clean
+production tree with the default Cargo target directory and no built-in service keys.
+
+```sh
+bun install --frozen-lockfile
+(cd site && bun install --frozen-lockfile)
+(cd web && bun install --frozen-lockfile && bun run build)
+node site/node_modules/playwright-core/cli.js install chromium
+CARGO_BUILD_JOBS=6 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p bosh -p transcoder --bins
+node tools/playback/run.mjs > /tmp/before.json
+# Repeat on the candidate, writing /tmp/after.json instead.
+python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
+```
+
+The [fixture](../tools/playback/fixture.mjs) starts a fresh debug server and managed transcoder on loopback,
+serves the production web build from disk and sets up a temporary account, library and one-connection M3U
+provider. It uses generated 320×180 test patterns at 24 frames/s, silent stereo AAC and a corner mark.
+It dates the files back so the scan sees them as settled. Keep the machine, browser and FFmpeg versions
+the same. Compare checks the system and architecture, workload, metrics and sample counts.
+
+The [runner](../tools/playback/run.mjs) repeats one [sequence](../tools/playback/trial.mjs) in headless Chromium at 1280×720 with service workers blocked.
+The first sequence starts with an empty browser cache. Five more use the same browser context, server and
+files. Each sequence opens a new tab and navigates afresh to each work and the guide. The client can
+fetch ahead normally. Scanning and probing precede the tests, so files can already be in the OS cache.
+
+1. Press Play on each 90 s movie, then click the seek bar halfway through (45 s). H.264 in MP4 plays
+   directly, H.264 in Matroska remuxes and MPEG-2 in Matroska transcodes.
+2. Save 72 s through a stop report on a separate 89 s Matroska copy. Check the saved place and press Resume.
+3. Watch Red from the guide, press Channel up to Blue, then stop. Each feed sends H.264 in MPEG-TS in
+   100 ms bursts. Wait for moving playback before switching or stopping.
+
+Each run must finish all 54 actions. Standard error shows samples and failures. Only a complete run writes
+JSON to standard output. The server's method, chosen copy or channel, start position and first frame must
+agree with the case. The mark changes from red to green at 40 s and blue at 65 s. The two channels have
+different marks throughout. Allow less than 250 ms from the target for frame timestamps, including container
+offsets and pointer rounding. A wrong frame, unexpected decision, page error, HTTP error or timeout invalidates
+the run. Don't publish debug logs, URLs, stream keys, paths or account details.
+
+In `playback-v1`, times are in the page's clock from click (pointer release for seeking). Each raw event
+records the play or watch request and response when present, the video's load start or seeking event
+(`load_ms`), and the first video frame callback's expected display time (`frame_ms`) and media timestamp
+(`media_ms`). This measures a frame submitted to the compositor, without a physical display. Live TV can
+show a still while filling its cushion. Its `playing_ms` separately records the playing event.
+See the [first comparison](2026-12-26-first-frame.md).

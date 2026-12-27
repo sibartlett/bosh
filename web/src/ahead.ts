@@ -17,7 +17,7 @@ export const POINTED_FOR = 150;
 export const FOCUSED_FOR = 300;
 
 /** Loads once: later calls share it; a failure lets the next try again. */
-function once<T>(load: () => Promise<T>): () => Promise<T> {
+export function once<T>(load: () => Promise<T>): () => Promise<T> {
   let loading: Promise<T> | null = null;
   return () => {
     loading ??= load().catch((error: unknown) => {

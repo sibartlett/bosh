@@ -1670,7 +1670,9 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 The player plays what the server decides ([playback.md](playback.md)); it
 reports what it sees and does what the server answers.
 
-- **Starting**: it builds the browser's device profile
+- **Starting**: the player for a title or live channel opens as soon as its
+  code and words arrive, even if the loading message just appeared. Closing
+  it before then starts no session. For a title it builds the browser's device profile
   ([playback.md](playback.md#device-profiles)) from
   `MediaCapabilities.decodingInfo` and `MediaSource.isTypeSupported`,
   corrected by the web client's list of what each browser claims and fails,
@@ -3656,6 +3658,8 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   and AA rules on the state it reached, and with those for names that
   hold the words shown and for target sizes. What fails one of those two
   while partly out of sight is looked at again in the middle of the page.
+- **Playback timings**: the local [first-frame benchmark](../bench-results/README.md#playback-to-first-frame)
+  drives the production client in Chromium against a temporary server with synthetic movies and live feeds.
 - **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and a passkey with a virtual

@@ -5,9 +5,9 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
-import { pages } from "../ahead";
+import { once, pages } from "../ahead";
 import { movedOnFrom } from "../askedAs";
 import { withWords, worded } from "../i18n";
 import { leaveThen } from "../collections/leaving";
@@ -33,10 +33,53 @@ import {
 import { openUnpressed } from "./unpressed";
 import { forgetWhose, isAnothers, openedFor, useHomeInstead } from "./whose";
 
+function Starting() {
+  const { t } = useTranslation("player");
+  return (
+    <p
+      className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
+      aria-busy="true"
+    >
+      <Spinner />
+      {t("layer.starting")}
+    </p>
+  );
+}
+
+// Suspense can keep the fallback up for another 300 ms even when the
+// import was fetched ahead. Mount the player as soon as its code and
+// words arrive. Only the mounted player may ask for a session.
+export function playerOnDemand<P extends { mini: boolean }>(load: () => Promise<{ default: ComponentType<P> }>) {
+  type Page = { default: ComponentType<P> };
+  let ready: Page | undefined;
+  return function OnDemand(props: P) {
+    const [page, setPage] = useState<Page | { error: unknown } | undefined>(ready);
+    useEffect(() => {
+      if (page) return;
+      let closed = false;
+      void load().then(
+        (loaded) => {
+          ready = loaded;
+          if (!closed) setPage(loaded);
+        },
+        (error: unknown) => {
+          if (!closed) setPage({ error });
+        },
+      );
+      return () => {
+        closed = true;
+      };
+    }, [page]);
+    if (!page) return props.mini ? null : <Starting />;
+    if ("error" in page) throw page.error;
+    return <page.default {...props} />;
+  };
+}
+
 // Loaded ahead once a title's page shows (ahead.ts).
-const PlayerPage = lazy(pages.player);
+const PlayerPage = playerOnDemand(pages.player);
 // Live TV's player, with mpegts.js and hls.js, loads only once a channel is watched.
-const LivePlayer = lazy(() => withWords(import("../live/player/LivePlayer"), ["player", "live"]));
+const LivePlayer = playerOnDemand(once(() => withWords(import("../live/player/LivePlayer"), ["player", "live"])));
 // A device's remote, for a channel cast there.
 const CastRemote = lazy(() => withWords(import("../live/player/CastRemote"), ["player", "live"]));
 
@@ -117,7 +160,6 @@ export function forgetPage(kept = false) {
 
 /** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once `profile` is signed in. */
 export function LiveRoute({ profile }: { profile: string }) {
-  const { t } = useTranslation(["player"]);
   const { channel } = useParams();
   const location = useLocation();
   const watching = useWatching();
@@ -160,16 +202,7 @@ export function LiveRoute({ profile }: { profile: string }) {
       clearTimeout(timer);
     };
   }, [channel, location.key]);
-  if (!waiting) return null;
-  return (
-    <p
-      className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
-      aria-busy="true"
-    >
-      <Spinner />
-      {t("player:layer.starting")}
-    </p>
-  );
+  return waiting ? <Starting /> : null;
 }
 
 const FILM = "/play/:work";
@@ -345,15 +378,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
       state: { ...opened, device: target.name, session: undefined },
     });
   };
-  const fallback = full && (
-    <p
-      className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
-      aria-busy="true"
-    >
-      <Spinner />
-      {t("player:layer.starting")}
-    </p>
-  );
+  const fallback = full && <Starting />;
   if (on !== null)
     return (
       <LoadBoundary what={t("player:layer.what")}>
@@ -457,19 +482,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   };
   return (
     <LoadBoundary what={t("player:layer.what")}>
-      <Suspense
-        fallback={
-          full && (
-            <p
-              className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
-              aria-busy="true"
-            >
-              <Spinner />
-              {t("player:layer.starting")}
-            </p>
-          )
-        }
-      >
+      <Suspense fallback={full && <Starting />}>
         <PlayerPage
           key={`${playing.work}:${playing.key}`}
           work={playing.work}
