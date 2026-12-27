@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lw.work_id AS \"work!: Uuid\", lw.library_id AS \"library!: Uuid\", COALESCE(lw.added, 0) AS \"added!: i64\"\n           FROM json_each(?1) q CROSS JOIN library_works lw ON lw.work_id = unhex(q.value)\n           WHERE lw.copies > 0 AND (?2 IS NULL OR lw.library_id = ?2)\n           ORDER BY q.key, COALESCE(lw.added, 0) DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "16f438fd61572a5bcdb15ab0536b284b5194590a9ad79ff577fd29a80ba79e30"
+}

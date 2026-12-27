@@ -25,5 +25,6 @@ mod shows_seen;
 mod splits;
 mod tmdb_lists;
 mod tracks;
+mod waiting;
 mod watch_states;
 mod watched;
