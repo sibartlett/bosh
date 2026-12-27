@@ -74,6 +74,7 @@ while it plays; the seek bar with its value said; quality, speed, audio and
 subtitles, the subtitles' style and timing, and How it plays, from its
 panels; the keys, listed with `?`; the system's media controls; Resume from
 the place or Start over when it opens without being told where to start;
+direct playback from the saved picture, including within a part;
 cards for a work that can't play here, is unavailable, can't start, or
 meets a limit; and the small player in a corner once it's left. Remote
 control ([below](#casting-and-remote-control)): every signed-in page is a
@@ -1685,6 +1686,11 @@ reports what it sees and does what the server answers.
   sends it with the play request, and plays the decision's address: direct
   in `<video>`, or HLS. Safari, which plays HLS itself, says it takes
   QuickTime files (asked of `<video>`) and 5.1 sound, which it mixes down.
+- **Resuming a direct file**: the player keeps the opening frames out of
+  view while the browser seeks to the saved place. For a movie in several
+  files this is the place within the part it opens. A seek made before
+  the file loads takes precedence. Later seeks in the same file keep the
+  picture on screen.
 - **Read ahead**: a work's page has the start of what its Play plays read
   ahead as it opens, and again as Play or From the start is pointed at or
   focused ([playback.md](playback.md#reading-ahead)).
@@ -2012,7 +2018,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     after a stall waits until 4 s are, so the gaps between a provider's
     bursts play through. Before it first plays, it counts from the start
     of what's buffered, since a stream's first picture often comes a
-    moment after 0. After a stall it waits at a playback rate of 0, which
+    moment after 0. It checks for the first two seconds of data every
+    50 ms. After a stall it checks every 250 ms at a playback rate of 0, which
     fires no `pause` (so the wait isn't taken for the person pausing) and
     which mpegts.js's live catch-up leaves alone. Either wait gives up
     after 6 s, for a channel sent slower than it plays. The spinner stays

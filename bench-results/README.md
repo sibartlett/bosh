@@ -186,19 +186,42 @@ fetch ahead normally. Scanning and probing precede the tests, so files can alrea
 3. Watch Red from the guide, press Channel up to Blue, then stop. Each feed sends H.264 in MPEG-TS in
    100 ms bursts. Wait for moving playback before switching or stopping.
 
-Each run must finish all 54 actions. Standard error shows samples and failures. Only a complete run writes
-JSON to standard output. The server's method, chosen copy or channel, start position and first frame must
-agree with the case. The mark changes from red to green at 40 s and blue at 65 s. The two channels have
-different marks throughout. Allow less than 250 ms from the target for frame timestamps, including container
-offsets and pointer rounding. A wrong frame, unexpected decision, page error, HTTP error or timeout invalidates
-the run. Don't publish debug logs, URLs, stream keys, paths or account details.
+For direct playback in each browser, use the same builds with the following commands. Run the
+browsers one at a time. Copy the current runner and fixture to the baseline too.
 
-In `playback-v1`, times are in the page's clock from click (pointer release for seeking). Each raw event
-records the play or watch request and response when present, the video's load start or seeking event
-(`load_ms`), and the first video frame callback's expected display time (`frame_ms`) and media timestamp
-(`media_ms`). This measures a frame submitted to the compositor, without a physical display. Live TV can
-show a still while filling its cushion. Its `playing_ms` separately records the playing event.
-See the [first comparison](2026-12-26-first-frame.md).
+```sh
+node site/node_modules/playwright-core/cli.js install chromium firefox webkit
+for browser in chromium firefox webkit; do
+  node tools/playback/run.mjs "$browser" > "/tmp/before-$browser.json" || echo "Check failures for $browser"
+done
+```
+
+Each `direct-v1` run repeats 30 times in a fresh context shared by its trials. Play the MP4 and seek
+to 45 s as above. Save 68 s on a separate 88 s MP4, check the saved position and press Resume.
+After the video advances at least 250 ms, stop through the player. Read the saved position back
+and compare with the video clock at the click and the stop report where the browser exposes its body.
+
+Require 54 actions for `playback-v2` or 90 for a direct run. Standard error shows samples and failures.
+Only a complete run writes JSON to standard output. Check the exit status even when there's JSON.
+On direct resume, a wrong frame or failed request fails the run but stays in `errors` if the trial can finish.
+Check these before comparing times. An unexpected decision, page error, HTTP error or timeout
+invalidates the run. Don't publish debug logs, URLs, stream keys, paths or account details.
+
+The server's method, chosen copy or channel, start position and first visible frame must agree with
+the case. The mark changes from red to green at 40 s and blue at 65 s. The two channels have different
+marks throughout. Allow less than 250 ms from the target for frame timestamps and where the seek
+landed, including container offsets and pointer rounding. Live TV must have its two seconds of data
+when it starts moving on these feeds.
+
+Times use the page's clock from click (pointer release for seeking). Each event records the play or
+watch request and response where present, the video's load start or seeking event (`load_ms`), the
+first visible frame callback's expected display time (`frame_ms`) and media timestamp (`media_ms`).
+For direct resumes, keep earlier callbacks while the picture is hidden too. Check the mark when a
+hidden picture is revealed at seek completion. A jump in the browser's presented count from the last
+callback before release (`before`), or from zero on a fresh video, means the callback may have missed a
+picture. A callback describes submission to the compositor. It can't tell what reached a physical
+display. Live TV can show a still while filling its cushion. Its `playing_ms` records the playing event.
+See the [first comparison](2026-12-26-first-frame.md) and [seeking and resume](2026-12-27-seeking-and-resume.md).
 
 ### Home and offline startup
 

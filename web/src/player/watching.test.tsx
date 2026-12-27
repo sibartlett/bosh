@@ -199,6 +199,40 @@ test("starting and seeking reuse track labels until the words or tracks change",
   expect(await screen.findByRole("radio", { name: "French Stereo" })).toBeTruthy();
 });
 
+test("direct resume keeps the opening frame out of view until the initial seek finishes", async () => {
+  const sent = plays({ ...direct, start_ms: 68_000 });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const film = await streaming();
+  const seeking = vi.spyOn(film, "seeking", "get").mockReturnValue(true);
+  expect(film.style.opacity).toBe("");
+  fireEvent.loadedMetadata(film);
+  expect(film.currentTime).toBe(68);
+  expect(film.style.opacity).toBe("0");
+  fireEvent.pause(film);
+  await waitFor(() => expect(sent.reports()[0]).toMatchObject({ state: "paused", position_ms: 68_000 }));
+  seeking.mockReturnValue(false);
+  fireEvent.seeked(film);
+  expect(film.style.opacity).toBe("");
+  // A later seek keeps the picture that's already playing.
+  seeking.mockReturnValue(true);
+  fireEvent.seeking(film);
+  expect(film.style.opacity).toBe("");
+});
+
+test("a resume into a second file seeks within that file, and a new part clears the wait", async () => {
+  const parts = [0, 60_000].map((start_ms) => ({ start_ms, duration_ms: 60_000, url: `/part${start_ms}.mp4` }));
+  plays({ ...direct, parts, start_ms: 68_000 });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const film = await streaming();
+  vi.spyOn(film, "seeking", "get").mockReturnValue(true);
+  fireEvent.loadedMetadata(film);
+  expect(film.currentTime).toBe(8);
+  expect(film.style.opacity).toBe("0");
+  fireEvent.keyDown(document.body, { key: "0" });
+  expect(film.src).toMatch(/part0\.mp4$/);
+  expect(film.style.opacity).toBe("");
+});
+
 test("a seek made before the video is read is reported in whole milliseconds", async () => {
   const sent = plays(direct);
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });

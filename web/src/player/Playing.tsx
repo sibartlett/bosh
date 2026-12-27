@@ -184,6 +184,12 @@ export function Playing(props: {
       const end = parts ? null : (bufferedEnd(video) ?? loadedTo);
       return end === null ? at : Math.max(at, end * 1000);
     };
+    // A direct file can present frame zero while it seeks to the saved place.
+    // Keep the poster until metadata arrives, then reveal the picture when the seek finishes.
+    const place = (seconds: number) => {
+      video.currentTime = seconds;
+      if (decision.method === "direct" && video.seeking) video.style.opacity = "0";
+    };
     /** Plays part `index` from `offset` ms into it. */
     const openPart = (index: number, offset: number) => {
       if (!parts) return;
@@ -191,6 +197,7 @@ export function Playing(props: {
       setPart(index);
       pending = offset;
       const opening = ++opened;
+      video.style.opacity = "";
       video.src = new URL(parts[index]!.url!, globalThis.location.origin).href;
       video.addEventListener(
         "loadedmetadata",
@@ -198,7 +205,7 @@ export function Playing(props: {
           // A part opened since is another's to place.
           if (opening !== opened || pending === null) return;
           // Where it was sought to meanwhile, if it was.
-          if (pending > 0) video.currentTime = pending / 1000;
+          if (pending > 0) place(pending / 1000);
           pending = null;
         },
         { once: true },
@@ -349,10 +356,10 @@ export function Playing(props: {
         "loadedmetadata",
         () => {
           if (early !== null) {
-            video.currentTime = early / 1000;
+            place(early / 1000);
             started = true;
             early = null;
-          } else if (native && start > 0) video.currentTime = start;
+          } else if (native && start > 0) place(start);
         },
         { once: true },
       );
@@ -436,7 +443,10 @@ export function Playing(props: {
       loadedTo = bufferedEnd(video) ?? 0;
       measurer.interrupted();
     };
-    const seeked = () => report(video.paused ? "paused" : "playing");
+    const seeked = () => {
+      if (!video.seeking) video.style.opacity = "";
+      report(video.paused ? "paused" : "playing");
+    };
     let waitReported = 0;
     const waiting = () => {
       // For want of data while it plays: not a seek's wait, nor the start's.

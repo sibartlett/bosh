@@ -1,15 +1,19 @@
 import { execFileSync } from "node:child_process";
 import { machine, type } from "node:os";
-import { chromium } from "../../site/node_modules/playwright-core/index.mjs";
+import { chromium, firefox, webkit } from "../../site/node_modules/playwright-core/index.mjs";
 import { withFixture } from "./fixture.mjs";
 import { trial } from "./trial.mjs";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const events = [];
-const browser = await chromium.launch();
+const engine = process.argv[2];
+const directOnly = !!engine;
+const engines = { chromium, firefox, webkit };
+if (directOnly && !Object.hasOwn(engines, engine)) throw Error("Expected chromium, firefox or webkit");
+const browser = await engines[engine ?? "chromium"].launch();
 try {
   await withFixture(browser, async (setup) => {
-    for (let i = 0; i < 6; i++) await trial(setup, events);
+    for (let i = 0; i < (directOnly ? 30 : 6); i++) await trial(setup, events, directOnly);
   });
   const cases = {};
   for (const event of events) {
@@ -24,7 +28,7 @@ try {
         revision,
         system: type(),
         arch: machine(),
-        workload: "playback-v1",
+        workload: directOnly ? "direct-v1-" + engine : "playback-v2",
         browser: browser.version(),
         ffmpeg: execFileSync("ffmpeg", ["-version"], { encoding: "utf8" }).split(" ")[2],
         cases,

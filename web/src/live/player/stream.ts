@@ -68,8 +68,7 @@ export function playVideo(video: HTMLVideoElement, events: Pick<StreamEvents, "o
   });
 }
 
-function bufferedEnd(video: HTMLVideoElement): number | null {
-  const ranges = video.buffered;
+function bufferedEnd(video: HTMLVideoElement, ranges = video.buffered): number | null {
   if (!ranges || ranges.length === 0) return null;
   for (let i = 0; i < ranges.length; i++) {
     if (ranges.start(i) <= video.currentTime + 0.5 && ranges.end(i) >= video.currentTime) return ranges.end(i);
@@ -135,14 +134,15 @@ export function playTs(
   const tick = () => {
     if (closed) return;
     const now = performance.now();
-    const end = bufferedEnd(video);
     const ranges = video.buffered;
+    const end = bufferedEnd(video, ranges);
     if (!started) {
       // Counted from the start of what's buffered: a stream's first
       // picture often comes a moment after 0.
       const from = ranges && ranges.length > 0 ? ranges.start(0) : null;
       const ahead = from !== null && end !== null ? end - Math.max(from, video.currentTime) : 0;
       if (from !== null && (ahead >= START_CUSHION_S || now - opened >= CUSHION_GIVES_UP_MS)) {
+        clearInterval(ticks);
         started = true;
         if (video.currentTime < from) video.currentTime = from;
         events.onWaiting(false);
@@ -153,6 +153,7 @@ export function playTs(
     if (stalledAt !== null) {
       const ahead = end === null ? 0 : end - video.currentTime;
       if (ahead >= STALL_CUSHION_S || now - stalledAt >= CUSHION_GIVES_UP_MS) {
+        clearInterval(ticks);
         stalledAt = null;
         video.playbackRate = 1;
         events.onWaiting(false);
@@ -181,6 +182,7 @@ export function playTs(
   const waiting = () => {
     if (!started || video.paused || stalledAt !== null) return;
     stalledAt = performance.now();
+    ticks = setInterval(tick, 250);
     video.playbackRate = 0;
     events.onWaiting(true);
   };
@@ -189,7 +191,8 @@ export function playTs(
   };
   video.addEventListener("waiting", waiting);
   video.addEventListener("playing", playing);
-  const ticks = setInterval(tick, 250);
+  // Look more often for the initial two seconds. Neither check runs during steady playback.
+  let ticks = setInterval(tick, 50);
   const looks = setInterval(look, 1000);
   events.onWaiting(true);
   void import("mpegts.js").then(
