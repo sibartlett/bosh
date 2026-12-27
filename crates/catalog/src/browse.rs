@@ -364,9 +364,10 @@ impl Catalog {
                           ROW_NUMBER() OVER (
                               PARTITION BY lw.root_id ORDER BY lw.added DESC, season."index" DESC, w."index" DESC, w.id
                           ) AS rank
-                   -- In this order: from the few shows, not every episode.
+                   -- Without statistics SQLite would read the library for each show.
                    FROM json_each(?3) x
-                   CROSS JOIN library_works lw ON lw.library_id = ?1 AND lw.root_id = unhex(x.value) AND lw.kind = 'episode'
+                   CROSS JOIN library_works lw INDEXED BY library_works_by_root
+                       ON lw.library_id = ?1 AND lw.root_id = unhex(x.value) AND lw.kind = 'episode'
                    CROSS JOIN works w ON w.id = lw.work_id
                    LEFT JOIN works season ON season.id = w.parent_id
                    WHERE lw.reachable > 0 AND lw.added IS NOT NULL AND (w.date IS NULL OR w.date <= ?4)

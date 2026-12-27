@@ -2060,7 +2060,10 @@ again.
   Without limits, a show in one library has its count in its own row there,
   and only one in several has its episodes looked up and counted. A saved
   [watch state](#a-shows-watch-state) is checked by the same index when it
-  was saved for other libraries.
+  was saved for other libraries. [Home's carousel](#homes-carousel) and
+  the check for unidentified episodes of matched shows use the same
+  index so each reads just that show's episodes in the library, even
+  before SQLite gathers statistics.
 - **Sorting by language**: text sorts by the rules of the language
   shown, never by bytes: accents, each language's order, and pinyin or
   stroke order for Chinese. Each language's collation, from ICU4X
