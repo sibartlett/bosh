@@ -1,7 +1,7 @@
 # Catalog
 
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
-paged library listings with reusable filtered orders and jump counts,
+paged library listings that reuse orders and jump counts across unrelated local writes,
 collection pages that reuse the order read on opening, libraries and their locations,
 added, read, changed (name, language,
 country, locations, the shared order) and removed; the server's language
@@ -131,9 +131,13 @@ locations, its settings, and who may see it.
   from reads still in progress. Matching page requests can share one
   read and sort. A separate counts request can use a completed order.
   Reuse requires the same library, profile, access rules, libraries seen,
-  filters, sort, direction and local date. SQLite must report no commits
-  since before the read, even in another library. If the server can't
-  check, it reads the keys again. Other sorts always read their keys.
+  filters, sort, direction and local date. After a commit the server can
+  still reuse the order if its own writer made every change since before
+  the read and touched none of the tables the listing reads. For example,
+  recording a session's last use can leave the order in place. A scan
+  that adds titles in another library, a watch state change or a commit
+  by another connection makes the next page read its keys again. So does
+  any doubt about what changed. Other sorts always read their keys.
   A change to a title or its visibility takes effect on the next page.
   Even if the cursor's work moves or leaves, the cursor still names its
   former place in the order.

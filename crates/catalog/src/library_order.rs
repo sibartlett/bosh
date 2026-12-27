@@ -331,7 +331,7 @@ impl Catalog {
             return None;
         }
         // Never stamp old keys with a version sampled after the read.
-        let version = self.db.data_version().await.ok()?;
+        let version = self.db.library_version().await.ok()?;
         Some(Listing {
             version,
             library,

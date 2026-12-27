@@ -388,6 +388,59 @@ async fn filtered(db: &db::Db, titles: u32, overlap: bool, runs: usize) -> Vec<V
     samples
 }
 
+// A session records activity between requests. Then a scan adds movies
+// in another library. Time each commit separately from the page it precedes.
+async fn writes(db: &db::Db, titles: u32, started: bool, runs: usize) -> Vec<Value> {
+    let (catalog, _) = catalog(db);
+    let cpu = CpuPool::new(2);
+    let (profile, access) = viewer(true);
+    let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+    let filter = WorksFilter { watch: started.then_some((profile, WatchStatus::Started)), ..WorksFilter::default() };
+    let mut expected: Vec<_> = (1..=titles).filter(|n| n % 5 != 0 && (!started || n % 3 == 0)).collect();
+    expected.sort_unstable_by_key(|&n| (letter(n), n));
+    let counts = jump_counts(&expected);
+
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO sessions(id, token_hash, account_id, profile_id, created, last_used)
+         VALUES (zeroblob(16), zeroblob(32), zeroblob(16), ?1, 0, 0)",
+    )
+    .bind(profile)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let page = async |sample: &mut Value, name: &str, place, start| {
+        let read = catalog.library_window(&cpu, &access, TV, &filter, order, (place, PAGE));
+        let result = time(sample, name, read).await.unwrap();
+        check(&result, &expected, start);
+        assert_eq!(result.stops.as_ref(), Some(&counts));
+        result.rows
+    };
+    let mut samples = vec![json!({}); runs];
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let first = page(sample, "first", LibraryPlace::Start, 0).await;
+        let next = || LibraryPlace::After(first.last().unwrap().clone());
+        page(sample, "control", next(), PAGE as usize).await;
+        time(sample, "session", async {
+            let mut tx = db.write().await.unwrap();
+            let changed = sqlx::query("UPDATE sessions SET last_used = ?1 WHERE id = zeroblob(16) AND last_used < ?1")
+                .bind(i as i64 + 1)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            assert_eq!(changed.rows_affected(), 1);
+            tx.commit().await.unwrap();
+        })
+        .await;
+        let second = page(sample, "after_session", next(), PAGE as usize).await;
+        time(sample, "scan", other_scan(db, i)).await;
+        page(sample, "after_scan", LibraryPlace::Before(second[0].clone()), 0).await;
+    }
+    samples
+}
+
 fn report(samples: Vec<Value>) {
     println!("samples={}", Value::Array(samples));
     #[cfg(target_os = "linux")]
@@ -409,6 +462,7 @@ async fn measure() {
         "seed" => seed(&db, titles).await,
         "keep" => keep(&db, titles).await,
         step @ ("serial" | "overlap") => report(filtered(&db, titles, step == "overlap", 6).await),
+        step @ ("all" | "started") => report(writes(&db, titles, step == "started", 6).await),
         "refresh" => report(refresh(&db, titles, 6).await),
         step @ ("restricted" | "unrestricted") => report(browse(&db, titles, step == "restricted", 6).await),
         _ => panic!("unknown benchmark step"),

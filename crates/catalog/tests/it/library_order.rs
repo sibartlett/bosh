@@ -76,6 +76,7 @@ async fn each_cursor_matches_a_fresh_read_in_both_directions() {
                     assert_eq!(first.rows, full.rows[..2]);
                     assert_eq!(first.total, if access.is_everything() { 9 } else { 6 });
                     assert!(first.stops.is_none());
+                    f.exec("UPDATE accounts SET created = created + 1", &[]).await;
                     for (i, key) in full.rows.iter().enumerate() {
                         for (place, start, end) in [
                             (LibraryPlace::Before(key.clone()), i.saturating_sub(2), i),

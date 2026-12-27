@@ -16,6 +16,8 @@
 //! migrations would change ([`Db::copy_to`], the before-upgrade backup),
 //! then calls [`Db::migrate`].
 
+mod library;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -88,6 +90,7 @@ pub struct Db {
     read: SqlitePool,
     write: SqlitePool,
     observer: std::sync::Arc<tokio::sync::Mutex<Option<sqlx::SqliteConnection>>>,
+    library: std::sync::Arc<tokio::sync::Mutex<Option<library::Stamp>>>,
     migrator: &'static Migrator,
     #[cfg(any(test, feature = "test-util"))]
     waiting: test_util::Waiting,
@@ -150,6 +153,7 @@ impl Db {
             read,
             write,
             observer: Default::default(),
+            library: Default::default(),
             migrator,
             #[cfg(any(test, feature = "test-util"))]
             waiting: test_util::Waiting::default(),
