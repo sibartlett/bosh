@@ -1194,3 +1194,77 @@ async fn a_collections_cover_is_composed_or_chosen() {
     let answer = s.send("owner", Method::POST, "/api/v1/artwork/pictures/link", Some(link)).await;
     assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn collection_search_keeps_each_librarys_first_page_and_access_checks() {
+    let s = server().await;
+    let library = s.library().await;
+    let heat = s.work("Heat").await;
+    let connection = s.catalog.library(library).await.unwrap().unwrap().locations[0].connection;
+    let folder = tempfile::tempdir().unwrap();
+    let vault = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Vault".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: folder.path().to_str().unwrap().into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.ok("sam", Method::PUT, &limits, Some(json!({ "libraries": [library] }))).await;
+
+    // The empty collection comes first for the owner. Watchers skip it
+    // and fill the first page with later matches.
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    for n in 0..52 {
+        let works = if n == 0 { vec![] } else { vec![heat] };
+        let new = json!({ "title": format!("Évening {n:02}"), "works": works });
+        assert_eq!(s.send("owner", Method::POST, &uri, Some(new)).await.status(), StatusCode::CREATED);
+    }
+    let missing = Uuid::nil();
+    let path = format!("/api/v1/search/collections?libraries={vault},{library},{missing}");
+    for who in ["owner", "sam", "kid"] {
+        for q in ["even", "recently", "absent"] {
+            let pages = s.ok(who, Method::GET, &format!("{path}&q={q}"), None).await;
+            assert_eq!(pages.as_array().unwrap().len(), 3);
+            assert_eq!(pages[2]["status"], 404);
+            assert_eq!(pages[2]["code"], "not_found");
+            if who == "kid" {
+                assert_eq!(pages[0], pages[2]);
+            } else {
+                let one = format!("/api/v1/libraries/{vault}/collections?q={q}");
+                assert_eq!(pages[0], s.ok(who, Method::GET, &one, None).await);
+            }
+            let page = s.ok(who, Method::GET, &format!("{uri}?q={q}"), None).await;
+            assert_eq!(pages[1], page);
+            if q == "even" {
+                assert_eq!(Server::titles(&page).len(), 50);
+                assert!(page["next"].is_string());
+                assert_eq!(page["items"][0]["made"].is_object(), who == "owner");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn collection_search_bounds_the_request() {
+    let s = server().await;
+    let uri = "/api/v1/search/collections";
+    let id = s.library().await.to_string();
+    assert_eq!(s.send("", Method::GET, uri, None).await.status(), StatusCode::UNAUTHORIZED);
+    for query in [
+        format!("libraries={id}"),
+        "q=test&libraries=".into(),
+        format!("q=test&libraries={id},bad"),
+        format!("q=test&libraries={}", vec![id.clone(); 9].join(",")),
+    ] {
+        assert_eq!(s.send("sam", Method::GET, &format!("{uri}?{query}"), None).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let long = format!("{uri}?libraries={id}&q={}", "a".repeat(201));
+    assert_eq!(s.send("sam", Method::GET, &long, None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

@@ -21,6 +21,7 @@ use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionLook, CollectionOrder, CollectionPlace,
     CollectionsAfter, MoveTo, NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -353,7 +354,31 @@ pub(crate) async fn list(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let answer = async {
+    let page = Page { order, code, after, limit, wanted };
+    match page.read(&state, language, &viewer, &access, library).await {
+        Ok(list) => Json(list).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+struct Page<'a> {
+    order: CollectionOrder,
+    code: &'static str,
+    after: Option<CollectionsAfter>,
+    limit: usize,
+    wanted: &'a str,
+}
+
+impl Page<'_> {
+    async fn read(
+        &self,
+        state: &AppState,
+        language: Lang,
+        viewer: &Viewer,
+        access: &Access,
+        library: Uuid,
+    ) -> Result<CollectionList, CatalogError> {
+        let Self { order, code, ref after, limit, wanted } = *self;
         let collections = state.catalog.library_collections_after(library, order, after.as_ref()).await?;
         // By the name people read: a built-in one's in their language.
         let mut found =
@@ -368,7 +393,7 @@ pub(crate) async fn list(
                 break;
             }
             read.extend(some.iter().map(|c| (c.id, c.clone())));
-            items.extend(infos(&state, language, viewer.profile, &access, some, viewer.admin).await?);
+            items.extend(infos(state, language, viewer.profile, access, some, viewer.admin).await?);
         }
         let next = if items.len() > limit {
             items.truncate(limit);
@@ -379,12 +404,95 @@ pub(crate) async fn list(
         } else {
             None
         };
-        Ok::<_, CatalogError>(CollectionList { items, next })
-    };
-    match answer.await {
-        Ok(list) => Json(list).into_response(),
-        Err(err) => internal(&err),
+        Ok(CollectionList { items, next })
     }
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CollectionSearch {
+    /// One to eight library ids, separated by commas.
+    libraries: String,
+    /// The same name filter as a library's collections, up to 200 characters.
+    q: String,
+}
+
+/// Each library answers separately, so one failure leaves the other results available.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub(crate) enum CollectionAnswer {
+    Page(CollectionList),
+    Failed { status: u16, code: ErrorCode, message: String, request_id: Option<String> },
+}
+
+/// The first page of matching collections in each library, in request order.
+/// A library that's gone or outside the profile's limits answers 404 in its place.
+#[utoipa::path(
+    get,
+    path = "/search/collections",
+    operation_id = "search_collections",
+    tag = "collections",
+    params(CollectionSearch),
+    responses(
+        (status = 200, description = "One page or failure per library", body = [CollectionAnswer]),
+        (status = 400, description = "Missing query or invalid libraries", body = ApiError),
+        (status = 422, description = "The search is too long", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    query: Result<Query<CollectionSearch>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
+    let bad = || ApiError::new(ErrorCode::BadRequest, "catalog.collections.badSearch").into_response();
+    let Ok(Query(query)) = query else { return bad() };
+    let wanted = query.q.trim();
+    if wanted.chars().count() > catalog::QUERY_AT_MOST {
+        return ApiError::invalid("q", "catalog.collections.queryTooLong").into_response();
+    }
+    let Ok(ids) = query.libraries.split(',').take(9).map(Uuid::parse_str).collect::<Result<Vec<_>, _>>() else {
+        return bad();
+    };
+    if ids.len() > 8 {
+        return bad();
+    }
+    // Check existence once for the group, without loading each library's folders.
+    let libraries = match state.catalog.libraries().await {
+        Ok(libraries) => libraries,
+        Err(err) => return internal(&err),
+    };
+    let page = Page {
+        order: CollectionOrder::Title,
+        code: "title",
+        after: None,
+        limit: usize::try_from(paging::PAGE).unwrap_or(usize::MAX),
+        wanted,
+    };
+    let read = async |library| {
+        let error = if !access.sees_library(library) || !libraries.iter().any(|l| l.id == library) {
+            ApiError::not_found()
+        } else {
+            match page.read(&state, language, &viewer, &access, library).await {
+                Ok(list) => return CollectionAnswer::Page(list),
+                Err(err) => {
+                    tracing::error!("the catalog can't be read: {err}");
+                    ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable")
+                }
+            }
+        };
+        CollectionAnswer::Failed {
+            status: error.code.status().as_u16(),
+            code: error.code,
+            message: error.message.render(language.0),
+            request_id: context::RequestId::current().map(|id| id.to_string()),
+        }
+    };
+    // Leave room for the main search and other readers. Dropping the request drops the pending reads.
+    Json(stream::iter(ids).map(read).buffered(2).collect::<Vec<_>>().await).into_response()
 }
 
 /// One collection, as the signed-in profile sees it.
