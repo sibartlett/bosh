@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 
 // Take both ends in the page. The old channel can keep presenting while its replacement opens.
-function arm({ seek, live }) {
+function arm({ seek, live, resume }) {
   const sample = (window.sample = {});
   addEventListener(
     seek ? "pointerup" : "click",
     () => {
       const start = performance.now();
+      if (seek) {
+        window.released = true;
+        sample.before = window.lastPresented;
+      }
       const ms = (t) => Math.round((t - start) * 10) / 10;
       document.addEventListener(
         seek ? "seeking" : "loadstart",
@@ -15,28 +19,65 @@ function arm({ seek, live }) {
           if (!(video instanceof HTMLVideoElement)) return;
           document.removeEventListener(event.type, listen, true);
           const load_ms = ms(performance.now());
+          function mark() {
+            const canvas = document.createElement("canvas");
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, 32, 18);
+            const rgb = [...ctx.getImageData(2, 2, 1, 1).data].slice(0, 3);
+            return ["red", "green", "blue"][rgb.findIndex((c) => c > 200)] ?? "unknown";
+          }
+          if (seek || resume) {
+            video.addEventListener(
+              "seeked",
+              () => {
+                sample.seeked_ms = ms(performance.now());
+                sample.landed_ms = Math.round(video.currentTime * 1000);
+                // A picture submitted during the seek may be revealed before another callback.
+                if (sample.hidden) sample.revealed = mark();
+              },
+              { once: true },
+            );
+          }
+          if (seek) sample.requested_ms = Math.round(video.currentTime * 1000);
           if (live)
             video.addEventListener(
               "playing",
               () => {
                 sample.playing_ms = ms(performance.now());
+                const ranges = video.buffered;
+                sample.buffer_ms = Math.round((ranges.end(0) - Math.max(ranges.start(0), video.currentTime)) * 1000);
               },
               { once: true },
             );
-          video.requestVideoFrameCallback((_, info) => {
-            const canvas = document.createElement("canvas");
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, 32, 18);
-            const rgb = [...ctx.getImageData(2, 2, 1, 1).data].slice(0, 3);
+          video.requestVideoFrameCallback(function frame(_, info) {
+            const callback = performance.now();
+            if (!seek && !live && !resume) {
+              // Keep the count until the press so a gap across a seek is visible too.
+              const count = (_, frame) => {
+                window.lastPresented = frame.presentedFrames;
+                if (!window.released) video.requestVideoFrameCallback(count);
+              };
+              count(_, info);
+            }
+            const picture = {
+              frame_ms: ms(info.expectedDisplayTime),
+              presented: info.presentedFrames,
+              callback_ms: ms(callback),
+              media_ms: Math.round(info.mediaTime * 1000),
+              color: mark(),
+              visible: video.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            };
+            if (resume && !picture.visible) {
+              (sample.hidden ??= []).push(picture);
+              video.requestVideoFrameCallback(frame);
+              return;
+            }
             const decision = performance
               .getEntriesByType("resource")
               .find((r) => r.startTime >= start && /\/(play|watch)$/.test(r.name));
             Object.assign(sample, {
-              frame_ms: ms(info.expectedDisplayTime),
+              ...picture,
               load_ms,
-              media_ms: Math.round(info.mediaTime * 1000),
-              color: ["red", "green", "blue"][rgb.findIndex((c) => c > 200)],
-              visible: video.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
               ...(decision ? { request_ms: ms(decision.startTime), answer_ms: ms(decision.responseEnd) } : {}),
             });
           });
@@ -68,14 +109,18 @@ export async function measure(page, events, button, { action, name, method, expe
   page.on("requestfailed", failed);
   page.on("response", response);
   page.on("pageerror", error);
-  await page.evaluate(arm, { seek, live });
+  const resume = name === "resume" && method === "direct";
+  await page.evaluate(arm, { seek, live, resume });
   await button.click();
   let sample;
   try {
-    const ready = await page.waitForFunction((live) => {
-      const result = window.sample;
-      return "frame_ms" in result && (!live || "playing_ms" in result) && result;
-    }, live);
+    const ready = await page.waitForFunction(
+      ({ live, seek }) => {
+        const result = window.sample;
+        return "frame_ms" in result && (!live || "playing_ms" in result) && (!seek || "seeked_ms" in result) && result;
+      },
+      { live, seek: seek || resume },
+    );
     sample = await ready.jsonValue();
   } catch {
     throw Error(`${name} failed while waiting for the frame or live playback (${errors.join(", ")})`);
@@ -83,7 +128,7 @@ export async function measure(page, events, button, { action, name, method, expe
   page.off("requestfailed", failed);
   page.off("response", response);
   page.off("pageerror", error);
-  console.error(name, JSON.stringify(sample), errors);
+  if (errors.length) console.error(name, errors);
   assert.deepEqual(errors, []);
   assert.equal(answers.length, seek ? 0 : 1);
 
@@ -102,19 +147,25 @@ export async function measure(page, events, button, { action, name, method, expe
     assert.ok(sample.answer_ms >= 0);
   }
   assert.ok(sample.visible && sample.frame_ms >= 0);
-  assert.equal(sample.color, color);
-  assert.ok(Math.abs(sample.media_ms - target) < 250);
-  events.push({ name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample });
+  if (sample.color !== color || !(Math.abs(sample.media_ms - target) < 250)) errors.push("wrong frame");
+  if (seek || resume) assert.ok(Math.abs(sample.landed_ms - target) < 250);
+  if (sample.revealed && sample.revealed !== color) errors.push("wrong picture at seek completion");
+  if (live) assert.ok(sample.buffer_ms >= 2000);
+  console.error(name, JSON.stringify(sample), errors);
+  if (errors.length) process.exitCode = 1;
+  const event = { name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample };
+  events.push(event);
+  return event;
 }
 
-export async function trial({ context, works, channels, api }, events) {
+export async function trial({ context, works, channels, api }, events, directOnly) {
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
 
-  for (const title of ["Direct", "Remux", "Transcode", "Continue"]) {
+  for (const title of directOnly ? ["Direct", "Return"] : ["Direct", "Remux", "Transcode", "Continue"]) {
     const work = works[title];
-    const resume = title === "Continue";
-    const target = resume ? 72_000 : 0;
+    const target = title === "Return" ? 68_000 : title === "Continue" ? 72_000 : 0;
+    const resume = target > 0;
     if (resume) {
       const { session } = await api("play", {
         device: crypto.randomUUID(),
@@ -132,8 +183,8 @@ export async function trial({ context, works, channels, api }, events) {
     }
     await page.goto("/works/" + work.id);
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
-    const method = resume ? "remux" : title.toLowerCase();
-    await measure(page, events, button, {
+    const method = directOnly ? "direct" : resume ? "remux" : title.toLowerCase();
+    const play = await measure(page, events, button, {
       action: "play",
       name: resume ? "resume" : method,
       method,
@@ -152,7 +203,39 @@ export async function trial({ context, works, channels, api }, events) {
         color: "green",
       });
     }
+    if (directOnly && resume) {
+      await page.waitForFunction(() => {
+        const video = document.querySelector("video");
+        return !video.seeking && video.currentTime >= 68.25 && !video.paused;
+      });
+      await page.evaluate(() => {
+        addEventListener(
+          "click",
+          () => {
+            window.atStop = Math.round(document.querySelector("video").currentTime * 1000);
+          },
+          { capture: true, once: true },
+        );
+      });
+      const [stop] = await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith("/report")),
+        page.getByRole("button", { name: "Stop and close the player", exact: true }).click(),
+      ]);
+      assert.ok(stop.ok());
+      const at_stop_ms = await page.evaluate(() => window.atStop);
+      // Chromium can omit a keepalive request's body from the automation API.
+      const reported = stop.request().postDataJSON();
+      const saved = (await api("works/" + work.id)).resume.position_ms;
+      if (reported) {
+        assert.equal(reported.state, "stopped");
+        assert.equal(saved, reported.position_ms);
+      }
+      assert.ok(Math.abs(saved - at_stop_ms) < 250);
+      assert.ok(saved >= target && saved < target + 2000);
+      Object.assign(play, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
+    }
   }
+  if (directOnly) return page.close();
   await page.goto("/live");
   await measure(page, events, page.getByRole("link", { name: "Watch 1 Red" }), {
     action: "live",

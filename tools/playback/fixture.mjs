@@ -28,6 +28,7 @@ function media(folder) {
     "+faststart",
     mp4,
   );
+  ffmpeg("-i", mp4, "-t", "88", "-c", "copy", "-movflags", "+faststart", join(library, "Return.mp4"));
   ffmpeg("-i", mp4, "-t", "89", "-c", "copy", join(library, "Continue.mkv"));
   ffmpeg("-i", mp4, "-c", "copy", join(library, "Remux.mkv"));
   ffmpeg("-i", mp4, "-c:v", "mpeg2video", "-g", "24", "-c:a", "copy", join(library, "Transcode.mkv"));
@@ -84,7 +85,7 @@ export async function withFixture(browser, run) {
       });
       const works = await until(async () => {
         const { items } = await api("libraries/" + lib.id + "/works");
-        if (items.length !== 4) return;
+        if (items.length !== 5) return;
         const full = await Promise.all(items.map((item) => api("works/" + item.id)));
         if (full.every((item) => item.duration_ms)) return Object.fromEntries(full.map((item) => [item.title, item]));
       });
