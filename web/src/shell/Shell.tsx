@@ -65,7 +65,7 @@ function HomeStart({ prepare }: { prepare: boolean }) {
   const libraries = useQuery(librariesQuery);
   useIdleAhead(
     "downloads",
-    prepare && (!!home.error || !!libraries.error || (!home.isPending && !libraries.isPending)),
+    prepare && (home.isLoadingError || libraries.isLoadingError || (!home.isPending && !libraries.isPending)),
   );
   return null;
 }

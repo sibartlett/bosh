@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, within, render, waitFor } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
+import { FRESH_FOR } from "../queries";
 import { pages } from "../ahead";
 import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
@@ -73,6 +74,7 @@ afterEach(() => {
 
 test.each([
   ["/", true, null, "idle"],
+  ["/", true, null, "failed refresh"],
   ["/", false, null, "never"],
   ["/", true, {}, "never"],
   ["/settings/backups", true, null, "never"],
@@ -89,11 +91,14 @@ test.each([
   vi.stubGlobal("requestIdleCallback", idle);
   vi.stubGlobal("cancelIdleCallback", vi.fn());
   const first = held();
+  const refresh = when === "failed refresh";
   const sent = signedIn({
+    ...(refresh && { "GET /api/v1/libraries": () => ({ status: 503 }) }),
     "GET /api/v1/home": first.route,
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }),
   });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: FRESH_FOR } } });
+  if (refresh) client.setQueryData(["libraries"], { items: [library] }, { updatedAt: 1 });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -104,16 +109,19 @@ test.each([
     </QueryClientProvider>,
   );
   await screen.findByRole("link", { name: "Skip to content" });
+  if (refresh) await waitFor(() => expect(client.getQueryState(["libraries"])?.status).toBe("error"));
   expect(idle).not.toHaveBeenCalled();
   expect(load).toHaveBeenCalledTimes(when === "now" ? 1 : 0);
   if (path === "/") {
-    await first.answer({ status: 200, body: { rows: [] } });
-    await settled(client);
+    await first.sent();
     const reads = sent.map((s) => s.route);
     for (const route of ["GET /api/v1/home", "GET /api/v1/libraries", "GET /api/v1/server"])
       expect(reads.filter((read) => read === route)).toHaveLength(1);
     expect(reads.indexOf("GET /api/v1/home")).toBeLessThan(reads.indexOf("GET /api/v1/notifications"));
-    expect(idle).toHaveBeenCalledTimes(when === "idle" ? 1 : 0);
+    // Once Home renders, its children may retry a failed refresh.
+    await first.answer({ status: 200, body: { rows: [] } });
+    await settled(client);
+    expect(idle).toHaveBeenCalledTimes(when === "never" ? 0 : 1);
     expect(load).not.toHaveBeenCalled();
     if (when === "idle") {
       const run = idle.mock.calls[0]![0];
