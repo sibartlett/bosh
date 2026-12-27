@@ -1,6 +1,13 @@
 # Preparing both card widths from one decode
 
-On December 26, 2026, preparing 16 cold pairs of cards took 35% less
+On December 26, 2026, the final build prepared 16 cold pairs of cards
+in 1,008 ms, down 33% from 1,497 ms. The decoder ran once per pair.
+The two comparisons below use the same baseline and separate trials.
+All runs checked every card byte for byte.
+
+## First comparison
+
+Preparing 16 cold pairs of cards took 35% less
 elapsed time. The median over seven runs fell from 1,480 to 967 ms.
 CPU time for the whole test fell 28% (1.45 to 1.04 s). The decoder ran
 32 times before and 16 after. Each run wrote the same 2,311,936 bytes
@@ -24,7 +31,30 @@ and total. All 24 cards were present and byte-identical to fresh resizes.
 Median peak resident memory for the isolated test rose from 36.16 to
 36.53 MiB. For the scan test it went from 45.09 to 44.83 MiB. The
 ranges overlap in both cases. Peaks include setup and reference renders.
-They measure this fixture, not the server's worst case.
+They measure this fixture and include work outside the resize itself.
+
+## Final comparison
+
+After the first comparison, the worker started releasing a skipped
+width's lock sooner and both widths began using the same memory check.
+Five more trials per build compared A with this final revision (C).
+The first few walks were noisier, including a page p95 of 5.125 ms
+in C. These are medians of all five runs, including those samples.
+
+| Work | A | C |
+| --- | ---: | ---: |
+| Decodes for 16 pairs | 32 | 16 |
+| Pairs elapsed (ms) | 1,497 | 1,008 |
+| Isolated test CPU (s) | 1.46 | 1.04 |
+| Isolated peak RSS (MiB) | 36.94 | 37.16 |
+| Walk adding posters (ms) | 156 | 158 |
+| Through last card (ms) | 430 | 325 |
+| Page p95 during import and preparation (ms) | 1.159 | 1.096 |
+| Whole scan test CPU (s) | 4.38 | 4.35 |
+| Scan peak RSS (MiB) | 45.97 | 45.77 |
+
+The reduction in decode work, isolated CPU time and time through the
+last card held up. The scan alone and the reader showed no clear gain.
 
 ## What shares a decode
 
@@ -40,16 +70,16 @@ separate turns. Cached cards need no decode.
 
 Use jq and the pinned Rust toolchain from the repository root. These runs used
 a shared Apple M1 Max with 32 GiB of memory, macOS 27.2.1 and a local
-disk. A is `5b84e08ff` (the test on `ed62dd72c`), B is `fe9e7a24b`.
+disk. A is `5b84e08ff` (the test on `ed62dd72c`), B is `fe9e7a24b` and C is `f79a70a6a`.
 Build each in turn and save the two executables Cargo names, so compiler
 work stays outside the measurements. Use a common temporary directory
-for the two builds.
+for all three builds.
 
 ```sh
 export CARGO_BUILD_JOBS=4 CARGO_INCREMENTAL=0
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 out=$(mktemp -d)
-# Run this block first on A with build=A, then on B with build=B.
+# Run this block first on A with build=A, then with build=B and build=C.
 build=A
 scan=$(cargo test --locked --release -p scan --test it --no-run --message-format=json |
   jq -r 'select(.target.name == "it" and .executable != null) | .executable')
@@ -59,7 +89,7 @@ cp "$scan" "$out/$build-scan"
 cp "$meta" "$out/$build-meta"
 
 # Run each test alone. The first three A trials preceded the production edit.
-for build in A A A B B B A B B A A B B A; do
+for build in A A A B B B A B B A A B B A C A C A C A A C C A; do
   /usr/bin/time -l "$out/$build-meta" preparing_large_cards --ignored --nocapture
   /usr/bin/time -l "$out/$build-scan" browsing_during_scans --ignored --nocapture
 done
@@ -101,3 +131,13 @@ and never gate CI.
 | B | 16 | 961.928 | 1.03 | 39845888 | 150482 | 321.458 | 489 | 1152 | 4.0 | 47448064 |
 | B | 16 | 960.154 | 1.03 | 38961152 | 151803 | 318.768 | 512 | 1075 | 4.03 | 45563904 |
 | A | 32 | 1484.972 | 1.45 | 37470208 | 140733 | 425.944 | 628 | 1164 | 4.25 | 47284224 |
+| C | 16 | 1057.68 | 1.09 | 41484288 | 324860 | 498.375 | 347 | 5125 | 5.61 | 49397760 |
+| A | 32 | 1648.352 | 1.55 | 40878080 | 200839 | 481.77 | 548 | 1630 | 5.25 | 48496640 |
+| C | 16 | 1007.773 | 1.03 | 38961152 | 184934 | 354.618 | 399 | 1719 | 5.38 | 47988736 |
+| A | 32 | 1497.454 | 1.47 | 39485440 | 279284 | 663.941 | 786 | 1666 | 5.78 | 50741248 |
+| C | 16 | 1024.956 | 1.07 | 40501248 | 143547 | 308.855 | 482 | 1096 | 4.35 | 47267840 |
+| A | 32 | 1498.707 | 1.46 | 38731776 | 143135 | 420.558 | 653 | 1102 | 4.19 | 46317568 |
+| A | 32 | 1491.433 | 1.46 | 38060032 | 156127 | 426.593 | 625 | 1159 | 4.38 | 45236224 |
+| C | 16 | 969.225 | 1.04 | 38223872 | 156014 | 325.362 | 509 | 1091 | 4.07 | 49364992 |
+| C | 16 | 966.583 | 1.04 | 38207488 | 157921 | 316.711 | 503 | 1076 | 3.97 | 47202304 |
+| A | 32 | 1483.655 | 1.45 | 37552128 | 140373 | 430.366 | 701 | 1033 | 4.2 | 48201728 |
