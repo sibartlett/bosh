@@ -53,7 +53,7 @@ live-xmltv.workspace = true
 schemars.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["async-await"] }
 bytes.workspace = true
 context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }

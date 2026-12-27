@@ -388,6 +388,17 @@ async fn filtered(db: &db::Db, titles: u32, overlap: bool, runs: usize) -> Vec<V
     samples
 }
 
+fn report(samples: Vec<Value>) {
+    println!("samples={}", Value::Array(samples));
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_else(|e| panic!("/proc/self/status: {e}"));
+        if let Some(peak) = status.lines().find(|line| line.starts_with("VmHWM:")) {
+            println!("{peak}");
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "run tools/library-bench.py in a release build"]
 async fn measure() {
@@ -397,14 +408,9 @@ async fn measure() {
     match std::env::var("BOSH_BENCH_STEP").unwrap().as_str() {
         "seed" => seed(&db, titles).await,
         "keep" => keep(&db, titles).await,
-        step @ ("serial" | "overlap") => {
-            println!("samples={}", Value::Array(filtered(&db, titles, step == "overlap", 6).await));
-        }
-        "refresh" => println!("samples={}", Value::Array(refresh(&db, titles, 6).await)),
-        step @ ("restricted" | "unrestricted") => {
-            let samples = browse(&db, titles, step == "restricted", 6).await;
-            println!("samples={}", Value::Array(samples));
-        }
+        step @ ("serial" | "overlap") => report(filtered(&db, titles, step == "overlap", 6).await),
+        "refresh" => report(refresh(&db, titles, 6).await),
+        step @ ("restricted" | "unrestricted") => report(browse(&db, titles, step == "restricted", 6).await),
         _ => panic!("unknown benchmark step"),
     }
     db.close().await;
