@@ -217,38 +217,31 @@ async function trial({ context, api, pid, origin, stderr }, db, { clips, scan },
       );
     }
   }
+  // Vary the phase of Play against scan commits, identically for both builds.
+  const playAt = (i) => i * playEvery + ((i * i * 37 + i * 17 + round * 83) % 251);
   for (const [worker, { page, open }] of clients.entries()) {
     const frames = [];
-    // Vary the phase of Play against scan commits, identically for both builds.
-    const playAt = (i) => i * playEvery + ((i * i * 37 + i * 17 + round * 83) % 251);
-    tasks.push(
-      schedule(
-        worker,
-        players,
-        starts,
-        async (t, i) => {
-          const at = now();
-          await measure(page, frames, page.getByRole("button", { name: "Play", exact: true }), {
-            action: "play",
-            name: "direct",
-            method: "direct",
-            expected: work,
-            target: 0,
-            color: "red",
-          });
-          await delay(120);
-          const { stalls, position } = await page.evaluate(() => ({
-            stalls: window.stalls,
-            position: document.querySelector("video").currentTime,
-          }));
-          assert.ok(position > 0);
-          plays.push({ ...frames.pop(), worker, t, at, stalls, end: now() });
-          if (i + players < starts) await open();
-          else await page.goto("about:blank");
-        },
-        playAt,
-      ),
-    );
+    async function playOnce(t, i) {
+      const at = now();
+      await measure(page, frames, page.getByRole("button", { name: "Play", exact: true }), {
+        action: "play",
+        name: "direct",
+        method: "direct",
+        expected: work,
+        target: 0,
+        color: "red",
+      });
+      await delay(120);
+      const { stalls, position } = await page.evaluate(() => ({
+        stalls: window.stalls,
+        position: document.querySelector("video").currentTime,
+      }));
+      assert.ok(position > 0);
+      plays.push({ ...frames.pop(), worker, t, at, stalls, end: now() });
+      if (i + players < starts) await open();
+      else await page.goto("about:blank");
+    }
+    tasks.push(schedule(worker, players, starts, playOnce, playAt));
   }
   tasks.push(schedule(sampleEvery, sampleEvery, duration + 1, () => samples.push(sample())));
   await Promise.all(tasks);
