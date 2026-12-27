@@ -73,14 +73,26 @@ impl LogoTone {
     }
 }
 
-/// `work`'s chosen logo, once fetched, and its tone, once read.
-pub(crate) async fn logo_of(
-    catalog: &catalog::Catalog,
-    work: Uuid,
-) -> Result<(Option<PictureInfo>, Option<LogoTone>), catalog::CatalogError> {
-    let Some(picture) = catalog.chosen_picture(work, "logo").await? else { return Ok((None, None)) };
-    let tone = LogoTone::named(picture.tone.as_deref());
-    Ok((Some(PictureInfo::new(work, picture)), tone))
+/// The three kinds of artwork on a movie or show page, read together.
+pub(crate) struct TitlePictures {
+    pub poster: Option<PictureInfo>,
+    pub backdrop: Option<PictureInfo>,
+    pub logo: Option<PictureInfo>,
+    pub logo_tone: Option<LogoTone>,
+}
+
+impl TitlePictures {
+    pub async fn read(catalog: &catalog::Catalog, work: Uuid) -> Result<Self, catalog::CatalogError> {
+        let [mut posters, mut backdrops, mut logos] =
+            catalog.chosen_pictures_of(&[work], ["poster", "backdrop", "logo"]).await?;
+        let logo = logos.remove(&work);
+        Ok(Self {
+            poster: posters.remove(&work).map(|p| PictureInfo::new(work, p)),
+            backdrop: backdrops.remove(&work).map(|p| PictureInfo::new(work, p)),
+            logo_tone: logo.as_ref().and_then(|p| LogoTone::named(p.tone.as_deref())),
+            logo: logo.map(|p| PictureInfo::new(work, p)),
+        })
+    }
 }
 
 /// Where `work`'s chosen `picture` is served, its hash keeping it fresh.

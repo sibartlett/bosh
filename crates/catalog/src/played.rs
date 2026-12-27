@@ -234,6 +234,10 @@ impl Catalog {
     /// its picture in columns, its audio streams in its probe.
     pub async fn show_formats(&self, access: &Access, show: Uuid) -> Result<ShowFormats, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // Keep streams binary while selecting the fields playback uses. Build the
+        // JSON object once per distinct track, then group again because missing,
+        // null and false marks can all produce the same object. Materialize
+        // audio so SQLite needn't build it twice when every title differs.
         let rows = sqlx::query!(
             r#"WITH seen AS (
                  SELECT p.file_id AS id, MAX(c.added) AS added
@@ -284,21 +288,26 @@ impl Catalog {
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
                  GROUP BY p.file_id
-               ), audio AS (
-                 SELECT json_object('index', a.value ->> '$.index', 'kind', 'audio', 'codec', '',
-                                  'language', a.value ->> '$.language', 'title', a.value ->> '$.title',
-                                  'channels', CAST(a.value ->> '$.channels' AS INTEGER),
-                                  'default', json(CASE WHEN a.value ->> '$.default' THEN 'true' ELSE 'false' END),
-                                  'original', json(CASE WHEN a.value ->> '$.original' THEN 'true' ELSE 'false' END),
-                                  'audio_description',
-                                  json(CASE WHEN a.value ->> '$.audio_description' THEN 'true' ELSE 'false' END),
-                                  'commentary', json(CASE WHEN a.value ->> '$.commentary' THEN 'true' ELSE 'false' END))
-                          AS stream,
+               ), tracks AS (
+                 SELECT jsonb_extract(a.value, '$.index', '$.language', '$.title', '$.channels',
+                                      '$.default', '$.original', '$.audio_description', '$.commentary') AS fields,
                         MAX(CASE WHEN a.value ->> '$.original' THEN 1 ELSE 0 END) OVER (PARTITION BY f.id) AS file_marks,
                         seen.added
                  FROM seen JOIN files f ON f.id = seen.id,
-                      json_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
+                      jsonb_each(CASE WHEN json_valid(f.probe) THEN f.probe END, '$.streams') a
                  WHERE CASE WHEN a.type = 'object' THEN a.value ->> '$.kind' END = 'audio'
+               ), distinct_tracks AS (
+                 SELECT fields, file_marks, MAX(added) AS added FROM tracks GROUP BY fields, file_marks
+               ), audio AS MATERIALIZED (
+                 SELECT json_object('index', fields ->> '$[0]', 'kind', 'audio', 'codec', '',
+                                  'language', fields ->> '$[1]', 'title', fields ->> '$[2]',
+                                  'channels', CAST(fields ->> '$[3]' AS INTEGER),
+                                  'default', json(CASE WHEN fields ->> '$[4]' THEN 'true' ELSE 'false' END),
+                                  'original', json(CASE WHEN fields ->> '$[5]' THEN 'true' ELSE 'false' END),
+                                  'audio_description', json(CASE WHEN fields ->> '$[6]' THEN 'true' ELSE 'false' END),
+                                  'commentary', json(CASE WHEN fields ->> '$[7]' THEN 'true' ELSE 'false' END))
+                          AS stream, file_marks, added
+                 FROM distinct_tracks
                )
                SELECT f.width, f.height, f.dynamic_range, NULL AS "stream?: String", NULL AS "file_marks?: bool",
                       MAX(seen.added) AS "newest?: i64"
