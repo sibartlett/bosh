@@ -634,9 +634,12 @@ impl Catalog {
             let Some(&(first, _, _)) = files.first() else { continue };
             let ids: HashSet<Uuid> = files.iter().map(|f| f.0).collect();
 
+            // Only known files can have copies to keep or leave. A file
+            // just inserted has no parts until this group places it.
+            let known = files.iter().filter(|(id, _, _)| before.contains_key(id));
             // The copies the group could keep: its files', then the also's.
             let mut candidates: Vec<Candidate> = Vec::new();
-            for &(id, _, moved) in &files {
+            for &(id, _, moved) in known.clone() {
                 let rows = sqlx::query!(
                     r#"SELECT c.id AS "id!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
                        WHERE p.file_id = ?1 AND c.origin = 'scanned' AND c.part_of IS NULL"#,
@@ -764,7 +767,7 @@ impl Catalog {
             // Its files leave other copies the scanner keeps, and the
             // copies following those (a double episode's others) go with
             // them: their works' availability follows.
-            for &(id, _, _) in &files {
+            for &(id, _, _) in known {
                 let followers = sqlx::query_scalar!(
                     r#"SELECT DISTINCT c.work_id AS "w!: Uuid" FROM copies c
                        WHERE c.part_of IN (SELECT p.copy_id FROM copy_parts p WHERE p.file_id = ?1 AND p.copy_id != ?2)"#,
@@ -774,8 +777,7 @@ impl Catalog {
                 .fetch_all(&mut *tx)
                 .await?;
                 works.extend(followers);
-                // Check only this file's parts. Listing all scanned copies
-                // for each file holds the writer even for a brand new file.
+                // Check only this file's parts to avoid listing all scanned copies.
                 sqlx::query!(
                     "DELETE FROM copy_parts WHERE file_id = ?1 AND copy_id != ?2
                          AND EXISTS (SELECT 1 FROM copies c WHERE c.id = copy_parts.copy_id

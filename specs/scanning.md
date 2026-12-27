@@ -94,10 +94,9 @@ questions](#open-questions)
 Steps 1 to 5 are the scan; the copy appears in its library after step 5,
 with its name from the path, so a new library fills in within minutes
 and gains posters and details as 6 and 7 catch up. A scan groups new
-files in batches as it reads them, not once it has read them all: at
-least every 200 files or 15 seconds, each batch's copies in one
-transaction (its ratings, below, in the next). A
-batch takes the new files of each stack key (a copy's parts and
+files in batches as it reads them. After 100 new files or 15 seconds
+it places the complete groups in one transaction. Short batches let
+other writes, including Play, take their turn sooner. A batch takes the new files of each stack key (a copy's parts and
 editions, side by side in a folder) once its last file is read, so a
 stack is never split across batches; and only keys no gone file moved
 into, and whose known files are all there and in copies of that key

@@ -95,7 +95,8 @@ const CLOCK_SKEW: i64 = 10 * 60 * 1000;
 
 /// New files a scan reads before it puts those it can in their copies,
 /// so a library fills in as it's read (scanning.md#a-files-way-in).
-const BATCH_FILES: usize = 200;
+/// Each batch holds the only database writer, which Play needs too.
+const BATCH_FILES: usize = 100;
 
 /// How long a scan reads before it puts what it can in copies, at most,
 /// in milliseconds.

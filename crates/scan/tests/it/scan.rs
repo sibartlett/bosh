@@ -2687,6 +2687,22 @@ async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
 }
 
 #[tokio::test]
+async fn the_first_batch_leaves_an_incomplete_stack_for_the_next() {
+    let s = setup().await;
+    for n in 1..100 {
+        s.file(&format!("Films/Film{n:03}.mkv"), 4096);
+    }
+    for disc in 1..=3 {
+        s.file(&format!("Films/Heat (1995) - cd{disc}.avi"), 70_000);
+    }
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped > 0);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert_eq!((scanned.stopped, scanned.added), (true, 99));
+    assert_eq!(s.scan().await.added, 3);
+    assert_eq!(s.parts("Heat").await, [3]);
+}
+
+#[tokio::test]
 async fn a_stack_read_across_batches_is_one_copy() {
     let s = setup().await;
     // A batch after every file: the stack waits for its last disc.
