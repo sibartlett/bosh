@@ -561,7 +561,8 @@ impl Catalog {
     /// each once however many of its libraries hold it (catalog.md#storage).
     /// `library_works` counts them for each library, those that a label or an
     /// age limit hides too. Without rules a show in one library has that
-    /// count already, and its episodes aren't read.
+    /// count already, and its episodes aren't read. A season keeps the sum of
+    /// its libraries' counts: [`Catalog::show_seasons`] has its episodes.
     pub(crate) async fn shows_as_seen(
         &self,
         access: &Access,

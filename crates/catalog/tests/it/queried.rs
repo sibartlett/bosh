@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use catalog::{Access, Catalog, Rule, WorksQuery, WorksSort};
 use context::{Context, ManualClock, SeededRandom};
@@ -368,19 +368,34 @@ async fn a_searchs_nearest_names_come_first() {
     assert_eq!(f.titles(&all, nearest("&")).await, Vec::<String>::new());
 }
 
-/// Explain the actual SQLx query on a new database, before SQLite has statistics.
-async fn plan(file: &str, containing: &str) -> Vec<(i64, i64, i64, String)> {
+/// A step of a query's plan: its id, its parent's, one unused and what it does.
+type Step = (i64, i64, i64, String);
+
+/// Explains the SQLx queries in `file` with `containing` in them, on a new
+/// database, before SQLite has statistics.
+async fn plans(file: &str, containing: &str) -> Vec<Vec<Step>> {
     let source = std::fs::read_to_string(format!("{}/src/{file}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let query = source
+    let queries = source
         .split(r##"r#""##)
         .skip(1)
         .filter_map(|text| text.split_once(r##""#"##))
         .map(|(sql, _)| sql)
-        .find(|sql| sql.contains(containing))
-        .unwrap();
+        .filter(|sql| sql.contains(containing));
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}"))).fetch_all(db.read()).await.unwrap()
+    let mut plans = Vec::new();
+    for query in queries {
+        let explained = sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}"));
+        plans.push(sqlx::query_as(explained).fetch_all(db.read()).await.unwrap());
+    }
+    plans
+}
+
+/// The plan of the one query in `file` with `containing` in it.
+async fn plan(file: &str, containing: &str) -> Vec<Step> {
+    let mut plans = plans(file, containing).await;
+    assert_eq!(plans.len(), 1, "{file}: {containing}");
+    plans.remove(0)
 }
 
 /// Seasons sorted by when they were watched read each season's episodes by
@@ -396,15 +411,50 @@ async fn a_seasons_episodes_are_read_by_their_season_without_statistics() {
     assert!(episodes.contains("(parent_id=?"), "{steps:#?}");
 }
 
+/// How many steps of `plan` seek to a show's episodes in a library: those
+/// that look for its saved watch state, and the others.
+fn seeks(plan: &[Step]) -> (usize, usize) {
+    let mut lookup = HashSet::new();
+    let (mut in_lookup, mut elsewhere) = (0, 0);
+    // A step comes after its parent.
+    for (id, parent, _, does) in plan {
+        let inside = does == "MATERIALIZE watch_lookup" || lookup.contains(parent);
+        if inside {
+            lookup.insert(id);
+        }
+        if does.contains("library_works_by_root (library_id=? AND root_id=? AND kind=?)") {
+            *(if inside { &mut in_lookup } else { &mut elsewhere }) += 1;
+        }
+    }
+    (in_lookup, elsewhere)
+}
+
 /// Without the library key SQLite can scan every episode for every show
-/// before it finds one that plays for a restricted profile.
+/// before it finds one that plays for a restricted profile. The filter's
+/// query looks for saved watch states too, which seek by the same index.
 #[tokio::test]
 async fn availability_and_show_cards_seek_to_the_requested_shows_without_statistics() {
-    for (file, query) in [("filtered", "WITH watch_shows"), ("browse", "FILTER (WHERE v.copies > 0)")] {
-        let steps = plan(file, query).await;
-        assert!(
-            steps.iter().any(|step| step.3.contains("library_works_by_root (library_id=? AND root_id=? AND kind=?)")),
-            "{file}: {steps:#?}"
-        );
+    let available = plan("filtered", "WITH watch_shows").await;
+    assert_eq!(seeks(&available).1, 1, "{available:#?}");
+    let recount = plan("browse", "FILTER (WHERE v.copies > 0)").await;
+    assert_eq!(seeks(&recount), (0, 1), "{recount:#?}");
+    // Which shows are counted again without limits, from the index alone.
+    let several = plan("browse", "HAVING COUNT(*) > 1").await;
+    let seek = "SEARCH v USING COVERING INDEX library_works_by_work (work_id=? AND copies>?)";
+    assert!(several.iter().any(|step| step.3 == seek), "{several:#?}");
+}
+
+/// A watch state saved for other libraries is used if none of those that
+/// differ has an episode of the show. Without the index named SQLite read
+/// the whole of each library for each show.
+#[tokio::test]
+async fn saved_watch_states_seek_to_their_shows_episodes_without_statistics() {
+    let mut found = 0;
+    for file in ["filtered", "queried", "rules/matching", "watch_state"] {
+        for plan in plans(file, "watch_shows AS (").await {
+            assert_eq!(seeks(&plan).0, 1, "{file}: {plan:#?}");
+            found += 1;
+        }
     }
+    assert_eq!(found, 6, "every query with the lookup");
 }
