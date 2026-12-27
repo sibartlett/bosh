@@ -1111,6 +1111,7 @@ async fn detail(
     let (data, settings, listable) =
         tokio::join!(catalog.people_data(profile, &ids), catalog.tracks_wanted(profile), catalog.listable(&ids));
     let mut data = data?;
+    let listable = listable?.contains(&id);
     let begins_in_turn = catalog.begin_in_turn(access, profile, &data).await?.contains(&id);
     let data = data.remove(&id).unwrap_or_default();
     let (subtitles, pictures, labels) = tokio::join!(
@@ -1206,7 +1207,7 @@ async fn detail(
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),
         in_my_list: data.listed.is_some(),
-        listable: listable?.contains(&id),
+        listable,
         rating: data.rating,
         copies,
         formats,

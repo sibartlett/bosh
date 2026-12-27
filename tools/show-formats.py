@@ -17,12 +17,11 @@ def run(db):
     before = query(subprocess.check_output(["git", "show", f"7afc6ea38:{source.as_posix()}"], text=True))
     after = query(source.read_text())
     # Materialize exactly the old projection for each file, including its other tracks' original marks.
-    seen, rest = before.split("), audio AS (")
-    audio, result = rest.split(")\n               SELECT f.width")
-    project = audio.split("seen.added")[0] + "f.id FROM files f, " + audio.split("f.id = seen.id,")[1]
-    stored = seen + """), audio AS (
+    audio = before.split("), audio AS (", 1)[1].split(")\n               SELECT f.width", 1)[0]
+    project = audio.replace("seen.added", "f.id").replace("seen JOIN files f ON f.id = seen.id", "files f")
+    stored = before.replace(audio, """
         SELECT a.stream, a.file_marks, seen.added FROM seen JOIN summary a ON a.file_id = seen.id
-        ) SELECT f.width""" + result
+        """, 1)
     show, count = db.execute("""SELECT root_id, count(*) FROM works WHERE kind='episode'
         GROUP BY root_id ORDER BY count(*) DESC LIMIT 1""").fetchone()
     assert count == 1000

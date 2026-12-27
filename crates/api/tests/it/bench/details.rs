@@ -8,6 +8,8 @@ use std::time::Instant;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+const RUNS: usize = 9;
+
 fn probe(n: i64) -> Probed {
     let hd = n % 3 != 0;
     let mut streams = vec![MediaStream {
@@ -43,6 +45,7 @@ fn probe(n: i64) -> Probed {
 async fn fixture(lib: &mut Library) -> [Uuid; 2] {
     let size = Size { movies: 0, shows: 1, seasons: 2, episodes: 12, people: 64, channels: 0, programs: 0, history: 0 };
     titles(lib, size).await;
+    let large_start = lib.episodes.len();
     titles(lib, Size { movies: 1, seasons: 40, episodes: 25, ..size }).await;
     metadata(lib, size).await;
     let mut tx = lib.db.write().await.unwrap();
@@ -75,13 +78,10 @@ async fn fixture(lib: &mut Library) -> [Uuid; 2] {
             assert!(lib.catalog.probed(&file, &probe(file.size + i64::from(file.path.ends_with(".2")))).await.unwrap());
         }
     }
-    let mut shows = [Uuid::nil(); 2];
-    for (show, start) in shows.iter_mut().zip([0, 24]) {
-        *show = sqlx::query_scalar("SELECT root_id FROM works WHERE id=?1")
-            .bind(lib.episodes[start].0)
-            .fetch_one(lib.db.read())
-            .await
-            .unwrap();
+    let starts = [0, large_start];
+    let first = starts.map(|i| lib.episodes[i].0);
+    let parents = lib.catalog.parents(&first).await.unwrap();
+    for start in starts {
         for profile in [OWNER.profile, OTHERS[1].profile] {
             lib.catalog.mark_watched(profile, lib.episodes[start].0, catalog::Mark::Watched).await.unwrap();
             let (work, copy) = lib.episodes[start + 1];
@@ -99,7 +99,7 @@ async fn fixture(lib: &mut Library) -> [Uuid; 2] {
                 .unwrap();
         }
     }
-    shows
+    first.map(|episode| parents[&episode].1)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -156,7 +156,7 @@ async fn pages() {
             let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
             for clients in [1, 8] {
                 let mut us = Vec::new();
-                for _ in 0..9 {
+                for _ in 0..RUNS {
                     let start = Instant::now();
                     let answers = futures_util::future::join_all((0..clients).map(|_| send(&router, &call))).await;
                     us.push(start.elapsed().as_micros());
@@ -172,7 +172,7 @@ async fn pages() {
             }
             let catalog = &lib.catalog;
             let mut times = Vec::new();
-            for _ in 0..9 {
+            for _ in 0..RUNS {
                 let start = Instant::now();
                 catalog.show_formats(access, id).await.unwrap();
                 let formats = start.elapsed().as_micros();
@@ -191,7 +191,7 @@ async fn pages() {
     tx.commit().await.unwrap();
     for (who, _, access) in viewers {
         let mut times = Vec::new();
-        for _ in 0..9 {
+        for _ in 0..RUNS {
             let start = Instant::now();
             let formats = lib.catalog.show_formats(&access, shows[1]).await.unwrap();
             times.push(start.elapsed().as_micros());

@@ -13,6 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::{Access, CatalogError, NextWhy};
+use futures_util::TryFutureExt;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -349,10 +350,10 @@ async fn show(
     let page = page.unwrap_or_default();
     let library = libraries.into_iter().next();
     let credits = credits.into_iter().map(CreditInfo::from).collect();
-    // Each of these reads walks the episodes. Keep the fan-out fixed even on large shows.
-    let (seasons, episodes_seen, formats) = tokio::try_join!(
+    // Keep only the next episode while the other two reads finish.
+    let (seasons, next, formats) = tokio::try_join!(
         catalog.show_seasons(access, profile, id),
-        catalog.show_episodes(access, profile, id),
+        catalog.show_episodes(access, profile, id).map_ok(|episodes| catalog::show_next(&episodes)),
         catalog.show_formats(access, id),
     )?;
     let season_ids: Vec<Uuid> = seasons.iter().map(|s| s.id).collect();
@@ -362,7 +363,7 @@ async fn show(
         },)?;
     let counts = catalog.show_counts(access, profile, &[id]).await?.remove(&id);
     let (episodes, watched_episodes) = counts.map_or((0, 0), |c| (c.episodes, c.episodes_watched));
-    let next = match catalog::show_next(&episodes_seen) {
+    let next = match next {
         Some(next) => {
             let durations = catalog.durations(access, &[next.episode.id]).await?;
             let also = catalog.also_in_row(access, &[next.episode.id]).await?.remove(&next.episode.id);
