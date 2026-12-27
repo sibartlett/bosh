@@ -546,21 +546,26 @@ watch_episodes AS MATERIALIZED (
              FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
              WHERE p.copy_id = c.id) AS here
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))),
-watch_run AS (
-    -- Counted: aired, with a copy. In the run: counted, and of the show's own
-    -- seasons when any counted episode is, else a special.
-    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
-           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
-    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
 watch_live AS (
-    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
-           SUM(run AND file AND watched) AS files_watched,
+    -- Count both groups in one pass. When any numbered episode counts,
+    -- even a NULL last watch comes from that group alone.
+    SELECT show_id,
+           CASE WHEN MAX(regular) THEN SUM(regular) ELSE SUM(counted) END AS episodes,
+           CASE WHEN MAX(regular) THEN SUM(regular AND watched) ELSE SUM(counted AND watched) END AS episodes_watched,
+           CASE WHEN MAX(regular) THEN SUM(regular AND file) ELSE SUM(counted AND file) END AS files,
+           CASE WHEN MAX(regular) THEN SUM(regular AND file AND watched)
+                ELSE SUM(counted AND file AND watched) END AS files_watched,
            COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
-           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
-           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
-           -- The day the first episode not yet aired airs, which changes the counts.
+           CASE WHEN MAX(regular) THEN SUM(CASE WHEN regular AND file THEN times_watched ELSE 0 END)
+                ELSE SUM(CASE WHEN counted AND file THEN times_watched ELSE 0 END) END AS times_watched,
+           CASE WHEN MAX(regular) THEN MAX(last_watched) FILTER (WHERE regular)
+                ELSE MAX(last_watched) FILTER (WHERE counted) END AS last_watched,
+           CASE WHEN MAX(regular) THEN MAX(played) FILTER (WHERE regular)
+                ELSE MAX(played) FILTER (WHERE counted) END AS last_played,
            MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
-    FROM watch_run GROUP BY show_id),
+    FROM (SELECT *, counted AND numbered AS regular
+          FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes))
+    GROUP BY show_id),
 watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_lookup WHERE episodes > 0

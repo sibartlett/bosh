@@ -80,7 +80,7 @@ def run(refresh, filtered):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
                     cases[case] = step(binary, folder, titles, profile)
-    workload = "filtered-v1" if filtered else "refresh-v1" if refresh else "library-v2"
+    workload = "filtered-v1" if filtered else "refresh-v2" if refresh else "library-v2"
     print(json.dumps({"revision": revision, "workload": workload, "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 

@@ -270,6 +270,15 @@ async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
             assert_eq!(pass.written, u64::from(changed), "{stage} {name}");
         }
     }
+    // Check every saved state again, as the daily job does. All are fresh.
+    for restricted in [false, true] {
+        let (profile, access) = viewer(restricted);
+        let name = if restricted { "daily_restricted" } else { "daily_unrestricted" };
+        let daily = catalog.keep_watch_states(profile, &access, true, None, &|| false);
+        let pass = time(&mut samples[0], name, daily).await.unwrap();
+        assert_eq!(pass.written, 0, "{name}");
+        assert_eq!(pass.after, Some(Uuid::from_u128(u128::from(titles) * 4)));
+    }
     samples
 }
 
@@ -398,6 +407,39 @@ async fn measure() {
         }
         _ => panic!("unknown benchmark step"),
     }
+    db.close().await;
+}
+
+#[tokio::test]
+async fn not_started_includes_shows_without_counted_episodes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("library.db")).await;
+    seed(&db, 6).await;
+    let (catalog, clock) = catalog(&db);
+    let cpu = CpuPool::new(1);
+    let (profile, access) = viewer(false);
+    // Show 1 has one watched episode, but neither episode has aired yet.
+    // Show 2 is watched, 3 has a resume point and 6 has never been played.
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE works SET date = '2026-11-19' WHERE kind = 'episode' AND seq = 1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    catalog.played_to(&start_third_show()).await.unwrap();
+    let filter = WorksFilter { watch: Some((profile, WatchStatus::NotStarted)), ..WorksFilter::default() };
+    let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+    let check_page = async |expected: &[u32]| {
+        let page =
+            catalog.library_window(&cpu, &access, TV, &filter, order, (LibraryPlace::Start, PAGE)).await.unwrap();
+        check(&page, expected, 0);
+        assert_eq!(page.stops, Some(jump_counts(expected)));
+    };
+    check_page(&[1, 6]).await;
+    keep(&db, 6).await;
+    check_page(&[1, 6]).await;
+    clock.advance(Duration::from_secs(86_400));
+    check_page(&[6]).await;
     db.close().await;
 }
 
