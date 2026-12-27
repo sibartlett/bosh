@@ -262,3 +262,5 @@ is the largest of 49 samples from `ps` in that same window. Short peaks can fall
 Both exclude the managed transcoder, browser and runner. Throughput counts files committed by the last
 sample divided by elapsed seconds. Read it with the number unfinished and the full completion time.
 The comparison prints the first trial and the median of the next two, each with fresh server state.
+
+See [the first comparison under load](2026-12-26-contention.md) for the samples and results.
