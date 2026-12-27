@@ -77,15 +77,11 @@ impl Catalog {
         wanted: usize,
     ) -> Option<CollectionWorks> {
         let kept = self.collection_pages.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
-        if kept.profile != profile
-            || &kept.access != access
-            || &kept.collection != collection
-            || self.db.data_version().await.ok()? != kept.version
-            || self.collection_day() != kept.day
-        {
+        if kept.profile != profile || &kept.access != access || &kept.collection != collection {
             return None;
         }
-        kept.page(after, wanted)
+        let page = kept.page(after, wanted)?;
+        (self.db.data_version().await.ok()? == kept.version && self.collection_day() == kept.day).then_some(page)
     }
 
     pub(crate) async fn works_for_detail(
@@ -98,42 +94,38 @@ impl Catalog {
         // the result too. The calendar affects dates, watch state and shuffles.
         let version = self.db.data_version().await.ok();
         let day = self.collection_day();
-        let (ids, total, mut places) = if collection.rule.is_some() {
-            let (rows, total) = self.placed_works(access, profile, collection, None, 0, u32::MAX).await?;
+        let mut bytes = 0;
+        let fits = |p: &CollectionPlace| {
+            bytes += p.text_bytes();
+            bytes <= TEXT_BYTES
+        };
+        let (ids, total, places) = if collection.rule.is_some() {
+            let (mut rows, total) = self.placed_works(access, profile, collection, None, 0, u32::MAX).await?;
             let shuffled = collection.shared_order().is_none();
             let places = rows
-                .iter()
+                .iter_mut()
                 .take(PLACES)
                 .enumerate()
-                .map(|(n, row)| {
+                .map_while(|(n, row)| {
                     let place = if shuffled {
                         RulePlace::Shuffled { at: u32::try_from(n + 1).ok()?, id: row.id }
                     } else {
-                        RulePlace::Sorted(row.place.clone()?)
+                        RulePlace::Sorted(row.place.take()?)
                     };
                     Some(CollectionPlace::Rule(place))
                 })
-                .collect::<Option<Vec<_>>>()
-                .unwrap_or_default();
+                .take_while(fits)
+                .collect();
             (ids_of(rows), total, places)
         } else {
             let rows = self.fixed_works(access, collection.id, collection.library, &collection.sort).await?;
             let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-            let places = rows.iter().take(PLACES).map(FixedWork::place).collect();
+            let places = rows.iter().take(PLACES).map(FixedWork::place).take_while(fits).collect();
             (rows.into_iter().map(|w| w.id).collect(), total, places)
         };
         if let Some(version) = version
             && day == self.collection_day()
         {
-            let mut bytes = 0;
-            let count = places
-                .iter()
-                .take_while(|p| {
-                    bytes += p.text_bytes();
-                    bytes <= TEXT_BYTES
-                })
-                .count();
-            places.truncate(count);
             let kept = Arc::new(Beginning {
                 collection: collection.clone(),
                 access: access.clone(),

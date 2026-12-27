@@ -274,8 +274,12 @@ fn info(
 
 /// Check the library first. Whether the collection itself is shown depends
 /// on how many works the requested listing finds for this profile.
-async fn in_seen_library(state: &AppState, access: &Access, id: Uuid) -> Result<Option<Collection>, CatalogError> {
-    Ok(state.catalog.collection(id).await?.filter(|c| access.sees_library(c.library)))
+async fn in_seen_library(state: &AppState, access: &Access, id: Uuid) -> Result<Collection, Box<Response>> {
+    match state.catalog.collection(id).await {
+        Ok(Some(collection)) if access.sees_library(collection.library) => Ok(collection),
+        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(internal(&err))),
+    }
 }
 
 /// A library's collections, as the signed-in profile sees them, in the
@@ -500,13 +504,8 @@ pub(crate) async fn get(
 ) -> Response {
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let answer = async {
-        let Some(found) = in_seen_library(&state, &access, id).await? else {
-            return Ok(None);
-        };
-        whole(&state, language, viewer.profile, &access, found, viewer.admin).await
-    };
-    match answer.await {
+    let found = take!(in_seen_library(&state, &access, id).await);
+    match whole(&state, language, viewer.profile, &access, found, viewer.admin).await {
         Ok(Some(info)) => Json(info).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
@@ -571,11 +570,7 @@ pub(crate) async fn works(
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
     };
     let after = take!(paging::after::<ListPlace>(page.after.as_deref()));
-    let collection = match in_seen_library(&state, &access, id).await {
-        Ok(Some(collection)) => collection,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
+    let collection = take!(in_seen_library(&state, &access, id).await);
     // The order the page is in, as its places name it: the one asked, else
     // the collection's, else its rule's own.
     let order = match (sort.unwrap_or(&collection.sort), &collection.rule) {
@@ -1510,11 +1505,7 @@ pub(crate) async fn artwork(
     if !matches!(kind.as_str(), "poster" | "backdrop") {
         return ApiError::not_found().into_response();
     }
-    let collection = match in_seen_library(&state, &access, id).await {
-        Ok(Some(collection)) => collection,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
+    let collection = take!(in_seen_library(&state, &access, id).await);
     let look = match state.catalog.collections_shown(&access, viewer.profile, vec![collection], viewer.admin).await {
         Ok(mut shown) => match shown.pop() {
             Some((_, look)) => look,
