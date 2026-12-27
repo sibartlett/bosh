@@ -90,6 +90,28 @@ test("raw TV waits for two seconds at startup and four after each stall, checkin
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a slow channel still gets six seconds, and an empty one keeps waiting for data", () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+  for (const empty of [false, true]) {
+    const video = document.createElement("video");
+    const play = vi.spyOn(video, "play").mockResolvedValue();
+    vi.spyOn(video, "load").mockImplementation(() => {});
+    const ranges = { length: empty ? 0 : 1, start: () => 0, end: () => 1 };
+    vi.spyOn(video, "buffered", "get").mockReturnValue(ranges);
+    const stream = playTs(video, "/ts", streamEvents(), () => true, null);
+    vi.advanceTimersByTime(5999);
+    expect(play).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    if (empty) {
+      expect(play).not.toHaveBeenCalled();
+      ranges.length = 1;
+      vi.advanceTimersByTime(50);
+    }
+    expect(play).toHaveBeenCalledOnce();
+    stream.close();
+  }
+});
+
 function opened() {
   vi.stubGlobal("MediaSource", class {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();

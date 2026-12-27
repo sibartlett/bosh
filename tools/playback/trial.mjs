@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Take both ends in the page. The old channel can keep presenting while its replacement opens.
-function arm({ seek, live, resume }) {
+function arm({ seek, live, resume, beforeSeek }) {
   const sample = (window.sample = {});
   addEventListener(
     seek ? "pointerup" : "click",
@@ -51,7 +51,7 @@ function arm({ seek, live, resume }) {
             );
           video.requestVideoFrameCallback(function frame(_, info) {
             const callback = performance.now();
-            if (!seek && !live && !resume) {
+            if (beforeSeek) {
               // Keep the count until the press so a gap across a seek is visible too.
               const count = (_, frame) => {
                 window.lastPresented = frame.presentedFrames;
@@ -104,13 +104,18 @@ export async function measure(page, events, button, { action, name, method, expe
   const error = () => errors.push("page");
   const failed = (request) => {
     // Range requests and segments in flight can be canceled on a seek or a channel change.
-    if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push("network");
+    const reason = request.failure()?.errorText;
+    if (reason !== "net::ERR_ABORTED") {
+      // Only the browser's error code. Its full message can contain a stream URL.
+      const code = reason?.match(/^(?:net::)?[A-Z_0-9]+$/)?.[0] ?? "network";
+      errors.push(request.resourceType() + " " + code);
+    }
   };
   page.on("requestfailed", failed);
   page.on("response", response);
   page.on("pageerror", error);
-  const resume = name === "resume" && method === "direct";
-  await page.evaluate(arm, { seek, live, resume });
+  const resume = action === "resume" && method === "direct";
+  await page.evaluate(arm, { seek, live, resume, beforeSeek: action === "beforeSeek" });
   await button.click();
   let sample;
   try {
@@ -128,8 +133,6 @@ export async function measure(page, events, button, { action, name, method, expe
   page.off("requestfailed", failed);
   page.off("response", response);
   page.off("pageerror", error);
-  if (errors.length) console.error(name, errors);
-  assert.deepEqual(errors, []);
   assert.equal(answers.length, seek ? 0 : 1);
 
   if (!seek) {
@@ -152,7 +155,9 @@ export async function measure(page, events, button, { action, name, method, expe
   if (sample.revealed && sample.revealed !== color) errors.push("wrong picture at seek completion");
   if (live) assert.ok(sample.buffer_ms >= 2000);
   console.error(name, JSON.stringify(sample), errors);
-  if (errors.length) process.exitCode = 1;
+  // Count bad resumes across all trials. Keep other callers' fail-fast checks.
+  if (resume && errors.length) process.exitCode = 1;
+  else assert.deepEqual(errors, []);
   const event = { name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample };
   events.push(event);
   return event;
@@ -185,7 +190,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
     const method = directOnly ? "direct" : resume ? "remux" : title.toLowerCase();
     const play = await measure(page, events, button, {
-      action: "play",
+      action: resume ? "resume" : "beforeSeek",
       name: resume ? "resume" : method,
       method,
       expected: work,
