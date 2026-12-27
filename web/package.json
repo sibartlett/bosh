@@ -6,7 +6,9 @@
   "scripts": {
     "generate": "openapi-typescript ../crates/api/openapi.json -o src/schema.d.ts",
     "dev": "bun run generate && vite",
-    "build": "bun run generate && tsc -b . worker && vite build && bun scripts/initial-js.mjs",
+    "build": "bun run generate && tsc -b . worker && vite build",
+    "check:size": "bun scripts/initial-js.mjs",
+    "check:size:bun": "bun --bun run vite build --outDir node_modules/.bun-build && bun run check:size node_modules/.bun-build",
     "typecheck": "bun run generate && tsc -b . worker",
     "test": "bun run generate && vitest run",
     "check": "bun run generate && tsc -b . worker && eslint src && bun run format:check && vitest run",

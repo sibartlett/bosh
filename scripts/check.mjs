@@ -75,7 +75,10 @@ export function runChecks(selected, run) {
   } else skip("Rust");
   if (selected.web) {
     check("bun run check", "web");
-    check("bun run build", "web");
+    if (check("bun run build", "web")) {
+      check("bun run check:size", "web");
+      check("bun run check:size:bun", "web");
+    } else results.push(["SKIP", "Client size (client build failed)"]);
     check("bun run check", "demo");
     check("bun test", "demo");
   } else skip("Web and demo");

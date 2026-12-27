@@ -5,7 +5,8 @@ name: Web
 # types, the lint, the formatting and the tests. build: the client, then the
 # demo, as it runs the client: its types (not its tests', which have no Bun
 # types here) and its tests, which cover the site's Worker serving its media.
-# Then navigation in both builds, the site and its published guides.
+# Then startup, navigation in both builds, the site and its published guides,
+# and the client's size limit.
 # On pull requests and pushes to main and release branches that change the
 # client, the document, the words the demo repeats, the names the client and
 # the server both test or the countries they share, and by hand.
@@ -87,6 +88,7 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run build
+        id: client
       # build:app includes the demo type check. The navigation fixtures
       # supply media metadata, so CI does not download the sample films.
       - run: bun run build:app
@@ -145,3 +147,9 @@ jobs:
       - if: ${{ !cancelled() && steps.site.outcome == 'success' }}
         run: bun run build:site && bun scripts/assemble-demo.mjs && bun run check:docs
         working-directory: site
+      # The client's initial JavaScript, in the build above and in one by Bun,
+      # which the Docker image has in place of Node: their sizes differ a little.
+      - if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: bun run check:size
+      - if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: bun run check:size:bun

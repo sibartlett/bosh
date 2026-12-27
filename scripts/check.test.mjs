@@ -47,6 +47,21 @@ test("one failure does not prevent independent checks, including doc tests", () 
   expect(calls.some(([cmd]) => cmd === "cargo deny check")).toBe(true);
 });
 
+test("the client's size is checked in both builds, only once the client builds", () => {
+  const web = (failing) => {
+    const calls = [];
+    runChecks({ web: true }, (cmd, cwd) => {
+      if (cwd !== ".") calls.push(cwd + " " + cmd);
+      return cmd !== failing;
+    });
+    return calls;
+  };
+  const demo = ["demo bun run check", "demo bun test"];
+  const sizes = ["web bun run check:size", "web bun run check:size:bun"];
+  expect(web("bun run check:size")).toEqual(["web bun run check", "web bun run build", ...sizes, ...demo]);
+  expect(web("bun run build")).toEqual(["web bun run check", "web bun run build", ...demo]);
+});
+
 test("migration order and uniqueness compare numbers, including leading zeros", () => {
   const base = ["db/9_old.sql"];
   expect(migrationErrors(base, [...base, "db/10_next.sql"])).toEqual([]);
