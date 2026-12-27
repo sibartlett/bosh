@@ -305,12 +305,22 @@ export function Playing(props: {
       video.src = url;
       setTracksReady(true);
     } else {
+      // Ask for the master playlist while hls.js loads. Match its same-origin
+      // request so the browser can give it this response, even with no-store.
+      const playlist = document.createElement("link");
+      playlist.rel = "preload";
+      playlist.as = "fetch";
+      playlist.crossOrigin = "";
+      playlist.href = url;
+      document.head.append(playlist);
       let cancelled = false;
       destroy = () => {
+        playlist.remove();
         cancelled = true;
       };
       // Its code didn't come: said, rather than tried again as a stream that fails is.
       const notLoaded = async () => {
+        playlist.remove();
         const why = await whyNotLoaded();
         if (!cancelled) on.current.onFailed(position(), { decode: false, track: null, notLoaded: why });
       };
@@ -363,6 +373,7 @@ export function Playing(props: {
           }
         });
         hls.loadSource(url);
+        playlist.remove();
         hls.attachMedia(video);
         destroy = () => hls.destroy();
       }, notLoaded);
