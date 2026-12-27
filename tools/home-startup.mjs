@@ -49,7 +49,7 @@ async function prepare(folder, api) {
 function proxyFor(origin) {
   return createServer((req, res) => {
     const timer = setTimeout(() => {
-      const upstream = request(origin + req.url, { method: req.method, headers: req.headers }, (answer) => {
+      const upstream = request(origin, { path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode, answer.headers);
         answer.pipe(res);
       });
@@ -102,7 +102,9 @@ async function online(context, url, titles, cold, interrupt = false) {
     const when = await page.evaluate(() => ({
       at: performance.now(),
       installed: !!window.readyAt,
-      requested: performance.getEntriesByType("resource").some((r) => r.name.includes("/DownloadsPage-")),
+      requested: performance
+        .getEntriesByType("resource")
+        .some((r) => r.name.includes("/DownloadsPage-") && r.name.endsWith(".js")),
     }));
     await context.setOffline(true);
     await page.getByText("Nothing downloaded yet.", { exact: true }).waitFor({ timeout: 25000 });
@@ -113,13 +115,19 @@ async function online(context, url, titles, cold, interrupt = false) {
   await page.waitForFunction((cold) => {
     if (!window.menuAt || !window.artAt || !window.readyAt) return false;
     const resources = performance.getEntriesByType("resource");
-    if (cold && !resources.some((r) => r.name.includes("/DownloadsPage-"))) return false;
+    if (cold && !resources.some((r) => r.name.includes("/DownloadsPage-") && r.name.endsWith(".js"))) return false;
     return ["/home", "/libraries", "/downloads"].every((path) => resources.some((r) => r.name.endsWith(path)));
   }, cold);
   assert.deepEqual(await page.locator(".poster-row a").evaluateAll((links) => links.map((a) => a.pathname)), titles);
   const result = await page.evaluate(
     (named) => {
       const resources = performance.getEntriesByType("resource");
+      // Kept rows can still show when a refresh fails.
+      for (const entry of resources) {
+        const path = new URL(entry.name).pathname;
+        if (/^\/api\/v1\/(home|libraries|devices\/[^/]+\/downloads)$/.test(path) && entry.responseStatus !== 200)
+          throw Error(path + " returned " + entry.responseStatus);
+      }
       const extra = resources.filter((r) => r.name.endsWith(".js") && !named.includes(new URL(r.name).pathname));
       return {
         controlled: !!navigator.serviceWorker.controller,
@@ -130,7 +138,7 @@ async function online(context, url, titles, cold, interrupt = false) {
         homeAnswer: resources.find((r) => r.name.endsWith("/api/v1/home")).responseEnd,
         librariesAnswer: resources.find((r) => r.name.endsWith("/api/v1/libraries")).responseEnd,
         earlyScripts: extra.filter((r) => r.startTime < window.homeAt).length,
-        downloads: extra.find((r) => r.name.includes("/DownloadsPage-"))?.startTime,
+        downloads: extra.find((r) => r.name.includes("/DownloadsPage-") && r.name.endsWith(".js"))?.startTime,
       };
     },
     [...scripts.keys()],

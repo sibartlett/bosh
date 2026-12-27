@@ -120,7 +120,9 @@ async function sample(browser, downloads = false) {
     // One requested by an effect as Home is drawn counts as before.
     if (downloads)
       await page.waitForFunction(() =>
-        performance.getEntriesByType("resource").some((entry) => entry.name.includes("/DownloadsPage-")),
+        performance
+          .getEntriesByType("resource")
+          .some((entry) => entry.name.includes("/DownloadsPage-") && entry.name.endsWith(".js")),
       );
     const scripts = [...unnamed];
     const listed = await page
