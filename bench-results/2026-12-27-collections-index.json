@@ -1,0 +1,149 @@
+{
+  "sqlite": "3.54.1",
+  "baseline": {
+    "all": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING INDEX sqlite_autoindex_files_1 (id=?)"
+      ],
+      "us": [
+        56746,
+        56402,
+        56424,
+        56173,
+        55729,
+        57036
+      ],
+      "works": 6666
+    },
+    "limited": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING INDEX sqlite_autoindex_files_1 (id=?)"
+      ],
+      "us": [
+        77731,
+        78028,
+        77669,
+        78179,
+        78207,
+        78236
+      ],
+      "works": 5000
+    },
+    "write_us": [
+      11365,
+      10115,
+      10036,
+      9991,
+      10006,
+      10006
+    ]
+  },
+  "build_us": 19777,
+  "bytes": 1044480,
+  "new": {
+    "all": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING INDEX sqlite_autoindex_files_1 (id=?)"
+      ],
+      "us": [
+        59078,
+        59269,
+        59098,
+        58870,
+        58831,
+        59139
+      ],
+      "works": 6666
+    },
+    "limited": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING INDEX sqlite_autoindex_files_1 (id=?)"
+      ],
+      "us": [
+        98108,
+        97748,
+        97665,
+        98170,
+        97759,
+        97696
+      ],
+      "works": 5000
+    }
+  },
+  "analyzed": {
+    "all": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING COVERING INDEX resolution (id=?)"
+      ],
+      "us": [
+        37993,
+        37807,
+        37880,
+        37889,
+        37830,
+        37808
+      ],
+      "works": 6666
+    },
+    "limited": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING COVERING INDEX resolution (id=?)"
+      ],
+      "us": [
+        58878,
+        59697,
+        60255,
+        58999,
+        58663,
+        58769
+      ],
+      "works": 5000
+    },
+    "write_us": [
+      13500,
+      10898,
+      10841,
+      10812,
+      10751,
+      10792
+    ]
+  },
+  "forced": {
+    "all": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING COVERING INDEX resolution (id=?)"
+      ],
+      "us": [
+        38618,
+        40535,
+        37897,
+        40340,
+        37724,
+        40368
+      ],
+      "works": 6666
+    },
+    "limited": {
+      "files": [
+        "SEARCH f USING COVERING INDEX files_hidden (missing_since>?)",
+        "SEARCH f USING COVERING INDEX resolution (id=?)"
+      ],
+      "us": [
+        59190,
+        61081,
+        58494,
+        60930,
+        58641,
+        60998
+      ],
+      "works": 5000
+    }
+  }
+}

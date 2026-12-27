@@ -377,3 +377,32 @@ The comparison prints the first trial and the median of the next two, each with 
 
 See [the first comparison under load](2026-12-26-contention.md) for the version 1 workload and
 [Play and the scan writer](2026-12-27-writer.md) for version 2.
+
+### Collection browsing
+
+From the root, on a quiet machine with the pinned Rust toolchain, run the
+[collection benchmark](../crates/api/tests/it/bench/collections.rs) on both revisions.
+It uses the API test router and a new temporary database. It needs no media or accounts.
+Use a new path for each copy. Leave out `BOSH_COLLECTIONS_KEEP` to skip the copy.
+
+```sh
+dir=$(mktemp -d)
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+BOSH_COLLECTIONS_KEEP="$dir/library.db" cargo test -p api --features test-util --release --test it \
+  bench::collections::browsing -- --ignored --nocapture > "$dir/run.log" &&
+  grep '^{' "$dir/run.log" > "$dir/results.jsonl"
+python3 tools/collection-index.py "$dir/library.db" > "$dir/index.json"
+```
+
+Check for a passing test, 36 records and matching counts and hashes between builds.
+Each record times six requests in microseconds. In order they open the collection,
+read two pages of 120 works, read the third after an unrelated account change,
+sort by title and request the missing poster. The hash covers the five successful
+response bodies in order. The test checks the missing poster's status separately.
+Compare run zero (a fresh API and reader pool for that case) and the median of runs
+one through five. Times include reading the response body and exclude the account write.
+
+The [index experiment](../tools/collection-index.py) needs Python 3 with SQLite 3.42 or newer
+for `unhex`. It runs the resolution query from the checkout's SQLx data on a disposable
+copy, checks matching IDs and prints query plans for the files table, timings and file growth.
+See the [first comparison](2026-12-27-collections.md) for the workload and limitations.
