@@ -187,7 +187,12 @@ export function SearchPage({ me }: { me: Me }) {
   // Never replace a deep-linked filter with unrelated results while its own request is pending.
   const selected = asked === "playlists" ? [lists] : asked === "collections" ? [libraries, ...pages] : [];
   const failed = selected.find((result) => result.error && !result.data);
-  if (failed?.error) return <Problem error={failed.error} retry={() => void failed.refetch()} />;
+  if (failed?.error) {
+    // A rejected request gives every library in it the same error. A
+    // failure inside a successful answer belongs to just one library.
+    const retry = () => selected.forEach((result) => result.error === failed.error && void result.refetch());
+    return <Problem error={failed.error} retry={retry} />;
+  }
   if (selected.some((result) => result.isPending) || (!total && extras.some((result) => result.isPending)))
     return (
       <div className="search" aria-busy="true">

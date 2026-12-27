@@ -114,3 +114,15 @@ test("a failed refresh keeps both stale collections and the other library's upda
   expect(screen.getByText("Night l0")).toBeTruthy();
   expect(screen.queryByText("Night l1")).toBeNull();
 });
+
+test("one Try again retries a whole failed request on a collections deep link", async () => {
+  const pages = held();
+  server({ [batch]: pages.route });
+  start("/search?q=night&kind=collections");
+  await pages.answer({ status: 500, body: error });
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await pages.answer({ status: 200, body: [{ items: [row("l0")] }, { items: [row("l1")] }] });
+  expect(await screen.findByText("Night l0")).toBeTruthy();
+  expect(screen.getByText("Night l1")).toBeTruthy();
+  expect(screen.queryByText(error.message)).toBeNull();
+});
