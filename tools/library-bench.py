@@ -61,7 +61,8 @@ def run(refresh, filtered):
     if sys.platform not in ("linux", "darwin"):
         raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if subprocess.check_output(["git", "status", "--porcelain", "--", "crates", "Cargo.*", ".cargo", __file__]):
+    inputs = ["crates", "Cargo.*", ".cargo", "rust-toolchain.toml", ".sqlx", __file__]
+    if subprocess.check_output(["git", "status", "--porcelain", "--", *inputs]):
         revision += "-dirty"
     binary = build()
     cases = {}
