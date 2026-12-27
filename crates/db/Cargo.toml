@@ -12,6 +12,7 @@ sqlx.workspace = true
 # For test-util alone.
 tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
 db = { path = ".", features = ["test-util"] }

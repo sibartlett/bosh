@@ -87,6 +87,7 @@ pub fn known_migrations() -> Vec<i64> {
 pub struct Db {
     read: SqlitePool,
     write: SqlitePool,
+    observer: std::sync::Arc<tokio::sync::Mutex<Option<sqlx::SqliteConnection>>>,
     migrator: &'static Migrator,
     #[cfg(any(test, feature = "test-util"))]
     waiting: test_util::Waiting,
@@ -148,6 +149,7 @@ impl Db {
         Ok(Self {
             read,
             write,
+            observer: Default::default(),
             migrator,
             #[cfg(any(test, feature = "test-util"))]
             waiting: test_util::Waiting::default(),
@@ -157,6 +159,22 @@ impl Db {
     /// The readers, for queries.
     pub fn read(&self) -> &SqlitePool {
         &self.read
+    }
+
+    /// Equal readings on this database mean no commits in between. SQLite's
+    /// data_version is local to a connection and ignores its own writes, so
+    /// use one read-only connection for the lifetime of the database. Never
+    /// hold a pooled reader while waiting for the next page.
+    pub async fn data_version(&self) -> Result<i64, sqlx::Error> {
+        let mut observer = self.observer.lock().await;
+        if self.read.is_closed() {
+            return Err(sqlx::Error::PoolClosed);
+        }
+        let conn = match observer.as_mut() {
+            Some(conn) => conn,
+            None => observer.insert(self.read.connect_options().connect().await?),
+        };
+        sqlx::query_scalar("PRAGMA main.data_version").fetch_one(conn).await
     }
 
     /// A transaction on the writer, waiting for it if another holds it.
@@ -302,6 +320,9 @@ impl Db {
     pub async fn close(&self) {
         self.write.close().await;
         self.read.close().await;
+        if let Some(conn) = self.observer.lock().await.take() {
+            let _ = conn.close().await;
+        }
     }
 }
 
@@ -492,6 +513,25 @@ mod tests {
         let keys: bool = sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(db.read()).await.unwrap();
         assert!(keys);
         db.close().await;
+    }
+
+    #[tokio::test]
+    async fn data_version_follows_commits_even_from_another_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let other = open(&dir).await;
+        for writer in [&db, &other] {
+            let before = db.data_version().await.unwrap();
+            let mut tx = writer.write().await.unwrap();
+            sqlx::query("CREATE TABLE IF NOT EXISTS t (n INTEGER)").execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO t VALUES (1)").execute(&mut *tx).await.unwrap();
+            assert_eq!(db.clone().data_version().await.unwrap(), before);
+            tx.commit().await.unwrap();
+            assert_ne!(db.data_version().await.unwrap(), before);
+        }
+        other.close().await;
+        db.close().await;
+        assert!(db.data_version().await.is_err());
     }
 
     #[tokio::test]
