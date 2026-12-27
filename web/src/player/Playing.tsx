@@ -2,6 +2,7 @@
 // (through hls.js where the browser doesn't play HLS itself), a copy's
 // parts one after the other, what it measures and reports to the server
 // while it plays, and how it ends or fails.
+import type Hls from "hls.js";
 import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -211,6 +212,7 @@ export function Playing(props: {
         { once: true },
       );
     };
+    let stream: Hls | undefined;
     seekTo.current = (to: number, own = false) => {
       // Whole, as the server takes them: a point on the seek bar isn't.
       const ms = Math.round(to);
@@ -223,7 +225,21 @@ export function Playing(props: {
       // Moved before it played, it plays from there.
       started = true;
       if (!parts) {
+        const before = video.currentTime;
         video.currentTime = ms / 1000;
+        // hls.js cancels the old download when seeking past it, but waits for it
+        // when seeking back. Keep the buffer and let the element own the seek.
+        const at = video.currentTime;
+        if (!own && at < before && stream?.hasEnoughToStart && bufferedEnd(video) === at) {
+          const { frag, state } = stream.inFlightFragments.main;
+          if (
+            state === "FRAG_LOADING" &&
+            frag?.loader &&
+            frag.sn !== "initSegment" &&
+            at < frag.start - stream.config.maxFragLookUpTolerance
+          )
+            stream.startLoad(at, true);
+        }
         return;
       }
       const at = partAt(parts, ms);
@@ -307,6 +323,7 @@ export function Playing(props: {
           // Automatic plays no size bigger than the player (specs/playback.md#several-sizes).
           capLevelToPlayerSize: decision.quality.chosen === "auto",
         });
+        stream = hls;
         // hls.js clears the video's text tracks on attaching and on loading the playlist.
         let attached = false;
         let parsed = false;
@@ -331,6 +348,7 @@ export function Playing(props: {
             const read = Math.max(readTo(), (data.frag?.start ?? 0) * 1000);
             // Letting go of the element puts it back at 0.
             const at = position();
+            stream = undefined;
             hls.destroy();
             on.current.onFailed(at, { decode, track, read });
           }

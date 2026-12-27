@@ -15,12 +15,21 @@ import { noteListening, streaming, takeOver, video } from "./testing";
 await pages.player();
 
 // Its code comes only while it `loads`: else importing it fails, as a browser's import does.
-const hls = vi.hoisted(() => ({ loads: true, opened: [] as string[] }));
+const hls = vi.hoisted(() => ({
+  loads: true,
+  opened: [] as string[],
+  startLoad: vi.fn(),
+  main: { state: "FRAG_LOADING", frag: { start: 132, sn: 33, loader: {} } },
+}));
 vi.mock("hls.js", () => {
   if (!hls.loads) throw new TypeError("Failed to fetch dynamically imported module");
   return {
     default: class {
       static Events = { ERROR: "hlsError" };
+      hasEnoughToStart = true;
+      config = { maxFragLookUpTolerance: 0.25 };
+      inFlightFragments = { main: hls.main };
+      startLoad = hls.startLoad;
       on() {}
       loadSource(url: string) {
         hls.opened.push(url);
@@ -35,6 +44,9 @@ beforeEach(() => {
   localStorage.clear();
   noteListening();
   Object.assign(hls, { loads: true, opened: [] });
+  hls.startLoad.mockClear();
+  hls.main.state = "FRAG_LOADING";
+  hls.main.frag.start = 132;
 });
 
 afterEach(() => {
@@ -309,4 +321,41 @@ test("the small player's Play says it does nothing until the server answers", as
   expect(play.getAttribute("aria-disabled")).toBe("true");
   await asked.answer({ status: 200, body: direct });
   await waitFor(() => expect(play.getAttribute("aria-disabled")).toBeNull());
+});
+
+test("a backward seek outside the buffer starts loading there without waiting for a later segment", async () => {
+  const sent = plays(stream);
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await waitFor(() => expect(hls.opened).toHaveLength(1));
+  const film = video();
+  Object.defineProperties(film, {
+    readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
+    buffered: { value: { length: 1, start: () => 112, end: () => 132 } },
+  });
+  film.currentTime = 125;
+  fireEvent.loadedData(film);
+  fireEvent.playing(film);
+  const seek = (key: string) => {
+    fireEvent.keyDown(document.body, { key });
+    fireEvent.seeking(film);
+    fireEvent.seeked(film);
+  };
+  seek("j");
+  expect(film.currentTime).toBe(115);
+  expect(hls.startLoad).not.toHaveBeenCalled();
+  seek("j");
+  expect(film.currentTime).toBe(105);
+  expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(105, true);
+  await waitFor(() => expect(sent.reports().at(-1)?.position_ms).toBe(105_000));
+
+  // Within the segment lookup tolerance, the request may already be the right one.
+  hls.main.frag.start = 95.1;
+  seek("j");
+  expect(film.currentTime).toBe(95);
+  hls.main.frag.start = 132;
+  seek("l");
+  hls.main.state = "FRAG_LOADING_WAITING_RETRY";
+  seek("j");
+  expect(hls.startLoad).toHaveBeenCalledTimes(1);
+  expect(sent.asked()).toHaveLength(1);
 });
