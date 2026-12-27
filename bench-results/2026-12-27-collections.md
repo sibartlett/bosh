@@ -71,6 +71,13 @@ to keep positions. It took 0.7–8.2 ms longer in the first comparison and
 between 4.3 ms less and 2.7 ms more in the repeat. The single cold samples
 and small differences in detail time are sensitive to machine load.
 
+The [final run](2026-12-27-collections-final.jsonl) uses `a46d9d62f` after
+moving sort keys into the retained order and skipping a version check for
+pages past it. All 36 counts and hashes still match the baseline. Warm
+opens took 53–138 ms, down from 101–341 ms. Second pages took 1.5–2.0 ms,
+down from 35–209 ms. After the unrelated write, page three took 20–105 ms,
+down from 36–209 ms.
+
 ## Resolution index
 
 [Raw plans, samples and costs](2026-12-27-collections-index.json) from
