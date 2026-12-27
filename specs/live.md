@@ -875,9 +875,8 @@ Wave 2 settled these:
   most (`live_plays`: a count a channel a day, not whose, kept a week),
   for the channel its feed is in by then, should a merge have moved it.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
-  when the device lists `ts` and plays the PMT's codecs (a starting tuner
-  wakes waiting viewers as soon as the buffer has the PMT, with the same
-  15 s limit if it never comes); else the transcoder's HLS
+  when the device lists `ts` and plays the PMT's codecs (a viewer who finds
+  the buffer empty waits until the PMT arrives, at most 15 s); else the transcoder's HLS
   (`…/index.m3u8`), live channels fed from the tuner's buffer, keeping as
   much as the buffer does. The channel's own is at the picture's own size
   and shared. A session whose screen or network (as a feed's lines are

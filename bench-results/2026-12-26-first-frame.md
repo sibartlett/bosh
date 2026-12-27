@@ -7,7 +7,7 @@ disk, Apple M1 Max with 32 GiB, macOS 27.2.1, Rust 1.99.1, Bun 1.4.4, Node 22.23
 159.0.8154.6 and FFmpeg 9.0.2. Both used debug servers with production clients. These small local clips
 don't measure a remote library, a cold disk or a TV.
 
-Each build passed all 54 actions. Times in ms end at the first frame's expected display time. The first
+Each build passed all 54 actions. Times in ms end at the expected display time of the first frame callback observed. The first
 column pair is one sequence, the second the median of the next five. The last two rows end at the
 playing event, after the live buffer fills.
 
@@ -52,8 +52,9 @@ but don't establish whether slow direct seeks became more frequent.
 
 An earlier direct-resume pilot sometimes presented the red opening frame at zero despite the correct
 68 s server decision. That fails the first-frame check. The table excludes that pilot and makes no
-claim for direct resume. The fixed resume case uses a separate remux, with no skipped frames allowed
-before checking the mark and position.
+claim for direct resume. The fixed resume case uses a separate remux. The runner checks the mark
+and position on the first callback it receives. It did not record the browser's presented frame count,
+so it cannot rule out an earlier picture submitted before that callback.
 
 **Startup.** The production build's initial JavaScript went from 248,511 to 248,529 compressed bytes.
 In the [startup check](../site/capture/startup.mjs), 21 fresh phone contexts per build, Home's median
