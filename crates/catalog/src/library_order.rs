@@ -244,18 +244,27 @@ impl LibraryOrder {
         if !self.has_stops() {
             return Vec::new();
         }
-        let mut counts = BTreeMap::new();
-        if self.sort == WorksSort::Name {
-            for c in "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
-                counts.insert(c.to_string(), 0);
+        let mut stops: Vec<_> = if self.sort == WorksSort::Name {
+            // The bar always has the same 27 stops, including empty ones.
+            // Allocate a string per stop only after counting the titles.
+            let mut counts = [0; 27];
+            for row in rows {
+                let index = match letter(&row.sort_title) {
+                    '#' => 0,
+                    c => 1 + usize::from(c as u8 - b'A'),
+                };
+                counts[index] += 1;
             }
-        }
-        for row in rows {
-            if let Some(stop) = self.stop(row, zone, false) {
-                *counts.entry(stop).or_default() += 1;
+            "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars().map(|c| c.to_string()).zip(counts).collect()
+        } else {
+            let mut counts = BTreeMap::new();
+            for row in rows {
+                if let Some(stop) = self.stop(row, zone, false) {
+                    *counts.entry(stop).or_default() += 1;
+                }
             }
-        }
-        let mut stops: Vec<_> = counts.into_iter().collect();
+            counts.into_iter().collect()
+        };
         if self.descending {
             stops.reverse();
         }

@@ -92,8 +92,13 @@ impl Catalog {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let silent = if filter.available { self.silent_episodes(access, None, None).await? } else { Vec::new() };
         let silent = crate::ids_json(&silent);
-        let mut rows = sqlx::query_as!(WorksAfter,
-            r#"WITH watch_shows AS (SELECT lw.work_id AS id FROM library_works lw
+        // SQLite sorts even when every ORDER BY expression yields NULL.
+        // Only the raw title cursor needs SQL ordering. Keep both queries
+        // checked by SQLx with one copy of the access and watch rules.
+        macro_rules! keys {
+            ($order:literal) => {
+                sqlx::query_as!(WorksAfter,
+                    r#"WITH watch_shows AS (SELECT lw.work_id AS id FROM library_works lw
                                     WHERE lw.library_id = +?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
                                       AND (?6 IS NOT NULL OR ?9 IN ('times', 'played_at'))),
 watch_lookup AS MATERIALIZED (
@@ -340,20 +345,23 @@ watch_status AS NOT MATERIALIZED (
     ELSE ?6 = CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = +?7
                          AND st.watched = 1) THEN 'watched'
             WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = +?7) THEN 'started'
-            ELSE 'not_started' END END)
-               ORDER BY CASE WHEN ?9 IS NULL THEN w.sort_title END, CASE WHEN ?9 IS NULL THEN w.id END"#,
-            library,
-            libraries,
-            rules,
-            filter.available,
-            genre,
-            status,
-            profile,
-            today,
-            sort,
-            silent
-        )
-        .fetch_all(self.db.read()).await?;
+            ELSE 'not_started' END END)"# + $order,
+                    library,
+                    libraries,
+                    rules,
+                    filter.available,
+                    genre,
+                    status,
+                    profile,
+                    today,
+                    sort,
+                    silent
+                )
+                .fetch_all(self.db.read())
+                .await?
+            };
+        }
+        let mut rows = if sort.is_some() { keys!("") } else { keys!(" ORDER BY w.sort_title, w.id") };
         if sort == Some(crate::WorksSort::Added.code()) {
             let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
             let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
