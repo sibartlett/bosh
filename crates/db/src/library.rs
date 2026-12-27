@@ -46,6 +46,10 @@ impl Db {
             return Ok(stamp.version);
         }
 
+        self.refresh_library_version(&mut last, observed).await
+    }
+
+    async fn refresh_library_version(&self, last: &mut Option<Stamp>, observed: i64) -> Result<i64, sqlx::Error> {
         // Never wait for a write. Take the old stamp before rearming the
         // marker so cancellation or an error can't leave old pages valid.
         let previous = last.take();
@@ -67,6 +71,10 @@ impl Db {
         }
         let marker = sqlx::query("INSERT OR IGNORE INTO temp.library_page_marker VALUES (1)").execute(&mut *tx).await?;
         tx.commit().await?;
+        // With no stamp, a page may already be cached under the version
+        // we saw while the writer was busy. A commit between that reading
+        // and arming the marker would otherwise go unnoticed.
+        let observed = if previous.is_none() { self.data_version().await? } else { observed };
         let version = previous
             .filter(|stamp| {
                 installed && marker.rows_affected() == 0 && stamp.writer == writer && stamp.schema == schema
@@ -99,6 +107,9 @@ async fn install(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
 mod tests {
     use super::*;
 
+    const ADD: &str = "INSERT INTO works(id, kind, root_id, language, title, sort_title, origin, seq)
+                       VALUES (x'01', 'movie', x'01', 'en', 'Movie', 'Movie', 'provider', 1)";
+
     async fn write(db: &Db, sql: &'static str) {
         let mut tx = db.write().await.unwrap();
         sqlx::query(sql).execute(&mut *tx).await.unwrap();
@@ -128,8 +139,6 @@ mod tests {
         assert_ne!(db.data_version().await.unwrap(), all);
         assert_eq!(version(&db.clone()).await, first);
         // Roll back the marker deletion too.
-        const ADD: &str = "INSERT INTO works(id, kind, root_id, language, title, sort_title, origin, seq)
-                           VALUES (x'01', 'movie', x'01', 'en', 'Movie', 'Movie', 'provider', 1)";
         let mut tx = db.write().await.unwrap();
         sqlx::query(ADD).execute(&mut *tx).await.unwrap();
         assert_eq!(db.library_version().await.unwrap(), first);
@@ -153,6 +162,30 @@ mod tests {
         write(&db, "CREATE VIEW example AS SELECT 1").await;
         assert_ne!(version(&db).await, external);
         other.close().await;
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_commit_between_observing_and_arming_cannot_preserve_a_busy_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::migrated(&dir.path().join("library.db")).await;
+        let mut tx = db.write().await.unwrap();
+        let busy = db.library_version().await.unwrap();
+
+        // A second page observes the same version. The writer commits
+        // before that page can install its marker.
+        let mut last = db.library.lock().await;
+        let observed = db.data_version().await.unwrap();
+        assert_eq!(observed, busy);
+        sqlx::query(ADD).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        while db.write.num_idle() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let fresh = db.refresh_library_version(&mut last, observed).await.unwrap();
+        drop(last);
+        assert_ne!(fresh, busy);
+        assert_eq!(version(&db).await, fresh);
         db.close().await;
     }
 
