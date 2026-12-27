@@ -2057,6 +2057,10 @@ again.
   The filter can stop at the first episode that plays in any library the
   profile sees. The show's page checks each episode once for all its
   [season counts](#availability-and-wants).
+  Without limits, a show in one library has its count in its own row there,
+  and only one in several has its episodes looked up and counted. A saved
+  [watch state](#a-shows-watch-state) is checked by the same index when it
+  was saved for other libraries.
 - **Sorting by language**: text sorts by the rules of the language
   shown, never by bytes: accents, each language's order, and pinyin or
   stroke order for Chinese. Each language's collation, from ICU4X

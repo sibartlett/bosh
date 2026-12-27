@@ -485,7 +485,7 @@ watch_lookup AS MATERIALIZED (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
-          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+          AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
       AND k.rules IS +?4 AND k.worked_out_on <= ?24
       AND (k.fresh_until IS NULL OR k.fresh_until > ?24)),

@@ -557,27 +557,35 @@ impl Catalog {
         Ok(found)
     }
 
-    /// Counts the shows among `works` again by the episodes `access`'s
-    /// rules let through: a label on a season or an episode hides it, so a
-    /// show's episodes here, and whether one plays, are of those it sees.
-    /// Nothing to do without rules.
+    /// Counts the shows among `works` again by the episodes `access` sees,
+    /// each once however many of its libraries hold it (catalog.md#storage).
+    /// `library_works` counts them for each library, those that a label or an
+    /// age limit hides too. Without rules a show in one library has that
+    /// count already, and its episodes aren't read. A season keeps the sum of
+    /// its libraries' counts: [`Catalog::show_seasons`] has its episodes.
     pub(crate) async fn shows_as_seen(
         &self,
         access: &Access,
         works: impl Iterator<Item = &mut WorkSummary>,
     ) -> Result<(), CatalogError> {
-        let Some(rules) = access.rules_json() else { return Ok(()) };
         let mut shows: Vec<&mut WorkSummary> = works.filter(|w| w.kind == "show").collect();
+        let ids = |shows: &[&mut WorkSummary]| shows.iter().map(|w| w.id).collect::<Vec<_>>();
+        if access.rules().is_empty() && !shows.is_empty() {
+            let several = self.in_several_libraries(access, &ids(&shows)).await?;
+            shows.retain(|w| several.contains(&w.id));
+        }
         if shows.is_empty() {
             return Ok(());
         }
-        let ids: Vec<Uuid> = shows.iter().map(|w| w.id).collect();
+        let ids = ids(&shows);
         let (wanted, libraries) = (crate::ids_json(&ids), access.libraries_json());
-        let (rules, silent) = (Some(rules), crate::ids_json(&self.silent_episodes(access, Some(&ids), None).await?));
+        let (rules, silent) =
+            (access.rules_json(), crate::ids_json(&self.silent_episodes(access, Some(&ids), None).await?));
         let counts: HashMap<Uuid, (i64, i64)> = sqlx::query!(
-            r#"SELECT v.root_id AS "show!: Uuid", SUM(v.copies > 0) AS "copies!: i64",
-                      SUM(v.reachable > 0 AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?4)))
-                          AS "reachable!: i64"
+            r#"SELECT v.root_id AS "show!: Uuid",
+                      COUNT(DISTINCT v.work_id) FILTER (WHERE v.copies > 0) AS "copies!: i64",
+                      COUNT(DISTINCT v.work_id) FILTER (WHERE v.reachable > 0
+                          AND v.work_id NOT IN (SELECT unhex(value) FROM json_each(?4))) AS "reachable!: i64"
                FROM libraries b CROSS JOIN library_works v INDEXED BY library_works_by_root
                  ON v.library_id = b.id AND v.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.kind = 'episode'
                CROSS JOIN works w ON w.id = v.work_id
@@ -627,6 +635,24 @@ impl Catalog {
             show.reachable = reachable;
         }
         Ok(())
+    }
+
+    /// Those of `works` with a copy in more than one library that `access`
+    /// sees.
+    async fn in_several_libraries(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let (wanted, libraries) = (crate::ids_json(works), access.libraries_json());
+        Ok(sqlx::query_scalar!(
+            r#"SELECT v.work_id AS "work!: Uuid" FROM library_works v
+               WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.copies > 0
+                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+               GROUP BY v.work_id HAVING COUNT(*) > 1"#,
+            wanted,
+            libraries
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// The libraries `work` is in that `access` sees, in the shared order,

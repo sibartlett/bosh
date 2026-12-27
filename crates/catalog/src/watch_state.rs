@@ -67,6 +67,9 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// its letter: `?P` the profile, `?T` today (YYYY-MM-DD), `?L` and
 /// `?R` the access's libraries and rules.
 ///
+/// The lookup names `library_works_by_root`: before it has statistics,
+/// SQLite reads the whole of a library for each show instead.
+///
 /// SQLite can recompile these long queries each time SQLx clears and
 /// rebinds parameters that might affect the plan. Unary `+` on those
 /// parameters keeps their values but lets SQLite reuse the plan. Keep
@@ -82,7 +85,7 @@ pub const WATCH_SQL: &str = r#"watch_lookup AS MATERIALIZED (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?L IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?L)))
-          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+          AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
       AND k.rules IS +?R AND k.worked_out_on <= ?T
       AND (k.fresh_until IS NULL OR k.fresh_until > ?T)),
@@ -353,7 +356,7 @@ watch_lookup AS MATERIALIZED (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
-          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+          AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
       AND k.rules IS +?5 AND k.worked_out_on <= ?3
       AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
@@ -614,7 +617,7 @@ watch_lookup AS MATERIALIZED (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
-          AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
+          AND EXISTS (SELECT 1 FROM library_works v INDEXED BY library_works_by_root WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
       AND k.rules IS +?5 AND k.worked_out_on <= ?3
       AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
