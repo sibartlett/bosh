@@ -132,7 +132,7 @@ Keep raw events alongside the summary so percentiles can be checked.
 Use a quiet Mac or Linux computer with the same tools on both revisions. From the repository root use
 the pinned Rust toolchain, Bun, Node 22, FFmpeg and FFprobe (with libx264, MPEG-2 video, AAC and the
 lavfi test sources). Install Chromium once as in [CI](../specs/practices.md#ci). Copy
-[tools/playback](../tools/playback/) into the earlier checkout if it predates the benchmark. Run from a clean
+[tools/playback](../tools/playback/) and [its server helper](../tools/benchmark-server.mjs) into the earlier checkout if it predates the benchmark. Run from a clean
 production tree with the default Cargo target directory and no built-in service keys.
 
 ```sh

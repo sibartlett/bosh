@@ -62,12 +62,12 @@ function proxyFor(origin) {
   });
 }
 
-async function online(context, url, titles, cold) {
+async function online(context, url, titles, cold, interrupt = false) {
   const page = await context.newPage();
   const errors = [];
-  const servers = [];
+  let serverReads = 0;
   page.on("request", (r) => {
-    if (new URL(r.url()).pathname === "/api/v1/server") servers.push(r);
+    if (new URL(r.url()).pathname === "/api/v1/server") serverReads++;
   });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(() => {
@@ -86,6 +86,11 @@ async function online(context, url, titles, cold) {
     };
     requestAnimationFrame(watch);
   });
+  if (interrupt)
+    await page.addInitScript(() => {
+      // Keep the first tab from reaching idle time before the network goes.
+      window.requestIdleCallback = () => 1;
+    });
   await page.goto(url, { waitUntil: "commit" });
   const button = await page.waitForFunction(() => {
     if (!window.homeAt) return false;
@@ -96,6 +101,19 @@ async function online(context, url, titles, cold) {
   });
   const { x, y } = await button.jsonValue();
   await page.touchscreen.tap(x, y);
+  if (interrupt) {
+    await page.waitForFunction(() => window.menuAt);
+    const when = await page.evaluate(() => ({
+      at: performance.now(),
+      installed: !!window.readyAt,
+      requested: performance.getEntriesByType("resource").some((r) => r.name.includes("/DownloadsPage-")),
+    }));
+    await context.setOffline(true);
+    await page.getByText("Nothing downloaded yet.", { exact: true }).waitFor({ timeout: 25000 });
+    assert.equal(new URL(page.url()).pathname, "/downloads");
+    assert.deepEqual(errors, []);
+    return when;
+  }
   await page.waitForFunction(
     (cold) =>
       window.menuAt &&
@@ -129,10 +147,10 @@ async function online(context, url, titles, cold) {
   assert.equal(result.controlled, !cold);
   assert.deepEqual(errors, []);
   await page.close();
-  return { ...result, serverReads: servers.length };
+  return { ...result, serverReads };
 }
 
-async function sample(browser, url, cookies, titles) {
+async function sample(browser, url, cookies, titles, interrupt = false) {
   const context = await browser.newContext({
     locale: "en-US",
     viewport: { width: 390, height: 844 },
@@ -142,6 +160,7 @@ async function sample(browser, url, cookies, titles) {
   context.setDefaultTimeout(12000);
   try {
     await context.addCookies(cookies);
+    if (interrupt) return await online(context, url, titles, true, true);
     const cold = await online(context, url, titles, true);
     const worker = context.serviceWorkers()[0];
     const files = await worker.evaluate(async () => {
@@ -182,6 +201,7 @@ try {
       const cookies = await context.cookies();
       const samples = [];
       for (let i = 0; i < 9; i++) samples.push(await sample(browser, url, cookies, titles));
+      const interrupted = await sample(browser, url, cookies, titles, true);
       console.log(
         JSON.stringify(
           {
@@ -190,6 +210,7 @@ try {
             delay,
             bytes: [...scripts.values()].reduce((a, b) => a + b),
             samples,
+            interrupted,
           },
           (_, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v),
           2,
