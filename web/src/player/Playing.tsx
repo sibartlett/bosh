@@ -323,7 +323,8 @@ export function Playing(props: {
           // Automatic plays no size bigger than the player (specs/playback.md#several-sizes).
           capLevelToPlayerSize: decision.quality.chosen === "auto",
         });
-        stream = hls;
+        // Restarting an adaptive download can make hls.js pick a different rendition.
+        if (!decision.adaptive) stream = hls;
         // hls.js clears the video's text tracks on attaching and on loading the playlist.
         let attached = false;
         let parsed = false;

@@ -323,39 +323,43 @@ test("the small player's Play says it does nothing until the server answers", as
   await waitFor(() => expect(play.getAttribute("aria-disabled")).toBeNull());
 });
 
-test("a backward seek outside the buffer starts loading there without waiting for a later segment", async () => {
-  const sent = plays(stream);
-  start("/play/w1", { state: { title: "Heat", resume: true } });
-  await waitFor(() => expect(hls.opened).toHaveLength(1));
-  const film = video();
-  Object.defineProperties(film, {
-    readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
-    buffered: { value: { length: 1, start: () => 112, end: () => 132 } },
-  });
-  film.currentTime = 125;
-  fireEvent.loadedData(film);
-  fireEvent.playing(film);
-  const seek = (key: string) => {
-    fireEvent.keyDown(document.body, { key });
-    fireEvent.seeking(film);
-    fireEvent.seeked(film);
-  };
-  seek("j");
-  expect(film.currentTime).toBe(115);
-  expect(hls.startLoad).not.toHaveBeenCalled();
-  seek("j");
-  expect(film.currentTime).toBe(105);
-  expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(105, true);
-  await waitFor(() => expect(sent.reports().at(-1)?.position_ms).toBe(105_000));
+test.each([false, true])(
+  "a backward seek skips a later download only in a single rendition (adaptive %s)",
+  async (adaptive) => {
+    const sent = plays({ ...stream, adaptive });
+    start("/play/w1", { state: { title: "Heat", resume: true } });
+    await waitFor(() => expect(hls.opened).toHaveLength(1));
+    const film = video();
+    Object.defineProperties(film, {
+      readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
+      buffered: { value: { length: 1, start: () => 112, end: () => 132 } },
+    });
+    film.currentTime = 125;
+    fireEvent.loadedData(film);
+    fireEvent.playing(film);
+    const seek = (key: string) => {
+      fireEvent.keyDown(document.body, { key });
+      fireEvent.seeking(film);
+      fireEvent.seeked(film);
+    };
+    seek("j");
+    expect(film.currentTime).toBe(115);
+    expect(hls.startLoad).not.toHaveBeenCalled();
+    seek("j");
+    expect(film.currentTime).toBe(105);
+    if (adaptive) expect(hls.startLoad).not.toHaveBeenCalled();
+    else expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(105, true);
+    await waitFor(() => expect(sent.reports().at(-1)?.position_ms).toBe(105_000));
 
-  // Within the segment lookup tolerance, the request may already be the right one.
-  hls.main.frag.start = 95.1;
-  seek("j");
-  expect(film.currentTime).toBe(95);
-  hls.main.frag.start = 132;
-  seek("l");
-  hls.main.state = "FRAG_LOADING_WAITING_RETRY";
-  seek("j");
-  expect(hls.startLoad).toHaveBeenCalledTimes(1);
-  expect(sent.asked()).toHaveLength(1);
-});
+    // Within the segment lookup tolerance, the request may already be the right one.
+    hls.main.frag.start = 95.1;
+    seek("j");
+    expect(film.currentTime).toBe(95);
+    hls.main.frag.start = 132;
+    seek("l");
+    hls.main.state = "FRAG_LOADING_WAITING_RETRY";
+    seek("j");
+    expect(hls.startLoad).toHaveBeenCalledTimes(adaptive ? 0 : 1);
+    expect(sent.asked()).toHaveLength(1);
+  },
+);

@@ -1689,7 +1689,8 @@ reports what it sees and does what the server answers.
 - **Seeking back in a stream**: when the new place isn't buffered and
   hls.js is still downloading a later segment, the player starts loading
   at the new place without waiting for that segment. It keeps the video
-  already buffered. Native playback handles its own seeks.
+  already buffered. With several renditions it leaves the download and
+  the choice of rendition to hls.js. Native playback handles its own seeks.
 - **Resuming a direct file**: the player keeps the opening frames out of
   view while the browser seeks to the saved place. For a movie in several
   files this is the place within the part it opens. A seek made before
