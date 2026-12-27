@@ -54,38 +54,45 @@ async fn each_cursor_matches_a_fresh_read_in_both_directions() {
     let f = movies().await;
     let cpu = CpuPool::new(1);
     let limited = Access::new(None, vec![Rule { age: Some(13), unrated: true, ..Rule::default() }]);
-    // Every movie has this genre. Filtering gives the same keys in a
-    // separate order from the unfiltered one.
-    let fresh = WorksFilter { genre: Some("All".into()), ..WorksFilter::default() };
+    // Every movie has this genre. Exercise both slots against a fresh catalog.
+    let genre = WorksFilter { genre: Some("All".into()), ..WorksFilter::default() };
     let all = WorksFilter::default();
     for sort in ["title", "year", "released", "audience_rating", "critic_rating", "content_rating"] {
         for descending in [false, true] {
             let order = LibraryOrder::named(sort, descending, ALEX).unwrap();
             for access in [&Access::everything(), &limited] {
-                let read = |filter, order, place, limit| {
-                    f.catalog.library_window(&cpu, access, MOVIES, filter, order, (place, limit))
+                let fresh = async |place, limit| {
+                    catalog::Catalog::new(f.context.clone(), f.db.clone())
+                        .library_window(&cpu, access, MOVIES, &all, order.with_stops(), (place, limit))
+                        .await
+                        .unwrap()
                 };
-                let full = read(&fresh, order.with_stops(), LibraryPlace::Start, 100).await.unwrap();
-                let first = read(&all, order, LibraryPlace::Start, 2).await.unwrap();
-                assert_eq!(first.rows, full.rows[..2]);
-                assert_eq!(first.total, if access.is_everything() { 9 } else { 6 });
-                assert!(first.stops.is_none());
-                for (i, key) in full.rows.iter().enumerate() {
-                    for (place, start, end) in [
-                        (LibraryPlace::Before(key.clone()), i.saturating_sub(2), i),
-                        (LibraryPlace::After(key.clone()), i + 1, (i + 3).min(full.total)),
-                    ] {
-                        let page = read(&all, order.with_stops(), place, 2).await.unwrap();
-                        assert_eq!((page.start, page.total), (start, full.total));
-                        assert_eq!(page.rows, full.rows[start..end], "{sort} {descending} at {i}");
-                        assert_eq!(page.stops, full.stops);
+                let full = fresh(LibraryPlace::Start, 100).await;
+                for filter in [&all, &genre] {
+                    let read = |order, place, limit| {
+                        f.catalog.library_window(&cpu, access, MOVIES, filter, order, (place, limit))
+                    };
+                    let first = read(order, LibraryPlace::Start, 2).await.unwrap();
+                    assert_eq!(first.rows, full.rows[..2]);
+                    assert_eq!(first.total, if access.is_everything() { 9 } else { 6 });
+                    assert!(first.stops.is_none());
+                    for (i, key) in full.rows.iter().enumerate() {
+                        for (place, start, end) in [
+                            (LibraryPlace::Before(key.clone()), i.saturating_sub(2), i),
+                            (LibraryPlace::After(key.clone()), i + 1, (i + 3).min(full.total)),
+                        ] {
+                            let page = read(order.with_stops(), place, 2).await.unwrap();
+                            assert_eq!((page.start, page.total), (start, full.total));
+                            assert_eq!(page.rows, full.rows[start..end], "{sort} {descending} at {i}");
+                            assert_eq!(page.stops, full.stops);
+                        }
                     }
-                }
-                for from in ["#", "E", "M", "1999", "2000-06-01", "2050"] {
-                    if let Some(place) = order.from(from) {
-                        let page = read(&all, order, place, 2).await.unwrap();
-                        let expected = read(&fresh, order, order.from(from).unwrap(), 2).await.unwrap();
-                        assert_eq!((page.start, page.rows), (expected.start, expected.rows));
+                    for from in ["#", "E", "M", "1999", "2000-06-01", "2050"] {
+                        if let Some(place) = order.from(from) {
+                            let page = read(order, place, 2).await.unwrap();
+                            let expected = fresh(order.from(from).unwrap(), 2).await;
+                            assert_eq!((page.start, page.rows), (expected.start, expected.rows));
+                        }
                     }
                 }
             }
@@ -177,8 +184,13 @@ async fn filtered_pages_and_letters_follow_access_and_filters() {
     assert_eq!(read(&Access::nothing(), &filter).await, (0, 0));
     assert_eq!(read(&limited, &filter).await, (8, 2));
     assert_eq!(read(&limited, &WorksFilter { available: true, ..filter.clone() }).await, (7, 1));
-    assert_eq!(read(&limited, &WorksFilter { genre: Some("Other".into()), ..filter }).await, (0, 0));
+    let other = WorksFilter { genre: Some("Other".into()), ..filter };
+    assert_eq!(read(&limited, &other).await, (0, 0));
     f.db.close().await;
+    // A closed observer and pool must never serve the preceding answer.
+    let page = (LibraryPlace::Start, 20);
+    assert!(f.catalog.library_window(&cpu, &limited, MOVIES, &other, order, page).await.is_err());
+    assert!(f.catalog.library_letters(&cpu, &limited, MOVIES, &other, order).await.is_err());
 }
 
 #[tokio::test]
