@@ -7,14 +7,17 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-function media(folder) {
+function media(folder, constrained) {
   const library = join(folder, "clips");
   mkdirSync(library);
   const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-nostdin", ...args]);
-  const picture = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24"];
+  const size = constrained ? "960x540" : "320x180";
+  const picture = ["-f", "lavfi", "-i", `testsrc2=size=${size}:rate=24`];
   const sound = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-c:a", "aac"];
   const h264 = ["-c:v", "libx264", "-preset", "ultrafast", "-g", "24"];
-  const mark = (color) => "drawbox=x=0:y=0:w=64:h=64:t=fill:c=" + color;
+  if (constrained) h264.push("-b:v", "2400k", "-maxrate", "2800k", "-bufsize", "4800k");
+  const side = constrained ? 128 : 64;
+  const mark = (color) => `drawbox=x=0:y=0:w=${side}:h=${side}:t=fill:c=${color}`;
   const mp4 = join(library, "Direct.mp4");
   ffmpeg(
     ...picture,
@@ -31,7 +34,18 @@ function media(folder) {
   ffmpeg("-i", mp4, "-t", "88", "-c", "copy", "-movflags", "+faststart", join(library, "Return.mp4"));
   ffmpeg("-i", mp4, "-t", "89", "-c", "copy", join(library, "Continue.mkv"));
   ffmpeg("-i", mp4, "-c", "copy", join(library, "Remux.mkv"));
-  ffmpeg("-i", mp4, "-c:v", "mpeg2video", "-g", "24", "-c:a", "copy", join(library, "Transcode.mkv"));
+  ffmpeg(
+    "-i",
+    mp4,
+    "-c:v",
+    "mpeg2video",
+    ...(constrained ? ["-b:v", "2400k"] : []),
+    "-g",
+    "24",
+    "-c:a",
+    "copy",
+    join(library, "Transcode.mkv"),
+  );
   const feeds = new Map();
   for (const color of ["red", "blue"]) {
     const path = join(folder, color + ".ts");
@@ -41,11 +55,11 @@ function media(folder) {
   return { library, feeds };
 }
 
-export async function withFixture(browser, run) {
+export async function withFixture(browser, run, { constrained = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "bosh-frames-"));
   let source;
   try {
-    const { library, feeds } = media(folder);
+    const { library, feeds } = media(folder, constrained);
     source = createServer((req, res) => {
       if (req.url === "/list.m3u") {
         res.end(

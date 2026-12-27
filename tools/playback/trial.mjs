@@ -89,7 +89,7 @@ function arm({ seek, live, resume, beforeSeek }) {
   );
 }
 
-export async function measure(page, events, button, { action, name, method, expected, target, color }) {
+export async function measure(page, events, button, { action, name, method, expected, target, color, position }) {
   const seek = action === "seek";
   const live = action === "live";
   const answers = [];
@@ -116,7 +116,7 @@ export async function measure(page, events, button, { action, name, method, expe
   page.on("pageerror", error);
   const resume = action === "resume" && method === "direct";
   await page.evaluate(arm, { seek, live, resume, beforeSeek: action === "beforeSeek" });
-  await button.click();
+  await button.click({ position });
   let sample;
   try {
     const ready = await page.waitForFunction(
@@ -160,7 +160,7 @@ export async function measure(page, events, button, { action, name, method, expe
   else assert.deepEqual(errors, []);
   const event = { name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample };
   events.push(event);
-  return { event, session: answer?.session };
+  return { event, session: answer?.session, answer };
 }
 
 export async function trial({ context, works, channels, api }, events, directOnly) {
@@ -172,19 +172,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
     const target = title === "Return" ? 68_000 : title === "Continue" ? 72_000 : 0;
     const resume = target > 0;
     if (resume) {
-      const { session } = await api("play", {
-        device: crypto.randomUUID(),
-        work: work.id,
-        profile: {
-          containers: ["mp4"],
-          video: [{ codec: "h264" }],
-          audio_decode: ["aac"],
-          audio_channels: 2,
-          hls: { segments: ["ts", "fmp4"], variants: true },
-        },
-      });
-      await api("playback/" + session + "/report", { state: "stopped", position_ms: target });
-      assert.equal((await api("works/" + work.id)).resume.position_ms, target);
+      await seedResume(api, work, target);
     }
     await page.goto("/works/" + work.id);
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
@@ -214,34 +202,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
         color: "green",
       });
     } else if (directOnly) {
-      await page.evaluate(() => {
-        addEventListener(
-          "click",
-          () => {
-            window.atStop = Math.round(document.querySelector("video").currentTime * 1000);
-          },
-          { capture: true, once: true },
-        );
-      });
-      // An earlier progress report may still be in flight. Watch for a new request
-      // for this session. Chromium can omit a keepalive request's body.
-      const [stop] = await Promise.all([
-        page.waitForRequest((request) => {
-          if (request.method() !== "POST" || new URL(request.url()).pathname !== `/api/v1/playback/${session}/report`)
-            return false;
-          const body = request.postDataJSON();
-          return body === null || body.state === "stopped";
-        }),
-        page.getByRole("button", { name: "Stop and close the player", exact: true }).click(),
-      ]);
-      assert.ok((await stop.response())?.ok());
-      const at_stop_ms = await page.evaluate(() => window.atStop);
-      const reported = stop.postDataJSON();
-      const saved = (await api("works/" + work.id)).resume.position_ms;
-      if (reported) assert.equal(saved, reported.position_ms);
-      assert.ok(Math.abs(saved - at_stop_ms) < 250);
-      assert.ok(saved >= target && saved < target + 2000);
-      Object.assign(event, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
+      await stopMovie(page, session, { api, work, event, target });
     }
   }
   if (directOnly) return page.close();
@@ -270,4 +231,53 @@ export async function trial({ context, works, channels, api }, events, directOnl
   ]);
   assert.equal(stopped.status(), 204);
   await page.close();
+}
+
+export async function seedResume(api, work, target) {
+  const { session } = await api("play", {
+    device: crypto.randomUUID(),
+    work: work.id,
+    profile: {
+      containers: ["mp4"],
+      video: [{ codec: "h264" }],
+      audio_decode: ["aac"],
+      audio_channels: 2,
+      hls: { segments: ["ts", "fmp4"], variants: true },
+    },
+  });
+  await api("playback/" + session + "/report", { state: "stopped", position_ms: target });
+  assert.equal((await api("works/" + work.id)).resume.position_ms, target);
+}
+
+export async function stopMovie(page, session, resume) {
+  await page.evaluate(() => {
+    addEventListener(
+      "click",
+      () => {
+        window.atStop = Math.round(document.querySelector("video").currentTime * 1000);
+      },
+      { capture: true, once: true },
+    );
+  });
+  // An earlier progress report may still be in flight. Watch for a new request
+  // for this session. Chromium can omit a keepalive request's body.
+  const [stop] = await Promise.all([
+    page.waitForRequest((request) => {
+      if (request.method() !== "POST" || new URL(request.url()).pathname !== `/api/v1/playback/${session}/report`)
+        return false;
+      const body = request.postDataJSON();
+      return body === null || body.state === "stopped";
+    }),
+    page.getByRole("button", { name: "Stop and close the player", exact: true }).click(),
+  ]);
+  assert.ok((await stop.response())?.ok());
+  if (!resume) return;
+  const { api, work, event, target } = resume;
+  const at_stop_ms = await page.evaluate(() => window.atStop);
+  const reported = stop.postDataJSON();
+  const saved = (await api("works/" + work.id)).resume.position_ms;
+  if (reported) assert.equal(saved, reported.position_ms);
+  assert.ok(Math.abs(saved - at_stop_ms) < 250);
+  assert.ok(saved >= target && saved < target + 2000);
+  Object.assign(event, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
 }
