@@ -157,6 +157,7 @@ async function player(context, origin, work, errors) {
 }
 
 async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
+  assert.equal((await api("server")).commit, revision.slice(0, 9), "Rebuild the server at HEAD");
   const lib = await addMovies(api, "Clips", clips);
   const work = await until(async () => {
     const { items } = await api("libraries/" + lib.id + "/works");
@@ -273,7 +274,7 @@ async function checkScan(db, progress, samples, metrics, now) {
   metrics.complete_ms = now();
   const inventory = db
     .prepare(
-      `SELECT f.path,w.title FROM locations l JOIN libraries b ON b.id=l.library_id
+      `SELECT f.path,w.title,lw.copies,lw.reachable FROM locations l JOIN libraries b ON b.id=l.library_id
       JOIN files f ON f.location_id=l.id JOIN copy_parts p ON p.file_id=f.id JOIN copies c ON c.id=p.copy_id
       JOIN works w ON w.id=c.work_id JOIN library_works lw ON lw.work_id=w.id AND lw.library_id=b.id
       WHERE b.name='Scan' ORDER BY f.path`,
@@ -281,17 +282,16 @@ async function checkScan(db, progress, samples, metrics, now) {
     .all();
   assert.equal(inventory.length, files);
   assert.equal(
-    db
-      .prepare(
-        "SELECT COUNT(*) n FROM library_works JOIN libraries ON library_id=libraries.id WHERE name='Scan' AND copies=1 AND reachable=1",
-      )
-      .get().n,
+    db.prepare("SELECT COUNT(*) n FROM library_works JOIN libraries ON library_id=libraries.id WHERE name='Scan'").get()
+      .n,
     files,
   );
   assert.equal(progress.get().n, files);
   for (const [i, row] of inventory.entries()) {
     assert.equal(row.path, name(i) + ".mp4");
     assert.equal(row.title, name(i));
+    assert.equal(row.copies, 1);
+    assert.equal(row.reachable, 1);
   }
 }
 

@@ -223,9 +223,10 @@ Compare the nine samples for each build. Times are milliseconds from navigation 
 
 Use the [playback setup](#playback-to-first-frame) above, including its web and server builds, Node 22.13+
 (with `node:sqlite`) and Chromium. Use the same quiet machine, disk, available processors, tools and build
-settings for both runs. Allow about 1 GiB of temporary space in addition to the builds. On a revision
-without the runner, copy [contention.mjs](../tools/contention.mjs), [benchmark-server.mjs](../tools/benchmark-server.mjs)
-and [playback/trial.mjs](../tools/playback/trial.mjs) into the same places. From the repository root run
+settings for both runs. The server must report the current commit. Allow about 1 GiB of temporary space
+in addition to the builds. On a revision without the runner, copy [contention.mjs](../tools/contention.mjs),
+[benchmark-server.mjs](../tools/benchmark-server.mjs) and [playback/trial.mjs](../tools/playback/trial.mjs) into the same places.
+From the repository root run
 
 ```sh
 node tools/contention.mjs > /tmp/before.json
@@ -247,8 +248,8 @@ fixes the comparison to one server pool size. Keep the server's default worker s
   every 525 ms for 24 starts, leaving time for the last to finish. Each returns to the page before
   its next turn. The clip is a three-second H.264 MP4 with a red mark and silent AAC. The same checks
   as [playback](#playback-to-first-frame) verify direct play, the chosen copy and stream, start at zero,
-  the visible mark and frame timestamp. Stalls count video `waiting` events in the first 120 ms after the
-  first frame callback. These short plays test startup, not sustained streaming.
+  the visible mark and frame timestamp. Stalls count video `waiting` events in the interval from the frame
+  callback through the 120 ms observation after the runner receives the sample. These short plays test startup.
 - Adding the third library starts a first scan. Each of its 7,800 MP4s has a distinct filename and
   fingerprint. The runner samples committed files every 300 ms and checks the scan still has work at
   the end. In the combined trial it must make progress in both halves. After timing, the runner waits for
@@ -257,7 +258,8 @@ fixes the comparison to one server pool size. Keep the server's default worker s
 
 Only a complete run writes JSON. Each trial includes scheduled (`t`) and actual (`at`) start times in
 milliseconds, so check delays and overlap before comparing. Percentiles use the nearest rank within
-one trial. CPU is the difference in the server process's cumulative CPU time at the two ends. Peak RSS
+one trial. CPU is the difference in the server process's cumulative CPU time at the two ends. On Linux,
+`ps` can round that time to whole seconds. Peak RSS
 is the largest of 49 samples from `ps` in that same window. Short peaks can fall between samples.
 Both exclude the managed transcoder, browser and runner. Throughput counts files committed by the last
 sample divided by elapsed seconds. Read it with the number unfinished and the full completion time.
