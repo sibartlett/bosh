@@ -837,8 +837,6 @@ async fn a_change_while_upkeep_waits_for_the_writer_is_counted() {
 #[tokio::test]
 async fn upkeep_checks_a_long_show_in_its_own_write() {
     let (_dir, db, catalog, _) = setup().await;
-    let profile = PROFILES[0];
-    let access = Access::everything();
     // Even episodes without copies count toward the size of a write.
     run(
         &db,
@@ -848,17 +846,7 @@ async fn upkeep_checks_a_long_show_in_its_own_write() {
         &[id(season_id(1, 1)), id(show_id(1))],
     )
     .await;
-    for everything in [false, true] {
-        let started = AtomicBool::new(false);
-        let stop = || started.swap(true, Ordering::Relaxed);
-        let first = catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
-        assert!(first.stopped);
-        assert_eq!(first.after, Some(show_id(1)));
-        assert_eq!(first.written, u64::from(!everything));
-        let rest = catalog.keep_watch_states(profile, &access, everything, first.after, &|| false).await.unwrap();
-        assert_eq!(rest.after, Some(show_id(4)));
-        assert_eq!(rest.written, if everything { 0 } else { 3 });
-    }
+    check_upkeep_batches(&catalog, show_id(1), 1, 3).await;
 }
 
 #[tokio::test]
@@ -870,6 +858,10 @@ async fn upkeep_resumes_past_a_full_batch_including_the_first_possible_id() {
         work(&mut tx, show, "show", None, show, None, None, &[]).await;
     }
     tx.commit().await.unwrap();
+    check_upkeep_batches(&catalog, Uuid::from_u128(199), 200, 4).await;
+}
+
+async fn check_upkeep_batches(catalog: &Catalog, checkpoint: Uuid, first_count: u64, remaining: u64) {
     let profile = PROFILES[0];
     let access = Access::everything();
     for everything in [false, true] {
@@ -877,12 +869,12 @@ async fn upkeep_resumes_past_a_full_batch_including_the_first_possible_id() {
         let stop = || started.swap(true, Ordering::Relaxed);
         let first = catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
         assert!(first.stopped);
-        assert_eq!(first.after, Some(Uuid::from_u128(199)));
-        assert_eq!(first.written, if everything { 0 } else { 200 });
+        assert_eq!(first.after, Some(checkpoint));
+        assert_eq!(first.written, if everything { 0 } else { first_count });
         let rest = catalog.keep_watch_states(profile, &access, everything, first.after, &|| false).await.unwrap();
         assert!(!rest.stopped);
         assert_eq!(rest.after, Some(show_id(4)));
-        assert_eq!(rest.written, if everything { 0 } else { 4 });
+        assert_eq!(rest.written, if everything { 0 } else { remaining });
     }
 }
 
