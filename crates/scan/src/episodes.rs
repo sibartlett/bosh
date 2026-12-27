@@ -23,7 +23,7 @@ use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::names::{
-    JUNK, PART_SUFFIX, clean_title, cut_at_junk, extract_ids, file_stem, names, re, spaces, strip_brackets,
+    JUNK, PART_SUFFIX, clean_title, cut_at_junk, extract_ids, file_stem, fold, names, re, spaces, strip_brackets,
     title_and_year,
 };
 
@@ -202,7 +202,7 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
 pub fn stack_key(path: &str) -> String {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let (_, stem) = part_of(file_stem(file));
-    format!("{folder}/{}", stem.to_lowercase())
+    format!("{folder}/{}", fold(stem))
 }
 
 /// A stem's part number, and the stem without it (`DVD5` and `DVD9` are

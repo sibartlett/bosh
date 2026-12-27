@@ -18,6 +18,7 @@ use sources_api::{Entry, Source, SourceError};
 
 use crate::episodes;
 use crate::kinds::Kind;
+use crate::names::fold;
 
 /// Picture files read, in lower case.
 pub const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
@@ -111,7 +112,7 @@ pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
             let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
             (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
         };
-        let mut found: Vec<&Entry> = listed.by_stem.get(&wanted.to_lowercase()).into_iter().flatten().collect();
+        let mut found: Vec<&Entry> = listed.by_stem.get(&fold(&wanted)).into_iter().flatten().collect();
         found.sort_by_key(|e| rank(e));
         found
     };
@@ -148,7 +149,7 @@ fn named<'a>(listed: &Listed<'a>, wanted: &str, exact: bool) -> Vec<&'a Entry> {
         let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
         (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
     };
-    let mut found: Vec<&Entry> = listed.by_stem.get(&wanted.to_lowercase()).into_iter().flatten().collect();
+    let mut found: Vec<&Entry> = listed.by_stem.get(&fold(wanted)).into_iter().flatten().collect();
     found.sort_by_key(|e| rank(e));
     found
 }
@@ -386,7 +387,7 @@ mod tests {
     fn taken(pictures: &[&str], one_movie: &[&str], video: &str) -> Vec<(&'static str, String)> {
         let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
         for path in pictures {
-            let stem = path.rsplit_once('.').unwrap().0.to_lowercase();
+            let stem = fold(path.rsplit_once('.').unwrap().0);
             by_stem.entry(stem).or_default().push(entry(path));
         }
         let one_movie = one_movie.iter().copied().collect();
@@ -584,7 +585,7 @@ mod tests {
     fn every_picture_of_a_kind_is_tried_in_order() {
         let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
         for path in ["Heat/Heat-fanart.png", "Heat/fanart.jpg", "Heat/backdrop.jpg", "Heat/Heat-backdrop.jpg"] {
-            by_stem.entry(path.rsplit_once('.').unwrap().0.to_lowercase()).or_default().push(entry(path));
+            by_stem.entry(fold(path.rsplit_once('.').unwrap().0)).or_default().push(entry(path));
         }
         let one_movie = HashSet::from(["Heat"]);
         let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };

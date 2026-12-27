@@ -1097,7 +1097,7 @@ impl Scanner {
         for entry in &listing.movies {
             let (folder, name) = subtitles::split(entry.path.as_str());
             if listing.subtitles.contains_key(folder) {
-                videos.entry(folder.to_owned()).or_default().push(subtitles::fold(subtitles::stem(name)));
+                videos.entry(folder.to_owned()).or_default().push(names::fold(subtitles::stem(name)));
             }
         }
         // Still check every present file below. An empty folder listing
@@ -1477,7 +1477,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         files.into_iter().partition(|entry| media::nfo_file(&entry.path, &ignored));
     let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in nfos {
-        by_path.entry(entry.path.as_str().to_lowercase()).or_default().push(entry);
+        by_path.entry(names::fold(entry.path.as_str())).or_default().push(entry);
     }
     let nfos = by_path;
     let (pictures, files): (Vec<Entry>, Vec<Entry>) =
@@ -1485,7 +1485,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in pictures {
         let path = entry.path.as_str();
-        let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem).to_lowercase();
+        let stem = names::fold(path.rsplit_once('.').map_or(path, |(stem, _)| stem));
         by_stem.entry(stem).or_default().push(entry);
     }
     let pictures = by_stem;
@@ -1494,7 +1494,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_folder: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
     for entry in subtitles {
         let (folder, name) = subtitles::split(entry.path.as_str());
-        let (folder, name) = (folder.to_owned(), subtitles::fold(name));
+        let (folder, name) = (folder.to_owned(), names::fold(name));
         by_folder.entry(folder).or_default().push((name, entry));
     }
     let subtitles = by_folder;
@@ -1839,7 +1839,7 @@ fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
     }
     let (folder, file) = folder_and_name(path);
     let at = |wanted: String| {
-        let found = listed.by_path.get(&wanted.to_lowercase())?;
+        let found = listed.by_path.get(&names::fold(&wanted))?;
         found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
     };
     let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
@@ -1859,7 +1859,7 @@ fn show_nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
         return None;
     }
     let wanted = format!("{show}/tvshow.nfo");
-    let found = listed.by_path.get(&wanted.to_lowercase())?;
+    let found = listed.by_path.get(&names::fold(&wanted))?;
     found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
 }
 
