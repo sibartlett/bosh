@@ -10,6 +10,7 @@ mod home_rows;
 mod libraries;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod library_bench;
+mod library_order;
 mod newest_seen;
 mod not_here;
 mod probed;
