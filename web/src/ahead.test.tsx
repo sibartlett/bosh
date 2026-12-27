@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOCUSED_FOR, pageAt, pages, POINTED_FOR, titleAt, useFetchAhead } from "./ahead";
+import { FOCUSED_FOR, pageAt, pages, POINTED_FOR, titleAt, useFetchAhead, useIdleAhead } from "./ahead";
 
 function Cards({ count }: { count: number }) {
   useFetchAhead();
@@ -52,6 +52,29 @@ afterEach(() => {
 });
 
 describe("fetching ahead", () => {
+  it("respects Save Data at idle time and cancels the fallback on leaving", () => {
+    const load = vi.spyOn(pages, "downloads").mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("requestIdleCallback", undefined);
+    const connection = { saveData: false };
+    vi.stubGlobal("navigator", { connection });
+    function Ready() {
+      useIdleAhead("downloads", true);
+      return null;
+    }
+    const first = render(<Ready />);
+    connection.saveData = true;
+    vi.advanceTimersByTime(1000);
+    expect(load).not.toHaveBeenCalled();
+    first.unmount();
+    connection.saveData = false;
+    render(<Ready />).unmount();
+    vi.advanceTimersByTime(1000);
+    expect(load).not.toHaveBeenCalled();
+    render(<Ready />);
+    vi.advanceTimersByTime(1000);
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it("asks for a title's details once a card has been pointed at for a moment", () => {
     const load = vi.spyOn(pages, "work").mockImplementation(() => new Promise(() => {}));
     const cards = show().querySelectorAll("a");

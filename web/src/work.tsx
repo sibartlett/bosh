@@ -67,7 +67,7 @@ import { episodePath } from "./shows/episodes";
 import { ShowPage } from "./shows/ShowPage";
 import { ListButton, RatingButton } from "./myList/actions";
 import { FilmDownload } from "./downloads/Control";
-import { loadAhead } from "./ahead";
+import { useIdleAhead } from "./ahead";
 import { useMe } from "./requests/data";
 import { useRetryPreviews } from "./retryPreviews";
 export { useMe };
@@ -90,7 +90,7 @@ function Work({ id, season, episode }: { id: string; season?: string; episode?: 
   usePageTitle(work.data?.title);
   useSetCurrentLibrary(work.data?.library?.id ?? null);
   // Play is what's pressed next: the player's code, loaded once the page is idle.
-  usePlayerAhead(work.data !== undefined);
+  useIdleAhead("player", work.data !== undefined);
   // One it doesn't see answers as one that doesn't exist.
   if (work.error instanceof Failure && work.error.status === 404) return <NothingHere />;
   // A failure after it's shown leaves it shown, and says so above.
@@ -116,19 +116,6 @@ function Work({ id, season, episode }: { id: string; season?: string; episode?: 
       )}
     </>
   );
-}
-
-/** Loads the player's code ahead once `ready`, when the browser is idle (ahead.ts). */
-function usePlayerAhead(ready: boolean) {
-  useEffect(() => {
-    if (!ready) return;
-    if (typeof requestIdleCallback === "function") {
-      const asked = requestIdleCallback(() => loadAhead("player"), { timeout: 3000 });
-      return () => cancelIdleCallback(asked);
-    }
-    const asked = setTimeout(() => loadAhead("player"), 1000);
-    return () => clearTimeout(asked);
-  }, [ready]);
 }
 
 function Loaded({ work }: { work: WorkDetail }) {

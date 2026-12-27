@@ -71,6 +71,62 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test.each([
+  ["/", true, null, "idle"],
+  ["/", false, null, "never"],
+  ["/", true, {}, "never"],
+  ["/settings/backups", true, null, "never"],
+  ["/libraries/l1", true, null, "now"],
+] as const)("preparing Downloads at %s (collects %s, controller %j) %s", async (path, collects, controller, when) => {
+  keeping.on = collects;
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { controller }),
+  });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
+  const load = vi.spyOn(pages, "downloads").mockImplementation(() => new Promise(() => {}));
+  const idle = vi.fn((_run: () => void) => 1);
+  vi.stubGlobal("requestIdleCallback", idle);
+  vi.stubGlobal("cancelIdleCallback", vi.fn());
+  const first = held();
+  const sent = signedIn({
+    "GET /api/v1/home": first.route,
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <OfflineSwitch initial={false}>
+          <App />
+        </OfflineSwitch>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("link", { name: "Skip to content" });
+  expect(idle).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(when === "now" ? 1 : 0);
+  if (path === "/") {
+    await first.answer({ status: 200, body: { rows: [] } });
+    await settled(client);
+    const reads = sent.map((s) => s.route);
+    for (const route of ["GET /api/v1/home", "GET /api/v1/libraries", "GET /api/v1/server"])
+      expect(reads.filter((read) => read === route)).toHaveLength(1);
+    expect(reads.indexOf("GET /api/v1/home")).toBeLessThan(reads.indexOf("GET /api/v1/notifications"));
+    expect(idle).toHaveBeenCalledTimes(when === "idle" ? 1 : 0);
+    expect(load).not.toHaveBeenCalled();
+    if (when === "idle") {
+      const run = idle.mock.calls[0]![0];
+      const connected = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      run();
+      expect(load).not.toHaveBeenCalled();
+      connected.mockRestore();
+      run();
+      expect(load).toHaveBeenCalledOnce();
+    }
+  }
+});
+
 test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
   signedIn();
   const user = userEvent.setup();

@@ -309,7 +309,8 @@ Checked by hand, in two tiers:
     page reports an error, and prints the errors. It also fails if the page requests a script its HTML
     doesn't name before the first movie and the user menu button show, since the size limit misses it.
     From Home, fetch ahead only once those show, in idle time or on hover. An effect that runs as Home is
-    drawn is too soon.
+    drawn is too soon. A separate opening checks the same rule with Downloads allowed and an
+    installing worker, and checks that the page does request Downloads afterward.
     Compare the median and 95th percentile from navigation to each on the same computer and browser
     version. The timings vary with load, so only the byte budget gates performance in CI.
     See the [baseline](../bench-results/2026-12-26-web-startup-baseline.md) for the conditions.

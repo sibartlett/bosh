@@ -166,6 +166,18 @@ export function loadAhead(page: PageName) {
   pages[page]().catch(() => {});
 }
 
+export function useIdleAhead(page: PageName, ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    if (typeof requestIdleCallback === "function") {
+      const asked = requestIdleCallback(() => loadAhead(page), { timeout: 3000 });
+      return () => cancelIdleCallback(asked);
+    }
+    const asked = setTimeout(() => loadAhead(page), 1000);
+    return () => clearTimeout(asked);
+  }, [page, ready]);
+}
+
 /** Whether the browser asks to save data: what's only for looks isn't fetched then. */
 export function savesData(): boolean {
   const connection = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection;

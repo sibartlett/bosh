@@ -3428,12 +3428,13 @@ confirmed web-client session:
   make. It counts each script and script preload in the built page once,
   including module preloads, using the Brotli file where available and the
   original otherwise. Home must not request any other script before its
-  first title and the user menu button show, except Downloads in a tab the
-  worker doesn't yet control ([Fetching ahead](#fetching-ahead)). CI
-  checks this for a profile that can't download. It also measures how soon
+  first title and the user menu button show. CI checks this both with
+  and without permission to download. It also measures how soon
   Home responds to a tap in Chromium with local data. Checking the phone
   target takes a real device and network.
-- Home and the shell load first. The client loads sign-in and profile
+- Home asks for its rows and libraries together before the top bar
+  checks for notifications. The shell shares one server request when
+  it checks the version and the connection together. The client loads sign-in and profile
   pages, libraries, search, title and person pages, lists, requests,
   Downloads, the player, Live TV and administration on demand. The worker
   keeps those files too, so Downloads and the player can open offline.
@@ -3641,7 +3642,11 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   alongside its details. Focusing the search field loads the search page.
   A title's page loads the player's code once the browser is idle.
   On a device that keeps downloads, a tab the worker doesn't yet
-  control loads Downloads ahead in case the connection drops.
+  control loads Downloads ahead in case the connection drops. On Home
+  this waits until the page or its error shows and the browser is idle.
+  The worker asks for the Downloads scripts first as it keeps the build,
+  so the browser can have them cached even before that idle time.
+  A first visit still needs a connection until those files arrive.
   The client skips all of this while the browser asks to save data or
   is offline.
 
