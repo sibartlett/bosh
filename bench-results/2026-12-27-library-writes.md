@@ -136,3 +136,20 @@ writer busy. The server now gives that task one turn to start before
 checking the observer. It never waits for a transaction to finish.
 These measurements don't predict hit rates under competing writers.
 They exclude HTTP, card details, rendering, file discovery and probing.
+
+## Final check after the busy writer fix
+
+A page can read the database version while the writer is busy. If the
+writer then commits between the next version check and the installation
+of the temporary marker, the marker alone misses that change. At
+`128694222` the server checks the version again when it starts tracking.
+A regression test places a commit in that gap.
+
+The [final run](2026-12-27-library-writes-final.json) repeated `--writes`
+against the same baseline. After a session update, the median time for
+the next page at 50,000 shows fell from 127.115 to 0.072 ms for all shows
+and from 173.101 to 0.086 ms for Started. The unfiltered cold page took
+136.403 ms, up from 132.434 ms. After a scan the same listing still needed
+a full read, taking 130.525 ms, up from 127.343 ms. Across all six cases
+peak memory grew by at most 0.22 MiB. The measurements use an idle writer
+and do not predict how often a busy server can reuse an order.
