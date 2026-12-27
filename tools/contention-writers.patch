@@ -1,0 +1,40 @@
+diff --git a/crates/catalog/src/scanned.rs b/crates/catalog/src/scanned.rs
+index e64921cbc..25d19cb18 100644
+--- a/crates/catalog/src/scanned.rs
++++ b/crates/catalog/src/scanned.rs
+@@ -589,5 +589,8 @@ impl Catalog {
+     ) -> Result<Regrouped, CatalogError> {
+         let now = self.context.now_ms();
++        let clock = self.context.clock();
++        let requested = clock.elapsed().as_micros();
+         let mut tx = self.db.write().await?;
++        let acquired = clock.elapsed().as_micros();
+         let seq = next_seq(&mut tx).await?;
+         let library = library_of(&mut tx, location).await?;
+@@ -891,4 +894,6 @@ impl Catalog {
+         crate::local::nfo_ratings(&mut tx, location, rated, seq).await?;
+         tx.commit().await?;
++        let committed = clock.elapsed().as_micros();
++        eprintln!("writer regroup {} {requested} {acquired} {committed}", groups.len());
+         Ok(done)
+     }
+diff --git a/crates/playback/src/history.rs b/crates/playback/src/history.rs
+index bf8946f2b..c231ea7c9 100644
+--- a/crates/playback/src/history.rs
++++ b/crates/playback/src/history.rs
+@@ -318,5 +318,8 @@ impl Playback {
+         let kind = about.kind.as_str();
+         let (name, app, version) = (bounded(&about.name), bounded(&about.app), bounded(&about.version));
++        let clock = self.context().clock();
++        let requested = clock.elapsed().as_micros();
+         let mut tx = self.db().write().await?;
++        let acquired = clock.elapsed().as_micros();
+         sqlx::query!(
+             "INSERT INTO play_devices (profile_id, id, kind, name, app, app_version, seen)
+@@ -335,4 +338,6 @@ impl Playback {
+         .await?;
+         tx.commit().await?;
++        let committed = clock.elapsed().as_micros();
++        eprintln!("writer describe_device {} {requested} {acquired} {committed}", 1);
+         Ok(())
+     }

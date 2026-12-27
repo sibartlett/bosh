@@ -224,7 +224,7 @@ Compare the nine samples for each build. Times are milliseconds from navigation 
 Use the [playback setup](#playback-to-first-frame) above, including its web and server builds, Node 22.13+
 (with `node:sqlite`) and Chromium. Use the same quiet machine, disk, available processors, tools and build
 settings for both runs. The server must report the current commit. Allow about 1 GiB of temporary space
-in addition to the builds. On a revision without the runner, copy [contention.mjs](../tools/contention.mjs),
+in addition to the builds. On a revision with an older or missing runner, copy [contention.mjs](../tools/contention.mjs),
 [benchmark-server.mjs](../tools/benchmark-server.mjs) and [playback/trial.mjs](../tools/playback/trial.mjs) into the same places.
 From the repository root run
 
@@ -233,6 +233,24 @@ node tools/contention.mjs > /tmp/before.json
 # Rebuild at the candidate and repeat, writing /tmp/after.json instead.
 python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
 ```
+
+To separate writer contention from other work, copy the [timing patch](../tools/contention-writers.patch)
+too. Apply it in a clean checkout of each revision before building the debug server. From the root run
+
+```sh
+git apply tools/contention-writers.patch
+CARGO_BUILD_JOBS=6 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p bosh -p transcoder --bins
+git apply -R tools/contention-writers.patch
+node tools/contention.mjs --writers > /tmp/before.json
+# Repeat on the candidate, then compare as above. Rebuild to remove the probes from the binary.
+```
+
+The patch times the scan's `regroup` and Play's `describe_device` on the same monotonic server clock.
+It prints the group count (one for a device) and three times in microseconds after each commit.
+Wait runs from asking for the writer until `Db::write` returns, including the pool and
+`BEGIN IMMEDIATE`. Hold runs from there through the return from commit. These include task scheduling.
+The runner checks for one device write per Play and one scanned group per file in this fixture.
+`decision_p95_ms` covers the browser's whole Play request. Compare runs with the same probes and runner.
 
 The runner repeats combined, browse alone, playback alone and scan alone three times in that order.
 Each trial starts a new server with an empty data directory, a new account and a fresh browser context.
@@ -245,16 +263,19 @@ fixes the comparison to one server pool size. Keep the server's default worker s
   Each steps through the alphabet, wrapping after Z. The runner times the HTTP request through reading the
   answer, then checks all 60 IDs and titles in order, the offset, total and all 27 jump counts.
 - Four independent browser contexts open the clip's page before timing. They take turns pressing Play
-  every 525 ms for 24 starts, leaving time for the last to finish. Each returns to the page before
-  its next turn. The clip is a three-second H.264 MP4 with a red mark and silent AAC. The same checks
+  once in each of 24 slots of 525 ms. Version 2 varies the offset within a slot by up to 250 ms
+  to sample different points in scan transactions. The schedule varies by round and repeats on
+  the other build. Each returns to the page before its next turn. The clip is a three-second H.264
+  MP4 with a red mark and silent AAC. The same checks
   as [playback](#playback-to-first-frame) verify direct play, the chosen copy and stream, start at zero,
   the visible mark and frame timestamp. Stalls count video `waiting` events in the interval from the frame
   callback through the 120 ms observation after the runner receives the sample. These short plays test startup.
 - Adding the third library starts a first scan. Each of its 7,800 MP4s has a distinct filename and
   fingerprint. The runner samples committed files every 300 ms and checks the scan still has work at
   the end. In the combined trial it must make progress in both halves. After timing, the runner waits for
-  the scan to finish and checks every path and title, with one reachable copy per title. Completion time
-  includes this drain, measured to the next poll (200 ms apart). It excludes follow-up probes.
+  the scan to finish and checks foreign keys and every path and title, with one reachable copy per title.
+  Completion time and CPU include this drain through the next poll (200 ms apart). They can include
+  other work in that interval. The runner does not wait for follow-up probes.
 
 Only a complete run writes JSON. Each trial includes scheduled (`t`) and actual (`at`) start times in
 milliseconds, so check delays and overlap before comparing. Percentiles use the nearest rank within
@@ -265,4 +286,5 @@ Both exclude the managed transcoder, browser and runner. Throughput counts files
 sample divided by elapsed seconds. Read it with the number unfinished and the full completion time.
 The comparison prints the first trial and the median of the next two, each with fresh server state.
 
-See [the first comparison under load](2026-12-26-contention.md) for the samples and results.
+See [the first comparison under load](2026-12-26-contention.md) for the version 1 workload and
+[Play and the scan writer](2026-12-27-writer.md) for version 2.

@@ -4,12 +4,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, machine, tmpdir, type } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "../site/node_modules/playwright-core/index.mjs";
 import { addMovies, movieLibrary, until, withServer } from "./benchmark-server.mjs";
 import { measure } from "./playback/trial.mjs";
 
+const trace = process.argv.includes("--writers");
 const files = 7800;
 const perLetter = 100;
 const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -156,7 +158,20 @@ async function player(context, origin, work, errors) {
   return { page, open, client };
 }
 
-async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
+// Only the temporary benchmark build emits these two lines, once per commit.
+// Attach after fixture setup, before starting the timed work.
+function writers(stderr) {
+  const writes = { regroup: [], describe_device: [] };
+  createInterface({ input: stderr }).on("line", (line) => {
+    const match = /^writer (regroup|describe_device) (\d+) (\d+) (\d+) (\d+)$/.exec(line);
+    if (!match) return;
+    const [groups, requested_us, acquired_us, committed_us] = match.slice(2).map(Number);
+    writes[match[1]].push({ groups, requested_us, acquired_us, committed_us });
+  });
+  return writes;
+}
+
+async function trial({ context, api, pid, origin, stderr }, db, { clips, scan }, mode, round) {
   assert.equal((await api("server")).commit, revision.slice(0, 9), "Rebuild the server at HEAD");
   const lib = await addMovies(api, "Clips", clips);
   const work = await until(async () => {
@@ -179,13 +194,15 @@ async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
   const samples = [];
   const progress = db.prepare(`SELECT COUNT(*) n FROM files f JOIN locations l ON f.location_id=l.id
     JOIN libraries b ON b.id=l.library_id WHERE b.name='Scan'`);
+  const writes = trace ? writers(stderr) : undefined;
   const start = performance.now();
   const now = () => Math.round((performance.now() - start) * 10) / 10;
   const sample = () => ({ at: now(), ...usage(pid), files: progress.get().n });
-  async function schedule(first, every, end, run) {
-    for (let t = first; t < end; t += every) {
+  async function schedule(first, every, end, run, time = (t) => t) {
+    for (let i = first; i < end; i += every) {
+      const t = time(i);
       await delay(Math.max(0, t - now()));
-      await run(t);
+      await run(t, i);
     }
   }
   samples.push(sample());
@@ -200,31 +217,31 @@ async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
       );
     }
   }
+  // Vary the phase of Play against scan commits, identically for both builds.
+  const playAt = (i) => i * playEvery + ((i * i * 37 + i * 17 + round * 83) % 251);
   for (const [worker, { page, open }] of clients.entries()) {
     const frames = [];
-    const period = players * playEvery;
-    tasks.push(
-      schedule(worker * playEvery, period, starts * playEvery, async (t) => {
-        const at = now();
-        await measure(page, frames, page.getByRole("button", { name: "Play", exact: true }), {
-          action: "play",
-          name: "direct",
-          method: "direct",
-          expected: work,
-          target: 0,
-          color: "red",
-        });
-        await delay(120);
-        const { stalls, position } = await page.evaluate(() => ({
-          stalls: window.stalls,
-          position: document.querySelector("video").currentTime,
-        }));
-        assert.ok(position > 0);
-        plays.push({ ...frames.pop(), worker, t, at, stalls, end: now() });
-        if (t + period < starts * playEvery) await open();
-        else await page.goto("about:blank");
-      }),
-    );
+    async function playOnce(t, i) {
+      const at = now();
+      await measure(page, frames, page.getByRole("button", { name: "Play", exact: true }), {
+        action: "play",
+        name: "direct",
+        method: "direct",
+        expected: work,
+        target: 0,
+        color: "red",
+      });
+      await delay(120);
+      const { stalls, position } = await page.evaluate(() => ({
+        stalls: window.stalls,
+        position: document.querySelector("video").currentTime,
+      }));
+      assert.ok(position > 0);
+      plays.push({ ...frames.pop(), worker, t, at, stalls, end: now() });
+      if (i + players < starts) await open();
+      else await page.goto("about:blank");
+    }
+    tasks.push(schedule(worker, players, starts, playOnce, playAt));
   }
   tasks.push(schedule(sampleEvery, sampleEvery, duration + 1, () => samples.push(sample())));
   await Promise.all(tasks);
@@ -237,10 +254,23 @@ async function trial({ context, api, pid, origin }, db, { clips, scan }, mode) {
   );
   const metrics = summarize(last, samples, errors, reads, plays);
   if (scanning) {
-    await checkScan(db, progress, samples, metrics, now);
+    await checkScan(db, progress, samples, metrics, now, pid);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  }
+  if (writes) {
+    assert.equal(writes.describe_device.length, plays.length);
+    assert.equal(
+      writes.regroup.reduce((n, w) => n + w.groups, 0),
+      scanning ? files : 0,
+    );
+    for (const [kind, rows] of Object.entries(writes)) {
+      if (!rows.length) continue;
+      metrics[kind + "_wait_p95_ms"] = percentiles(rows.map((w) => (w.acquired_us - w.requested_us) / 1000))(95);
+      metrics[kind + "_hold_p95_ms"] = percentiles(rows.map((w) => (w.committed_us - w.acquired_us) / 1000))(95);
+    }
   }
   console.error(mode, metrics);
-  return { mode, metrics, samples, reads, plays };
+  return { mode, metrics, samples, reads, plays, writes };
 }
 
 function summarize(last, samples, errors, reads, plays) {
@@ -254,16 +284,17 @@ function summarize(last, samples, errors, reads, plays) {
     for (const p of [50, 95, 99]) metrics["browse_p" + p + "_ms"] = browse(p);
   }
   if (plays.length) {
+    metrics.decision_p95_ms = percentiles(plays.map((p) => p.answer_ms - p.request_ms))(95);
     metrics.frame_p95_ms = percentiles(plays.map((p) => p.frame_ms))(95);
     metrics.stalls = plays.reduce((n, p) => n + p.stalls, 0);
   }
   return metrics;
 }
 
-async function checkScan(db, progress, samples, metrics, now) {
+async function checkScan(db, progress, samples, metrics, now, pid) {
   const last = samples.at(-1);
   const middle = samples[samples.length >> 1].files;
-  assert.ok(middle > 0 && last.files > middle, "No sustained scan progress");
+  assert.ok(middle > 0 && last.files > middle, `No sustained scan progress (halfway ${middle}, end ${last.files})`);
   assert.ok(last.files < files, "Scan finished before the window ended");
   metrics.files_per_s = (last.files * 1000) / last.at;
   metrics.unfinished = files - last.files;
@@ -272,6 +303,7 @@ async function checkScan(db, progress, samples, metrics, now) {
   );
   await until(() => done.get().scanned_at, 600);
   metrics.complete_ms = now();
+  metrics.complete_cpu_ms = usage(pid).cpu_ms - samples[0].cpu_ms;
   const inventory = db
     .prepare(
       `SELECT f.path,w.title,lw.copies,lw.reachable FROM locations l JOIN libraries b ON b.id=l.library_id
@@ -309,7 +341,7 @@ try {
       await withServer(browser, dir, async (setup) => {
         const db = new DatabaseSync(join(dir, "data", "bosh.db"));
         try {
-          const event = await trial(setup, db, input, mode);
+          const event = await trial(setup, db, input, mode, i);
           events.push(event);
           const metrics = (cases[mode] ??= {});
           for (const [key, value] of Object.entries(event.metrics)) (metrics[key] ??= []).push(value);
@@ -324,7 +356,7 @@ try {
       revision,
       system: type(),
       arch: machine(),
-      workload: "contention-v1-" + availableParallelism(),
+      workload: `contention-v2-${trace ? "writers-" : ""}${availableParallelism()}`,
       browser: browser.version(),
       cases,
       events,
