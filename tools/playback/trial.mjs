@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 
 // Take both ends in the page. The old channel can keep presenting while its replacement opens.
 function arm({ seek, live }) {
-  window.sample = null;
-  window.playing = null;
+  const sample = (window.sample = {});
   addEventListener(
     seek ? "pointerup" : "click",
     () => {
@@ -20,11 +19,11 @@ function arm({ seek, live }) {
             video.addEventListener(
               "playing",
               () => {
-                window.playing = ms(performance.now());
+                sample.playing_ms = ms(performance.now());
               },
               { once: true },
             );
-          video.requestVideoFrameCallback((now, info) => {
+          video.requestVideoFrameCallback((_, info) => {
             const canvas = document.createElement("canvas");
             const ctx = canvas.getContext("2d");
             ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, 32, 18);
@@ -32,14 +31,14 @@ function arm({ seek, live }) {
             const decision = performance
               .getEntriesByType("resource")
               .find((r) => r.startTime >= start && /\/(play|watch)$/.test(r.name));
-            window.sample = {
+            Object.assign(sample, {
               frame_ms: ms(info.expectedDisplayTime),
               load_ms,
               media_ms: Math.round(info.mediaTime * 1000),
               color: ["red", "green", "blue"][rgb.findIndex((c) => c > 200)],
               visible: video.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
               ...(decision ? { request_ms: ms(decision.startTime), answer_ms: ms(decision.responseEnd) } : {}),
-            };
+            });
           });
         },
         true,
@@ -49,9 +48,9 @@ function arm({ seek, live }) {
   );
 }
 
-async function measure(page, name, button, method, expected, target, color, events) {
-  const seek = name.startsWith("seek");
-  const live = method === "ts";
+async function measure(page, events, button, { action, name, method, expected, target, color }) {
+  const seek = action === "seek";
+  const live = action === "live";
   const answers = [];
   const streams = new Set();
   const errors = [];
@@ -71,13 +70,16 @@ async function measure(page, name, button, method, expected, target, color, even
   page.on("pageerror", error);
   await page.evaluate(arm, { seek, live });
   await button.click();
+  let sample;
   try {
-    await page.waitForFunction((live) => window.sample && (!live || window.playing), live);
+    const ready = await page.waitForFunction((live) => {
+      const result = window.sample;
+      return "frame_ms" in result && (!live || "playing_ms" in result) && result;
+    }, live);
+    sample = await ready.jsonValue();
   } catch {
     throw Error(`${name} failed while waiting for the frame or live playback (${errors.join(", ")})`);
   }
-  const sample = await page.evaluate(() => window.sample);
-  if (live) sample.playing_ms = await page.evaluate(() => window.playing);
   page.off("requestfailed", failed);
   page.off("response", response);
   page.off("pageerror", error);
@@ -88,9 +90,9 @@ async function measure(page, name, button, method, expected, target, color, even
   if (!seek) {
     const answer = await answers[0].json();
     assert.ok(streams.has(live ? answer.stream : answer.url), "Did not read the chosen stream");
-    if (live) assert.ok(!streams.has(answer.hls), "Unexpected live fallback");
     assert.equal(answer.method ?? answer.delivery, method);
     if (live) {
+      assert.ok(!streams.has(answer.hls), "Unexpected live fallback");
       assert.equal(answer.state.channel.id, expected.id);
       assert.equal(answer.state.channel.name, expected.name);
     } else {
@@ -112,6 +114,7 @@ export async function trial({ context, works, channels, api }, events) {
   for (const title of ["Direct", "Remux", "Transcode", "Continue"]) {
     const work = works[title];
     const resume = title === "Continue";
+    const target = resume ? 72_000 : 0;
     if (resume) {
       const { session } = await api("play", {
         device: crypto.randomUUID(),
@@ -124,39 +127,50 @@ export async function trial({ context, works, channels, api }, events) {
           hls: { segments: ["ts", "fmp4"], variants: true },
         },
       });
-      await api("playback/" + session + "/report", { state: "stopped", position_ms: 72000 });
-      assert.equal((await api("works/" + work.id)).resume.position_ms, 72000);
+      await api("playback/" + session + "/report", { state: "stopped", position_ms: target });
+      assert.equal((await api("works/" + work.id)).resume.position_ms, target);
     }
     await page.goto("/works/" + work.id);
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
     const method = resume ? "remux" : title.toLowerCase();
-    await measure(
-      page,
-      resume ? "resume" : method,
-      button,
+    await measure(page, events, button, {
+      action: "play",
+      name: resume ? "resume" : method,
       method,
-      work,
-      resume ? 72000 : 0,
-      resume ? "blue" : "red",
-      events,
-    );
-
+      expected: work,
+      target,
+      color: resume ? "blue" : "red",
+    });
     await page.waitForFunction(() => !document.querySelector("video").paused);
-    if (!resume) await measure(page, "seek-" + method, page.locator(".p-bar"), method, work, 45000, "green", events);
+    if (!resume) {
+      await measure(page, events, page.locator(".p-bar"), {
+        action: "seek",
+        name: "seek-" + method,
+        method,
+        expected: work,
+        target: 45_000,
+        color: "green",
+      });
+    }
   }
   await page.goto("/live");
-  await measure(page, "tune", page.getByRole("link", { name: "Watch 1 Red" }), "ts", channels[0], 0, "red", events);
+  await measure(page, events, page.getByRole("link", { name: "Watch 1 Red" }), {
+    action: "live",
+    name: "tune",
+    method: "ts",
+    expected: channels[0],
+    target: 0,
+    color: "red",
+  });
   await page.mouse.move(200, 200);
-  await measure(
-    page,
-    "change",
-    page.getByRole("button", { name: "Channel up: 2 Blue" }),
-    "ts",
-    channels[1],
-    0,
-    "blue",
-    events,
-  );
+  await measure(page, events, page.getByRole("button", { name: "Channel up: 2 Blue" }), {
+    action: "live",
+    name: "change",
+    method: "ts",
+    expected: channels[1],
+    target: 0,
+    color: "blue",
+  });
   await page.mouse.move(300, 300);
   const [stopped] = await Promise.all([
     page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().endsWith("on_purpose=true")),
