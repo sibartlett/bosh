@@ -7,6 +7,7 @@
 import { defaultRangeExtractor, useWindowVirtualizer, type Range, type VirtualItem } from "@tanstack/react-virtual";
 import {
   Fragment,
+  memo,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -120,6 +121,8 @@ export interface VirtualListProps<T> extends Omit<HTMLAttributes<HTMLElement>, "
   itemKey: (item: T) => string;
   /** One element for each item: the list's cell. */
   children: (item: T, index: number) => ReactElement;
+  /** Skip unchanged cells on focus and scroll. Leave off for content that reads the clock, such as day headings. */
+  reuseCells?: boolean;
   /** The list's element. */
   as?: "ul" | "ol" | "div";
   /** A row's height before it's measured, in pixels. */
@@ -130,11 +133,20 @@ export interface VirtualListProps<T> extends Omit<HTMLAttributes<HTMLElement>, "
   keep?: string | null;
 }
 
+// Focus and scrolling move the window. Only draw a cell again if its
+// item, position or the caller's way of drawing it changed.
+function Cell<T>({ item, index, draw }: { item: T; index: number; draw: VirtualListProps<T>["children"] }) {
+  return draw(item, index);
+}
+
+const MemoCell = memo(Cell) as typeof Cell;
+
 /** A list or grid whose cells are drawn only near the window. */
 export function VirtualList<T>({
   items,
   itemKey,
   children,
+  reuseCells,
   as: List = "ul",
   estimate,
   place,
@@ -395,9 +407,13 @@ export function VirtualList<T>({
           onBlur?.(event);
         }}
       >
-        {cells.map((item, i) => (
-          <Fragment key={itemKey(item)}>{children(item, offset + i)}</Fragment>
-        ))}
+        {cells.map((item, i) =>
+          reuseCells ? (
+            <MemoCell key={itemKey(item)} item={item} index={offset + i} draw={children} />
+          ) : (
+            <Fragment key={itemKey(item)}>{children(item, offset + i)}</Fragment>
+          ),
+        )}
       </List>
     </div>
   );

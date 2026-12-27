@@ -313,6 +313,7 @@ export function PosterGrid(props: {
       role="list"
       aria-busy={waiting || undefined}
       items={works}
+      reuseCells
       keep={keep}
       itemKey={(work) => work.id}
       estimate={POSTER_ROW}
