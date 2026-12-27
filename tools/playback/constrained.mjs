@@ -116,7 +116,8 @@ async function run({ context, api, works }, link, title) {
   const work = works[title];
   const resume = title === "Return";
   const method = resume ? "direct" : title.toLowerCase();
-  if (resume) await seedResume(api, work, 68000);
+  const resumeAt = 68_000;
+  if (resume) await seedResume(api, work, resumeAt);
   const { transfers, limit } = await network(page, link);
   const me = page.waitForResponse((r) => r.url().endsWith("/api/v1/me"));
   await page.goto("/works/" + work.id);
@@ -173,8 +174,8 @@ async function run({ context, api, works }, link, title) {
     );
     return result;
   };
-  const { answer, session, event } = resume
-    ? await action("resume", 68000, "blue", 500)
+  const { answer, event } = resume
+    ? await action("resume", resumeAt, "blue", 500)
     : await action("start", 0, "red", 750);
   const { chosen, playing, server_choice } = answer.quality;
   assert.equal(chosen, "auto");
@@ -184,7 +185,7 @@ async function run({ context, api, works }, link, title) {
     await action("back", 22500, "red", 6000);
     await page.mouse.move(300, 300);
   }
-  await stopMovie(page, session, resume ? { api, work, event, target: 68000 } : null);
+  await stopMovie(page, answer.session, resume ? { api, work, event } : null);
   assert.deepEqual(errors, []);
   await page.close();
   assert.equal(plays, 1);

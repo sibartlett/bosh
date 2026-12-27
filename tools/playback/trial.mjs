@@ -160,7 +160,7 @@ export async function measure(page, events, button, { action, name, method, expe
   else assert.deepEqual(errors, []);
   const event = { name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample };
   events.push(event);
-  return { event, session: answer?.session, answer };
+  return { event, answer };
 }
 
 export async function trial({ context, works, channels, api }, events, directOnly) {
@@ -177,7 +177,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
     await page.goto("/works/" + work.id);
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
     const method = directOnly ? "direct" : resume ? "remux" : title.toLowerCase();
-    const { event, session } = await measure(page, events, button, {
+    const { event, answer } = await measure(page, events, button, {
       action: resume ? "resume" : "beforeSeek",
       name: resume ? "resume" : method,
       method,
@@ -202,7 +202,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
         color: "green",
       });
     } else if (directOnly) {
-      await stopMovie(page, session, { api, work, event, target });
+      await stopMovie(page, answer.session, { api, work, event });
     }
   }
   if (directOnly) return page.close();
@@ -250,15 +250,16 @@ export async function seedResume(api, work, target) {
 }
 
 export async function stopMovie(page, session, resume) {
-  await page.evaluate(() => {
-    addEventListener(
-      "click",
-      () => {
-        window.atStop = Math.round(document.querySelector("video").currentTime * 1000);
-      },
-      { capture: true, once: true },
-    );
-  });
+  if (resume)
+    await page.evaluate(() => {
+      addEventListener(
+        "click",
+        () => {
+          window.atStop = Math.round(document.querySelector("video").currentTime * 1000);
+        },
+        { capture: true, once: true },
+      );
+    });
   // An earlier progress report may still be in flight. Watch for a new request
   // for this session. Chromium can omit a keepalive request's body.
   const [stop] = await Promise.all([
@@ -272,12 +273,12 @@ export async function stopMovie(page, session, resume) {
   ]);
   assert.ok((await stop.response())?.ok());
   if (!resume) return;
-  const { api, work, event, target } = resume;
+  const { api, work, event } = resume;
   const at_stop_ms = await page.evaluate(() => window.atStop);
   const reported = stop.postDataJSON();
   const saved = (await api("works/" + work.id)).resume.position_ms;
   if (reported) assert.equal(saved, reported.position_ms);
   assert.ok(Math.abs(saved - at_stop_ms) < 250);
-  assert.ok(saved >= target && saved < target + 2000);
+  assert.ok(saved >= event.target_ms && saved < event.target_ms + 2000);
   Object.assign(event, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
 }
