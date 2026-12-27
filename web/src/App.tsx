@@ -5,16 +5,17 @@ import { keepEmailLink, verifyPath } from "./account/emailLink";
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
-import { page, pageAt, pages, useFetchAhead } from "./ahead";
+import { pageAt, pages, useFetchAhead } from "./ahead";
 import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { PendingShelf } from "./browse";
 import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
+import { onDemand } from "./onDemand";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { isPlayer, LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { openedFor, useSentTo } from "./player/whose";
@@ -30,57 +31,61 @@ import { codesFirst, codesMayBeLost } from "./twoStep/data";
 import { inUseHere, useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
-const LibraryPage = page(pages.library, (m) => m.LibraryPage);
-const BoxSetPage = page(pages.boxSets, (m) => m.BoxSetPage);
-const EditBoxSetPage = page(pages.boxSets, (m) => m.EditBoxSetPage);
-const CollectionPage = page(pages.collection, (m) => m.CollectionPage);
-const EditCollectionPage = page(pages.editor, (m) => m.EditCollectionPage);
-const EditPlaylistPage = page(pages.editor, (m) => m.EditPlaylistPage);
-const NewCollectionPage = page(pages.editor, (m) => m.NewCollectionPage);
-const NewPlaylistPage = page(pages.editor, (m) => m.NewPlaylistPage);
-const PlaylistPage = page(pages.playlists, (m) => m.PlaylistPage);
-const PlaylistsPage = page(pages.playlists, (m) => m.PlaylistsPage);
-const HomeRowsPage = page(pages.rows, (m) => m.HomeRowsPage);
-const LibraryRowsPage = page(pages.rows, (m) => m.LibraryRowsPage);
-const MyListPage = page(pages.myList, (m) => m.MyListPage);
-const DownloadsPage = page(pages.downloads, (m) => m.DownloadsPage);
-const PersonPage = page(pages.person, (m) => m.PersonPage);
-const SearchPage = page(pages.search, (m) => m.SearchPage);
-const NotHerePage = page(pages.notHere, (m) => m.NotHerePage);
-const DiscoverGone = page(pages.requests, (m) => m.DiscoverGone);
-const RequestsPage = page(pages.requests, (m) => m.RequestsPage);
-const WorkPage = page(pages.work, (m) => m.WorkPage);
-const CastPage = page(pages.cast, (m) => m.CastPage);
-const ProfilePinPage = page(pages.profiles, (m) => m.ProfilePinPage);
-const WhoIsWatchingPage = page(pages.profiles, (m) => m.WhoIsWatchingPage);
-const SignInPage = page(
+const LibraryPage = onDemand(pages.library, (m) => m.LibraryPage);
+const BoxSetPage = onDemand(pages.boxSets, (m) => m.BoxSetPage);
+const EditBoxSetPage = onDemand(pages.boxSets, (m) => m.EditBoxSetPage);
+const CollectionPage = onDemand(pages.collection, (m) => m.CollectionPage);
+const EditCollectionPage = onDemand(pages.editor, (m) => m.EditCollectionPage);
+const EditPlaylistPage = onDemand(pages.editor, (m) => m.EditPlaylistPage);
+const NewCollectionPage = onDemand(pages.editor, (m) => m.NewCollectionPage);
+const NewPlaylistPage = onDemand(pages.editor, (m) => m.NewPlaylistPage);
+const PlaylistPage = onDemand(pages.playlists, (m) => m.PlaylistPage);
+const PlaylistsPage = onDemand(pages.playlists, (m) => m.PlaylistsPage);
+const HomeRowsPage = onDemand(pages.rows, (m) => m.HomeRowsPage);
+const LibraryRowsPage = onDemand(pages.rows, (m) => m.LibraryRowsPage);
+const MyListPage = onDemand(pages.myList, (m) => m.MyListPage);
+const DownloadsPage = onDemand(pages.downloads, (m) => m.DownloadsPage);
+const PersonPage = onDemand(pages.person, (m) => m.PersonPage);
+const SearchPage = onDemand(pages.search, (m) => m.SearchPage);
+const NotHerePage = onDemand(pages.notHere, (m) => m.NotHerePage);
+const DiscoverGone = onDemand(pages.requests, (m) => m.DiscoverGone);
+const RequestsPage = onDemand(pages.requests, (m) => m.RequestsPage);
+const WorkPage = onDemand(pages.work, (m) => m.WorkPage);
+const CastPage = onDemand(pages.cast, (m) => m.CastPage);
+const ProfilePinPage = onDemand(pages.profiles, (m) => m.ProfilePinPage);
+const WhoIsWatchingPage = onDemand(pages.profiles, (m) => m.WhoIsWatchingPage);
+const SignInPage = onDemand(
   () => withWords(import("./signin/SignInPage"), ["signin", "backups"]),
   (m) => m.SignInPage,
 );
-const ChoosePasswordPage = page(
+const ChoosePasswordPage = onDemand(
   () => withWords(import("./signin/ChoosePassword"), ["signin", "setup"]),
   (m) => m.ChoosePasswordPage,
 );
-const TwoStepSetUpPage = page(
+const TwoStepSetUpPage = onDemand(
   () => withWords(import("./twoStep/SetUp"), ["signin"]),
   (m) => m.TwoStepSetUpPage,
 );
-const AwayCheckPage = page(
+const AwayCheckPage = onDemand(
   () => withWords(import("./address/AwayCheckPage"), ["signin"]),
   (m) => m.AwayCheckPage,
 );
-const SettingsPage = lazy(pages.settings);
-const ActivityPage = lazy(pages.activity);
-const AccountPage = lazy(pages.account);
-const LivePage = lazy(pages.live);
+const SettingsPage = onDemand(pages.settings, (m) => m.default);
+const ActivityPage = onDemand(pages.activity, (m) => m.default);
+const AccountPage = onDemand(pages.account, (m) => m.default);
+const LivePage = onDemand(pages.live, (m) => m.default);
 
 // Setup loads on demand: it's seen once.
-const SetupPage = lazy(() =>
-  withWords(import("./setup/SetupPage"), ["signin", "work", "setup", "backups", "settings", "movingIn"]),
+const SetupPage = onDemand(
+  () => withWords(import("./setup/SetupPage"), ["signin", "work", "setup", "backups", "settings", "movingIn"]),
+  (m) => m.default,
 );
 
 // An invitation is opened once, too.
-const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["signin", "setup"]));
+const InvitePage = onDemand(
+  () => withWords(import("./signin/InvitePage"), ["signin", "setup"]),
+  (m) => m.default,
+);
 
 export function App() {
   useAnswersFollowLanguage();
@@ -341,9 +346,10 @@ function Settings({ me }: { me: Me }) {
 }
 /** Live TV, loaded on demand. */
 function Live({ me }: { me: Me }) {
+  const { pathname } = useLocation();
   const { t } = useTranslation("shell");
   return (
-    <LoadBoundary what={t("loads.live")}>
+    <LoadBoundary at={pathname} what={t("loads.live")}>
       <Suspense fallback={<Spinner />}>
         <LivePage me={me} />
       </Suspense>

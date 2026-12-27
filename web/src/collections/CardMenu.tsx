@@ -15,7 +15,6 @@
 // and the card changes in place. A TV has none: OK opens the page, where
 // More is.
 import {
-  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -35,6 +34,7 @@ import type { WorkSummary } from "../api";
 import { Icon, Menu, LoadBoundary, Spinner, swallowClick, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
 import { withWords } from "../i18n";
+import { onDemand } from "../onDemand";
 import { placeMenu, type Side } from "./placeMenu";
 import "./collections.css";
 
@@ -415,7 +415,10 @@ export function CardFoot({ note }: { note: CardNote | null }) {
   );
 }
 
-const WorkMenu = lazy(() => withWords(import("./WorkCardMenu"), ["collections", "player", "work"]));
+const WorkMenu = onDemand(
+  () => withWords(import("./WorkCardMenu"), ["collections", "player", "work"]),
+  (m) => m.default,
+);
 
 /** Keep Escape and a press outside working while the menu loads, even if it fails. */
 export function WorkCardMenu(props: CardMenuProps & { work: WorkSummary }) {

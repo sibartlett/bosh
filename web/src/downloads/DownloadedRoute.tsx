@@ -4,22 +4,20 @@
 // stops; leaving goes back to where it was opened from. While Bosh answers
 // it offers Stream instead, and an episode's end plays the next episode:
 // its download where that's kept here, else its stream.
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { workQuery } from "../api";
-import { loadOfflinePlayer } from "../ahead";
 import { within } from "../offline/keep";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
 import { useTheirs } from "../player/whose";
 import { playable, seasonQuery } from "../shows/progress";
+import { DownloadedPlayer } from "./DownloadedPlayer";
 import { beginsInTurn, toldOf } from "./inTurn";
 import type { Kept } from "./kept";
 import { downloadedPath, type NextPlay } from "./playHere";
-
-const OfflinePlayer = lazy(loadOfflinePlayer);
 
 /** An episode, by its season and number. */
 interface Episode {
@@ -92,21 +90,19 @@ function Downloaded({ profile }: { profile: string }) {
   const stream = (to: string, opened: Opened) =>
     void navigate(`/play/${to}`, { replace: true, state: { ...opened, back } satisfies Opened });
   return (
-    <Suspense fallback={<section className="player" aria-busy="true" />}>
-      <OfflinePlayer
-        profile={profile}
-        work={work}
-        online={online}
-        pathOf={downloadedPath}
-        leave={leave}
-        onStream={(at) => stream(work, { start_ms: at })}
-        whatNext={async (kept, keptNext) =>
-          // Asked afresh: the answer every 10 seconds may be out of date by the end.
-          (await reachable()) ? nextToPlay(keptNext, await episodeAfter(client, kept)) : "unreached"
-        }
-        tell={(next) => tellOf(client, next)}
-        onStreamNext={(next, turn) => stream(next, beginsInTurn(turn) ? { start_ms: 0 } : { resume: true })}
-      />
-    </Suspense>
+    <DownloadedPlayer
+      profile={profile}
+      work={work}
+      online={online}
+      pathOf={downloadedPath}
+      leave={leave}
+      onStream={(at) => stream(work, { start_ms: at })}
+      whatNext={async (kept, keptNext) =>
+        // Asked afresh: the answer every 10 seconds may be out of date by the end.
+        (await reachable()) ? nextToPlay(keptNext, await episodeAfter(client, kept)) : "unreached"
+      }
+      tell={(next) => tellOf(client, next)}
+      onStreamNext={(next, turn) => stream(next, beginsInTurn(turn) ? { start_ms: 0 } : { resume: true })}
+    />
   );
 }

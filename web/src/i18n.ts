@@ -227,8 +227,8 @@ export function loadWords(areas: readonly LaterArea[]): Promise<void> {
 
 /**
  * A page's code, loaded on demand, with the later areas' words it shows,
- * in parallel: `lazy(() => withWords(import("./settings/SettingsPage"),
- * ["settings"]))`. i18n.test.tsx checks the areas listed are all it uses.
+ * in parallel, for `once` or `onDemand` (onDemand.tsx):
+ * `once(() => withWords(import("./person"), ["work"]))`. i18n.test.tsx checks the areas listed are all it uses.
  */
 export function withWords<T>(code: Promise<T>, areas: readonly LaterArea[]): Promise<T> {
   return Promise.all([code, loadWords(areas)]).then(([loaded]) => loaded);

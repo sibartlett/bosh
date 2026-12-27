@@ -691,7 +691,7 @@ test("a stepper shows its value again when what was set didn't hold, keeping foc
 test("a part whose styles didn't come didn't load either", () => {
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
   function NoStyles(): never {
-    throw new Error("Unable to preload CSS for /assets/SettingsPage-abc.css");
+    throw new Error("preload failed: /assets/SettingsPage-abc.css");
   }
   render(
     <LoadBoundary what="Settings">

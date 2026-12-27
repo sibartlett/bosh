@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -85,6 +86,25 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** `src/preload.ts` in place of the helper Vite wraps each `import()` with. */
+function preload(): Plugin {
+  const ours = JSON.stringify(fileURLToPath(new URL("src/preload.ts", import.meta.url).href));
+  let used = false;
+  return {
+    name: "bosh-preload",
+    apply: "build",
+    enforce: "pre",
+    load(id) {
+      if (id !== "\0vite/preload-helper.js") return;
+      used = true;
+      return `export { __vitePreload } from ${ours};`;
+    },
+    buildEnd(error) {
+      if (!error && !used) this.error("Vite's preload helper has moved: src/preload.ts isn't used (vite.config.ts).");
+    },
+  };
+}
+
 /** The built files sent as text, which compress (pictures and fonts are compressed already). */
 const compressible = /\.(js|mjs|css|html|svg|json|webmanifest|txt|map)$/;
 
@@ -131,7 +151,7 @@ function precompress(): Plugin {
 // `bun run dev` serves the client on 5173 and passes the API to a server
 // started with `cargo run -p bosh` (port 2674).
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serviceWorker(), precompress()],
+  plugins: [react(), tailwindcss(), preload(), serviceWorker(), precompress()],
   server: {
     // `ws`: the remote control socket goes through too.
     proxy: { "/api": { target: "http://127.0.0.1:2674", ws: true } },

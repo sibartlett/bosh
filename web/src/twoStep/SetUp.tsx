@@ -8,7 +8,7 @@
 // it. An account whose passkeys met Require is shown its recovery codes
 // once, at its next sign-in; made and not shown, it's told to make new ones.
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { startTransition, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, mayBeDone, type Me } from "../api";
@@ -20,6 +20,7 @@ import {
   asError,
   BareButton,
   Button,
+  LoadBoundary,
   cx,
   DialogFoot,
   Field,
@@ -53,10 +54,14 @@ import {
 import { RecoveryCodes } from "./RecoveryCodes";
 import { usePasskeysWhere } from "../passkeys/data";
 import { withWords } from "../i18n";
+import { onDemand } from "../onDemand";
+import { NotNow, OtherWay } from "./SecondStep";
 
 /** Adding a passkey on the way in, with Account's words for naming it: loaded once chosen. */
-const SetUpPasskey = lazy(() => withWords(import("../passkeys/SetUpPasskey"), ["signin", "account"]));
-import { NotNow, OtherWay } from "./SecondStep";
+const SetUpPasskey = onDemand(
+  () => withWords(import("../passkeys/SetUpPasskey"), ["signin", "account"]),
+  (m) => m.default,
+);
 
 /**
  * A new secret for the app, asked for once as the screen (or dialog)
@@ -183,14 +188,14 @@ export function SetUpApp(props: {
       <>
         <Title>{t("twoStep.setUpTitle")}</Title>
         <Lede>{t("twoStep.passkeySetUpLede")}</Lede>
-        <Suspense fallback={<Skeleton className="mt-8 h-44 w-full" />}>
-          <SetUpPasskey
-            className="mt-8"
-            leaving={props.leaving}
-            leftAt={props.leftAt}
-            onSet={(codes) => shown(codes ?? "lost")}
-          />
-        </Suspense>
+        {/* Its own, so an app can still be used where it doesn't come. */}
+        <div className="mt-8">
+          <LoadBoundary what={t("twoStep.passkeyStep")}>
+            <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+              <SetUpPasskey leaving={props.leaving} leftAt={props.leftAt} onSet={(codes) => shown(codes ?? "lost")} />
+            </Suspense>
+          </LoadBoundary>
+        </div>
         <div className="mt-6">
           <OtherWay waits={waits} onClick={() => setPasskey(false)}>
             {t("twoStep.useAppInstead")}

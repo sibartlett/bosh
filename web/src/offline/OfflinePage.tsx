@@ -6,7 +6,6 @@
 // the player.
 import { onlineManager, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
-  lazy,
   startTransition,
   Suspense,
   useCallback,
@@ -30,9 +29,11 @@ import {
 } from "react-router";
 import "../downloads/downloads.css";
 import { PendingShelf } from "../browse";
-import { loadOfflinePlayer, page, pages } from "../ahead";
+import { pages } from "../ahead";
+import { onDemand } from "../onDemand";
 import { showNoOthers } from "../downloads/collector";
 import { lastHere } from "../downloads/device";
+import { DownloadedPlayer } from "../downloads/DownloadedPlayer";
 import type { Me } from "../api";
 import { useTheirs } from "../player/whose";
 import { newQueryClient } from "../queries";
@@ -43,20 +44,12 @@ import { meQuery } from "../signin/session";
 import { announce, Icon, LoadBoundary, Logo, usePageTitle } from "../ui";
 import { GoOffline, useAnswersAt, whoIsIn } from "./reach";
 
-const Downloads = page(pages.downloads, (m) => m.Downloads);
-
-// The player's words come with it, from the build the worker keeps.
-const OfflinePlayer = lazy(loadOfflinePlayer);
+const Downloads = onDemand(pages.downloads, (m) => m.Downloads);
 
 function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
   const theirs = useTheirs(profile);
-  if (!theirs) return null;
-  return (
-    <Suspense fallback={<section className="player" aria-busy="true" />}>
-      <OfflinePlayer profile={profile} work={work ?? ""} online={online} />
-    </Suspense>
-  );
+  return theirs && <DownloadedPlayer profile={profile} work={work ?? ""} online={online} />;
 }
 
 /** Keep the router, but isolate offline data from the signed-in query cache. */

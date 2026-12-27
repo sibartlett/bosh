@@ -19,7 +19,7 @@ export { useSent } from "./sent";
 export { controlClass, Field, fieldsOf } from "./Field";
 export { FolderPicker } from "./FolderPicker";
 export { Icon, kindIcon, type IconName } from "./Icon";
-export { LoadBoundary } from "./LoadBoundary";
+export { LoadBoundary, Visit } from "./LoadBoundary";
 export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
 export { useClamped } from "./useClamped";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";

@@ -7,11 +7,12 @@
 // browsers idle for over a day; above it, what the chosen one plays, with
 // its controls. While one is chosen, the trigger says its name.
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
+import { once, onDemand } from "../onDemand";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, LoadBoundary, Menu, namesInTitle, NamesLine } from "../ui";
 import { BAR_BUTTON } from "./barButton";
@@ -20,23 +21,15 @@ import { QIcon } from "../queue/icons";
 import "../queue/queue.css";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
 
-const QueueView = lazy(() =>
-  withWords(import("../queue/QueueView"), ["collections", "player"]).then((m) => ({ default: m.QueueView })),
+const QueueView = onDemand(
+  () => withWords(import("../queue/QueueView"), ["collections", "player"]),
+  (m) => m.QueueView,
 );
 
 // A channel cast's rows, with its guide's words: loaded once a channel is cast.
-const ChannelNowPlaying = lazy(() =>
-  withWords(
-    import("../live/CastNowPlaying").then((m) => ({ default: m.ChannelNowPlaying })),
-    ["live"],
-  ),
-);
-const StoppedRow = lazy(() =>
-  withWords(
-    import("../live/CastNowPlaying").then((m) => ({ default: m.StoppedRow })),
-    ["live"],
-  ),
-);
+const castNowPlaying = once(() => withWords(import("../live/CastNowPlaying"), ["live"]));
+const ChannelNowPlaying = onDemand(castNowPlaying, (m) => m.ChannelNowPlaying);
+const StoppedRow = onDemand(castNowPlaying, (m) => m.StoppedRow);
 
 /** How long a browser may go unused before it's listed under More: about a day. */
 export const IDLE_AFTER = 24 * 60 * 60 * 1000;
@@ -282,23 +275,25 @@ export function DeviceMenu() {
               {on && !channels.some((d) => d.id === on.id) && (
                 <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />
               )}
-              <Suspense fallback={null}>
-                {channels.map((target) => (
-                  <ChannelNowPlaying key={target.id} target={target} onRemote={closeMenu} say={say} />
-                ))}
-                {stopped.map((s) => (
-                  <StoppedRow
-                    key={s.device}
-                    stopped={s}
-                    onDismissed={() =>
-                      setTimeout(
-                        () => document.querySelector<HTMLElement>('#device-list [aria-pressed="true"]')?.focus(),
-                        0,
-                      )
-                    }
-                  />
-                ))}
-              </Suspense>
+              <LoadBoundary what={t("devices.casting")}>
+                <Suspense fallback={null}>
+                  {channels.map((target) => (
+                    <ChannelNowPlaying key={target.id} target={target} onRemote={closeMenu} say={say} />
+                  ))}
+                  {stopped.map((s) => (
+                    <StoppedRow
+                      key={s.device}
+                      stopped={s}
+                      onDismissed={() =>
+                        setTimeout(
+                          () => document.querySelector<HTMLElement>('#device-list [aria-pressed="true"]')?.focus(),
+                          0,
+                        )
+                      }
+                    />
+                  ))}
+                </Suspense>
+              </LoadBoundary>
               {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
             </div>
             <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>

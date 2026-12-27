@@ -6,39 +6,16 @@
 // moving across a grid or holding an arrow down asks for nothing until
 // it stops. Nothing already current is asked for again (queries.ts).
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, useEffect, type ComponentType } from "react";
+import { useEffect } from "react";
 import { useHref } from "react-router";
 import { workQuery } from "./api";
 import { withWords } from "./i18n";
+import { once } from "./onDemand";
 
 /** How long a pointer rests on a card or link before what it opens is asked for. */
 export const POINTED_FOR = 150;
 /** How long focus rests there, from a keyboard or a remote, which moves on quickly while an arrow is held. */
 export const FOCUSED_FOR = 300;
-
-/** Loads once: later calls share it; a failure lets the next try again. */
-export function once<T>(load: () => Promise<T>): () => Promise<T> {
-  let loading: Promise<T> | null = null;
-  return () => {
-    loading ??= load().catch((error: unknown) => {
-      loading = null;
-      throw error;
-    });
-    return loading;
-  };
-}
-
-// Share the import with the links that load a page ahead.
-export function page<M, P extends object>(load: () => Promise<M>, select: (module: M) => ComponentType<P>) {
-  return lazy(async () => ({ default: select(await load()) }));
-}
-
-// Both the signed-in app and the offline shell play a downloaded copy.
-export const loadOfflinePlayer = () =>
-  withWords(
-    import("./downloads/OfflinePlayer").then((m) => ({ default: m.OfflinePlayer })),
-    ["downloads", "player"],
-  );
 
 // The pages loaded on demand, with their words, each its own statement
 // for i18n.test.tsx to check: App.tsx and player/layer.tsx lazy-load them
