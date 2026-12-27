@@ -116,10 +116,6 @@ async function measure({ context, api }, folder) {
   }, libraries);
 
   // Let a prefix outlive the next keystrokes, even on loopback.
-  const failed = [];
-  page.on("requestfailed", (req) => {
-    if (obsolete(req)) failed.push(req);
-  });
   await page.route("**/api/v1/**", async (route) => {
     if (obsolete(route.request())) await delay(700);
     await route.continue();
@@ -131,7 +127,9 @@ async function measure({ context, api }, folder) {
   await delay(800);
   assert.equal(await field.inputValue(), "zenith sh");
   const sent = requests.filter(obsolete);
-  const interrupted = { sent: sent.length, aborted: failed.length };
+  const failures = sent.map((req) => req.failure()).filter(Boolean);
+  for (const failure of failures) assert.equal(failure.errorText, "net::ERR_ABORTED");
+  const interrupted = { sent: sent.length, aborted: failures.length };
   await page.goto("/search?q=zenith&kind=collections");
   const result = page.locator('a[href^="/collections/"]').first();
   await result.waitFor();
