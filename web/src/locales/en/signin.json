@@ -179,6 +179,7 @@
     "usePasskeyInstead": "Use a passkey instead",
     "passkeySetUpLede": "Name your passkey, then your browser asks to make it.",
     "addPasskey": "Add the passkey",
+    "passkeyStep": "The passkey step",
     "useAppInstead": "Use an authenticator app instead",
     "dueTitle": "Keep your recovery codes",
     "dueLede": "Each signs you in once without a passkey, and they're shown only now."

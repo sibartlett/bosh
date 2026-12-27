@@ -7,7 +7,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, mayBeDone } from "../api";
 import { fieldError } from "../settings/common";
-import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
+import { asError, Button, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { CHANGING } from "../twoStep/data";
 import { guessName } from "./AccountSection";
 import { turnedDown, useUnanswered } from "./data";
@@ -24,7 +24,6 @@ type Added = { recovery_codes?: string[] | null } | null;
  * lost, though the passkey was added.
  */
 export default function SetUpPasskey(props: {
-  className?: string;
   /** Its person is signing out: no window opens. */
   leaving?: boolean;
   /** When they last asked to, if they have: the window closes, however soon that's answered. */
@@ -94,7 +93,7 @@ export default function SetUpPasskey(props: {
   };
   const [form, toError] = useErrorFocus(add);
   return (
-    <form ref={form} noValidate onSubmit={submit} className={cx("flex flex-col gap-6", props.className)}>
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-6">
       <Field
         label={t("account:passkeys.name")}
         name="passkey-name"

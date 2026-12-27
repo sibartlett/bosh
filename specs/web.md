@@ -3456,8 +3456,14 @@ confirmed web-client session:
   pages, libraries, search, title and person pages, lists, requests,
   Downloads, the player, Live TV and administration on demand. The worker
   keeps those files too, so Downloads and the player can open offline.
-  A failed page load offers Reload. The shell stays available to open
-  another page. The planned music bar also loads on demand.
+  A failed page load offers Reload, still needed where a newer server
+  no longer has the file. The shell stays available to open
+  another page. Going to another page and back, or opening the menu or
+  player again, asks again for the files that didn't come
+  (`web/src/onDemand.tsx`), scripts and styles that parts share among them
+  (`web/src/preload.ts`, in place of the build tool's own helper, which
+  asks for each only once). A player that didn't load closes as its
+  address is left, or at once where it's small. The planned music bar also loads on demand.
 - Posters at the size shown, from the server's fixed widths
   ([api.md](api.md#media-addresses)), lazily, with their dominant color
   first.
@@ -3659,8 +3665,11 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   the destination page's code and words. A title's card fetches these
   alongside its details. Focusing the search field loads the search page.
   A title's page loads the player's code once the browser is idle.
-  On a device that keeps downloads, a tab the worker doesn't yet
-  control loads Downloads ahead in case the connection drops. On Home
+  On a device that keeps downloads, every tab loads Downloads ahead in
+  case the connection drops, whichever worker controls it: the first
+  worker doesn't control the tab that installed it, and after an update
+  the old build's worker stays until the next opening, without the new
+  build's files. Where the worker has them, this reads its cache. On Home
   this waits until the page or its error shows and the browser is idle.
   The worker asks for the Downloads scripts first as it keeps the build,
   so the browser can have them cached even before that idle time.

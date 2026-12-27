@@ -5,11 +5,12 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type RefObject } from "react";
+import { Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
-import { once, pages } from "../ahead";
+import { pages } from "../ahead";
 import { movedOnFrom } from "../askedAs";
 import { withWords, worded } from "../i18n";
+import { once, onDemand } from "../onDemand";
 import { leaveThen } from "../collections/leaving";
 import { castOf, castsChannels, handOver, watchGoesTo } from "../live/cast";
 import { notSentTo } from "../live/notSent";
@@ -81,7 +82,10 @@ const PlayerPage = playerOnDemand(pages.player);
 // Live TV's player, with mpegts.js and hls.js, loads only once a channel is watched.
 const LivePlayer = playerOnDemand(once(() => withWords(import("../live/player/LivePlayer"), ["player", "live"])));
 // A device's remote, for a channel cast there.
-const CastRemote = lazy(() => withWords(import("../live/player/CastRemote"), ["player", "live"]));
+const CastRemote = onDemand(
+  () => withWords(import("../live/player/CastRemote"), ["player", "live"]),
+  (m) => m.default,
+);
 
 /**
  * Whether a player's address, drawn for `profile`, still opens what it names:
@@ -346,7 +350,6 @@ function useExpand(of: "film" | "channel") {
 
 /** A channel's player: whole at its address, else small in a corner. */
 function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
-  const { t } = useTranslation(["common", "player"]);
   const watching = useWatching();
   const location = useLocation();
   const navigate = useNavigate();
@@ -378,91 +381,118 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
       state: { ...opened, device: target.name, session: undefined },
     });
   };
-  const fallback = full && <Starting />;
+  const closed = () => closeLive(watching.key);
   if (on !== null)
     return (
-      <LoadBoundary what={t("player:layer.what")}>
-        <Suspense fallback={fallback}>
-          <CastRemote
-            key={watching.key}
-            channel={watching.channel}
-            opened={watching.opened}
-            on={on}
-            mini={!full}
-            // A film's small player keeps the corner: leaving the remote closes it, the device playing on.
-            onLeave={() => {
-              if (film) closeLive(watching.key);
-              back();
-            }}
-            onClose={() => {
-              closeLive(watching.key);
-              if (full) back();
-            }}
-            onExpand={() => expand(watching.key, `/live/watch/${watching.channel}?on=${on}`)}
-            onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
-            // The device plays another channel: the remote follows it, small or whole where it is.
-            onSwitch={(channel, opened) => {
-              if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
-              else openLive(channel, opened, on);
-            }}
-            onMove={(target, from) =>
-              moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: from })
-            }
-            // Done: the page, reached again, moves it no more, whatever plays on the first device since.
-            onMoved={() => {
-              if (!full) return;
-              const state = { ...watching.opened, moveFrom: undefined };
-              navigate(`/live/watch/${watching.channel}?on=${on}`, { replace: true, state });
-            }}
-            onHere={() => {
-              // Watch here makes This browser where Play goes only if Play went to that device.
-              if (playsOn(currentRemote())?.id === on) chooseTarget(null);
-              navigate(`/live/watch/${watching.channel}?here`, {
-                replace: full,
-                state: { ...watching.opened, replaces: undefined, started: false, moveFrom: undefined },
-              });
-            }}
-            onGuide={() => navigate("/live")}
-          />
-        </Suspense>
-      </LoadBoundary>
-    );
-  return (
-    <LoadBoundary what={t("player:layer.what")}>
-      <Suspense fallback={fallback}>
-        <LivePlayer
-          key={watching.key}
+      <Opening key={watching.key} full={full} close={closed}>
+        <CastRemote
           channel={watching.channel}
           opened={watching.opened}
-          notSentTo={watching.whyHere === "asked" ? null : watching.whyHere}
+          on={on}
           mini={!full}
-          onLeave={back}
+          // A film's small player keeps the corner: leaving the remote closes it, the device playing on.
+          onLeave={() => {
+            if (film) closeLive(watching.key);
+            back();
+          }}
           onClose={() => {
             closeLive(watching.key);
             if (full) back();
           }}
-          onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`)}
-          onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}`))}
-          // Another channel, from the player: its address, in place of this one's.
-          onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
-          // Chosen in the cast menu, small over a page that may ask before it's left:
-          // staying, it plays on here, and so does what's played next.
-          onCast={(target, session, opened) =>
-            leaveThen(
-              () => moveTo(target, { ...opened, replaces: session ?? undefined }),
-              () => chooseTarget(null),
-            )
+          onExpand={() => expand(watching.key, `/live/watch/${watching.channel}?on=${on}`)}
+          onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
+          // The device plays another channel: the remote follows it, small or whole where it is.
+          onSwitch={(channel, opened) => {
+            if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
+            else openLive(channel, opened, on);
+          }}
+          onMove={(target, from) =>
+            moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: from })
           }
+          // Done: the page, reached again, moves it no more, whatever plays on the first device since.
+          onMoved={() => {
+            if (!full) return;
+            const state = { ...watching.opened, moveFrom: undefined };
+            navigate(`/live/watch/${watching.channel}?on=${on}`, { replace: true, state });
+          }}
+          onHere={() => {
+            // Watch here makes This browser where Play goes only if Play went to that device.
+            if (playsOn(currentRemote())?.id === on) chooseTarget(null);
+            navigate(`/live/watch/${watching.channel}?here`, {
+              replace: full,
+              state: { ...watching.opened, replaces: undefined, started: false, moveFrom: undefined },
+            });
+          }}
           onGuide={() => navigate("/live")}
         />
-      </Suspense>
+      </Opening>
+    );
+  return (
+    <Opening key={watching.key} full={full} close={closed}>
+      <LivePlayer
+        channel={watching.channel}
+        opened={watching.opened}
+        notSentTo={watching.whyHere === "asked" ? null : watching.whyHere}
+        mini={!full}
+        onLeave={back}
+        onClose={() => {
+          closeLive(watching.key);
+          if (full) back();
+        }}
+        onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`)}
+        onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}`))}
+        // Another channel, from the player: its address, in place of this one's.
+        onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
+        // Chosen in the cast menu, small over a page that may ask before it's left:
+        // staying, it plays on here, and so does what's played next.
+        onCast={(target, session, opened) =>
+          leaveThen(
+            () => moveTo(target, { ...opened, replaces: session ?? undefined }),
+            () => chooseTarget(null),
+          )
+        }
+        onGuide={() => navigate("/live")}
+      />
+    </Opening>
+  );
+}
+
+/**
+ * What's said where the player didn't load, or failed, while its address is
+ * open. Left, or small already, it's closed: there's no player to carry on,
+ * and playing the title again asks for its code again.
+ */
+function NotLoaded({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+  const { t } = useTranslation("player");
+  const wasFull = useRef(false);
+  useEffect(() => {
+    if (full) wasFull.current = true;
+    else {
+      if (!wasFull.current) announce(t("layer.closed"));
+      close();
+    }
+    // Only as its address is left.
+  }, [full]);
+  return full ? children : null;
+}
+
+/** One opening of a player: its code loads as it's drawn. `full`, over the whole window, not small in a corner. */
+function Opening({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+  const { t } = useTranslation("player");
+  const notLoaded = (notice: ReactNode) => (
+    <NotLoaded full={full} close={close}>
+      {notice}
+    </NotLoaded>
+  );
+  return (
+    <LoadBoundary what={t("layer.what")} wrapFailure={notLoaded}>
+      <Suspense fallback={full && <Starting />}>{children}</Suspense>
     </LoadBoundary>
   );
 }
 
 /** A film's or an episode's player. */
 function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
-  const { t } = useTranslation(["common", "player"]);
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();
@@ -481,23 +511,20 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     if (full) back();
   };
   return (
-    <LoadBoundary what={t("player:layer.what")}>
-      <Suspense fallback={full && <Starting />}>
-        <PlayerPage
-          key={`${playing.work}:${playing.key}`}
-          work={playing.work}
-          opened={playing.opened}
-          list={playing.list}
-          mini={!full}
-          onLeave={back}
-          onClose={close}
-          onMoved={(said) => {
-            announce(worded(said));
-            close();
-          }}
-          onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
-        />
-      </Suspense>
-    </LoadBoundary>
+    <Opening key={playing.key} full={full} close={() => closePlayer(playing.key)}>
+      <PlayerPage
+        work={playing.work}
+        opened={playing.opened}
+        list={playing.list}
+        mini={!full}
+        onLeave={back}
+        onClose={close}
+        onMoved={(said) => {
+          announce(worded(said));
+          close();
+        }}
+        onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
+      />
+    </Opening>
   );
 }

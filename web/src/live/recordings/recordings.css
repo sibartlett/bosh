@@ -426,7 +426,7 @@
   align-items: center;
   gap: 4px;
 }
-.lv-srow-acts .lv-btn {
+.lv-srow .lv-srow-acts .lv-btn {
   min-height: 36px;
   padding: 6px 12px;
   font-size: var(--text-sm);
@@ -516,11 +516,11 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.lv-done-note {
+.lv-notice.lv-done-note {
   align-items: center;
   flex-wrap: wrap;
 }
-.lv-done-note .lv-btn {
+.lv-notice.lv-done-note .lv-btn {
   margin-block: -6px;
 }
 .lv-done-problem {
@@ -785,7 +785,7 @@
   color: var(--color-on-night);
   box-shadow: var(--shadow-lg);
 }
-.lv-recpanel h2 {
+.player .lv-recpanel h2 {
   text-align: left;
   margin: 6px 10px 8px;
   font: 600 var(--text-sm) var(--font-sans);

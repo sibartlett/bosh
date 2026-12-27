@@ -76,7 +76,9 @@ test.each([
   ["/", true, null, "idle"],
   ["/", true, null, "failed refresh"],
   ["/", false, null, "never"],
-  ["/", true, {}, "never"],
+  // An older build's worker, or this one's: it can't tell which files that has.
+  ["/", true, {}, "idle"],
+  ["/libraries/l1", true, {}, "now"],
   ["/settings/backups", true, null, "never"],
   ["/libraries/l1", true, null, "now"],
 ] as const)("preparing Downloads at %s (collects %s, controller %j) %s", async (path, collects, controller, when) => {

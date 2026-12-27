@@ -931,7 +931,7 @@ export default function CastRemote(props: {
               </span>
               <p className="lv-castnote">{t("cast.noPause", { device })}</p>
               <button type="button" className="lv-tolive lv-castnote-btn" onClick={watchHere}>
-                <PIcon name="play" className="lv-fill" />
+                <PIcon name="play" />
                 {t("cast.watchHere")}
               </button>
             </div>

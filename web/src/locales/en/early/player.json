@@ -57,6 +57,7 @@
     "whoBringsNamed": "{{owner}}, who runs this server, can bring it back."
   },
   "layer": {
+    "closed": "The player had a problem and closed.",
     "what": "The player",
     "starting": "Starting…"
   },

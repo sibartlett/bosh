@@ -721,7 +721,7 @@ export default function LivePlayer(props: {
         title={t("player:ui.withKey", { what: t("watch.backToLive"), key: "E" })}
         onClick={toLive}
       >
-        <PIcon name="toLive" className="lv-fill" />
+        <PIcon name="toLive" />
         {t("watch.backToLive")}
       </button>
     </>
@@ -1169,7 +1169,7 @@ export default function LivePlayer(props: {
               title={t("watch.backToLive")}
               onClick={toLive}
             >
-              <PIcon name="toLive" className="lv-fill" />
+              <PIcon name="toLive" />
               <span aria-hidden="true">{t("watch.live")}</span>
             </button>
           )}

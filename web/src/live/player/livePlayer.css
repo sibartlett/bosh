@@ -38,7 +38,7 @@
   background: color-mix(in srgb, white 18%, transparent);
   color: inherit;
 }
-.lv-plate {
+.p-noframe.lv-plate {
   gap: 20px;
 }
 .lv-plate .lv-plate-logo {
@@ -52,10 +52,6 @@
   height: 100%;
   object-fit: contain;
   background: var(--color-night);
-}
-.lv-fill {
-  fill: currentColor;
-  stroke: none;
 }
 
 .lv-seek {
@@ -164,11 +160,12 @@
   margin: 0 6px;
   background: color-mix(in srgb, var(--color-on-night) 25%, transparent);
 }
-.lv-player [aria-disabled="true"] {
+.lv-player [aria-disabled="true"],
+.lv-player .p-button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
-.lv-cornered {
+.p-cornered.lv-cornered {
   position: absolute;
   right: var(--space-gutter);
   bottom: 150px;
@@ -194,7 +191,7 @@
   margin: 0 auto 12px;
   color: var(--color-on-night-soft);
 }
-.lv-noconn {
+.p-card.lv-noconn {
   width: min(520px, 100%);
 }
 .lv-conns {
@@ -278,7 +275,7 @@
   gap: 12px;
   padding: 0 0 8px;
 }
-.lv-pguide h2 {
+.lv-pguide .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/1.2 var(--font-display);
 }
 .lv-pguide-sub {
@@ -564,7 +561,7 @@
     grid-column: 2/-1;
     margin-right: 10px;
   }
-  .lv-cornered {
+  .p-cornered.lv-cornered {
     bottom: 170px;
   }
 }
@@ -630,7 +627,7 @@ html.tv .lv-pg-row:focus-visible {
 .lv-castframe-mark {
   display: none;
 }
-.lv-onair {
+.p-center.lv-onair {
   flex-direction: column;
   gap: 0;
   text-align: center;
@@ -642,7 +639,7 @@ html.tv .lv-pg-row:focus-visible {
   gap: 4px;
   padding: 0 var(--space-gutter);
 }
-.lv-onair-icon {
+.p-icon.lv-onair-icon {
   width: 48px !important;
   height: 48px !important;
   margin-bottom: 8px;
@@ -693,7 +690,7 @@ html.tv .lv-pg-row:focus-visible {
     bottom: 200px;
   }
 }
-.lv-castvol input {
+.p-volume.lv-castvol input {
   accent-color: var(--color-spring);
 }
 /* A card for a cast says which device, above its heading. */
@@ -756,7 +753,7 @@ html.tv .lv-pg-row:focus-visible {
     flex-basis: 100%;
     min-width: 0;
   }
-  .lv-onair-icon {
+  .p-icon.lv-onair-icon {
     width: 40px !important;
     height: 40px !important;
   }
@@ -769,7 +766,7 @@ html.tv .lv-pg-row:focus-visible {
 }
 /* The phone is the likeliest remote: its volume shows there, the slider always out on touch. */
 @media (pointer: coarse), (max-width: 680px) {
-  .lv-castvol input {
+  .p-volume.lv-castvol input {
     width: 88px;
     opacity: 1;
     margin: 0 8px 0 4px;

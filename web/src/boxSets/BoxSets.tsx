@@ -356,7 +356,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
         }
         note={note}
       />
-      <ol className="poster-grid bs-grid" aria-label={t("boxSets.inOrder", { name: set.name })}>
+      <ol className="poster-grid" aria-label={t("boxSets.inOrder", { name: set.name })}>
         {set.parts.map((part, i) => (
           <Part key={part.work?.id ?? `missing-${i}`} part={part} />
         ))}
