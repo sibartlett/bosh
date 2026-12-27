@@ -400,7 +400,7 @@ async fn a_seasons_episodes_are_read_by_their_season_without_statistics() {
 /// before it finds one that plays for a restricted profile.
 #[tokio::test]
 async fn availability_and_show_cards_seek_to_the_requested_shows_without_statistics() {
-    for (file, query) in [("filtered", "WITH watch_shows"), ("browse", "SUM(v.copies > 0)")] {
+    for (file, query) in [("filtered", "WITH watch_shows"), ("browse", "FILTER (WHERE v.copies > 0)")] {
         let steps = plan(file, query).await;
         assert!(
             steps.iter().any(|step| step.3.contains("library_works_by_root (library_id=? AND root_id=? AND kind=?)")),

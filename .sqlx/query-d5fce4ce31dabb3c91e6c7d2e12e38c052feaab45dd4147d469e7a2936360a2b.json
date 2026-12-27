@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT v.work_id AS \"work!: Uuid\" FROM library_works v\n               WHERE v.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.copies > 0\n                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               GROUP BY v.work_id HAVING COUNT(*) > 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d5fce4ce31dabb3c91e6c7d2e12e38c052feaab45dd4147d469e7a2936360a2b"
+}

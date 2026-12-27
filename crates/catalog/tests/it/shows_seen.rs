@@ -5,7 +5,7 @@
 
 use catalog::{
     Access, Catalog, EpisodeGuess, FileFacts, Guess, LibraryChanges, NewLibrary, NewLocation, NewPart, Search,
-    ShowOwnFacts, WorksFilter,
+    ShowOwnFacts, WorkSummary, WorksFilter,
 };
 use uuid::Uuid;
 
@@ -79,6 +79,73 @@ async fn available_and_the_shows_card_look_in_every_library_the_profile_sees() {
     assert_eq!((cards[&first].copies, cards[&first].reachable), (1, 0));
 }
 
+/// A show in two libraries has each episode once, for a profile with limits
+/// and for one without, in every list of cards. A movie or an episode has its
+/// copies in both.
+#[tokio::test]
+async fn a_shows_card_counts_an_episode_in_two_libraries_once() {
+    let f = fixture().await;
+    let (both, episodes) = f.series(1, &[1, 2, 3]).await;
+    let (one, _) = f.series(2, &[4]).await;
+    let film = f.film(1).await;
+    f.put(SHOWS, film, 5).await;
+    // The third is only in the first library. The second plays only in the other.
+    for work in [both, episodes[0], episodes[1]] {
+        f.put(OTHER, work, 6).await;
+    }
+    f.exec(
+        "UPDATE library_works SET reachable = 0 WHERE work_id = ?1 AND library_id = ?2",
+        &[Id(&episodes[1]), Id(&SHOWS)],
+    )
+    .await;
+    // The show's own rows, as a scan leaves them.
+    f.exec(
+        "UPDATE library_works SET (copies, reachable) =
+             (SELECT COUNT(*), SUM(e.reachable > 0) FROM library_works e
+              WHERE e.library_id = library_works.library_id AND e.root_id = ?1 AND e.kind = 'episode')
+         WHERE work_id = ?1",
+        &[Id(&both)],
+    )
+    .await;
+    for work in [both, one] {
+        f.catalog.set_listed(ALEX, work, true).await.unwrap();
+    }
+    let counts = async |access: &Access| {
+        let works = [both, one, film, episodes[0]];
+        let of = |w: &WorkSummary| (w.copies, w.reachable);
+        let cards = f.catalog.work_summaries(access, &works).await.unwrap();
+        let recent = f.catalog.recently_added(access, SHOWS, None, 10).await.unwrap();
+        let listed = f.catalog.my_list(access, ALEX, None, 10, false).await.unwrap().items;
+        for show in [both, one] {
+            for list in [&recent, &listed] {
+                assert_eq!(list.iter().find(|w| w.id == show), Some(&cards[&show]));
+            }
+        }
+        works.map(|work| of(&cards[&work]))
+    };
+    for rules in [Vec::new(), limited().rules().to_vec()] {
+        for libraries in [None, Some(vec![SHOWS, OTHER])] {
+            let access = Access::new(libraries, rules.clone());
+            assert_eq!(counts(&access).await, [(3, 3), (1, 1), (2, 2), (2, 2)], "{access:?}");
+        }
+        let access = Access::new(Some(vec![SHOWS]), rules);
+        assert_eq!(counts(&access).await, [(3, 2), (1, 1), (1, 1), (1, 1)], "{access:?}");
+    }
+    f.scary(episodes[0]).await;
+    let cards = f.catalog.work_summaries(&limited(), &[both]).await.unwrap();
+    assert_eq!((cards[&both].copies, cards[&both].reachable), (2, 2));
+}
+
+fn shows_library(name: &str, root: &str) -> NewLibrary {
+    NewLibrary {
+        name: name.into(),
+        kind: "shows".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection: Uuid::from_u128(1), root: root.into() }],
+    }
+}
+
 /// A library of shows, filled as a scan does.
 struct Scanned {
     f: Fixture,
@@ -89,14 +156,7 @@ struct Scanned {
 impl Scanned {
     async fn new() -> Self {
         let f = fixture().await;
-        let library = NewLibrary {
-            name: "TV".into(),
-            kind: "shows".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/tv".into() }],
-        };
-        let added = f.catalog.add_library(library).await.unwrap();
+        let added = f.catalog.add_library(shows_library("TV", "/tv")).await.unwrap();
         Self { library: added.library.id, location: added.locations[0].id, f }
     }
 
@@ -111,7 +171,8 @@ impl Scanned {
             kind: "episode",
             title: show.into(),
             year: None,
-            ids: Vec::new(),
+            // Its name again as its id, so it's one show in every library.
+            ids: vec![("tmdb", show.into())],
             edition: None,
             episode: Some(EpisodeGuess {
                 season: Some(season),
@@ -169,6 +230,23 @@ async fn a_visible_season_keeps_its_place_even_with_no_visible_episodes() {
     assert_eq!(next.date.as_deref(), Some("2027-01-01"));
     assert_eq!((next.episodes, next.aired, next.copied, next.reachable), (2, 1, 2, 2));
     assert_eq!((next.missing, next.watched, next.left), (0, 1, 0));
+}
+
+/// A scan of two libraries that hold the same show.
+#[tokio::test]
+async fn a_scanned_shows_card_counts_its_episodes_once() {
+    let mut s = Scanned::new().await;
+    let [_, _, show] = s.found("Low Water", 1, 1).await;
+    s.found("Low Water", 1, 2).await;
+    let second = shows_library("TV 4K", "/tv-4k");
+    s.location = s.catalog().add_library(second).await.unwrap().locations[0].id;
+    for number in [2, 3] {
+        assert_eq!(s.found("Low Water", 1, number).await[2], show);
+    }
+    for access in [Access::everything(), limited()] {
+        let card = s.catalog().work_summaries(&access, &[show]).await.unwrap().remove(&show).unwrap();
+        assert_eq!((card.copies, card.reachable), (3, 3), "{access:?}");
+    }
 }
 
 fn sorted<const N: usize>(mut works: [Uuid; N]) -> Vec<Uuid> {
