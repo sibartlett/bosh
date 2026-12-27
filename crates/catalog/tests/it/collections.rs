@@ -1886,3 +1886,48 @@ async fn a_rule_sorts_by_content_rating_as_the_age_it_stands_for() {
     let merged = merge_in_order(&[list(&["Bravo", "Delta", "Echo"]), list(&["Charlie", "Alpha"])], true);
     assert_eq!(named(merged), ["Bravo", "Charlie", "Delta", "Alpha", "Echo"]);
 }
+
+#[tokio::test]
+async fn top_unwatched_movie_rows_keep_the_rules_membership_and_merge_keys() {
+    let (mut f, [inception, heat, up, _]) = movies().await;
+    let first = f.movie("Alpha", 2020, &[], 8.0, MOVIES, 2).await;
+    let tied = f.movie("Alpha", 2021, &[], 8.0, MOVIES, 1).await;
+    let few = f.movie("Too few votes", 2020, &[], 9.0, MOVIES, 1).await;
+    let unrated = f.movie("No rating", 2020, &[], 0.0, MOVIES, 1).await;
+    f.sql("UPDATE works SET audience_votes = CASE id WHEN ?1 THEN 99 ELSE 100 END WHERE id IN (?1, ?2)", few, up).await;
+    f.sql("UPDATE works SET audience_rating = NULL WHERE id = ?1 OR id = ?2", unrated, unrated).await;
+    f.sql("INSERT INTO work_states (profile_id, work_id, watched, seq) VALUES (?1, ?2, 1, 1)", PROFILE, heat).await;
+    f.sql(
+        "INSERT INTO progress (profile_id, work_id, position, updated, seq) VALUES (?1, ?2, 1000, 1, 1)",
+        PROFILE,
+        inception,
+    )
+    .await;
+    f.sql(
+        "INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Hidden' FROM works WHERE id IN (?1, ?2)",
+        first,
+        tied,
+    )
+    .await;
+    let new = NewCollection { builtin: Some("top_unwatched".into()), ..manual("Top Unwatched") };
+    let mut collection = f.catalog.add_collection(new).await.unwrap();
+    let limited = Access::new(Some(vec![MOVIES]), vec![Rule { hidden: vec!["Hidden".into()], ..Rule::default() }]);
+    let denied = Access::new(Some(vec![OTHER]), Vec::new());
+    for (access, ids) in
+        [(Access::everything(), vec![first, tied, up, unrated]), (limited, vec![up, unrated]), (denied, Vec::new())]
+    {
+        let rule = collection.rule.as_ref().unwrap();
+        let found = f.catalog.evaluate_rule(&access, PROFILE, rule, RuleScope::Library(MOVIES), 0, 30).await.unwrap();
+        let expected: Vec<_> = found.items.iter().map(|w| RowWork { id: w.id, place: Some(w.place()) }).collect();
+        assert_eq!(expected.iter().map(|w| w.id).collect::<Vec<_>>(), ids);
+        for limit in [0, 1, 30] {
+            let rows = f.catalog.row_works(&access, PROFILE, std::slice::from_ref(&collection), limit).await.unwrap();
+            assert_eq!(rows[&collection.id], expected[..expected.len().min(limit as usize)]);
+        }
+    }
+    // A saved sort overrides the rule's order.
+    collection.sort = "title".into();
+    let rows =
+        f.catalog.row_works(&Access::everything(), PROFILE, std::slice::from_ref(&collection), 30).await.unwrap();
+    assert_eq!(rows[&collection.id].iter().map(|w| w.id).collect::<Vec<_>>(), [first, tied, unrated, up]);
+}
