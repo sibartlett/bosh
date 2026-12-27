@@ -113,7 +113,7 @@ separately, even though the comparison command labels the latter "warm". See the
 
 ### Watch reads and upkeep
 
-Use the same setup with `run --refresh` on both revisions. This workload (`refresh-v1`) uses one
+Use the same setup with `run --refresh` on both revisions. This workload (`refresh-v2`) uses one
 process per size after seeding. Each stage reads the Started grid and jump counts six times for each
 profile, checking the same answers as above against the expected changes. After those reads for each
 profile, it times a single pass of `keep_watch_states` for missing or stale rows and checks the number
@@ -127,7 +127,10 @@ written. Read times exclude upkeep. Peak RSS includes both profiles, reads, writ
    database triggers. It excludes file discovery and probing. Each pass replaces one row in ten.
 4. **Aired** advances the clock one day without a database write. Each pass replaces one row in ten.
 5. **Fresh** repeats the reads and checks that upkeep writes nothing.
+6. **Daily** checks every show again for each profile and expects no differences.
+   This last pass is new in v2.
 
+Compare the first read of each stage separately. The next five can reuse the filtered order.
 The samples include the resume write and the scan's single transaction, each timed once per size.
 See [watch refresh results](2026-12-26-watch-refresh.md) for measurements and commands.
 

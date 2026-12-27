@@ -270,6 +270,15 @@ async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
             assert_eq!(pass.written, u64::from(changed), "{stage} {name}");
         }
     }
+    // Check every saved state again, as the daily job does. All are fresh.
+    for restricted in [false, true] {
+        let (profile, access) = viewer(restricted);
+        let name = if restricted { "daily_restricted" } else { "daily_unrestricted" };
+        let daily = catalog.keep_watch_states(profile, &access, true, None, &|| false);
+        let pass = time(&mut samples[0], name, daily).await.unwrap();
+        assert_eq!(pass.written, 0, "{name}");
+        assert_eq!(pass.after, Some(Uuid::from_u128(u128::from(titles) * 4)));
+    }
     samples
 }
 
