@@ -70,6 +70,9 @@ impl LibraryPages {
             + listing.libraries.as_ref().map_or(0, String::capacity)
             + listing.rules.as_ref().map_or(0, String::capacity);
         for row in &rows {
+            if bytes > Self::MAX_BYTES {
+                return;
+            }
             bytes += row.sort_title.capacity();
             if let SortKey::Text(text) = &row.key {
                 bytes += text.capacity();
