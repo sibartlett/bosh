@@ -958,6 +958,8 @@ impl<D: ImageDecoder> Opened<'_, D> {
         if self.format == Format::Webp && webp::tables(self.bytes).ok_or(RenderError::Tables)? > webp::MAX_TABLES {
             return Err(RenderError::TooLarge);
         }
+        #[cfg(test)]
+        bench::DECODES.fetch_add(1, Ordering::Relaxed);
         Ok(DynamicImage::from_decoder(self.decoder)?)
     }
 }
@@ -1279,6 +1281,9 @@ fn flat(picture: DynamicImage) -> RgbImage {
         other => other.into_rgb8(),
     }
 }
+
+#[cfg(test)]
+mod bench;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -1842,14 +1847,7 @@ pub(crate) mod tests {
         let hash = hash_of(&poster);
         let given = poster.clone();
         resizer.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move { Ok(Some(given)) });
-        let kept = |width: u32| dir.path().join("pictures").join(&hash[..2]).join(format!("{hash}-w{width}-q90-b0-a"));
-        for _ in 0..1000 {
-            if CARD_WIDTHS.iter().all(|w| kept(*w).is_file()) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(CARD_WIDTHS.iter().all(|w| kept(*w).is_file()), "both made");
+        resizer.prepared().await;
         // Asked for, each is served without reading the poster.
         for width in CARD_WIDTHS {
             let made = resizer.made(&hash, &ask(*width), unread()).await.unwrap().unwrap();
