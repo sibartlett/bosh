@@ -83,6 +83,10 @@ and sorting threads. Wall time includes waiting. Both exclude answer checks. Pea
 the reader process including the test harness and expectations, once per case. The compiler, fixture writer
 and watch upkeep run separately. The timings exclude HTTP, card details and rendering.
 
+On Linux the reader reports `VmHWM` from `/proc/self/status` after the reads. Older Linux runs used
+`ru_maxrss`, which could include the Python runner's memory before the reader started. Rerun both
+revisions with the same measurement before comparing Linux peaks. macOS still uses `ru_maxrss`.
+
 See the [first baseline](2026-12-26-library.md), [combined read](2026-12-26-library-reuse.md)
 and [paging results](2026-12-26-library-pagination.md) for timings and raw samples. With the
 last unfiltered order kept, only the first sequence's first unfiltered call builds that order.

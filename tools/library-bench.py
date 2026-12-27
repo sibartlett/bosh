@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,12 +21,12 @@ def build():
 
 
 def step(binary, folder, titles, name):
-    # wait4 gives this process's own high-water mark. RUSAGE_CHILDREN
-    # would include the compiler and the process that filled the database.
     env = dict(os.environ, BOSH_BENCH_DIR=folder, BOSH_BENCH_TITLES=str(titles), BOSH_BENCH_STEP=name)
     args = [binary, "--ignored", "--exact", "library_bench::measure", "--nocapture"]
     with tempfile.TemporaryFile(mode="w+") as output:
         pid = os.posix_spawn(binary, args, env, file_actions=[(os.POSIX_SPAWN_DUP2, output.fileno(), 1)])
+        # On macOS wait4 isolates this child from the compiler and fixture writer.
+        # On Linux ru_maxrss can include the parent's memory from before exec.
         _, status, usage = os.wait4(pid, 0)
         output.seek(0)
         log = output.read()
@@ -38,7 +39,13 @@ def step(binary, folder, titles, name):
     if not marker:
         raise SystemExit(f"No samples for {titles} {name}\n{log}")
     samples = json.loads(data.split("\n", 1)[0])
-    peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
+    if sys.platform == "linux":
+        peak_line = re.search(r"^VmHWM:[ \t]+([0-9]+) kB$", log, re.MULTILINE)
+        if not peak_line:
+            raise SystemExit(f"No valid VmHWM from /proc/self/status for {titles} {name}")
+        peak = int(peak_line[1]) / 1024
+    else:
+        peak = usage.ru_maxrss / 1024 ** 2
     metrics = {"peak_MiB": [round(peak, 2)]}
     for call in samples[0]:
         # Refresh times each change and upkeep pass once, the reads six times.
