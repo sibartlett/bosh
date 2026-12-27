@@ -1556,8 +1556,91 @@ impl Catalog {
         collections: &[Collection],
         first: u32,
     ) -> Result<HashMap<Uuid, Vec<RowWork>>, CatalogError> {
-        let found = self.first_works(access, profile, collections, first).await?;
-        Ok(found.into_iter().map(|(id, (works, _))| (id, works)).collect())
+        let top = built_in_rule("top_unwatched", "movie");
+        let rules = &std::sync::LazyLock::new(|| access.rules_json());
+        let each: Vec<_> = collections
+            .iter()
+            .map(|collection| {
+                let unwatched = collection.rule.as_ref() == Some(&top) && sort_order(&collection.sort).is_none();
+                async move {
+                    let works = if unwatched {
+                        self.top_unwatched_movies(access, rules.as_deref(), profile, collection.library, first).await?
+                    } else {
+                        self.placed_works(access, profile, collection, None, 0, first).await?.0
+                    };
+                    Ok((collection.id, works))
+                }
+            })
+            .collect();
+        futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await
+    }
+
+    /// The movie rule for Top Unwatched, in its own order. The general
+    /// evaluator reads votes and watch states across the catalog for each
+    /// library. Start with just this library's movies and keep the same
+    /// sort keys for merging rows. Shows need their episodes' watch states.
+    async fn top_unwatched_movies(
+        &self,
+        access: &Access,
+        rules: Option<&str>,
+        profile: Uuid,
+        library: Uuid,
+        first: u32,
+    ) -> Result<Vec<RowWork>, CatalogError> {
+        if !access.sees_library(library) {
+            return Ok(Vec::new());
+        }
+        let limit = i64::from(first.min(crate::QUERIED_AT_MOST));
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.sort_title, w.audience_rating AS "rating!: SortKey"
+               FROM library_works v CROSS JOIN works w ON w.id = v.work_id
+               WHERE v.library_id = ?1 AND w.kind = 'movie' AND w.audience_votes >= ?2
+                 AND NOT EXISTS (SELECT 1 FROM work_states st WHERE st.profile_id = ?3 AND st.work_id = w.id AND st.watched = 1)
+                 AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.profile_id = ?3 AND p.work_id = w.id)
+                 AND (?4 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?4, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?4, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
+               ORDER BY w.audience_rating DESC, w.sort_title, w.id LIMIT ?5"#,
+            library,
+            TOP_RATED_VOTES,
+            profile,
+            rules,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let place = WorksAfter { key: row.rating, sort_title: row.sort_title, id: row.id };
+                RowWork { id: row.id, place: Some(place) }
+            })
+            .collect())
     }
 
     async fn first_works(

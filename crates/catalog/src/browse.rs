@@ -98,6 +98,7 @@ impl Arrived {
 #[derive(Clone, Copy)]
 struct Unseen<'a> {
     access: &'a Access,
+    rules: Option<&'a str>,
     profile: Uuid,
     /// The movies and shows on its Continue Watching, as JSON.
     on_the_row: &'a str,
@@ -111,22 +112,22 @@ fn newest_first(arrivals: &mut [HomeArrival]) {
     arrivals.sort_by_key(|arrival| std::cmp::Reverse((arrival.added, arrival.work)));
 }
 
-/// Each library's next arrival in turn, in the libraries' order, until
-/// there are `limit`: a library with none left gives its turn to the rest,
-/// and a work in several is shown once, in the first turn that reaches it.
-fn take_turns(libraries: Vec<Vec<HomeArrival>>, limit: usize) -> Vec<HomeArrival> {
-    let mut libraries: VecDeque<_> = libraries.into_iter().map(Vec::into_iter).collect();
-    let mut taken = HashSet::new();
-    let mut turns = Vec::new();
-    while turns.len() < limit
-        && let Some(mut library) = libraries.pop_front()
-    {
-        if let Some(arrival) = library.find(|arrival| taken.insert(arrival.work)) {
-            turns.push(arrival);
-            libraries.push_back(library);
+/// First turns come from the database in batches. Only libraries that
+/// contributed a title need another turn, and only after every first turn.
+#[derive(Default)]
+struct Carousel {
+    taken: HashSet<Uuid>,
+    turns: Vec<HomeArrival>,
+    again: VecDeque<std::vec::IntoIter<HomeArrival>>,
+}
+
+impl Carousel {
+    fn take_turn(&mut self, mut library: std::vec::IntoIter<HomeArrival>) {
+        if let Some(arrival) = library.find(|arrival| self.taken.insert(arrival.work)) {
+            self.turns.push(arrival);
+            self.again.push_back(library);
         }
     }
-    turns
 }
 
 impl Catalog {
@@ -170,13 +171,16 @@ impl Catalog {
             let read_all = works.len() < whole(page);
             // One found already is past the page too when its row changed meanwhile.
             works.retain(|w| !found.iter().any(|f| f.work.id == w.work.id));
-            let ids: Vec<Uuid> = works.iter().map(|w| w.work.id).collect();
-            let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
-            works.retain_mut(|w| {
-                let added = seen.get(&w.work.id).copied().unwrap_or(Some(w.added));
-                w.added = added.unwrap_or(w.added);
-                added.is_some()
-            });
+            let ids: Vec<Uuid> =
+                works.iter().filter(|w| matches!(w.work.kind.as_str(), "show" | "season")).map(|w| w.work.id).collect();
+            if !ids.is_empty() {
+                let seen = self.shows_arrived(access, &ids, Some(&[library])).await?;
+                works.retain_mut(|w| {
+                    let added = seen.get(&w.work.id).copied().unwrap_or(Some(w.added));
+                    w.added = added.unwrap_or(w.added);
+                    added.is_some()
+                });
+            }
             found.extend(works);
             found.sort_unstable_by_key(|w| std::cmp::Reverse(w.place()));
             found.truncate(whole(limit));
@@ -290,23 +294,42 @@ impl Catalog {
         continuing: &[Continuing],
         limit: usize,
     ) -> Result<Vec<HomeArrival>, CatalogError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
         let on_the_row: Vec<Uuid> = continuing.iter().map(|c| c.show.unwrap_or(c.work)).collect();
         let on_the_row = crate::ids_json(&on_the_row);
-        let unseen = Unseen { access, profile, on_the_row: &on_the_row };
-        let libraries = libraries.iter().copied().filter(|library| access.sees_library(*library));
-        let arrivals = try_join_all(libraries.map(|library| async move {
-            let (movies, shows) = tokio::try_join!(
-                self.unseen_arrivals(unseen, library, "movie", FIRST, limit),
-                self.show_arrivals(unseen, library, limit)
-            )?;
-            let movies = movies.into_iter().map(|(added, work)| HomeArrival { work, library, season: None, added });
-            // A library that holds both has them as one list.
-            let mut both: Vec<HomeArrival> = movies.chain(shows).collect();
-            newest_first(&mut both);
-            Ok::<_, CatalogError>(both)
-        }))
-        .await?;
-        Ok(take_turns(arrivals, limit))
+        let rules = access.rules_json();
+        let unseen = Unseen { access, rules: rules.as_deref(), profile, on_the_row: &on_the_row };
+        let mut carousel = Carousel::default();
+        // Two reads per library. A full carousel never needs a later batch.
+        for batch in libraries.chunks(3) {
+            let shown = batch.iter().copied().filter(|library| access.sees_library(*library));
+            let arrivals = try_join_all(shown.map(|library| async move {
+                let (movies, shows) = tokio::try_join!(
+                    self.unseen_arrivals(unseen, library, "movie", FIRST, limit),
+                    self.show_arrivals(unseen, library, limit)
+                )?;
+                let movies = movies.into_iter().map(|(added, work)| HomeArrival { work, library, season: None, added });
+                // A library that holds both has them as one list.
+                let mut both: Vec<HomeArrival> = movies.chain(shows).collect();
+                newest_first(&mut both);
+                Ok::<_, CatalogError>(both)
+            }))
+            .await?;
+            for library in arrivals {
+                carousel.take_turn(library.into_iter());
+                if carousel.turns.len() == limit {
+                    return Ok(carousel.turns);
+                }
+            }
+        }
+        while carousel.turns.len() < limit
+            && let Some(library) = carousel.again.pop_front()
+        {
+            carousel.take_turn(library);
+        }
+        Ok(carousel.turns)
     }
 
     /// `library`'s latest shows to arrive for [`Catalog::home_arrivals`],
@@ -338,7 +361,7 @@ impl Catalog {
                 if found.get(limit.saturating_sub(1)).is_some_and(|last| (last.added, last.work) >= few[0]) {
                     return Ok(found);
                 }
-                found.extend(self.newest_episodes(unseen.access, library, few).await?);
+                found.extend(self.newest_episodes(unseen, library, few).await?);
                 newest_first(&mut found);
                 found.truncate(limit);
             }
@@ -350,14 +373,14 @@ impl Catalog {
     /// aired and plays, for [`Catalog::show_arrivals`].
     async fn newest_episodes(
         &self,
-        access: &Access,
+        unseen: Unseen<'_>,
         library: Uuid,
         shows: &[(i64, Uuid)],
     ) -> Result<Vec<HomeArrival>, CatalogError> {
         let shows: Vec<Uuid> = shows.iter().map(|(_, show)| *show).collect();
-        let silent = crate::ids_json(&self.silent_episodes(access, Some(&shows), Some(library)).await?);
+        let silent = crate::ids_json(&self.silent_episodes(unseen.access, Some(&shows), Some(library)).await?);
         let shows = crate::ids_json(&shows);
-        let (rules, today) = (access.rules_json(), self.context.today());
+        let (rules, today) = (unseen.rules, self.context.today());
         let rows = sqlx::query!(
             r#"SELECT show AS "show!: Uuid", season AS "season?: i64", added AS "added!: i64" FROM (
                    SELECT lw.root_id AS show, season."index" AS season, lw.added,
@@ -425,8 +448,7 @@ impl Catalog {
         from: (i64, Uuid),
         limit: usize,
     ) -> Result<Vec<(i64, Uuid)>, CatalogError> {
-        let Unseen { access, profile, on_the_row } = unseen;
-        let rules = access.rules_json();
+        let Unseen { rules, profile, on_the_row, .. } = unseen;
         let (from_added, from_work) = from;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         // INDEXED BY: read newest first until there are enough. With

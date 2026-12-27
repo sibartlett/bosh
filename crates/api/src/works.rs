@@ -351,8 +351,14 @@ async fn my_list(
     beyond: bool,
 ) -> Result<Option<HomeRow>, CatalogError> {
     let listed = state.catalog.my_list(&access.here, profile, None, MY_LIST_ON_HOME, false).await?;
-    let listed: Vec<Uuid> = listed.items.iter().map(|w| w.id).collect();
-    let items = crate::collections::in_order(state, profile, &access.all, &listed).await?;
+    // A hidden library can still supply a playable copy. Only then do
+    // the cards need summaries beyond those My List already read.
+    let items = if access.here == access.all {
+        cards(state, profile, &access.all, listed.items, false).await?
+    } else {
+        let ids: Vec<Uuid> = listed.items.iter().map(|w| w.id).collect();
+        crate::collections::in_order(state, profile, &access.all, &ids).await?
+    };
     let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
     let not_here: Vec<_> = if beyond && room > 0 {
         state.catalog.listed_titles(profile).await?.into_iter().take(room).map(crate::not_here::card).collect()
@@ -521,16 +527,21 @@ async fn recently_added(
 ) -> Result<(Vec<(HomeRow, Vec<Uuid>)>, HashMap<Uuid, WorkSummary>), CatalogError> {
     let mut rows = Vec::new();
     let mut read = HashMap::new();
-    for library in libraries {
-        let works = state.catalog.recently_added(access, library.id, None, ROW_AT_MOST).await?;
-        let row = HomeRow {
-            kind: RowKind::RecentlyAdded,
-            title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
-            library: Some(library.id),
-            ..HomeRow::default()
-        };
-        rows.push((row, works.iter().map(|w| w.id).collect()));
-        read.extend(works.into_iter().map(|w| (w.id, w)));
+    // Keep the profile's order without queuing every library on the reader pool.
+    let libraries: Vec<_> = libraries.collect();
+    for batch in libraries.chunks(3) {
+        let reads = batch.iter().map(|l| state.catalog.recently_added(access, l.id, None, ROW_AT_MOST));
+        let works = futures_util::future::try_join_all(reads).await?;
+        for (library, works) in batch.iter().zip(works) {
+            let row = HomeRow {
+                kind: RowKind::RecentlyAdded,
+                title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
+                library: Some(library.id),
+                ..HomeRow::default()
+            };
+            rows.push((row, works.iter().map(|w| w.id).collect()));
+            read.extend(works.into_iter().map(|w| (w.id, w)));
+        }
     }
     Ok((rows, read))
 }

@@ -220,6 +220,20 @@ impl Library {
     }
 }
 
+async fn add_library(catalog: &Catalog, name: &str, kind: &str, root: &str) -> (Uuid, Uuid) {
+    let added = catalog
+        .add_library(NewLibrary {
+            name: name.into(),
+            kind: kind.into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: root.into() }],
+        })
+        .await
+        .unwrap();
+    (added.library.id, added.locations[0].id)
+}
+
 /// The libraries: two of movies, one of shows, each with a folder.
 async fn libraries(dir: &Path) -> Library {
     let db = crate::database(dir).await;
@@ -251,17 +265,7 @@ async fn libraries(dir: &Path) -> Library {
     let catalog = Catalog::new(context.clone(), db.clone());
     let mut made = Vec::new();
     for (name, kind, root) in [("Films", "movies", "/films"), ("Family", "movies", "/family"), ("TV", "shows", "/tv")] {
-        let added = catalog
-            .add_library(NewLibrary {
-                name: name.into(),
-                kind: kind.into(),
-                language: "en".into(),
-                country: "US".into(),
-                locations: vec![NewLocation { connection: Uuid::from_u128(1), root: root.into() }],
-            })
-            .await
-            .unwrap();
-        made.push((added.library.id, added.locations[0].id));
+        made.push(add_library(&catalog, name, kind, root).await);
     }
     Library {
         db,
@@ -1040,3 +1044,4 @@ async fn main_pages_with_and_without_statistics() {
 
 mod collections;
 mod details;
+mod home;
