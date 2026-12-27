@@ -179,6 +179,19 @@ async fn same_pages_and_counts_with_and_without_kept_states() {
     db.close().await;
 }
 
+fn start_third_show() -> catalog::PlayedTo {
+    let episode = Uuid::from_u128(14);
+    catalog::PlayedTo {
+        profile: viewer(false).0,
+        work: episode,
+        copy: episode,
+        edition_key: String::new(),
+        position: 120_000,
+        duration: Some(1_800_000),
+        credits: None,
+    }
+}
+
 // One database for both profiles so a scan invalidates both and a play
 // invalidates just the viewer. Refresh only after the repeated reads.
 async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
@@ -196,20 +209,13 @@ async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
         match stage {
             "play" => {
                 db.gather_statistics().await.unwrap();
-                // The unrestricted viewer starts the third show.
-                let episode = Uuid::from_u128(14);
-                let play = catalog::PlayedTo {
-                    profile: viewer(false).0,
-                    work: episode,
-                    copy: episode,
-                    edition_key: String::new(),
-                    position: 120_000,
-                    duration: Some(1_800_000),
-                    credits: None,
-                };
+                let play = start_third_show();
                 let kept = time(&mut samples[0], "resume", catalog.played_to(&play)).await.unwrap();
                 assert_eq!(kept, catalog::Kept::Resume);
-                assert_eq!(catalog.progress(play.profile, episode, "").await.unwrap().unwrap().position, play.position);
+                assert_eq!(
+                    catalog.progress(play.profile, play.work, "").await.unwrap().unwrap().position,
+                    play.position
+                );
             }
             "scan" => {
                 // A scan finds the last copy of the second episode gone
@@ -276,6 +282,103 @@ async fn watch_reads_and_upkeep_after_changes() {
     db.close().await;
 }
 
+// Model a scan committing new titles in a different library. No files
+// are probed. Each batch adds a disjoint set of 75 movies.
+async fn other_scan(db: &db::Db, batch: usize) {
+    let mut tx = db.write().await.unwrap();
+    let other = Uuid::from_u128(3);
+    if batch == 0 {
+        sqlx::query(
+            "INSERT INTO libraries(id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Other', 'movies', 1, 'en', 'US', 0, 0)",
+        )
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let first = 1_000_000 + batch as i64 * 75;
+    sqlx::query(
+        "WITH RECURSIVE numbers(n) AS (VALUES(?1) UNION ALL SELECT n+1 FROM numbers WHERE n < ?1+74)
+         INSERT INTO works(id, kind, root_id, language, title, sort_title, origin, seq)
+         SELECT unhex(printf('%032x', n)), 'movie', unhex(printf('%032x', n)), 'en', 'Other', 'Other', 'provider', n
+         FROM numbers",
+    )
+    .bind(first)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let added = sqlx::query(
+        "INSERT INTO library_works(library_id, work_id, root_id, kind, copies, reachable)
+         SELECT ?1, id, id, kind, 1, 1 FROM works WHERE kind = 'movie' AND seq >= ?2",
+    )
+    .bind(other)
+    .bind(first)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(added.rows_affected(), 75);
+    tx.commit().await.unwrap();
+}
+
+async fn filtered(db: &db::Db, titles: u32, overlap: bool, runs: usize) -> Vec<Value> {
+    let (catalog, _) = catalog(db);
+    let cpu = CpuPool::new(2);
+    let (profile, access) = viewer(true);
+    let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+    let filter = WorksFilter { watch: Some((profile, WatchStatus::Started)), ..WorksFilter::default() };
+    let read = |place| catalog.library_window(&cpu, &access, TV, &filter, order, (place, PAGE));
+    let mut begun: Vec<_> = (1..=titles).filter(|n| n % 5 != 0 && n % 3 == 0).collect();
+    begun.sort_unstable_by_key(|&n| (letter(n), n));
+    let counts = jump_counts(&begun);
+    let verify = |page: &LibraryWindow, start| {
+        check(page, &begun, start);
+        assert_eq!(page.stops.as_ref(), Some(&counts));
+    };
+    let four = async |sample: &mut Value, name: &str| {
+        let calls = futures_util::future::join_all((0..4).map(|_| read(LibraryPlace::Start)));
+        for page in time(sample, name, calls).await {
+            verify(&page.unwrap(), 0);
+        }
+    };
+    let jump = begun.partition_point(|&n| letter(n) < 'M');
+    let mut samples = vec![json!({}); runs];
+    for sample in &mut samples {
+        if overlap {
+            four(sample, "four").await;
+        } else {
+            let first = time(sample, "first", read(LibraryPlace::Start)).await.unwrap();
+            verify(&first, 0);
+            let after = LibraryPlace::After(first.rows.last().unwrap().clone());
+            let next = time(sample, "next", read(after)).await.unwrap();
+            verify(&next, PAGE as usize);
+            let before = LibraryPlace::Before(next.rows.first().unwrap().clone());
+            verify(&time(sample, "back", read(before)).await.unwrap(), 0);
+            verify(&time(sample, "jump", read(order.from("M").unwrap())).await.unwrap(), jump);
+            let letters = catalog.library_letters(&cpu, &access, TV, &filter, order);
+            assert_eq!(time(sample, "letters", letters).await.unwrap(), counts);
+        }
+    }
+    for (i, sample) in samples.iter_mut().enumerate() {
+        time(sample, "scan", other_scan(db, i)).await;
+        if overlap {
+            four(sample, "after_scan").await;
+        } else {
+            verify(&time(sample, "after_scan", read(LibraryPlace::Start)).await.unwrap(), 0);
+            let mut tx = db.write().await.unwrap();
+            sqlx::query("UPDATE accounts SET name = ?1")
+                .bind(format!("Household {i}"))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            verify(&time(sample, "after_account", read(LibraryPlace::Start)).await.unwrap(), 0);
+            verify(&time(sample, "again", read(LibraryPlace::Start)).await.unwrap(), 0);
+        }
+    }
+    samples
+}
+
 #[tokio::test]
 #[ignore = "run tools/library-bench.py in a release build"]
 async fn measure() {
@@ -285,6 +388,9 @@ async fn measure() {
     match std::env::var("BOSH_BENCH_STEP").unwrap().as_str() {
         "seed" => seed(&db, titles).await,
         "keep" => keep(&db, titles).await,
+        step @ ("serial" | "overlap") => {
+            println!("samples={}", Value::Array(filtered(&db, titles, step == "overlap", 6).await));
+        }
         "refresh" => println!("samples={}", Value::Array(refresh(&db, titles, 6).await)),
         step @ ("restricted" | "unrestricted") => {
             let samples = browse(&db, titles, step == "restricted", 6).await;
@@ -292,5 +398,54 @@ async fn measure() {
         }
         _ => panic!("unknown benchmark step"),
     }
+    db.close().await;
+}
+
+#[tokio::test]
+async fn watch_pages_follow_profile_day_and_commits_without_upkeep() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let db = db::migrated(&path).await;
+    seed(&db, 3).await;
+    let other = db::Db::open(&path).await.unwrap();
+    let (catalog, clock) = catalog(&db);
+    let cpu = CpuPool::new(1);
+    let access = Access::everything();
+    let started = async |profile| {
+        let filter = WorksFilter { watch: Some((profile, WatchStatus::Started)), ..WorksFilter::default() };
+        let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+        let page =
+            catalog.library_window(&cpu, &access, TV, &filter, order, (LibraryPlace::Start, PAGE)).await.unwrap();
+        assert_eq!(page.stops.unwrap()[1].1, page.total);
+        page.rows.into_iter().map(|row| row.id.as_u128()).collect::<Vec<_>>()
+    };
+    let profile = viewer(false).0;
+    assert_eq!(started(profile).await, [4]);
+    assert_eq!(started(viewer(true).0).await, [12]);
+    assert_eq!(started(profile).await, [4]);
+
+    // The other writer changes when the second episode airs. Until
+    // tomorrow the viewer has watched every aired episode.
+    let mut tx = other.write().await.unwrap();
+    sqlx::query("UPDATE works SET date = '2026-11-19' WHERE id = ?")
+        .bind(Uuid::from_u128(7))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(started(profile).await.is_empty());
+    clock.advance(Duration::from_secs(86_400));
+    assert_eq!(started(profile).await, [4]);
+    catalog.mark_watched(profile, Uuid::from_u128(7), catalog::Mark::Watched).await.unwrap();
+    assert!(started(profile).await.is_empty());
+
+    let play = start_third_show();
+    assert_eq!(catalog.played_to(&play).await.unwrap(), catalog::Kept::Resume);
+    assert_eq!(started(profile).await, [12]);
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?").bind(play.work).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(started(profile).await.is_empty());
+    other.close().await;
     db.close().await;
 }

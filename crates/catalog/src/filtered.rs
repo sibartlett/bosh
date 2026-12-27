@@ -64,7 +64,7 @@ impl Catalog {
         limit: u32,
         filter: &WorksFilter,
     ) -> Result<WorksPage, CatalogError> {
-        let rows = self.library_keys(access, library, filter, None).await?;
+        let rows = self.library_keys(access, library, filter, None, &self.context.today()).await?;
         let total = rows.len() as i64;
         let start = after.map_or(0, |(title, id)| rows.partition_point(|r| (&r.sort_title, r.id) <= (&title, id)));
         let end = start.saturating_add(limit as usize).min(rows.len());
@@ -83,11 +83,11 @@ impl Catalog {
         library: Uuid,
         filter: &WorksFilter,
         order: Option<(crate::WorksSort, Uuid)>,
+        today: &str,
     ) -> Result<Vec<WorksAfter>, CatalogError> {
         let profile = order.map(|(_, profile)| profile).or_else(|| filter.watch.map(|(profile, _)| profile));
         let sort = order.map(|(sort, _)| sort.code());
         let status = filter.watch.map(|(_, status)| status.name());
-        let today = self.context.today();
         let genre = filter.genre.as_deref();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let silent = if filter.available { self.silent_episodes(access, None, None).await? } else { Vec::new() };

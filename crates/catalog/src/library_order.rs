@@ -5,7 +5,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use context::Zone;
 use jobs::CpuPool;
@@ -35,54 +35,140 @@ pub struct LibraryWindow {
     pub stops: Option<Vec<(String, usize)>>,
 }
 
-// One ordered set per catalog. Compare the exact access values bound by
-// library_keys, including the libraries used to check shared files.
+// Match the exact access values bound by library_keys, including the
+// libraries used to check shared files. Bind this same date in SQL so a
+// midnight or zone change while waiting can't put rows under the wrong day.
 #[derive(PartialEq, Eq)]
 struct Listing {
     version: i64,
     library: Uuid,
     libraries: Option<String>,
     rules: Option<String>,
+    filter: WorksFilter,
+    today: String,
     order: LibraryOrder,
 }
 
-struct Ordered {
+struct Entry {
     listing: Listing,
+    rows: tokio::sync::OnceCell<Arc<Ordered>>,
+}
+
+struct Ordered {
     rows: Vec<WorksAfter>,
+    bytes: usize,
+    stops: OnceLock<(Vec<(String, usize)>, usize)>,
 }
 
-#[derive(Default)]
-pub(super) struct LibraryPages {
-    kept: Mutex<Option<Arc<Ordered>>>,
-}
-
-impl LibraryPages {
-    fn get(&self, listing: &Listing) -> Option<Arc<Ordered>> {
-        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.as_ref().filter(|set| &set.listing == listing).cloned()
-    }
-
-    const MAX_BYTES: usize = 8 * 1024 * 1024;
-
-    fn keep(&self, listing: Listing, rows: Vec<WorksAfter>) {
-        // Count allocated capacity, including the strings behind the keys.
+impl Ordered {
+    fn new(listing: &Listing, rows: Vec<WorksAfter>) -> Self {
         let mut bytes = rows.capacity() * size_of::<WorksAfter>()
             + listing.libraries.as_ref().map_or(0, String::capacity)
-            + listing.rules.as_ref().map_or(0, String::capacity);
+            + listing.rules.as_ref().map_or(0, String::capacity)
+            + listing.filter.genre.as_ref().map_or(0, String::capacity)
+            + listing.today.capacity();
         for row in &rows {
-            if bytes > Self::MAX_BYTES {
-                return;
+            if bytes > LibraryPages::MAX_BYTES {
+                break;
             }
             bytes += row.sort_title.capacity();
             if let SortKey::Text(text) = &row.key {
                 bytes += text.capacity();
             }
         }
-        if bytes <= Self::MAX_BYTES {
-            let set = Arc::new(Ordered { listing, rows });
-            let old = self.kept.lock().unwrap_or_else(PoisonError::into_inner).replace(set);
-            drop(old);
+        Self { rows, bytes, stops: OnceLock::new() }
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    current: Weak<Entry>,
+    kept: Option<(Arc<Entry>, usize)>,
+}
+
+impl Slot {
+    fn find(&self, listing: &Listing) -> Option<Arc<Entry>> {
+        // The replacement may still be loading or have been canceled.
+        if let Some((entry, _)) = &self.kept
+            && &entry.listing == listing
+        {
+            return Some(entry.clone());
         }
+        self.current.upgrade().filter(|entry| &entry.listing == listing)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct LibraryPages {
+    // Switching a filter off shouldn't force a second full sort.
+    // Both slots share the same budget.
+    slots: Mutex<[Slot; 2]>,
+}
+
+impl Listing {
+    fn slot(&self) -> usize {
+        usize::from(self.filter != WorksFilter::default())
+    }
+}
+
+impl LibraryPages {
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    fn find(&self, listing: &Listing) -> Option<Arc<Entry>> {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots[listing.slot()].find(listing)
+    }
+
+    fn entry(&self, listing: Listing) -> Arc<Entry> {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let slot = &mut slots[listing.slot()];
+        if let Some(entry) = slot.find(&listing) {
+            return entry;
+        }
+        let entry = Arc::new(Entry { listing, rows: Default::default() });
+        slot.current = Arc::downgrade(&entry);
+        entry
+    }
+
+    fn keep_with_stops(&self, entry: &Arc<Entry>, ordered: &Ordered, zone: &Zone) -> Vec<(String, usize)> {
+        let (stops, _) = ordered.stops.get_or_init(|| {
+            let stops = entry.listing.order.stops(&ordered.rows, zone);
+            let bytes = stops.capacity() * size_of::<(String, usize)>()
+                + stops.iter().map(|(value, _)| value.capacity()).sum::<usize>();
+            (stops, bytes)
+        });
+        self.keep(entry, ordered);
+        stops.clone()
+    }
+
+    // Only keep a completed read. If another request replaced it in
+    // the meantime, finish for the original readers alone.
+    fn keep(&self, entry: &Arc<Entry>, ordered: &Ordered) {
+        let i = entry.listing.slot();
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let bytes = ordered.bytes + ordered.stops.get().map_or(0, |(_, size)| *size);
+        if let Some((kept, size)) = &slots[i].kept
+            && Arc::ptr_eq(kept, entry)
+        {
+            if *size == bytes {
+                return;
+            }
+        } else if !slots[i].current.ptr_eq(&Arc::downgrade(entry)) {
+            return;
+        }
+        let old = slots[i].kept.take();
+        let mut evicted = None;
+        if bytes <= Self::MAX_BYTES {
+            let other = &mut slots[1 - i].kept;
+            if other.as_ref().is_some_and(|(set, size)| {
+                set.listing.version != entry.listing.version || bytes + size > Self::MAX_BYTES
+            }) {
+                evicted = other.take();
+            }
+            slots[i].kept = Some((entry.clone(), bytes));
+        }
+        drop(slots);
+        drop((old, evicted));
     }
 }
 
@@ -186,7 +272,13 @@ impl LibraryOrder {
         rows.sort_unstable_by(|a, b| self.compare(a, b));
     }
 
-    fn window(self, rows: &[WorksAfter], (place, limit): (LibraryPlace, u32), zone: &Zone) -> LibraryWindow {
+    fn window(
+        self,
+        rows: &[WorksAfter],
+        (place, limit): (LibraryPlace, u32),
+        zone: &Zone,
+        stops: Option<Vec<(String, usize)>>,
+    ) -> LibraryWindow {
         let limit = limit as usize;
         let total = rows.len();
         let forward = |start: usize| (start, total.min(start.saturating_add(limit)));
@@ -202,7 +294,6 @@ impl LibraryOrder {
                 self.direction(stop.as_ref().cmp(&Some(&from))).is_lt()
             })),
         };
-        let stops = self.include_stops.then(|| self.stops(rows, zone));
         LibraryWindow { total, start, stops, rows: rows[start..end].to_vec() }
     }
 }
@@ -221,6 +312,37 @@ fn letter(title: &str) -> char {
 }
 
 impl Catalog {
+    async fn listing(
+        &self,
+        access: &Access,
+        library: Uuid,
+        filter: &WorksFilter,
+        order: LibraryOrder,
+    ) -> Option<Listing> {
+        if !matches!(
+            order.sort,
+            WorksSort::Name
+                | WorksSort::Year
+                | WorksSort::Released
+                | WorksSort::AudienceRating
+                | WorksSort::CriticRating
+                | WorksSort::RatingAge
+        ) {
+            return None;
+        }
+        // Never stamp old keys with a version sampled after the read.
+        let version = self.db.data_version().await.ok()?;
+        Some(Listing {
+            version,
+            library,
+            libraries: access.libraries_json(),
+            rules: access.rules_json(),
+            filter: filter.clone(),
+            today: self.context.today(),
+            order: LibraryOrder { include_stops: false, ..order },
+        })
+    }
+
     pub async fn library_window(
         &self,
         cpu: &CpuPool,
@@ -230,48 +352,48 @@ impl Catalog {
         order: LibraryOrder,
         page: (LibraryPlace, u32),
     ) -> Result<LibraryWindow, CatalogError> {
-        // Only unfiltered orders that depend entirely on stored fields.
-        // A commit racing the read can only cause a miss on the next page:
-        // take the version before reading, never stamp old rows afterward.
-        // If the observer fails, read the keys normally.
-        let listing = if *filter == WorksFilter::default()
-            && matches!(
-                order.sort,
-                WorksSort::Name
-                    | WorksSort::Year
-                    | WorksSort::Released
-                    | WorksSort::AudienceRating
-                    | WorksSort::CriticRating
-                    | WorksSort::RatingAge
-            )
-            && let Ok(version) = self.db.data_version().await
-        {
-            Some(Listing {
-                version,
-                library,
-                libraries: access.libraries_json(),
-                rules: access.rules_json(),
-                order: LibraryOrder { include_stops: false, ..order },
-            })
-        } else {
-            None
-        };
-        if let Some(set) = listing.as_ref().and_then(|key| self.library_pages.get(key)) {
+        let sort = Some((order.sort, order.profile));
+        let Some(listing) = self.listing(access, library, filter, order).await else {
+            let mut rows = self.library_keys(access, library, filter, sort, &self.context.today()).await?;
             let zone = self.context.zone();
-            return Ok(cpu.run_soon(move || order.window(&set.rows, page, &zone)).await?);
-        }
-        let mut rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
-        let zone = self.context.zone();
-        let day = zone.day_at(self.context.now_ms());
+            let day = zone.day_at(self.context.now_ms());
+            return Ok(cpu
+                .run_soon(move || {
+                    order.sort_rows(&mut rows, day);
+                    let stops = order.include_stops.then(|| order.stops(&rows, &zone));
+                    order.window(&rows, page, &zone, stops)
+                })
+                .await?);
+        };
+        let entry = self.library_pages.entry(listing);
+        // A canceled or failed initializer leaves the cell empty. A
+        // waiting caller can retry without holding a reader or CPU turn.
+        let ordered = entry
+            .rows
+            .get_or_try_init(|| async {
+                let mut rows = self.library_keys(access, library, filter, sort, &entry.listing.today).await?;
+                let entry = entry.clone();
+                let day = self.context.zone().day_at(self.context.now_ms());
+                cpu.run_soon(move || {
+                    order.sort_rows(&mut rows, day);
+                    Arc::new(Ordered::new(&entry.listing, rows))
+                })
+                .await
+                .map_err(CatalogError::from)
+            })
+            .await?
+            .clone();
         let pages = self.library_pages.clone();
+        let zone = self.context.zone();
         Ok(cpu
             .run_soon(move || {
-                order.sort_rows(&mut rows, day);
-                let window = order.window(&rows, page, &zone);
-                if let Some(key) = listing {
-                    pages.keep(key, rows);
-                }
-                window
+                let stops = if order.include_stops {
+                    Some(pages.keep_with_stops(&entry, &ordered, &zone))
+                } else {
+                    pages.keep(&entry, &ordered);
+                    None
+                };
+                order.window(&ordered.rows, page, &zone, stops)
             })
             .await?)
     }
@@ -287,7 +409,17 @@ impl Catalog {
         if !order.has_stops() {
             return Ok(Vec::new());
         }
-        let mut rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
+        if let Some(listing) = self.listing(access, library, filter, order).await
+            && let Some(entry) = self.library_pages.find(&listing)
+            && let Some(ordered) = entry.rows.get().cloned()
+        {
+            let pages = self.library_pages.clone();
+            let zone = self.context.zone();
+            return Ok(cpu.run_soon(move || pages.keep_with_stops(&entry, &ordered, &zone)).await?);
+        }
+        let mut rows = self
+            .library_keys(access, library, filter, Some((order.sort, order.profile)), &self.context.today())
+            .await?;
         let zone = self.context.zone();
         Ok(cpu
             .run_soon(move || {
@@ -306,28 +438,78 @@ impl Catalog {
 mod tests {
     use super::*;
 
-    #[test]
-    fn keep_only_one_order_and_skip_oversized_keys() {
-        let pages = LibraryPages::default();
-        let listing = |version| Listing {
+    fn listing(version: i64, available: bool) -> Listing {
+        Listing {
             version,
             library: Uuid::nil(),
             libraries: None,
             rules: None,
+            filter: WorksFilter { available, ..WorksFilter::default() },
+            today: "2026-11-18".into(),
             order: LibraryOrder {
-                sort: WorksSort::Released,
+                sort: WorksSort::Name,
                 descending: false,
                 profile: Uuid::nil(),
                 include_stops: false,
             },
+        }
+    }
+
+    #[test]
+    fn both_orders_and_counts_share_one_limit() {
+        let pages = LibraryPages::default();
+        let keep = |filtered, bytes| {
+            let entry = pages.entry(listing(1, filtered));
+            let ordered = Ordered { rows: vec![], bytes, stops: OnceLock::new() };
+            pages.keep(&entry, &ordered);
         };
-        pages.keep(listing(1), Vec::new());
-        assert!(pages.get(&listing(1)).is_some());
-        assert!(pages.get(&listing(2)).is_none());
-        pages.keep(listing(2), Vec::new());
-        assert!(pages.get(&listing(1)).is_none());
+        keep(false, LibraryPages::MAX_BYTES - 10);
+        keep(true, 10);
+        assert!(pages.find(&listing(1, false)).is_some());
+        assert!(pages.find(&listing(1, true)).is_some());
+        let entry = pages.entry(listing(1, true));
+        let ordered = Ordered { rows: vec![], bytes: 10, stops: OnceLock::new() };
+        assert_eq!(pages.keep_with_stops(&entry, &ordered, &Zone::utc()).len(), 27);
+        assert!(pages.find(&listing(1, false)).is_none());
         let huge = SortKey::Text(String::with_capacity(LibraryPages::MAX_BYTES));
-        pages.keep(listing(3), vec![WorksAfter { key: huge, sort_title: String::new(), id: Uuid::nil() }]);
-        assert!(pages.get(&listing(3)).is_none());
+        let rows = vec![WorksAfter { key: huge, sort_title: String::new(), id: Uuid::nil() }];
+        pages.keep(&entry, &Ordered::new(&entry.listing, rows));
+        drop(entry);
+        assert!(pages.find(&listing(1, true)).is_none());
+    }
+
+    #[tokio::test]
+    async fn canceled_replacement_leaves_matching_pages_and_counts_available() {
+        let pages = LibraryPages::default();
+        let kept = pages.entry(listing(1, true));
+        let ordered = kept.rows.get_or_init(|| async { Arc::new(Ordered::new(&kept.listing, vec![])) }).await;
+        pages.keep_with_stops(&kept, ordered, &Zone::utc());
+        let mut different = listing(1, true);
+        different.filter.genre = Some("Drama".into());
+        let replacement = pages.entry(different);
+        assert!(!Arc::ptr_eq(&kept, &replacement));
+        drop(replacement);
+        assert!(pages.find(&listing(1, true)).is_some_and(|entry| Arc::ptr_eq(&entry, &kept)));
+        assert!(Arc::ptr_eq(&pages.entry(listing(1, true)), &kept));
+        assert!(pages.find(&listing(2, true)).is_none());
+    }
+
+    #[tokio::test]
+    async fn overlapping_reads_retry_after_cancellation_or_error_and_cannot_replace_a_newer_read() {
+        let pages = LibraryPages::default();
+        let first = pages.entry(listing(1, true));
+        let waiting = pages.entry(listing(1, true));
+        assert!(Arc::ptr_eq(&first, &waiting));
+        use futures_util::FutureExt;
+        let mut load = Box::pin(first.rows.get_or_init(std::future::pending));
+        assert!(load.as_mut().now_or_never().is_none());
+        let mut retry = Box::pin(waiting.rows.get_or_try_init(|| async { Err(()) }));
+        assert!(retry.as_mut().now_or_never().is_none());
+        drop(load);
+        assert!(retry.await.is_err());
+        let newer = pages.entry(listing(2, true));
+        let rows = waiting.rows.get_or_init(|| async { Arc::new(Ordered::new(&waiting.listing, vec![])) }).await;
+        pages.keep(&waiting, rows);
+        assert!(Arc::ptr_eq(&newer, &pages.entry(listing(2, true))));
     }
 }

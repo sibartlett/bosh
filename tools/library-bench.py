@@ -50,7 +50,7 @@ def step(binary, folder, titles, name):
     return metrics
 
 
-def run(refresh):
+def run(refresh, filtered):
     if sys.platform not in ("linux", "darwin"):
         raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -59,6 +59,15 @@ def run(refresh):
     binary = build()
     cases = {}
     for titles in (1000, 10000, 50000):
+        if filtered:
+            for mode in ("serial", "overlap"):
+                with tempfile.TemporaryDirectory() as folder:
+                    case = f"{titles}/{mode}"
+                    print(case, file=sys.stderr, flush=True)
+                    step(binary, folder, titles, "seed")
+                    step(binary, folder, titles, "keep")
+                    cases[case] = step(binary, folder, titles, mode)
+            continue
         with tempfile.TemporaryDirectory() as folder:
             if refresh:
                 print(f"{titles}/refresh", file=sys.stderr, flush=True)
@@ -71,7 +80,7 @@ def run(refresh):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
                     cases[case] = step(binary, folder, titles, profile)
-    workload = "refresh-v1" if refresh else "library-v2"
+    workload = "filtered-v1" if filtered else "refresh-v1" if refresh else "library-v2"
     print(json.dumps({"revision": revision, "workload": workload, "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 
@@ -113,13 +122,15 @@ def compare(before, after, combined):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run").add_argument("--refresh", action="store_true", help="watch reads and upkeep after changes")
+    modes = commands.add_parser("run").add_mutually_exclusive_group()
+    modes.add_argument("--filtered", action="store_true", help="filtered pages, overlapping reads and unrelated writes")
+    modes.add_argument("--refresh", action="store_true", help="watch reads and upkeep after changes")
     diff = commands.add_parser("compare")
     diff.add_argument("--combined", action="store_true", help="compare the v1 pair with the v2 combined call")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
     args = parser.parse_args()
     if args.command == "run":
-        run(args.refresh)
+        run(args.refresh, args.filtered)
     else:
         compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()), args.combined)
