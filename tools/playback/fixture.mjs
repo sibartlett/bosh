@@ -1,12 +1,11 @@
 // Only a fresh loopback server. Its data, account, media and two feeds live for one run.
-import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { until, withServer } from "../benchmark-server.mjs";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { readdirSync, utimesSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 function media(folder) {
   const library = join(folder, "clips");
@@ -43,18 +42,9 @@ function media(folder) {
   return { library, feeds };
 }
 
-async function until(read) {
-  for (let i = 0; i < 150; i++) {
-    const ready = await read();
-    if (ready) return ready;
-    await delay(200);
-  }
-  throw Error("Fixture did not become ready");
-}
-
 export async function withFixture(browser, run) {
   const folder = mkdtempSync(join(tmpdir(), "bosh-frames-"));
-  let server, source, context;
+  let source;
   try {
     const { library, feeds } = media(folder);
     source = createServer((req, res) => {
@@ -86,56 +76,28 @@ export async function withFixture(browser, run) {
     });
     source.listen(0, "127.0.0.1");
     await once(source, "listening");
-    server = spawn(
-      "target/debug/bosh",
-      ["--listen", "127.0.0.1:0", "--discovery-port", "0", "--data-dir", join(folder, "data")],
-      { env: { PATH: process.env.PATH, HOME: folder } },
-    );
-    await once(server, "spawn");
-    let log = "";
-    const read = (data) => {
-      log = (log + data).slice(-8192);
-    };
-    server.stdout.on("data", read);
-    server.stderr.on("data", read);
-    const [, origin, code] = await until(() => {
-      assert.equal(server.exitCode, null, "Server exited during setup");
-      return log.match(/(http:\/\/127\.0\.0\.1:\d+)\/setup\?code=([^\s]+)/);
-    });
-    context = await browser.newContext({ baseURL: origin, locale: "en-US", serviceWorkers: "block" });
-    const api = async (path, data, method = data ? "POST" : "GET") => {
-      const result = await context.request.fetch("/api/v1/" + path, {
-        method,
-        data,
-        headers: { "X-Requested-With": "web" },
+    await withServer(browser, folder, async ({ context, api }) => {
+      const lib = await api("libraries", { name: "Clips", kind: "movies", locations: [{ root: library }] });
+      await api("live/providers", {
+        integration: "m3u",
+        name: "Colors",
+        settings: { address: `http://127.0.0.1:${source.address().port}/list.m3u` },
+        connection_limit: 1,
       });
-      assert.ok(result.ok(), path.split("/")[0] + " returned " + result.status());
-      if (result.status() !== 204) return result.json();
-    };
-    await api("auth/setup", { code, name: "Viewer", password: crypto.randomUUID() });
-    await api("server/setup", { at: "playback", changed: [], done: [], skipped: [], finished: true }, "PUT");
-    const lib = await api("libraries", { name: "Clips", kind: "movies", locations: [{ root: library }] });
-    await api("live/providers", {
-      integration: "m3u",
-      name: "Colors",
-      settings: { address: `http://127.0.0.1:${source.address().port}/list.m3u` },
-      connection_limit: 1,
-    });
-    const works = await until(async () => {
-      const { items } = await api("libraries/" + lib.id + "/works");
-      if (items.length !== 4) return;
-      const full = await Promise.all(items.map((item) => api("works/" + item.id)));
-      if (full.every((item) => item.duration_ms)) return Object.fromEntries(full.map((item) => [item.title, item]));
-    });
-    const channels = await until(async () => {
-      const { items } = await api("live/channels");
-      if (items.length === 2) return items;
-    });
+      const works = await until(async () => {
+        const { items } = await api("libraries/" + lib.id + "/works");
+        if (items.length !== 4) return;
+        const full = await Promise.all(items.map((item) => api("works/" + item.id)));
+        if (full.every((item) => item.duration_ms)) return Object.fromEntries(full.map((item) => [item.title, item]));
+      });
+      const channels = await until(async () => {
+        const { items } = await api("live/channels");
+        if (items.length === 2) return items;
+      });
 
-    await run({ context, api, works, channels });
+      await run({ context, api, works, channels });
+    });
   } finally {
-    await context?.close();
-    if (server?.kill()) await once(server, "exit");
     source?.close();
     source?.closeAllConnections();
     rmSync(folder, { recursive: true, force: true });
