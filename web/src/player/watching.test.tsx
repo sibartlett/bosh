@@ -15,31 +15,14 @@ import { noteListening, streaming, takeOver, video } from "./testing";
 await pages.player();
 
 // Its code comes only while it `loads`: else importing it fails, as a browser's import does.
-const hls = vi.hoisted(() => ({
+const hls = {
   loads: true,
   opened: [] as string[],
   startLoad: vi.fn(),
   main: { state: "FRAG_LOADING", frag: { start: 132, sn: 33, loader: {} } },
-}));
-vi.mock("hls.js", () => {
-  if (!hls.loads) throw new TypeError("Failed to fetch dynamically imported module");
-  return {
-    default: class {
-      static Events = { ERROR: "hlsError" };
-      hasEnoughToStart = true;
-      config = { maxFragLookUpTolerance: 0.25 };
-      inFlightFragments = { main: hls.main };
-      startLoad = hls.startLoad;
-      on() {}
-      loadSource(url: string) {
-        hls.opened.push(url);
-      }
-      attachMedia() {}
-      destroy() {}
-    },
-  };
-});
+};
 
+// Each test needs a fresh import, even if a previous one loaded the player successfully.
 beforeEach(() => {
   localStorage.clear();
   noteListening();
@@ -47,6 +30,24 @@ beforeEach(() => {
   hls.startLoad.mockClear();
   hls.main.state = "FRAG_LOADING";
   hls.main.frag.start = 132;
+  vi.doMock("hls.js", () => {
+    if (!hls.loads) throw new TypeError("Failed to fetch dynamically imported module");
+    return {
+      default: class {
+        static Events = { ERROR: "hlsError" };
+        hasEnoughToStart = true;
+        config = { maxFragLookUpTolerance: 0.25 };
+        inFlightFragments = { main: hls.main };
+        startLoad = hls.startLoad;
+        on() {}
+        loadSource(url: string) {
+          hls.opened.push(url);
+        }
+        attachMedia() {}
+        destroy() {}
+      },
+    };
+  });
 });
 
 afterEach(() => {
