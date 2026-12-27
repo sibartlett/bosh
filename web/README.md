@@ -22,6 +22,7 @@ bun run dev        # http://localhost:5173, the API passed to cargo run -p bosh 
 bun run check      # the generated client, types, words outside the catalogs, formatting, and tests
 bun run format     # Prettier, as the root's .prettierrc.json5 says
 bun run build      # dist/, which release builds of the server embed
+bun run check:size # the size limit on the JavaScript dist/ loads first (specs/web.md#performance)
 ```
 
 The API client's types (`src/schema.d.ts`) are generated from

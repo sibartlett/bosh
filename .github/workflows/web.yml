@@ -5,7 +5,8 @@ name: Web
 # types, the lint, the formatting and the tests. build: the client, then the
 # demo, as it runs the client: its types (not its tests', which have no Bun
 # types here) and its tests, which cover the site's Worker serving its media.
-# Then navigation in both builds, the site and its published guides.
+# Then startup, navigation in both builds, the site and its published guides,
+# and the client's size limit.
 # On pull requests and pushes to main and release branches that change the
 # client, the document, the words the demo repeats, the names the client and
 # the server both test or the countries they share, and by hand.
@@ -87,6 +88,7 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run build
+        id: client
       # build:app includes the demo type check. The navigation fixtures
       # supply media metadata, so CI does not download the sample films.
       - run: bun run build:app
@@ -119,7 +121,8 @@ jobs:
       # if they're whole. Otherwise they come from the runner's mirror, which
       # has stalled runs: give up on it after four minutes and try once more.
       # As root, so the timeout also ends apt, which would keep its lock.
-      - run: |
+      - id: ready
+        run: |
           kept=~/.cache/playwright-packages
           if [ -d "$kept" ]; then
             if (cd "$kept" && sha256sum --quiet -c SHA256SUMS) &&
@@ -139,9 +142,19 @@ jobs:
         working-directory: site
       - run: node capture/startup.mjs
         working-directory: site
-      - run: node capture/navigation.mjs
+      # One of these checks failing says nothing of the next, so each runs if
+      # what it needs is there. For navigation that's every step up to `ready`,
+      # which is skipped if one before it fails: both builds, the site's
+      # dependencies and the browsers.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node capture/navigation.mjs
         working-directory: site
-      # Navigation failing says nothing of the site and its guides.
       - if: ${{ !cancelled() && steps.site.outcome == 'success' }}
         run: bun run build:site && bun scripts/assemble-demo.mjs && bun run check:docs
         working-directory: site
+      # The client's initial JavaScript, in the build above and in one by Bun,
+      # which the Docker image has in place of Node: their sizes differ a little.
+      - if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: bun run check:size
+      - if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: bun run check:size:bun

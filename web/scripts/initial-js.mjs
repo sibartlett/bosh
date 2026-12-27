@@ -32,9 +32,10 @@ export function checkBudget(bytes) {
   return report;
 }
 
+// Run after a build: bun scripts/initial-js.mjs [folder]. Packaging builds don't, so they never fail on size.
 if (import.meta.main) {
   let total = 0;
-  for (const [name, bytes] of initialScripts("dist")) {
+  for (const [name, bytes] of initialScripts(process.argv[2] ?? "dist")) {
     console.log(bytes, name);
     total += bytes;
   }

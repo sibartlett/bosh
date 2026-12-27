@@ -289,21 +289,27 @@ Checked by hand, in two tiers:
     for other worktrees), doc tests, SQLx against a fresh temporary database, cargo-deny and crate boundaries.
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
     for the SQLite CLI and refreshing saved queries.
-  - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
-    the site build and guide checks.
+  - Client, demo, API or OpenAPI changes: web checks, build and size limit, then demo checks and tests. Site
+    changes run the site build and guide checks.
   - Run the browser checks separately. Run the [navigation tests](../demo/README.md#navigation-regression-tests)
     when a change touches focus or the keyboard, and the startup check below for startup changes.
 - **The Web workflow** runs client checks and tests in one job. Beside it, the build job builds the client and
   demo, tests the demo, startup and navigation, then builds the site with the demo and checks the guides.
-  - In `web/`, `bun run build` prints the [initial JavaScript](web.md#performance) files and fails above
-    [250,000 bytes](../web/scripts/initial-js.mjs). Check both runtimes when close to the limit.
-    After the normal build with Node, run `bun --bun run vite build` and `bun scripts/initial-js.mjs`
-    to check the files Docker builds with Bun.
-  - After that build, with the site dependencies installed, run
+  One of those browser checks failing doesn't skip the rest. The size limit is checked whenever the client builds.
+  - In `web/`, `bun run check:size` prints the [initial JavaScript](web.md#performance) files of the last
+    `bun run build` and fails above [250,000 bytes](../web/scripts/initial-js.mjs). `bun run check:size:bun`
+    does the same for a build made with Bun, as Docker's is, whose sizes differ slightly. It leaves `dist/`
+    alone. CI and `bun scripts/check.mjs` run both. `bun run build` has no limit, so an image or a release
+    never fails on size.
+  - After `bun run build`, with the site dependencies installed, run
     `node site/node_modules/playwright-core/cli.js install chromium` once from the root (add
     `--with-deps` on Linux if needed), then `node site/capture/startup.mjs`. The
     [startup check](../site/capture/startup.mjs) opens the built client with a sample profile and
-    taps the user menu when the first movie appears. It fails if Home or the menu never appears.
+    taps the user menu when the first movie appears. It fails if Home or the menu never appears, or if the
+    page reports an error, and prints the errors. It also fails if the page requests a script its HTML
+    doesn't name before the first movie and the user menu button show, since the size limit misses it.
+    From Home, fetch ahead only once those show, in idle time or on hover. An effect that runs as Home is
+    drawn is too soon.
     Compare the median and 95th percentile from navigation to each on the same computer and browser
     version. The timings vary with load, so only the byte budget gates performance in CI.
     See the [baseline](../bench-results/2026-12-26-web-startup-baseline.md) for the conditions.

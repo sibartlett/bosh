@@ -3423,13 +3423,16 @@ confirmed web-client session:
 ## Performance
 
 - The first screen should be interactive within 2 seconds on a mid-range
-  phone over a home network. The build enforces the initial JavaScript
-  budget of 250 KB (250,000 bytes). It counts each script and script
-  preload in the built page once, including module preloads, using the
-  Brotli file where available and the original otherwise.
-  [CI](practices.md#ci) also measures how soon Home responds to a tap in
-  Chromium with local data. Checking the phone target takes a real device
-  and network.
+  phone over a home network. [CI](practices.md#ci) enforces the initial
+  JavaScript budget of 250 KB (250,000 bytes), in the builds Node and Bun
+  make. It counts each script and script preload in the built page once,
+  including module preloads, using the Brotli file where available and the
+  original otherwise. Home must not request any other script before its
+  first title and the user menu button show, except Downloads in a tab the
+  worker doesn't yet control ([Fetching ahead](#fetching-ahead)). CI
+  checks this for a profile that can't download. It also measures how soon
+  Home responds to a tap in Chromium with local data. Checking the phone
+  target takes a real device and network.
 - Home and the shell load first. The client loads sign-in and profile
   pages, libraries, search, title and person pages, lists, requests,
   Downloads, the player, Live TV and administration on demand. The worker
