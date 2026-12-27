@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::{LogoTone, PictureInfo, logo_of};
+use crate::artwork::{LogoTone, PictureInfo, TitlePictures};
 use crate::downloads::DownloadSize;
 use crate::error::ApiError;
 use crate::formats::FormatsInfo;
@@ -1102,15 +1102,25 @@ async fn detail(
     let Some(facts) = catalog.work_facts(&[id]).await?.remove(&id) else {
         return Ok(None);
     };
-    let page = catalog.page_facts(id).await?.unwrap_or_default();
-    let mut data = catalog.people_data(profile, &[id]).await?;
+    let (page, libraries, credits) =
+        tokio::try_join!(catalog.page_facts(id), catalog.libraries_of(access, id), catalog.credits(id))?;
+    let page = page.unwrap_or_default();
+    let library = libraries.into_iter().next();
+    let credits = credits.into_iter().map(CreditInfo::from).collect();
+    let ids = [id];
+    let (data, settings, listable) =
+        tokio::join!(catalog.people_data(profile, &ids), catalog.tracks_wanted(profile), catalog.listable(&ids));
+    let mut data = data?;
+    let listable = listable?.contains(&id);
     let begins_in_turn = catalog.begin_in_turn(access, profile, &data).await?.contains(&id);
     let data = data.remove(&id).unwrap_or_default();
-    let settings = catalog.tracks_wanted(profile).await;
-    let subtitles = playback::subtitles::wanted(catalog, profile, id, settings.subtitles).await;
+    let (subtitles, pictures, labels) = tokio::join!(
+        playback::subtitles::wanted(catalog, profile, id, settings.subtitles),
+        TitlePictures::read(catalog, id),
+        async { if with_labels { catalog.work_labels(id).await } else { Ok(Vec::new()) } },
+    );
+    let (pictures, labels) = (pictures?, labels?);
     let audio_languages = settings.audio.languages(work.original_language.as_deref());
-    let library = catalog.libraries_of(access, id).await?.into_iter().next();
-    let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
     let original = work.original_language.as_deref();
     let offers: Vec<_> =
         work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages, original)).collect();
@@ -1163,13 +1173,11 @@ async fn detail(
             files: if admin { copy.parts.iter().map(file_info).collect() } else { Vec::new() },
         })
         .collect();
-    let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
     let show = if work.kind == "episode" {
         catalog.episode_places(access, &[id]).await?.remove(&id).map(EpisodeShow::from)
     } else {
         None
     };
-    let (logo, logo_tone) = logo_of(catalog, id).await?;
     Ok(Some(WorkDetail {
         following: if work.kind == "show" { Some(catalog.follows_show(profile, id).await?) } else { None },
         id: work.id,
@@ -1187,10 +1195,10 @@ async fn detail(
         credits,
         origin: facts.origin,
         available: copies.iter().any(|c| c.available),
-        poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
-        backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
-        logo,
-        logo_tone,
+        poster: pictures.poster,
+        backdrop: pictures.backdrop,
+        logo: pictures.logo,
+        logo_tone: pictures.logo_tone,
         library: library.map(WorkLibrary::from),
         show,
         watched: data.watched,
@@ -1199,7 +1207,7 @@ async fn detail(
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),
         in_my_list: data.listed.is_some(),
-        listable: catalog.listable(&[id]).await?.contains(&id),
+        listable,
         rating: data.rating,
         copies,
         formats,

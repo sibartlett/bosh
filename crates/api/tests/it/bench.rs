@@ -1039,3 +1039,4 @@ async fn main_pages_with_and_without_statistics() {
 }
 
 mod collections;
+mod details;

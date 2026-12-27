@@ -747,3 +747,49 @@ async fn a_shows_streams_at_one_place_come_newest_copy_first() {
     assert_eq!(arrived(one, two).await, ["ita", "ger"], "the second episode's copy is the newest");
     assert_eq!(arrived(two, one).await, ["ger", "ita"], "then the first's");
 }
+
+#[tokio::test]
+async fn a_show_reads_the_current_probe_and_skips_unreadable_streams() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let uri = format!("/api/v1/shows/{show}");
+    let file = s
+        .catalog
+        .files_to_probe(s.location, 1, None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|f| f.path.contains("Severance S01E01"))
+        .unwrap();
+    let update = async |version, probe: &str| {
+        let media = catalog::MediaSummary { width: Some(1920), height: Some(1080), ..Default::default() };
+        assert!(s.catalog.probed(&file, &catalog::Probed { version, probe: probe.into(), media }).await.unwrap());
+        let detail = s.get(&uri).await;
+        assert_eq!(detail["formats"]["pictures"][0]["width"], 1920);
+        detail["formats"]["audio"].clone()
+    };
+    let mixed = json!({"streams": [null, "text", 7, {}, {"kind":"audio"},
+        {"kind":"audio","index":1,"language":"eng","channels":2},
+        {"kind":"audio","index":1,"language":"eng","channels":2,"codec":"aac"}]});
+    assert_eq!(update(1, &mixed.to_string()).await, json!([{"language":"eng","channels":2}]));
+    assert_eq!(update(2, "{").await, json!([]));
+    assert_eq!(
+        update(3, r#"{"streams":[{"kind":"audio","index":1,"language":"ita"}]}"#).await,
+        json!([{"language":"ita"}])
+    );
+}
+
+#[tokio::test]
+async fn a_failed_credit_read_fails_the_whole_detail_response() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let episode = s.work("episode", "Half Loop").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DROP TABLE credits").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    for uri in [format!("/api/v1/shows/{show}"), format!("/api/v1/works/{episode}")] {
+        assert_eq!(s.send(Method::GET, &uri, None).await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let missing = format!("/api/v1/shows/{episode}");
+    assert_eq!(s.send(Method::GET, &missing, None).await.status(), StatusCode::NOT_FOUND);
+}

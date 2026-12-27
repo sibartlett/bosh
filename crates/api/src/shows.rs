@@ -13,12 +13,13 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::{Access, CatalogError, NextWhy};
+use futures_util::TryFutureExt;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::{LogoTone, PictureInfo, logo_of};
+use crate::artwork::{LogoTone, PictureInfo, TitlePictures};
 use crate::error::ApiError;
 use crate::formats::FormatsInfo;
 use crate::libraries::{ProviderId, ResumeInfo};
@@ -339,22 +340,30 @@ async fn show(
     let Some(work) = catalog.work_summaries(access, &[id]).await?.remove(&id).filter(|w| w.kind == "show") else {
         return Ok(None);
     };
-    let (Some(facts), Some(own)) =
-        (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(access, id).await?)
-    else {
+    let ids = [id];
+    let (mut facts, own) = tokio::try_join!(catalog.work_facts(&ids), catalog.show_facts(access, id))?;
+    let (Some(facts), Some(own)) = (facts.remove(&id), own) else {
         return Ok(None);
     };
-    let page = catalog.page_facts(id).await?.unwrap_or_default();
-    let seasons = catalog.show_seasons(access, profile, id).await?;
+    let (page, libraries, credits) =
+        tokio::try_join!(catalog.page_facts(id), catalog.libraries_of(access, id), catalog.credits(id))?;
+    let page = page.unwrap_or_default();
+    let library = libraries.into_iter().next();
+    let credits = credits.into_iter().map(CreditInfo::from).collect();
+    // Keep only the next episode while the other two reads finish.
+    let (seasons, next, formats) = tokio::try_join!(
+        catalog.show_seasons(access, profile, id),
+        catalog.show_episodes(access, profile, id).map_ok(|episodes| catalog::show_next(&episodes)),
+        catalog.show_formats(access, id),
+    )?;
     let season_ids: Vec<Uuid> = seasons.iter().map(|s| s.id).collect();
-    let mut posters = catalog.chosen_pictures(&season_ids, "poster").await?;
-    let library = catalog.libraries_of(access, id).await?.into_iter().next();
-    let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
-    let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
+    let (mut posters, pictures, labels) =
+        tokio::try_join!(catalog.chosen_pictures(&season_ids, "poster"), TitlePictures::read(catalog, id), async {
+            if with_labels { catalog.work_labels(id).await } else { Ok(Vec::new()) }
+        },)?;
     let counts = catalog.show_counts(access, profile, &[id]).await?.remove(&id);
     let (episodes, watched_episodes) = counts.map_or((0, 0), |c| (c.episodes, c.episodes_watched));
-    let episodes_seen = catalog.show_episodes(access, profile, id).await?;
-    let next = match catalog::show_next(&episodes_seen) {
+    let next = match next {
         Some(next) => {
             let durations = catalog.durations(access, &[next.episode.id]).await?;
             let also = catalog.also_in_row(access, &[next.episode.id]).await?.remove(&next.episode.id);
@@ -376,9 +385,8 @@ async fn show(
         }
         None => None,
     };
-    let (logo, logo_tone) = logo_of(catalog, id).await?;
     let folder = if admin && facts.origin == "unidentified" { folder_of(state, access, id).await? } else { None };
-    let formats = FormatsInfo::of_show(catalog.show_formats(access, id).await?, page.original_language.as_deref());
+    let formats = FormatsInfo::of_show(formats, page.original_language.as_deref());
     Ok(Some(ShowDetail {
         following: catalog.follows_show(profile, id).await?,
         formats,
@@ -405,10 +413,10 @@ async fn show(
         last_aired: own.last_aired,
         next_aired: own.next_aired,
         available: work.reachable > 0,
-        poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
-        backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
-        logo,
-        logo_tone,
+        poster: pictures.poster,
+        backdrop: pictures.backdrop,
+        logo: pictures.logo,
+        logo_tone: pictures.logo_tone,
         library: library.map(WorkLibrary::from),
         seasons: seasons
             .into_iter()
