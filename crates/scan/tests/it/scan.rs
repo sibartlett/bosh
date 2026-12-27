@@ -2689,7 +2689,7 @@ async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
 #[tokio::test]
 async fn the_first_batch_leaves_an_incomplete_stack_for_the_next() {
     let s = setup().await;
-    for n in 1..100 {
+    for n in 1..150 {
         s.file(&format!("Films/Film{n:03}.mkv"), 4096);
     }
     for disc in 1..=3 {
@@ -2697,7 +2697,7 @@ async fn the_first_batch_leaves_an_incomplete_stack_for_the_next() {
     }
     let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped > 0);
     let scanned = s.scanner.scan(s.location, stop).await.unwrap();
-    assert_eq!((scanned.stopped, scanned.added), (true, 99));
+    assert_eq!((scanned.stopped, scanned.added), (true, 149));
     assert_eq!(s.scan().await.added, 3);
     assert_eq!(s.parts("Heat").await, [3]);
 }
