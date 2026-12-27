@@ -44,6 +44,7 @@ mod languages;
 pub mod media;
 pub mod names;
 pub mod nfo;
+mod nfo_for;
 mod report;
 pub mod subtitles;
 pub mod watch;
@@ -66,6 +67,7 @@ use sources_api::{Entry, EntryKind, MAX_LISTING, Source, SourceError, SourcePath
 use uuid::Uuid;
 
 use crate::media::Found;
+use crate::nfo_for::{nfo_for, show_nfo_for};
 
 /// The job that scans one location; its subject is the location's id.
 pub const SCAN_LOCATION: &str = "scan.location";
@@ -750,7 +752,7 @@ impl Scanner {
         // NFOs and pictures use the same listing, even if a file moves
         // in the catalog between the two passes.
         let one_movie = one_movie_folders(kind, &listing, max_year);
-        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
+        let listed = nfo_for::Listed { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
         let mut nfos = Nfos::default();
         let mut replaced: HashSet<Uuid> = HashSet::new();
         let mut moving = Moves::default();
@@ -1616,7 +1618,7 @@ impl There {
 /// What a scan's batches of new files share.
 struct Batching<'a> {
     source: &'a dyn Source,
-    listed: &'a ListedNfos<'a>,
+    listed: &'a nfo_for::Listed<'a>,
     unsettled: &'a (dyn Fn(&Entry) -> bool + Sync),
     root: &'a str,
     kind: Kind,
@@ -1723,15 +1725,6 @@ struct NfoChange {
     now: Option<ReadNfo>,
 }
 
-/// A location's NFO files, and the folders that hold one movie, whose
-/// `movie.nfo` is that movie's.
-struct ListedNfos<'a> {
-    by_path: &'a HashMap<String, Vec<Entry>>,
-    one_movie: &'a HashSet<&'a str>,
-    kind: Kind,
-    max_year: i32,
-}
-
 /// The NFOs of a scan's files: those that changed, and what each read
 /// gave, as discs of a stack share one.
 #[derive(Default)]
@@ -1752,7 +1745,7 @@ impl Nfos {
     async fn look(
         &mut self,
         source: &dyn Source,
-        listed: &ListedNfos<'_>,
+        listed: &nfo_for::Listed<'_>,
         path: &str,
         known: Option<&KnownFile>,
         unsettled: &impl Fn(&Entry) -> bool,
@@ -1827,40 +1820,6 @@ impl Nfos {
             c.file == Some(k.id) && grouping(c.now.as_ref().map(|r| &r.sidecar)) != grouping(k.nfo.as_ref())
         })
     }
-}
-
-/// The NFO a video at `path` takes (scanning.md#sidecars): `<name>.nfo`
-/// beside it, else its stack's (`Heat.nfo` for `Heat.cd1.mkv`), else
-/// `movie.nfo` in its folder when that holds one movie, below the
-/// location's root. Names are compared ignoring case, the same case first.
-fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
-    if listed.by_path.is_empty() {
-        return None;
-    }
-    let (folder, file) = folder_and_name(path);
-    let at = |wanted: String| {
-        let found = listed.by_path.get(&names::fold(&wanted))?;
-        found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
-    };
-    let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
-    let beside = in_folder(&format!("{}.nfo", subtitles::stem(file)))
-        .or_else(|| in_folder(&format!("{}.nfo", listed.kind.stack_stem(path))));
-    match listed.kind {
-        Kind::Movies => beside.or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten()),
-        // An episode without its own takes its show folder's.
-        Kind::Shows => beside.or_else(|| show_nfo_for(listed, path)),
-    }
-}
-
-/// The `tvshow.nfo` in the show folder of the episode at `path`.
-fn show_nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
-    let show = episodes::parse_episode(path, listed.max_year).show_folder;
-    if show.is_empty() {
-        return None;
-    }
-    let wanted = format!("{show}/tvshow.nfo");
-    let found = listed.by_path.get(&names::fold(&wanted))?;
-    found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
 }
 
 /// Folders below the root where a movie can take the folder's NFO and pictures.
@@ -2010,36 +1969,4 @@ fn episode_nfo(mut sidecar: NfoSidecar, bytes: &[u8]) -> ReadNfo {
         locked: episode.locked,
     };
     ReadNfo { sidecar, fields: Some(local) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Not every file system can hold two names that differ only in case.
-    #[test]
-    fn a_stacks_nfo_in_its_own_case_comes_first() {
-        let entry = |path: &str| Entry {
-            path: SourcePath::new(path).unwrap(),
-            kind: EntryKind::File,
-            size: 10,
-            modified: None,
-            version: None,
-            drive: None,
-        };
-        let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
-        for path in ["Films/HEAT.nfo", "Films/Heat.nfo", "Films/heat.nfo", "Films/ΤΕΛΟΣ.nfo", "Films/Τελος.nfo"]
-        {
-            by_path.entry(names::fold(path)).or_default().push(entry(path));
-        }
-        let one_movie = HashSet::new();
-        for kind in [Kind::Movies, Kind::Shows] {
-            let listed = ListedNfos { by_path: &by_path, one_movie: &one_movie, kind, max_year: 2028 };
-            let of = |path: &str| nfo_for(&listed, path).map(|e| e.path.as_str());
-            assert_eq!(of("Films/Heat - cd1.avi"), Some("Films/Heat.nfo"));
-            assert_eq!(of("Films/Τελος - cd1.avi"), Some("Films/Τελος.nfo"));
-            assert_eq!(of("Films/ΤΕΛΟΣ - cd1.avi"), Some("Films/ΤΕΛΟΣ.nfo"));
-            assert_eq!(of("Films/τελος - cd1.avi"), Some("Films/ΤΕΛΟΣ.nfo"), "else the first by name");
-        }
-    }
 }
