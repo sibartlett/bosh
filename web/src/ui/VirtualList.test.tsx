@@ -91,6 +91,63 @@ test("only the rows near the window are drawn, and others as the page scrolls to
   expect(cell?.getAttribute("aria-setsize")).toBe("600");
 });
 
+test("by default a cell can read a new day when the list scrolls", () => {
+  let day = "Today";
+  render(
+    <VirtualList className="grid" items={many(600)} itemKey={String} estimate={ROW}>
+      {(item) => (
+        <li data-i={item}>
+          {day} {item}
+        </li>
+      )}
+    </VirtualList>,
+  );
+  const cell = screen.getByText("Today 6");
+  day = "Yesterday";
+  scrollTo(rowTop(15));
+  expect(cell.textContent).toBe("Yesterday 6");
+});
+
+test("scroll and focus can reuse cells, but a new position, item or renderer updates them", () => {
+  const items = many(50000).map((id) => ({ id, title: `Title ${id}` }));
+  const rendered = vi.fn();
+  const draw = (item: (typeof items)[number], index: number) => {
+    rendered(item.id);
+    return (
+      <li data-i={index}>
+        <a href={`/works/${item.id}`}>
+          {item.title} at {index}
+        </a>
+      </li>
+    );
+  };
+  const grid = (rows: typeof items, renderCell = draw) => (
+    <VirtualList className="grid" items={rows} itemKey={(item) => String(item.id)} estimate={ROW} reuseCells>
+      {renderCell}
+    </VirtualList>
+  );
+  const { rerender } = render(grid(items));
+  const link = screen.getByText("Title 6 at 6");
+  rendered.mockClear();
+  act(() => link.focus());
+  scrollTo(rowTop(15));
+  expect(document.activeElement).toBe(link);
+  expect(rendered).not.toHaveBeenCalledWith(6);
+  expect(link.closest("li")?.getAttribute("aria-setsize")).toBe("50000");
+
+  const moved = items.slice(1);
+  rerender(grid(moved));
+  expect(link.textContent).toBe("Title 6 at 5");
+  expect(link.closest("li")?.getAttribute("aria-posinset")).toBe("6");
+  expect(link.closest("li")?.getAttribute("aria-setsize")).toBe("49999");
+  const changed = moved.map((item) => (item.id === 6 ? { ...item, title: "Changed" } : item));
+  rerender(grid(changed));
+  expect(link.textContent).toBe("Changed at 5");
+  rerender(grid(changed, (item, index) => draw({ ...item, title: "New" }, index)));
+  expect(link.textContent).toBe("New at 5");
+  expect(document.activeElement).toBe(link);
+});
+
 test("the list is as tall as what's loaded, and grows as more comes", () => {
   const { rerender, container } = render(<Grid items={many(30)} />);
   const height = () => {
