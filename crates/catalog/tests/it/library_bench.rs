@@ -394,3 +394,60 @@ async fn measure() {
     }
     db.close().await;
 }
+
+#[tokio::test]
+async fn watch_pages_follow_profile_day_and_commits_without_upkeep() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let db = db::migrated(&path).await;
+    seed(&db, 3).await;
+    let other = db::Db::open(&path).await.unwrap();
+    let (catalog, clock) = catalog(&db);
+    let cpu = CpuPool::new(1);
+    let access = Access::everything();
+    let started = async |profile| {
+        let filter = WorksFilter { watch: Some((profile, WatchStatus::Started)), ..WorksFilter::default() };
+        let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+        let page =
+            catalog.library_window(&cpu, &access, TV, &filter, order, (LibraryPlace::Start, PAGE)).await.unwrap();
+        assert_eq!(page.stops.unwrap()[1].1, page.total);
+        page.rows.into_iter().map(|row| row.id.as_u128()).collect::<Vec<_>>()
+    };
+    let profile = viewer(false).0;
+    assert_eq!(started(profile).await, [4]);
+    assert_eq!(started(viewer(true).0).await, [12]);
+    assert_eq!(started(profile).await, [4]);
+
+    // The other writer changes when the second episode airs. Until
+    // tomorrow the viewer has watched every aired episode.
+    let mut tx = other.write().await.unwrap();
+    sqlx::query("UPDATE works SET date = '2026-11-19' WHERE id = ?")
+        .bind(Uuid::from_u128(7))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(started(profile).await.is_empty());
+    clock.advance(Duration::from_secs(86_400));
+    assert_eq!(started(profile).await, [4]);
+    catalog.mark_watched(profile, Uuid::from_u128(7), catalog::Mark::Watched).await.unwrap();
+    assert!(started(profile).await.is_empty());
+
+    let play = catalog::PlayedTo {
+        profile,
+        work: Uuid::from_u128(14),
+        copy: Uuid::from_u128(14),
+        edition_key: String::new(),
+        position: 120_000,
+        duration: Some(1_800_000),
+        credits: None,
+    };
+    assert_eq!(catalog.played_to(&play).await.unwrap(), catalog::Kept::Resume);
+    assert_eq!(started(profile).await, [12]);
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?").bind(play.work).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(started(profile).await.is_empty());
+    other.close().await;
+    db.close().await;
+}

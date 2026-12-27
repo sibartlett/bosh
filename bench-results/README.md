@@ -86,7 +86,29 @@ and watch upkeep run separately. The timings exclude HTTP, card details and rend
 See the [first baseline](2026-12-26-library.md), [combined read](2026-12-26-library-reuse.md)
 and [paging results](2026-12-26-library-pagination.md) for timings and raw samples. With the
 last unfiltered order kept, only the first sequence's first unfiltered call builds that order.
-The Started calls still read their own keys on every request.
+Since PERF17 the Started calls can reuse a second order under the same memory limit.
+
+### Filtered pages and overlapping requests
+
+Use the [library setup](#library-regressions) above with `run --filtered` on both revisions.
+For `filtered-v1` each size has two fresh databases and reader processes. Use the restricted profile
+with both profiles' watch states populated. All page reads ask for Started, ascending titles,
+60 at a time and all jump counts. Each answer is checked against the fixture numbers.
+
+- **Serial** reads the first page, next page, previous page, jump to M and standalone letter counts
+  six times. Then it repeats six times with writes. Read the first page after a scan batch, again
+  after renaming an account and once more without a write.
+- **Overlap** starts four first-page calls together and waits for all four. Repeat six times,
+  then another six with a scan batch before each group. Wall time is for the group and CPU
+  covers all threads. The calls share the catalog, a sorting pool with two threads and the database.
+- **Scan** models a commit in a different library by inserting 75 movies and their library entries
+  in one transaction. The first batch also creates that library. This measures the effect of the
+  commit on later reads. There is no file discovery, probing or simultaneous writer.
+
+Read times exclude writes. Peak RSS includes the entire reader process through the last read
+after writes. The first measurement in each case starts cold. Only the first phase repeats
+on unchanged data. For the writes phase compare the first and median of the remaining five
+separately, even though the comparison command labels the latter "warm".
 
 ### Watch reads and upkeep
 

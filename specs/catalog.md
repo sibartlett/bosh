@@ -1,7 +1,7 @@
 # Catalog
 
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
-paged library listings with jump counts, libraries and their locations,
+paged library listings with reusable filtered orders and jump counts, libraries and their locations,
 added, read, changed (name, language,
 country, locations, the shared order) and removed; the server's language
 and country, which a library follows when it's added without its own, or
@@ -123,14 +123,19 @@ locations, its settings, and who may see it.
   last watched use the server's time zone for jumps. Missing dates have no
   year stop. Random gives each profile a stable order for the day.
   When a page and its jump counts are requested together, both use the
-  same filtered keys. For unfiltered pages by title, year, release date or
-  rating (audience, critic or content), the server keeps one sorted set of
-  keys in memory, up to 8 MiB. It reuses them only for the same library,
-  profile, access rules, libraries seen, sort and direction, and only if
-  SQLite reports no writes since before the read. A change to a title or
-  its visibility takes effect on the next page. Even if the cursor's work
-  moves or leaves, the cursor still names its former place in the order.
-  Filtered pages and other orders read their keys on every request.
+  same filtered keys. For title, year, release date and rating
+  (audience, critic or content), the server keeps the last filtered and
+  unfiltered orders and their requested jump counts in memory. Together
+  the keys, filters, access values and counts take up to 8 MiB, apart
+  from reads still in progress. Matching page requests can share one
+  read and sort. A separate counts request can use a completed order.
+  Reuse requires the same library, profile, access rules, libraries seen,
+  filters, sort, direction and local date. SQLite must report no commits
+  since before the read, even in another library. If the server can't
+  check, it reads the keys again. Other sorts always read their keys.
+  A change to a title or its visibility takes effect on the next page.
+  Even if the cursor's work moves or leaves, the cursor still names its
+  former place in the order.
 - **Locations**: one or more, each a connection's `Source` and a root in it
   ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
   keeps when its last full walk began apart from when it was last
