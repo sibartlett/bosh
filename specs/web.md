@@ -3594,6 +3594,13 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   page. Up to 1.5 million characters of answers are kept, newest first.
   If one won't fit, a smaller, older one still can. Fetching a title
   ahead doesn't trigger a save until the profile opens it.
+- When a screen is asked for again and the server fails (5xx) or doesn't
+  answer, its last good answer stays kept, as old as it was. When the server
+  refuses (4xx), as for a title removed or hidden from the profile, the
+  screen is dropped from what's kept within a few seconds, and stays out
+  until it's asked for and answered again. A list whose next page is refused
+  only because its place is gone (`400`), as when the order changed, stays
+  kept.
 - Kept for one profile of one account at a time, and brought back only
   once the server has said who's signed in (`/me`): never before, never
   to another profile or account. Signing out, switching profile (here or

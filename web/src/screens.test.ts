@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure, type Me } from "./api";
 import { forgetScreens, isKept, KEEP_AFTER, KEPT_FOR, keepScreens } from "./screens";
@@ -25,6 +25,11 @@ const signIn = (client: QueryClient, who: Me) => client.fetchQuery({ queryKey: [
 async function ask(client: QueryClient, key: unknown[], data: unknown) {
   await client.fetchQuery({ queryKey: key, queryFn: async () => data, staleTime: 0 });
   shows(client, key);
+}
+/** `key` is asked for again, and `error` comes instead of an answer. */
+async function fails(client: QueryClient, key: unknown[], error: Error) {
+  const queryFn = () => Promise.reject(error);
+  await client.fetchQuery({ queryKey: key, queryFn, staleTime: 0 }).catch(() => {});
 }
 function shows(client: QueryClient, key: unknown[]) {
   stops.push(new QueryObserver(client, { queryKey: key, enabled: false }).subscribe(() => {}));
@@ -153,15 +158,7 @@ describe("the last screens", () => {
     await ask(next, ["home"], { rows: [] });
     vi.advanceTimersByTime(KEEP_AFTER);
     expect(kept()).not.toBeNull();
-    await next
-      .fetchQuery({
-        queryKey: ["me"],
-        queryFn: async () => {
-          throw new Failure(401, "Sign in first.");
-        },
-        staleTime: 0,
-      })
-      .catch(() => {});
+    await fails(next, ["me"], new Failure(401, "Sign in first."));
     expect(kept()).toBeNull();
   });
 
@@ -172,26 +169,183 @@ describe("the last screens", () => {
     vi.advanceTimersByTime(KEEP_AFTER);
 
     const unreachable = page();
-    await unreachable
-      .fetchQuery({
-        queryKey: ["me"],
-        queryFn: async () => {
-          throw new Failure(0, "No answer.");
-        },
-      })
-      .catch(() => {});
+    await fails(unreachable, ["me"], new Failure(0, "No answer."));
     expect(kept()).not.toBeNull();
 
     const ended = page();
-    await ended
-      .fetchQuery({
-        queryKey: ["me"],
-        queryFn: async () => {
-          throw new Failure(401, "Sign in first.");
-        },
-      })
-      .catch(() => {});
+    await fails(ended, ["me"], new Failure(401, "Sign in first."));
     expect(kept()).toBeNull();
+  });
+
+  it.each([
+    ["the server failed", new Failure(503, "Busy.")],
+    ["no answer came", new Failure(0, "No answer.")],
+  ])("keep the last good answer when it's asked for again and %s", async (_, error) => {
+    const first = page();
+    await signIn(first, me("a1", "p1"));
+    await ask(first, ["home"], { rows: ["kept"] });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    const answered = first.getQueryState(["home"])?.dataUpdatedAt;
+    await fails(first, ["home"], error);
+    await ask(first, ["work", "w1"], { title: "Arrival" });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"], ["home"]]);
+
+    // It comes back as the good answer it was, from when it was.
+    const again = page();
+    await signIn(again, me("a1", "p1"));
+    expect(again.getQueryState(["home"])).toMatchObject({
+      data: { rows: ["kept"] },
+      dataUpdatedAt: answered,
+      status: "success",
+      error: null,
+      errorUpdatedAt: 0,
+      fetchFailureCount: 0,
+      fetchFailureReason: null,
+    });
+  });
+
+  it("don't serialize an answer again because asking again failed", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    const toJSON = vi.fn(() => ({ rows: ["kept"] }));
+    await ask(client, ["home"], { toJSON });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    await fails(client, ["home"], new Failure(503, "Busy."));
+    await ask(client, ["work", "w1"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toHaveLength(2);
+    expect(toJSON).toHaveBeenCalledTimes(1);
+  });
+
+  it("don't keep the last good answer past its time while asking fails", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    // Held by the page, or it's dropped as unused.
+    shows(client, ["me"]);
+    await ask(client, ["home"], {});
+    vi.advanceTimersByTime(KEPT_FOR);
+    await fails(client, ["home"], new Failure(503, "Busy."));
+    await ask(client, ["work", "w1"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"]]);
+  });
+
+  it("drop a screen the server refuses, until it answers again", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["home"], {});
+    await ask(client, ["work", "w1"], { title: "Arrival" });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toHaveLength(2);
+
+    // By itself: nothing else has to change first.
+    await fails(client, ["work", "w1"], new Failure(404, "Not found."));
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["home"]]);
+
+    // Still refused, though the last time asked there was no answer.
+    await fails(client, ["work", "w1"], new Failure(0, "No answer."));
+    await ask(client, ["home"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["home"]]);
+
+    await ask(client, ["work", "w1"], { title: "Arrival" });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toHaveLength(2);
+  });
+
+  it("don't bring a refused screen back for a change made by hand", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["home"], {});
+    await ask(client, ["works", "l1"], { rows: ["gone"] });
+    await fails(client, ["works", "l1"], new Failure(404, "Not found."));
+    client.setQueryData(["works", "l1"], { rows: ["gone", "marked"] });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["home"]]);
+  });
+
+  it("drop a refused screen that had left memory", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["home"], {});
+    await ask(client, ["work", "w1"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    client.removeQueries({ queryKey: ["work"] });
+    await fails(client, ["work", "w1"], new Failure(404, "Not found."));
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["home"]]);
+  });
+
+  it("keep the last good answer when one already out of date takes its place on the page", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["work", "w1"], { title: "Arrival" });
+    client.setQueryData(["work", "w1"], { title: "Changed since" }, { updatedAt: 0 });
+    await fails(client, ["work", "w1"], new Failure(503, "Busy."));
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"]]);
+  });
+
+  it("aren't kept under limits read since for a change made by hand", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1", {}, null));
+    await ask(client, ["home"], { rows: ["before"] });
+    client.setQueryData(["me"], me("a1", "p1", {}, "kids"));
+    await fails(client, ["home"], new Failure(503, "Busy."));
+    client.setQueryData(["home"], { rows: ["before", "marked"] });
+    await ask(client, ["libraries"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(kept()?.owner).toBe("a1/p1/kids");
+    expect(keys()).toEqual([["libraries"]]);
+  });
+
+  it("keep an answer that came another way when asking had failed", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await fails(client, ["work", "w1"], new Failure(503, "Busy."));
+    shows(client, ["work", "w1"]);
+    client.setQueryData(["work", "w1"], { title: "Arrival" });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["work", "w1"]]);
+  });
+
+  it.each([
+    ["keep a grid's first page when its next one's place is gone", 400, [["home"], ["works", "l1"]]],
+    ["drop a grid whose next page says it's gone", 404, [["home"]]],
+  ])("%s", async (_, status, left) => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    const grid = new InfiniteQueryObserver(client, {
+      queryKey: ["works", "l1"],
+      queryFn: async ({ pageParam }) => {
+        if (pageParam) throw new Failure(status, "Refused.");
+        return "one";
+      },
+      initialPageParam: "",
+      getNextPageParam: () => "b",
+    });
+    stops.push(grid.subscribe(() => {}));
+    await grid.refetch();
+    await grid.fetchNextPage();
+    expect(grid.getCurrentResult().isFetchNextPageError).toBe(true);
+    vi.advanceTimersByTime(1);
+    await ask(client, ["home"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual(left);
+  });
+
+  it("aren't kept as the next profile's when asking as it fails", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["home"], { rows: ["p1's"] });
+    client.setQueryData(["me"], me("a1", "p2"));
+    await fails(client, ["home"], new Failure(503, "Busy."));
+    await ask(client, ["work", "w1"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(kept()?.owner).toBe("a1/p2/open");
+    expect(keys()).toEqual([["work", "w1"]]);
   });
 
   it("keep only the browsing screens", async () => {
