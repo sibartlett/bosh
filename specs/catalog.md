@@ -1,7 +1,8 @@
 # Catalog
 
 Status: **draft**. Expect changes. Built so far, in `crates/catalog`:
-paged library listings with reusable filtered orders and jump counts, libraries and their locations,
+paged library listings with reusable filtered orders and jump counts,
+collection pages that reuse the order read on opening, libraries and their locations,
 added, read, changed (name, language,
 country, locations, the shared order) and removed; the server's language
 and country, which a library follows when it's added without its own, or
@@ -992,6 +993,14 @@ places, show orders, Next up or Continue Watching is checked against it.
   they manage them; everyone else is shown neither, listed nor opened by
   its id. The rule is the same in Bosh's own API and web client and in the
   Jellyfin-compatible API ([jellyfin.md](jellyfin.md#collections-playlists-and-editing)).
+- **Opening and paging**. The server counts the works visible to the profile
+  when it reads a page, even past the end. That total also tells it whether
+  to show the collection. Opening one already reads its works in order for
+  the cover and running time. The server can reuse the first 1,024 places
+  of one such list (up to 512 KiB of sort text) for the same collection,
+  profile, limits, day and time zone until the next database commit.
+  Another sort, a place it no longer has or a page beyond those places
+  uses the usual [paging rules](api.md#listings). Cards are read afresh.
 - **How one is made** (its rule, its source: a tool, a move from Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.

@@ -272,24 +272,14 @@ fn info(
     }
 }
 
-/// The collection `id` if `viewer` may see it: in a library it sees, with
-/// something in it for it (or emptied only by its conditions about the
-/// person looking);
-/// administrators see every one.
-async fn visible(
-    state: &AppState,
-    viewer: &Viewer,
-    access: &Access,
-    id: Uuid,
-) -> Result<Option<(Collection, i64)>, CatalogError> {
-    let Some(collection) = state.catalog.collection(id).await?.filter(|c| access.sees_library(c.library)) else {
-        return Ok(None);
-    };
-    let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
-    if !state.catalog.collection_shown(access, viewer.profile, &collection, count, viewer.admin).await? {
-        return Ok(None);
+/// Check the library first. Whether the collection itself is shown depends
+/// on how many works the requested listing finds for this profile.
+async fn in_seen_library(state: &AppState, access: &Access, id: Uuid) -> Result<Collection, Box<Response>> {
+    match state.catalog.collection(id).await {
+        Ok(Some(collection)) if access.sees_library(collection.library) => Ok(collection),
+        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(internal(&err))),
     }
-    Ok(Some((collection, count)))
 }
 
 /// A library's collections, as the signed-in profile sees them, in the
@@ -514,13 +504,8 @@ pub(crate) async fn get(
 ) -> Response {
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let answer = async {
-        let Some(found) = state.catalog.collection(id).await?.filter(|c| access.sees_library(c.library)) else {
-            return Ok(None);
-        };
-        whole(&state, language, viewer.profile, &access, found, viewer.admin).await
-    };
-    match answer.await {
+    let found = take!(in_seen_library(&state, &access, id).await);
+    match whole(&state, language, viewer.profile, &access, found, viewer.admin).await {
         Ok(Some(info)) => Json(info).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
@@ -585,11 +570,7 @@ pub(crate) async fn works(
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
     };
     let after = take!(paging::after::<ListPlace>(page.after.as_deref()));
-    let collection = match visible(&state, &viewer, &access, id).await {
-        Ok(Some((collection, _))) => collection,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
+    let collection = take!(in_seen_library(&state, &access, id).await);
     // The order the page is in, as its places name it: the one asked, else
     // the collection's, else its rule's own.
     let order = match (sort.unwrap_or(&collection.sort), &collection.rule) {
@@ -597,42 +578,46 @@ pub(crate) async fn works(
         (order, _) => order.to_owned(),
     };
     let order = order.as_str();
-    // A place in this order, in this kind of collection; else not one.
-    let after = match after {
-        None => None,
-        Some((id, ListPlace::Fixed(o, keys, position))) if o == order && collection.rule.is_none() => {
+    // A cursor for another order must not reveal a hidden collection.
+    // Defer that error until we have checked the total, even for an empty page.
+    let place = after.and_then(|(id, place)| match place {
+        ListPlace::Fixed(o, keys, position) if o == order && collection.rule.is_none() => {
             Some(CollectionPlace::Fixed { keys, position, id })
         }
-        Some((id, place)) => match place.rule(id, order).filter(|_| collection.rule.is_some()) {
-            Some(place) => Some(CollectionPlace::Rule(place)),
-            None => return paging::bad_after(),
-        },
+        place if collection.rule.is_some() => place.rule(id, order).map(CollectionPlace::Rule),
+        _ => None,
+    });
+    let found = match state
+        .catalog
+        .collection_works_after(&access, viewer.profile, &collection, sort, place.as_ref(), limit)
+        .await
+    {
+        Ok(Some(found)) => found,
+        Ok(None) => return paging::bad_after(),
+        Err(err) => return internal(&err),
     };
-    let answer = async {
-        let Some(found) = state
-            .catalog
-            .collection_works_after(&access, viewer.profile, &collection, sort, after.as_ref(), limit)
-            .await?
-        else {
-            return Ok(None);
-        };
-        let items = in_order(&state, viewer.profile, &access, &found.items).await?;
-        let next = found.next.map(|place| match place {
-            CollectionPlace::Rule(place) => {
-                let (id, place) = ListPlace::of_rule(place, order);
-                paging::write_keys(id, &place)
-            }
-            CollectionPlace::Fixed { keys, position, id } => {
-                paging::write_keys(id, &ListPlace::Fixed(order.to_owned(), keys, position))
-            }
-        });
-        Ok::<_, CatalogError>(Some(WorkPage { items, next, total: found.total }))
-    };
-    match answer.await {
-        Ok(Some(page)) => Json(page).into_response(),
-        Ok(None) => paging::bad_after(),
-        Err(err) => internal(&err),
+    match state.catalog.collection_shown(&access, viewer.profile, &collection, found.total, viewer.admin).await {
+        Ok(false) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+        Ok(true) => {}
     }
+    if page.after.is_some() && place.is_none() {
+        return paging::bad_after();
+    }
+    let items = match in_order(&state, viewer.profile, &access, &found.items).await {
+        Ok(items) => items,
+        Err(err) => return internal(&err),
+    };
+    let next = found.next.map(|place| match place {
+        CollectionPlace::Rule(place) => {
+            let (id, place) = ListPlace::of_rule(place, order);
+            paging::write_keys(id, &place)
+        }
+        CollectionPlace::Fixed { keys, position, id } => {
+            paging::write_keys(id, &ListPlace::Fixed(order.to_owned(), keys, position))
+        }
+    });
+    Json(WorkPage { items, next, total: found.total }).into_response()
 }
 
 /// `ids` as cards, in their order, those `access` doesn't see left out.
@@ -1520,13 +1505,12 @@ pub(crate) async fn artwork(
     if !matches!(kind.as_str(), "poster" | "backdrop") {
         return ApiError::not_found().into_response();
     }
-    let collection = match visible(&state, &viewer, &access, id).await {
-        Ok(Some((collection, _))) => collection,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
-    let look = match state.catalog.collection_looks(&access, viewer.profile, std::slice::from_ref(&collection)).await {
-        Ok(mut looks) => looks.remove(&id).unwrap_or_default(),
+    let collection = take!(in_seen_library(&state, &access, id).await);
+    let look = match state.catalog.collections_shown(&access, viewer.profile, vec![collection], viewer.admin).await {
+        Ok(mut shown) => match shown.pop() {
+            Some((_, look)) => look,
+            None => return ApiError::not_found().into_response(),
+        },
         Err(err) => return internal(&err),
     };
     let cover = if kind == "poster" { look.shown_poster().cloned() } else { look.backdrop };

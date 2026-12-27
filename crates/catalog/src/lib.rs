@@ -347,6 +347,7 @@ pub struct Catalog {
     pub(crate) cover_picks: std::sync::Arc<covers::Picks>,
     /// Each library's titles for its cover (catalog.md#a-librarys-cover).
     pub(crate) library_covers: std::sync::Arc<library_covers::LibraryCovers>,
+    collection_pages: std::sync::Arc<collections::pages::Pages>,
     library_pages: std::sync::Arc<library_order::LibraryPages>,
 }
 
@@ -362,6 +363,7 @@ impl Catalog {
             resume_hints: std::sync::Arc::default(),
             cover_picks: std::sync::Arc::default(),
             library_covers: std::sync::Arc::default(),
+            collection_pages: std::sync::Arc::default(),
             library_pages: std::sync::Arc::default(),
         }
     }

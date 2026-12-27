@@ -10,6 +10,8 @@
 //! one an administrator deletes stays deleted until New collection makes
 //! it again.
 
+pub(crate) mod pages;
+
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -1255,6 +1257,11 @@ impl Catalog {
         limit: u32,
     ) -> Result<Option<CollectionWorks>, CatalogError> {
         let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        if sort.is_none()
+            && let Some(page) = self.kept_page(access, profile, collection, after, wanted).await
+        {
+            return Ok(Some(page));
+        }
         if let Some(rule) = &collection.rule {
             let after = match after {
                 None => None,

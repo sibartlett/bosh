@@ -980,6 +980,9 @@ async fn a_rule_this_version_cant_read_is_kept_and_said() {
     let seen = s.ok("sam", Method::GET, &playlist, None).await;
     assert_eq!((&seen["smart"], &seen["rule_unreadable"], &seen["count"]), (&json!(true), &json!(true), &json!(0)));
     assert!(seen["rule"].is_null(), "{seen}");
+    let works = format!("{collection}/works");
+    assert_eq!(s.ok("owner", Method::GET, &works, None).await["total"], 0);
+    assert_eq!(s.send("sam", Method::GET, &works, None).await.status(), StatusCode::NOT_FOUND);
     // Nobody who can't change the collection is told of it.
     assert_eq!(s.send("sam", Method::GET, &collection, None).await.status(), StatusCode::NOT_FOUND);
     let listed = s.ok("sam", Method::GET, &uri, None).await;
