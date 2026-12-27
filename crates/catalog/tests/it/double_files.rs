@@ -630,6 +630,39 @@ async fn an_episode_plays_by_the_copies_a_profile_gets() {
     }
 }
 
+#[tokio::test]
+async fn available_pages_follow_a_shared_files_labels_and_the_other_library() {
+    let f = fixture(APART).await;
+    f.catalog.files_missing(&[THIRD_FILE, Uuid::from_u128(305)]).await.unwrap();
+    let cpu = jobs::CpuPool::new(1);
+    let filter = WorksFilter { available: true, ..WorksFilter::default() };
+    let order = LibraryOrder::named("title", false, PROFILE).unwrap().with_stops();
+    let access = under(&Access::everything(), &hide(&f, FIRST).await[0]);
+    let check = async |total| {
+        let read = async |catalog: &Catalog| {
+            catalog.library_window(&cpu, &access, DOUBLE, &filter, order, (LibraryPlace::Start, 10)).await.unwrap()
+        };
+        let page = read(&f.catalog).await;
+        let fresh =
+            read(&Catalog::new(Context::new(f.clock.clone(), Arc::new(SeededRandom::new(7))), f.db.clone())).await;
+        assert_eq!((page.total, page.start), (total, 0));
+        assert_eq!((page.rows, page.stops), (fresh.rows, fresh.stops));
+    };
+    // Only the second episode's own file can play. The copy it shares
+    // with the first stays hidden until the first loses its label.
+    check(1).await;
+    f.catalog.set_reachable(APART, false).await.unwrap();
+    check(0).await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("DELETE FROM work_tags WHERE work_id = ? AND kind = 'label'")
+        .bind(FIRST)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    check(1).await;
+}
+
 /// The counts, kept or worked out, are of the episodes in the files seen.
 #[tokio::test]
 async fn watch_counts_leave_out_a_file_hidden_with_one_of_its_episodes() {
