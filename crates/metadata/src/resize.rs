@@ -1094,7 +1094,13 @@ struct Decoded {
     source_bytes: u64,
 }
 
-fn target(stored: (u32, u32), orientation: Orientation, plan: Plan) -> Result<(u32, u32), RenderError> {
+fn target(
+    stored: (u32, u32),
+    orientation: Orientation,
+    plan: Plan,
+    already_held: u64,
+    alpha: bool,
+) -> Result<(u32, u32), RenderError> {
     let turned = on_its_side(orientation);
     let (w, h) = if turned { (stored.1, stored.0) } else { stored };
     if w == 0 || h == 0 {
@@ -1104,7 +1110,11 @@ fn target(stored: (u32, u32), orientation: Orientation, plan: Plan) -> Result<(u
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let height = ((f64::from(h) * f64::from(width) / f64::from(w)).round() as u32).clamp(1, h);
     // Made smaller as it's stored, turned after.
-    Ok(if turned { (height, width) } else { (width, height) })
+    let target = if turned { (height, width) } else { (width, height) };
+    if held(already_held, target, alpha) > MAX_HELD {
+        return Err(RenderError::TooLarge);
+    }
+    Ok(target)
 }
 
 fn decode(bytes: &[u8], plan: Plan) -> Result<(Decoded, (u32, u32)), RenderError> {
@@ -1113,14 +1123,11 @@ fn decode(bytes: &[u8], plan: Plan) -> Result<(Decoded, (u32, u32)), RenderError
     let opened = open(bytes, format, BOUNDS)?;
     let orientation = opened.orientation;
     let stored = opened.dimensions();
-    let target = target(stored, orientation, plan)?;
     let color = opened.color_type();
     let alpha = color.has_alpha();
     let eight_bit = matches!(color, ColorType::Rgb8 | ColorType::Rgba8);
     let source_bytes = source_bytes(opened.total_bytes(), eight_bit, stored, alpha);
-    if held(source_bytes, target, alpha) > MAX_HELD {
-        return Err(RenderError::TooLarge);
-    }
+    let target = target(stored, orientation, plan, source_bytes, alpha)?;
     let decoded = opened.decode()?;
     // An 8-bit RGB or RGBA picture is taken as it is, not copied.
     let source = if alpha {
@@ -1809,20 +1816,16 @@ pub(crate) mod tests {
         let given = poster.clone();
         resizer.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move { Ok(Some(given)) });
         resizer.prepared().await;
-        // Asked for, each is served without reading the poster.
-        for width in CARD_WIDTHS {
-            let made = resizer.made(&hash, &ask(*width), unread()).await.unwrap().unwrap();
-            assert_eq!(picture::read(&made.bytes).map(|(_, w, _)| w), Some(*width));
-            assert_eq!(made, Resizer::uncached().bytes(poster.clone(), &ask(*width)).await.unwrap());
-        }
+        cards::check_cards(&resizer, &poster).await;
         // Without a cache, nothing is made.
         let read = Arc::new(AtomicUsize::new(0));
         let counted = read.clone();
-        Resizer::uncached().prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move {
+        let uncached = Resizer::uncached();
+        uncached.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move {
             counted.fetch_add(1, Ordering::SeqCst);
             Ok(None)
         });
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        uncached.prepared().await;
         assert_eq!(read.load(Ordering::SeqCst), 0);
     }
 

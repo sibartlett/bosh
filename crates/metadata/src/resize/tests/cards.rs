@@ -1,13 +1,13 @@
 use super::*;
 
-async fn check_cards(resizer: &Resizer, original: &[u8]) -> u64 {
+pub(super) async fn check_cards(resizer: &Resizer, original: &[u8]) -> u64 {
     let hash = hash_of(original);
     let mut bytes = 0;
     for width in CARD_WIDTHS {
         let ask = ask(*width);
         let card = resizer.made(&hash, &ask, unread()).await.unwrap().unwrap();
         let fresh = Resizer::uncached().bytes(original.to_vec(), &ask).await.unwrap();
-        assert!(fresh.variant.is_some());
+        assert_eq!(picture::read(&card.bytes).map(|(_, w, _)| w), Some(*width));
         assert_eq!(card, fresh);
         bytes += card.bytes.len() as u64;
     }
@@ -98,4 +98,13 @@ async fn bad_cards_fall_back_individually_and_release_the_turn() {
     resizer.prepare(&hash, (640, 960), CARD_WIDTHS, move || async move { Ok(Some(original)) });
     resizer.prepared().await;
     check_cards(&resizer, &poster).await;
+}
+
+#[test]
+fn a_second_card_must_fit_beside_the_first_output() {
+    let plan = plan(640, 960, &ask(480)).unwrap();
+    let limit = MAX_HELD - held(0, (480, 720), true);
+    let size = |used| target((640, 960), Orientation::NoTransforms, plan, used, true);
+    assert_eq!(size(limit).unwrap(), (480, 720));
+    assert!(matches!(size(limit + 1), Err(RenderError::TooLarge)));
 }

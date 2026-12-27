@@ -4,9 +4,13 @@
 use super::*;
 
 struct Card {
-    ask: Ask,
+    width: u32,
     plan: Plan,
     name: String,
+}
+
+fn card_ask(width: u32) -> Ask {
+    Ask { max_width: Some(width), ..Ask::default() }
 }
 
 impl Resizer {
@@ -57,12 +61,11 @@ impl Resizer {
             }
             let asks: Vec<_> = widths
                 .iter()
-                .filter_map(|w| {
-                    let ask = Ask { max_width: Some(*w), ..Ask::default() };
-                    let plan = plan(width, height, &ask)?;
+                .filter_map(|&w| {
+                    let plan = plan(width, height, &card_ask(w))?;
                     let name = format!("{hash}-{}", plan.name());
                     let path = resizer.path_of(&name)?;
-                    (!resizer.has_failed(&name)).then_some((Card { ask, plan, name }, path))
+                    (!resizer.has_failed(&name)).then_some((Card { width: w, plan, name }, path))
                 })
                 .collect();
             // Those already made aren't read, nor made again.
@@ -93,7 +96,7 @@ impl Resizer {
                 let bytes = if i == last { bytes.take() } else { bytes.clone() };
                 let Some(bytes) = bytes else { return };
                 let source = Source::<Ready<_>> { load: None, bytes: Some(Some(bytes)) };
-                if let Err(err) = resizer.made_from(&hash, &card.ask, source).await {
+                if let Err(err) = resizer.made_from(&hash, &card_ask(card.width), source).await {
                     tracing::debug!(hash, "a picture's card copy can't be made: {err}");
                 }
             }
@@ -109,9 +112,12 @@ impl Resizer {
             return 0;
         }
         let Ok(first_lock) = self.making(a).try_lock_owned() else { return 0 };
-        let Ok(_second_lock) = self.making(b).try_lock_owned() else { return 0 };
+        let Ok(second_lock) = self.making(b).try_lock_owned() else { return 0 };
         // A request could have finished either copy while the original loaded.
-        if self.has_failed(a) || self.has_failed(b) || self.kept(a).await.is_some() || self.kept(b).await.is_some() {
+        if self.has_failed(a) || self.kept(a).await.is_some() {
+            return 1;
+        }
+        if self.has_failed(b) || self.kept(b).await.is_some() {
             return 0;
         }
         let Ok(turn) = self.inner.permits.clone().try_acquire_owned() else { return 0 };
@@ -131,19 +137,25 @@ impl Resizer {
                     return decoded.render(first, small);
                 }
                 let made = encode(decoded.scale(small)?, decoded.orientation, first)?;
-                let large = target(stored, decoded.orientation, second)?;
                 // The first output and the copy passed to the cache writer
                 // may both be live while the second width is made.
                 let extra = (made.0.capacity() + made.0.len()) as u64;
-                let needed = held(decoded.source_bytes, large, decoded.source.color().has_alpha());
-                if needed.saturating_add(extra) <= MAX_HELD && permits.available_permits() > 0 {
+                let used = decoded.source_bytes.saturating_add(extra);
+                if permits.available_permits() > 0
+                    && let Ok(large) =
+                        target(stored, decoded.orientation, second, used, decoded.source.color().has_alpha())
+                {
                     next = Some((decoded, large));
                 }
                 Ok(made)
             })
             .unwrap_or(Err(RenderError::Panicked));
             let _ = send.send(made);
-            next.map(|(decoded, large)| caught(|| decoded.render(second, large)).unwrap_or(Err(RenderError::Panicked)))
+            // A skipped width is free for requests even while the first is being written.
+            next.map(|(decoded, large)| {
+                let made = caught(|| decoded.render(second, large)).unwrap_or(Err(RenderError::Panicked));
+                (second_lock, made)
+            })
         });
         let publish = async move {
             let _making = first_lock;
@@ -153,7 +165,7 @@ impl Resizer {
         };
         let (result, ()) = tokio::join!(worker, publish);
         match result {
-            Ok(Some(made)) => {
+            Ok(Some((_making, made))) => {
                 self.record(b, hash, size, &made).await;
                 2
             }
