@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router";
 import { showInAreaList } from "../navigation/scroll";
-import { listAnchor, scrollForAnchor, type ListAnchor } from "../ui/VirtualList";
+import { listAnchor, scrollForAnchor, type ListAnchor } from "../ui/listAnchor";
 
 const STORE = "bosh-scroll";
 /** How long a page may take to grow tall enough to go back to: a couple of seconds. */

@@ -1,5 +1,5 @@
 // The browsing pieces (DESIGN.md#poster, #shelf-and-grid): posters and
-// the rows and grids they sit in, and skeletons in their shapes.
+// the shelves they sit in, and skeletons for shelves and grids.
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -11,7 +11,7 @@ import { useOpenRequest } from "./requests/data";
 import { CardBar, RequestLine } from "./requests/Request";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
-import { BareButton, cx, Icon, type IconName, kindIcon, Skeleton, Unseen, VirtualList } from "./ui";
+import { BareButton, cx, Icon, type IconName, kindIcon, Skeleton, Unseen } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
@@ -295,38 +295,6 @@ export function Shelf(props: {
         {props.children}
       </div>
     </section>
-  );
-}
-
-/** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid): drawn only near the window. */
-export function PosterGrid(props: {
-  works: WorkSummary[];
-  place: string;
-  keep?: string;
-  positions?: ReadonlyMap<string, number>;
-  /** Another order or search of it is loading: it's dimmed. */
-  waiting?: boolean;
-}) {
-  const { works, place, keep, waiting } = props;
-  return (
-    <VirtualList
-      className="poster-grid"
-      role="list"
-      aria-busy={waiting || undefined}
-      items={works}
-      reuseCells
-      keep={keep}
-      positions={props.positions}
-      itemKey={(work) => work.id}
-      estimate={POSTER_ROW}
-      place={place}
-    >
-      {(work) => (
-        <li>
-          <PosterCard work={work} />
-        </li>
-      )}
-    </VirtualList>
   );
 }
 

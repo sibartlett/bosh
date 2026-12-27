@@ -8,8 +8,9 @@ Follow the [repository instructions](../AGENTS.md). For local setup and what the
   [design principles](../DESIGN.md#principles) and [component conventions](../DESIGN.md#components).
 - **Reuse controls.** Check [the shared exports](src/ui/index.ts) first. Use `Field` for a labeled control,
   `BareRadio` for a radio that goes off while it saves,
-  `Dialog` for a modal, `DialogFoot` for its buttons and `useBackOut` for unsaved changes. Posters, shelves and grids live in
-  [browse.tsx](src/browse.tsx). [styles.css](src/styles.css) maps the [tokens](src/tokens.css) to Tailwind.
+  `Dialog` for a modal, `DialogFoot` for its buttons and `useBackOut` for unsaved changes. Posters and shelves live in
+  [browse.tsx](src/browse.tsx), grids in [PosterGrid.tsx](src/PosterGrid.tsx).
+  [styles.css](src/styles.css) maps the [tokens](src/tokens.css) to Tailwind.
 - **Don't rely on stylesheet order.** A page's styles load when it's first opened, before or after another page's.
   A rule that changes one from another file needs to be more specific than it: name that file's class too
   (`.poster-grid.bs-tab`, not `.bs-tab`).

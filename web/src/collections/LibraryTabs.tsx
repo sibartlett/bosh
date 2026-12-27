@@ -25,7 +25,8 @@ import {
 } from "../browse";
 import { count } from "../format";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
-import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, VirtualList } from "../ui";
+import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale } from "../ui";
+import { VirtualList } from "../ui/VirtualList";
 import { LIBRARY_SORTS, libraryCollectionsPages, libraryHomeQuery } from "./data";
 import { useActiveTab } from "../ui/useActiveTab";
 import { CollectionCard } from "./covers";

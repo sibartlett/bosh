@@ -3,7 +3,8 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { startGamepad, stopGamepad } from "../shell/gamepad";
 import { startTv, stopTv } from "../shell/tv";
-import { forgetListSizes, scrollForAnchor, VirtualList } from "./VirtualList";
+import { scrollForAnchor } from "./listAnchor";
+import { forgetListSizes, VirtualList } from "./VirtualList";
 
 // A grid of three columns, each row 100 pixels with 20 between, laid out
 // as a browser would: jsdom lays nothing out.
@@ -168,7 +169,7 @@ test("focus, kept rows and Back use the current item positions even after a prep
     </VirtualList>
   );
   const items = many(1000);
-  const { rerender } = render(grid(items));
+  const { rerender, unmount } = render(grid(items));
   scrollTo(rowTop(900));
   const link = screen.getByText("Title 900");
   key.mockClear();
@@ -184,6 +185,8 @@ test("focus, kept rows and Back use the current item positions even after a prep
   expect(back("900")).toBe(rowTop(903) - 10);
   expect(link.closest("li")?.ariaPosInSet).toBe("904");
   expect(document.activeElement).toBe(link);
+  unmount();
+  expect(back("900")).toBeNull();
 });
 
 test("the list is as tall as what's loaded, and grows as more comes", () => {

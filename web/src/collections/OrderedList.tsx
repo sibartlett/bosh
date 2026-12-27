@@ -17,7 +17,8 @@ import { count } from "../format";
 import { episodeOf, placeLine } from "../shows/cards";
 import { episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
-import { Icon, inDragOrder, kindIcon, NamesLine, useDragOrder, Unseen, VirtualList } from "../ui";
+import { Icon, inDragOrder, kindIcon, NamesLine, useDragOrder, Unseen } from "../ui";
+import { VirtualList } from "../ui/VirtualList";
 import { onTv } from "../shell/tv";
 import { MissingArt } from "../browse";
 

@@ -14,7 +14,8 @@ import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/L
 import { api, call, Failure, isAdmin, type Me } from "./api";
 import { count } from "./format";
 import { librariesQuery, useScanning } from "./shell";
-import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { fillEvery, GridSkeleton } from "./browse";
+import { PosterGrid } from "./PosterGrid";
 import { scanKinds } from "./scanKinds";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";

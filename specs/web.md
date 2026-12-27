@@ -3463,8 +3463,10 @@ confirmed web-client session:
   checks for notifications. The shell shares one server request when
   it checks the version and the connection together. The client loads sign-in and profile
   pages, libraries, search, title and person pages, lists, requests,
-  Downloads, the player, Live TV and administration on demand. The worker
-  keeps those files too, so Downloads and the player can open offline.
+  Downloads, the player, Live TV and administration on demand. Home's
+  shelves leave the virtualizer out. The first page that uses it, such as
+  a library or My List, loads it alongside the page's own script.
+  The worker keeps those files too, so Downloads and the player can open offline.
   A failed page load offers Reload, still needed where a newer server
   no longer has the file. The shell stays available to open
   another page. Going to another page and back, or opening the menu or

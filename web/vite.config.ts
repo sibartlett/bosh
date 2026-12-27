@@ -159,15 +159,16 @@ export default defineConfig({
     fs: { allow: [".", "../crates/i18n/locales", "../crates/live/src"] },
   },
   build: {
-    // Group the static imports of the shared controls and the app. Otherwise
-    // each combination of routes that shares a startup module can produce
-    // another small preload, compressed separately. Dynamic imports stay out.
+    // Compress the app and its initial dependencies separately. A package
+    // used only by a deferred page stays out of the initial scripts.
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
-            { name: "core", test: /\/src\/ui\/index\.ts$/ },
+            { name: "core", test: /\/node_modules\//, tags: ["$initial"] },
             { name: "startup", test: /\/src\/mount\.tsx$/ },
+            // Share one preload for the virtualizer and its poster grid.
+            { name: "grids", test: /\/src\/PosterGrid\.tsx$/ },
           ],
         },
       },
