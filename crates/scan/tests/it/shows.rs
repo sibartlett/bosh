@@ -259,6 +259,18 @@ async fn an_episode_in_parts_is_one_copy() {
 }
 
 #[tokio::test]
+async fn an_episode_in_parts_named_in_greek_takes_its_nfo_and_thumb() {
+    let s = setup().await;
+    s.file("Show/Season 1/Show - S01E01 - ΤΕΛΟΣ - cd1.mkv");
+    s.file("Show/Season 1/Show - S01E01 - ΤΕΛΟΣ - cd2.mkv");
+    s.text("Show/Season 1/Show - S01E01 - ΤΕΛΟΣ.nfo", "<episodedetails><title>The End</title></episodedetails>");
+    s.picture("Show/Season 1/Show - S01E01 - ΤΕΛΟΣ-thumb.jpg", &png(1280, 720));
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.nfos, scanned.artwork), (2, 2, 2), "{scanned:?}");
+    assert_eq!(s.episodes().await, ["Show | Season 1 | E1 The End: 1"]);
+}
+
+#[tokio::test]
 async fn an_episode_still_being_written_waits() {
     let s = setup().await;
     s.file_at("Show/Season 1/Show - S01E01.mkv", NOW - 10);

@@ -41,6 +41,14 @@ impl Kind {
             Self::Shows => episodes::stack_key(path),
         }
     }
+
+    /// The name `path`'s stack shares, in the case `path` has it in.
+    pub(crate) fn stack_stem(self, path: &str) -> &str {
+        match self {
+            Self::Movies => names::stack_stem(path),
+            Self::Shows => episodes::stack_stem(path),
+        }
+    }
 }
 
 /// What a file's name says, by its library's kind.

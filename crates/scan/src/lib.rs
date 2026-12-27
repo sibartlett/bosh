@@ -44,6 +44,7 @@ mod languages;
 pub mod media;
 pub mod names;
 pub mod nfo;
+mod nfo_for;
 mod report;
 pub mod subtitles;
 pub mod watch;
@@ -66,6 +67,7 @@ use sources_api::{Entry, EntryKind, MAX_LISTING, Source, SourceError, SourcePath
 use uuid::Uuid;
 
 use crate::media::Found;
+use crate::nfo_for::{nfo_for, show_nfo_for};
 
 /// The job that scans one location; its subject is the location's id.
 pub const SCAN_LOCATION: &str = "scan.location";
@@ -750,7 +752,7 @@ impl Scanner {
         // NFOs and pictures use the same listing, even if a file moves
         // in the catalog between the two passes.
         let one_movie = one_movie_folders(kind, &listing, max_year);
-        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
+        let listed = nfo_for::Listed { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
         let mut nfos = Nfos::default();
         let mut replaced: HashSet<Uuid> = HashSet::new();
         let mut moving = Moves::default();
@@ -1097,7 +1099,7 @@ impl Scanner {
         for entry in &listing.movies {
             let (folder, name) = subtitles::split(entry.path.as_str());
             if listing.subtitles.contains_key(folder) {
-                videos.entry(folder.to_owned()).or_default().push(subtitles::fold(subtitles::stem(name)));
+                videos.entry(folder.to_owned()).or_default().push(names::fold(subtitles::stem(name)));
             }
         }
         // Still check every present file below. An empty folder listing
@@ -1401,12 +1403,12 @@ pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Resul
 /// read.
 struct Listing {
     movies: Vec<Entry>,
-    /// NFO files, by their paths in lower case: names that differ only in
+    /// NFO files, by their paths as [`names::fold`] makes them: names that differ only in
     /// case are several.
     nfos: HashMap<String, Vec<Entry>>,
-    /// Pictures, by their paths without their extensions in lower case.
+    /// Pictures, by their paths without their extensions, folded so too.
     pictures: HashMap<String, Vec<Entry>>,
-    /// Subtitle files, each with its name in lower case, by their folders.
+    /// Subtitle files, each with its name folded so, by their folders.
     subtitles: HashMap<String, Vec<(String, Entry)>>,
     /// The folders other drives are mounted at.
     drives: Vec<Mounted>,
@@ -1477,7 +1479,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         files.into_iter().partition(|entry| media::nfo_file(&entry.path, &ignored));
     let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in nfos {
-        by_path.entry(entry.path.as_str().to_lowercase()).or_default().push(entry);
+        by_path.entry(names::fold(entry.path.as_str())).or_default().push(entry);
     }
     let nfos = by_path;
     let (pictures, files): (Vec<Entry>, Vec<Entry>) =
@@ -1485,7 +1487,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in pictures {
         let path = entry.path.as_str();
-        let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem).to_lowercase();
+        let stem = names::fold(path.rsplit_once('.').map_or(path, |(stem, _)| stem));
         by_stem.entry(stem).or_default().push(entry);
     }
     let pictures = by_stem;
@@ -1494,7 +1496,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_folder: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
     for entry in subtitles {
         let (folder, name) = subtitles::split(entry.path.as_str());
-        let (folder, name) = (folder.to_owned(), subtitles::fold(name));
+        let (folder, name) = (folder.to_owned(), names::fold(name));
         by_folder.entry(folder).or_default().push((name, entry));
     }
     let subtitles = by_folder;
@@ -1616,7 +1618,7 @@ impl There {
 /// What a scan's batches of new files share.
 struct Batching<'a> {
     source: &'a dyn Source,
-    listed: &'a ListedNfos<'a>,
+    listed: &'a nfo_for::Listed<'a>,
     unsettled: &'a (dyn Fn(&Entry) -> bool + Sync),
     root: &'a str,
     kind: Kind,
@@ -1723,15 +1725,6 @@ struct NfoChange {
     now: Option<ReadNfo>,
 }
 
-/// A location's NFO files, and the folders that hold one movie, whose
-/// `movie.nfo` is that movie's.
-struct ListedNfos<'a> {
-    by_path: &'a HashMap<String, Vec<Entry>>,
-    one_movie: &'a HashSet<&'a str>,
-    kind: Kind,
-    max_year: i32,
-}
-
 /// The NFOs of a scan's files: those that changed, and what each read
 /// gave, as discs of a stack share one.
 #[derive(Default)]
@@ -1752,7 +1745,7 @@ impl Nfos {
     async fn look(
         &mut self,
         source: &dyn Source,
-        listed: &ListedNfos<'_>,
+        listed: &nfo_for::Listed<'_>,
         path: &str,
         known: Option<&KnownFile>,
         unsettled: &impl Fn(&Entry) -> bool,
@@ -1827,40 +1820,6 @@ impl Nfos {
             c.file == Some(k.id) && grouping(c.now.as_ref().map(|r| &r.sidecar)) != grouping(k.nfo.as_ref())
         })
     }
-}
-
-/// The NFO a video at `path` takes (scanning.md#sidecars): `<name>.nfo`
-/// beside it, else its stack's (`Heat.nfo` for `Heat.cd1.mkv`), else
-/// `movie.nfo` in its folder when that holds one movie, below the
-/// location's root. Names are compared ignoring case, the same case first.
-fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
-    if listed.by_path.is_empty() {
-        return None;
-    }
-    let (folder, file) = folder_and_name(path);
-    let at = |wanted: String| {
-        let found = listed.by_path.get(&wanted.to_lowercase())?;
-        found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
-    };
-    let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
-    let beside = in_folder(&format!("{}.nfo", subtitles::stem(file)))
-        .or_else(|| at(format!("{}.nfo", listed.kind.stack_key(path).trim_start_matches('/'))));
-    match listed.kind {
-        Kind::Movies => beside.or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten()),
-        // An episode without its own takes its show folder's.
-        Kind::Shows => beside.or_else(|| show_nfo_for(listed, path)),
-    }
-}
-
-/// The `tvshow.nfo` in the show folder of the episode at `path`.
-fn show_nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
-    let show = episodes::parse_episode(path, listed.max_year).show_folder;
-    if show.is_empty() {
-        return None;
-    }
-    let wanted = format!("{show}/tvshow.nfo");
-    let found = listed.by_path.get(&wanted.to_lowercase())?;
-    found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
 }
 
 /// Folders below the root where a movie can take the folder's NFO and pictures.

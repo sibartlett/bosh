@@ -491,12 +491,31 @@ pub fn extra_of(path: &str) -> Option<ExtraKind> {
         .or_else(|| ExtraKind::from_stem(file_stem(file)))
 }
 
+/// `name` in lower case, as the names of files that go together are
+/// matched. Greek's sigma is `σ` wherever it comes: `to_lowercase` makes a
+/// capital one `ς` at a word's end, which it no longer is with `.nfo` after.
+pub(crate) fn fold(name: &str) -> String {
+    let lower = name.to_lowercase();
+    if lower.contains('ς') { lower.replace('ς', "σ") } else { lower }
+}
+
+/// A character of a name, as [`fold`] makes it.
+pub(crate) fn fold_char(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c })
+}
+
 /// The key two files of one stack share: their folder and name without the
 /// part number (`Heat (1995)/Heat (1995) - cd1.avi` and `… - cd2.avi`).
 pub fn stack_key(path: &str) -> String {
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    format!("{folder}/{}", fold(stack_stem(path)))
+}
+
+/// The name of the file at `path` without its extension and part number, in
+/// its own case.
+pub(crate) fn stack_stem(path: &str) -> &str {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (_, stem) = part_of(file_stem(file), folder.rsplit('/').next());
-    format!("{folder}/{}", stem.to_lowercase())
+    part_of(file_stem(file), folder.rsplit('/').next()).1
 }
 
 #[cfg(test)]
@@ -886,5 +905,14 @@ pub(crate) mod tests {
         assert_eq!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Heat (1995)/Heat (1995) - CD2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Other/Heat (1995) - cd2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995).mkv"), stack_key("Heat (1995)/Heat (1995) 4K.mkv"));
+        assert_eq!(stack_key("Films/Τελος.Extended - cd1.avi"), stack_key("Films/ΤΕΛΟΣ.EXTENDED - cd2.avi"));
+    }
+
+    #[test]
+    fn a_name_folds_as_its_characters_do() {
+        for name in ["Heat (1995).NFO", "ΟΔΥΣΣΕΥΣ", "ΟΔΥΣΣΕΥΣ.nfo", "Οδυσσευς-poster", "ΣΣ Σ.Σ", "İstanbul ÉCOLE ẞ"]
+        {
+            assert_eq!(fold(name), name.chars().flat_map(fold_char).collect::<String>(), "{name}");
+        }
     }
 }

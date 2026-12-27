@@ -1543,6 +1543,24 @@ async fn discs_share_their_stacks_nfo() {
     assert_eq!(s.copies("Kill Bill: Vol. 1").await[0].1.len(), 2);
 }
 
+/// A capital sigma in lower case is `ς` at a word's end and `σ` elsewhere,
+/// and `.nfo` after it makes it no longer the end.
+#[tokio::test]
+async fn discs_named_in_greek_share_their_stacks_nfo_and_poster() {
+    for (first, second) in [("ΟΔΥΣΣΕΥΣ", "ΟΔΥΣΣΕΥΣ"), ("Οδυσσευς", "ΟΔΥΣΣΕΥΣ")] {
+        let s = setup().await;
+        s.file(&format!("Films/{first} - cd1.avi"), 70_000);
+        s.file(&format!("Films/{second} - cd2.avi"), 80_000);
+        s.text("Films/ΟΔΥΣΣΕΥΣ.nfo", "<movie><title>Ulysses</title><year>1954</year></movie>", OLD);
+        s.picture("Films/ΟΔΥΣΣΕΥΣ-poster.jpg", &png(1000, 1500));
+        let scanned = s.scan().await;
+        assert_eq!((scanned.added, scanned.nfos, scanned.artwork), (2, 2, 2), "{first}, {second}: {scanned:?}");
+        assert_eq!(s.works().await, ["Ulysses (1954): 1/1"], "{first}, {second}");
+        assert_eq!(s.copies("Ulysses").await[0].1.len(), 2, "{first}, {second}");
+        assert_eq!(s.artwork("Ulysses").await, ["poster local 1000x1500*"], "{first}, {second}");
+    }
+}
+
 #[tokio::test]
 async fn nfos_too_big_or_being_written_are_not_read_yet() {
     let s = setup().await;

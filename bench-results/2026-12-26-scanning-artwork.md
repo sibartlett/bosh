@@ -8,10 +8,17 @@ so the timings include other activity.
 
 ## How to repeat the run
 
-From the repository root, run this on the benchmark commit `4ef5dc308`
-(the code at `2464bd4f7` with the test added), then with the changes in
-this branch. Use the pinned Rust toolchain. The runs here used macOS on
-ARM64, a local disk and three Cargo build jobs.
+The benchmark commit, `4ef5dc308` (the code at `2464bd4f7` with the test
+added), isn't on `main`: pull request #1044 was squashed. Fetch it from
+the pull request:
+
+```sh
+git fetch origin refs/pull/1044/head
+```
+
+From the repository root, run this on `4ef5dc308`, then on `f58a5f73e`,
+the commit on `main` with the changes. Use the pinned Rust toolchain. The
+runs here used macOS on ARM64, a local disk and three Cargo build jobs.
 
 ```sh
 CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \

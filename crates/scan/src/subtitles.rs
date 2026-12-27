@@ -9,24 +9,20 @@ use std::collections::HashMap;
 use catalog::SubtitleSidecar;
 use sources_api::Entry;
 
+use crate::names::{fold, fold_char};
+
 /// Subtitle files kept, by extension in lower case, with the codec the
 /// transcoder names each by.
 pub const EXTENSIONS: &[(&str, &str)] =
     &[("srt", "subrip"), ("vtt", "webvtt"), ("ass", "ass"), ("ssa", "ssa"), ("sup", "hdmv_pgs_subtitle")];
 
-/// A location's subtitle files, each with its name in lower case, and its
-/// videos' names without their extensions in lower case, both by their
-/// folders as they're written: a folder named alike in another case is
-/// another.
+/// A location's subtitle files, each with its name as
+/// [`crate::names::fold`] makes it, and its videos' names without their
+/// extensions, folded so too, both by their folders as they're written: a
+/// folder named alike in another case is another.
 pub struct Listed<'a> {
     pub by_folder: &'a HashMap<String, Vec<(String, Entry)>>,
     pub videos: &'a HashMap<String, Vec<String>>,
-}
-
-/// `name` in lower case a character at a time, as names are matched: a
-/// Greek capital sigma is `σ` wherever it comes, as it is in a longer name.
-pub fn fold(name: &str) -> String {
-    name.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// The folder and the name of `path`.
@@ -137,7 +133,7 @@ fn past(name: &str, prefix: &str) -> usize {
         if !wanted.starts_with(read.as_str()) {
             break;
         }
-        read.extend(c.to_lowercase());
+        read.extend(fold_char(c));
     }
     name.len()
 }
@@ -395,6 +391,8 @@ mod tests {
         assert_eq!((hindi.language.as_deref(), hindi.forced, hindi.hearing_impaired), (Some("hi"), true, false));
         let greek = read_name(&entry("Heat/ΟΔΥΣΣΕΑΣ (2020).en.forced.srt"), "ΟΔΥΣΣΕΑΣ (2020)").unwrap();
         assert_eq!((greek.language.as_deref(), greek.forced, greek.title), (Some("en"), true, None));
+        let small = read_name(&entry("Heat/Οδυσσεας.en.srt"), "ΟΔΥΣΣΕΑΣ").unwrap();
+        assert_eq!((small.language.as_deref(), small.title), (Some("en"), None));
         let numbered = named("Heat (1995).2.en.srt");
         assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
         let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();
@@ -431,5 +429,6 @@ mod tests {
         assert_eq!(of("Films/Heat 2.mkv"), ["Films/Heat 2.en.srt"]);
         assert_eq!(of("Films/Heat.Extended.mkv"), ["Films/Heat.Extended.en.srt"]);
         assert_eq!(of("Greek/ΟΔΥΣΣΕΑΣ.mkv"), ["Greek/ΟΔΥΣΣΕΑΣ.en.srt"], "a final sigma as any other");
+        assert_eq!(of("Greek/Οδυσσεας.mkv"), ["Greek/ΟΔΥΣΣΕΑΣ.en.srt"], "in any case");
     }
 }
