@@ -57,7 +57,7 @@ def step(binary, folder, titles, name):
     return metrics
 
 
-def run(refresh, filtered):
+def run(refresh, filtered, writes):
     if sys.platform not in ("linux", "darwin"):
         raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -67,8 +67,8 @@ def run(refresh, filtered):
     binary = build()
     cases = {}
     for titles in (1000, 10000, 50000):
-        if filtered:
-            for mode in ("serial", "overlap"):
+        if filtered or writes:
+            for mode in (("all", "started") if writes else ("serial", "overlap")):
                 with tempfile.TemporaryDirectory() as folder:
                     case = f"{titles}/{mode}"
                     print(case, file=sys.stderr, flush=True)
@@ -88,7 +88,7 @@ def run(refresh, filtered):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
                     cases[case] = step(binary, folder, titles, profile)
-    workload = "filtered-v1" if filtered else "refresh-v2" if refresh else "library-v2"
+    workload = "writes-v1" if writes else "filtered-v1" if filtered else "refresh-v2" if refresh else "library-v2"
     print(json.dumps({"revision": revision, "workload": workload, "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 
@@ -132,6 +132,7 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     modes = commands.add_parser("run").add_mutually_exclusive_group()
     modes.add_argument("--filtered", action="store_true", help="filtered pages, overlapping reads and unrelated writes")
+    modes.add_argument("--writes", action="store_true", help="pages across session updates and scans")
     modes.add_argument("--refresh", action="store_true", help="watch reads and upkeep after changes")
     diff = commands.add_parser("compare")
     diff.add_argument("--combined", action="store_true", help="compare the v1 pair with the v2 combined call")
@@ -139,6 +140,6 @@ if __name__ == "__main__":
     diff.add_argument("after", type=Path)
     args = parser.parse_args()
     if args.command == "run":
-        run(args.refresh, args.filtered)
+        run(args.refresh, args.filtered, args.writes)
     else:
         compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()), args.combined)
