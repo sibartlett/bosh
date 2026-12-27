@@ -6,12 +6,13 @@
 //! play, and how far a library's files have got through
 //! identifying and fetching.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use futures_util::TryStreamExt;
 use sqlx::{Sqlite, SqliteExecutor, Transaction};
 use uuid::Uuid;
 
-use crate::matched::{MatchCandidate, as_read, ids_of, owners_copies};
+use crate::matched::{MatchCandidate, as_read, owners_copies};
 use crate::scanned::remove_files;
 use crate::search::fold;
 use crate::{Access, Catalog, CatalogError, Unmatched, ids_json, next_seq};
@@ -223,16 +224,20 @@ impl Catalog {
         )
         .fetch_one(&mut *read)
         .await?;
+        let total = usize::try_from(total).unwrap_or(0);
+        if rows.is_empty() {
+            return Ok(WaitingList { total, ..WaitingList::default() });
+        }
         let next = rows.get(limit).and(rows.get(limit.saturating_sub(1))).map(|r| (r.added, r.id));
-        let movies = MoviesWaiting::read(&mut read).await?;
-        let mut items = Vec::with_capacity(limit);
-        for row in rows.into_iter().take(limit) {
-            if let Some(mut waiting) = waiting_in(&mut read, row.id, library).await? {
-                waiting.alike = movies.alike(&waiting);
-                items.push(waiting);
+        let works = ids_json(rows.iter().take(limit).map(|r| &r.id));
+        let mut items = waiting_in(&mut read, &works, library).await?;
+        if !items.is_empty() {
+            let movies = MoviesWaiting::read(&mut read, &items).await?;
+            for item in &mut items {
+                item.alike = movies.alike(item);
             }
         }
-        Ok(WaitingList { items, total: usize::try_from(total).unwrap_or(0), next })
+        Ok(WaitingList { items, total, next })
     }
 
     /// One work waiting in Needs a match; `None` if it isn't (matched,
@@ -240,15 +245,18 @@ impl Catalog {
     /// aren't read: [`Catalog::waiting_alike`] has them.
     pub async fn waiting_work(&self, work: Uuid) -> Result<Option<Waiting>, CatalogError> {
         let mut read = self.db.read().begin().await?;
-        waiting_in(&mut read, work, None).await
+        Ok(waiting_in(&mut read, &ids_json(&[work]), None).await?.pop())
     }
 
     /// The other movies waiting that a choice for `work` can go to
     /// ([`Waiting::alike`]): none for a show, or a work that isn't waiting.
     pub async fn waiting_alike(&self, work: Uuid) -> Result<Vec<(Uuid, i64)>, CatalogError> {
         let mut read = self.db.read().begin().await?;
-        match waiting_in(&mut read, work, None).await? {
-            Some(waiting) if waiting.work.kind == "movie" => Ok(MoviesWaiting::read(&mut read).await?.alike(&waiting)),
+        let items = waiting_in(&mut read, &ids_json(&[work]), None).await?;
+        match items.first() {
+            Some(waiting) if waiting.work.kind == "movie" => {
+                Ok(MoviesWaiting::read(&mut read, &items).await?.alike(waiting))
+            }
             _ => Ok(Vec::new()),
         }
     }
@@ -688,14 +696,11 @@ async fn unplayable_in(
     .collect())
 }
 
-/// Work `work` as it waits in Needs a match, in `library` (its latest
-/// otherwise); `None` if it isn't waiting there, or has no file. Those named
-/// alike are left to [`MoviesWaiting`].
-async fn waiting_in(
-    read: &mut Transaction<'static, Sqlite>,
-    work: Uuid,
-    library: Option<Uuid>,
-) -> Result<Option<Waiting>, CatalogError> {
+/// Equal arrival times have no further sort key. SQLite can break the
+/// tie differently in a join against a page. Keep the exact single-work
+/// query for those ties, since the library also decides the bulk choice.
+async fn tied_library(read: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Option<Uuid>, CatalogError> {
+    let library = None::<Uuid>;
     let row = sqlx::query!(
         r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
                   lw.library_id AS "library!: Uuid", l.name AS library_name, a.tried, a.provider, a.candidates
@@ -708,41 +713,109 @@ async fn waiting_in(
     )
     .fetch_optional(&mut **read)
     .await?;
-    let Some(row) = row else { return Ok(None) };
-    let libraries = ids_json(&[row.library]);
-    let Some(first) = first_file(&mut **read, work, Some(&libraries)).await? else { return Ok(None) };
-    // Each file once: one with two episodes is a copy of each.
-    let files = sqlx::query_scalar!(
-        r#"SELECT COUNT(DISTINCT f.id) AS "n!: i64"
-           FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id
-           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-           WHERE w.root_id = ?1 AND l.library_id = ?2"#,
-        work,
-        row.library
+    Ok(row.map(|row| row.library))
+}
+
+/// Read the page in the order given, leaving out works no longer waiting
+/// or without a visible file. Choose the library before looking for files,
+/// as a work with none in its latest library doesn't fall back to another.
+async fn waiting_in(
+    read: &mut Transaction<'static, Sqlite>,
+    works: &str,
+    library: Option<Uuid>,
+) -> Result<Vec<Waiting>, CatalogError> {
+    let libraries = sqlx::query!(
+        r#"SELECT lw.work_id AS "work!: Uuid", lw.library_id AS "library!: Uuid", COALESCE(lw.added, 0) AS "added!: i64"
+           FROM json_each(?1) q CROSS JOIN library_works lw ON lw.work_id = unhex(q.value)
+           WHERE lw.copies > 0 AND (?2 IS NULL OR lw.library_id = ?2)
+           ORDER BY q.key, COALESCE(lw.added, 0) DESC"#,
+        works,
+        library
     )
-    .fetch_one(&mut **read)
+    .fetch_all(&mut **read)
     .await?;
-    let ids = ids_of(read, work).await?;
-    Ok(Some(Waiting {
-        work: Unmatched {
-            id: row.id,
-            kind: row.kind,
-            title: row.title,
-            year: row.year,
-            ids,
-            revision: row.revision,
-            added: row.added,
-        },
-        library: row.library,
-        library_name: row.library_name,
-        tried: row.tried,
-        provider: row.provider,
-        candidates: MatchCandidate::list_from(&row.candidates),
-        root: first.root,
-        path: first.path,
-        files,
-        alike: Vec::new(),
-    }))
+    let mut selected = Vec::new();
+    for group in libraries.chunk_by(|a, b| a.work == b.work) {
+        let Some((first, rest)) = group.split_first() else { continue };
+        let library = if rest.first().is_some_and(|other| other.added == first.added) {
+            let Some(id) = tied_library(read, first.work).await? else { continue };
+            id
+        } else {
+            first.library
+        };
+        selected.push(serde_json::json!([first.work.simple().to_string(), library.simple().to_string()]));
+    }
+    let selected = serde_json::Value::Array(selected).to_string();
+    // Check hidden_copies' rule from each copy's own parts even when
+    // SQLite's statistics still say there are few missing files. A shared
+    // episode file counts once.
+    let rows = sqlx::query!(
+        r#"WITH wanted AS MATERIALIZED (
+               SELECT key AS place, unhex(value ->> 0) AS work_id, unhex(value ->> 1) AS library_id
+               FROM json_each(?1)
+           ), parts AS (
+               SELECT t.place, t.work_id, t.library_id, f.id AS file, l.root, f.path,
+                      ROW_NUMBER() OVER (PARTITION BY t.place ORDER BY c.added, c.id, p.position) AS part
+               FROM wanted t CROSS JOIN works w ON w.root_id = t.work_id
+               CROSS JOIN copies c ON c.work_id = w.id CROSS JOIN copy_parts p ON p.copy_id = c.id
+               CROSS JOIN files f ON f.id = p.file_id CROSS JOIN locations l ON l.id = f.location_id
+               WHERE l.library_id = t.library_id
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts h CROSS JOIN files g ON g.id = h.file_id
+                                 CROSS JOIN locations m ON m.id = g.location_id
+                                 WHERE h.copy_id = c.id AND NOT (
+                                     g.missing_since IS NULL OR g.drive_id IS NOT NULL OR m.holding <> 0))
+           ), first_files AS (
+               SELECT place, work_id, library_id, COUNT(DISTINCT file) AS files,
+                      MAX(root) FILTER (WHERE part = 1) AS root, MAX(path) FILTER (WHERE part = 1) AS path
+               FROM parts GROUP BY place
+           )
+           SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
+                  l.id AS "library!: Uuid", l.name AS library_name, a.tried, a.provider, a.candidates,
+                  t.root AS "root!: String", t.path AS "path!: String", t.files AS "files!: i64"
+           FROM first_files t JOIN works w ON w.id = t.work_id JOIN libraries l ON l.id = t.library_id
+           JOIN library_works lw ON lw.library_id = t.library_id AND lw.work_id = t.work_id
+           JOIN match_attempts a ON a.work_id = w.id WHERE w.origin = 'unidentified' ORDER BY t.place"#,
+        selected
+    )
+    .fetch_all(&mut **read)
+    .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut ids = HashMap::<_, Vec<_>>::new();
+    for row in sqlx::query!(
+        r#"SELECT work_id AS "work!: Uuid", provider, value FROM work_ids
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY provider, value"#,
+        works
+    )
+    .fetch_all(&mut **read)
+    .await?
+    {
+        ids.entry(row.work).or_default().push((row.provider, row.value));
+    }
+    Ok(rows
+        .into_iter()
+        .map(|row| Waiting {
+            work: Unmatched {
+                id: row.id,
+                kind: row.kind,
+                title: row.title,
+                year: row.year,
+                ids: ids.remove(&row.id).unwrap_or_default(),
+                revision: row.revision,
+                added: row.added,
+            },
+            library: row.library,
+            library_name: row.library_name,
+            tried: row.tried,
+            provider: row.provider,
+            candidates: MatchCandidate::list_from(&row.candidates),
+            root: row.root,
+            path: row.path,
+            files: row.files,
+            alike: Vec::new(),
+        })
+        .collect())
 }
 
 /// A work's first file ([`first_file`]).
@@ -794,20 +867,40 @@ struct NamedAt {
 }
 
 impl MoviesWaiting {
-    async fn read(read: &mut Transaction<'static, Sqlite>) -> Result<Self, CatalogError> {
-        // From those waiting, whatever SQLite makes of the files' numbers.
-        let rows = sqlx::query!(
+    async fn read(read: &mut Transaction<'static, Sqlite>, page: &[Waiting]) -> Result<Self, CatalogError> {
+        // A choice can reach past the page. Compare names before looking
+        // up files so other titles in a large queue cost no file reads.
+        let names: HashSet<_> = page.iter().map(|w| (fold(&w.work.title), w.work.year)).collect();
+        let mut movies = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.title, w.year
+               FROM match_attempts a CROSS JOIN works w ON w.id = a.work_id
+               WHERE w.origin = 'unidentified' AND w.kind = 'movie'"#
+        )
+        .fetch(&mut **read);
+        let mut matches = Vec::new();
+        while let Some(movie) = movies.try_next().await? {
+            if names.contains(&(fold(&movie.title), movie.year)) {
+                matches.push(movie.id);
+            }
+        }
+        drop(movies);
+        let works = ids_json(&matches);
+        let mut rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.title, w.year, w.revision,
                       l.library_id AS "library!: Uuid", l.root, f.path
-               FROM match_attempts a CROSS JOIN works w ON w.id = a.work_id
-               CROSS JOIN visible_copies c ON c.work_id = w.id CROSS JOIN copy_parts p ON p.copy_id = c.id
+               FROM json_each(?1) q CROSS JOIN works w ON w.id = unhex(q.value)
+               CROSS JOIN copies c ON c.work_id = w.id CROSS JOIN copy_parts p ON p.copy_id = c.id
                CROSS JOIN files f ON f.id = p.file_id CROSS JOIN locations l ON l.id = f.location_id
-               WHERE w.origin = 'unidentified' AND w.kind = 'movie' ORDER BY w.id"#
+               WHERE NOT EXISTS (SELECT 1 FROM copy_parts h CROSS JOIN files g ON g.id = h.file_id
+                                 CROSS JOIN locations m ON m.id = g.location_id
+                                 WHERE h.copy_id = c.id AND NOT (
+                                     g.missing_since IS NULL OR g.drive_id IS NOT NULL OR m.holding <> 0))
+               ORDER BY w.id"#,
+            works
         )
-        .fetch_all(&mut **read)
-        .await?;
+        .fetch(&mut **read);
         let mut waiting: HashMap<_, Vec<(Uuid, i64)>> = HashMap::new();
-        for row in rows {
+        while let Some(row) = rows.try_next().await? {
             let named = NamedAt {
                 library: row.library,
                 root: row.root,

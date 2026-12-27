@@ -766,16 +766,19 @@ a show's metadata again when its library's language changes.
 Administrators see the movies and shows waiting (Settings → Libraries →
 Needs a match), each with its path, what was parsed, and the best
 candidates with their posters, years and why they scored as they did. A
-show waits whole: it's one row, named by its folder, however many of its
-episodes' files there are:
+show waits whole, in one row named by its folder. The list puts the
+newest additions first, using the latest library for a work in several
+unless the administrator asks for one library. The path and file count
+come from that library. A file shared by two episodes counts once.
 
 - **Choose** a candidate, **search** again with another title or year, or
   **enter an id**.
 - **Mark as the owner's own**: a home video, a concert, anything no
   provider has, which then takes its name from the path and the owner's
   edits ([catalog.md](catalog.md#where-values-come-from)).
-- A choice applies to the copy's folder where its other files are alike;
-  a show's is all its episodes'.
+- A choice can also apply to other waiting movies of the same title
+  and year in the same folder and library, even on other pages.
+  A choice for a show applies to all its episodes.
 - Copies waiting are browsable, marked, and play like any other.
 - **Close calls** are listed quietly under the works waiting ("Matched,
   worth a look"), not counted in the tab's badge: each match taken
@@ -1422,6 +1425,11 @@ The [local scan benchmark](../bench-results/2026-12-26-scanning-artwork.md)
 times repeat walks and background card preparation while a reader browses
 a synthetic movie library. It checks the page and card images separately
 from the first-scan targets above.
+
+The [Needs a match benchmark](../bench-results/2026-12-27-needs-match.md)
+times pages and bulk choices with up to 10,000 waiting movies. The catalog
+reads files and provider IDs for a page together. It checks missing parts
+on the copies it reads, so unrelated missing files cost no lookup per row.
 
 Other scanner targets:
 

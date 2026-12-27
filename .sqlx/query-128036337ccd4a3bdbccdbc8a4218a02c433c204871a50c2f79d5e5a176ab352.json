@@ -1,0 +1,162 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH wanted AS MATERIALIZED (\n               SELECT key AS place, unhex(value ->> 0) AS work_id, unhex(value ->> 1) AS library_id\n               FROM json_each(?1)\n           ), parts AS (\n               SELECT t.place, t.work_id, t.library_id, f.id AS file, l.root, f.path,\n                      ROW_NUMBER() OVER (PARTITION BY t.place ORDER BY c.added, c.id, p.position) AS part\n               FROM wanted t CROSS JOIN works w ON w.root_id = t.work_id\n               CROSS JOIN copies c ON c.work_id = w.id CROSS JOIN copy_parts p ON p.copy_id = c.id\n               CROSS JOIN files f ON f.id = p.file_id CROSS JOIN locations l ON l.id = f.location_id\n               WHERE l.library_id = t.library_id\n                 AND NOT EXISTS (SELECT 1 FROM copy_parts h CROSS JOIN files g ON g.id = h.file_id\n                                 CROSS JOIN locations m ON m.id = g.location_id\n                                 WHERE h.copy_id = c.id AND NOT (\n                                     g.missing_since IS NULL OR g.drive_id IS NOT NULL OR m.holding <> 0))\n           ), first_files AS (\n               SELECT place, work_id, library_id, COUNT(DISTINCT file) AS files,\n                      MAX(root) FILTER (WHERE part = 1) AS root, MAX(path) FILTER (WHERE part = 1) AS path\n               FROM parts GROUP BY place\n           )\n           SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\",\n                  l.id AS \"library!: Uuid\", l.name AS library_name, a.tried, a.provider, a.candidates,\n                  t.root AS \"root!: String\", t.path AS \"path!: String\", t.files AS \"files!: i64\"\n           FROM first_files t JOIN works w ON w.id = t.work_id JOIN libraries l ON l.id = t.library_id\n           JOIN library_works lw ON lw.library_id = t.library_id AND lw.work_id = t.work_id\n           JOIN match_attempts a ON a.work_id = w.id WHERE w.origin = 'unidentified' ORDER BY t.place",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "tried",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "tried"
+          }
+        }
+      },
+      {
+        "name": "provider",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "candidates",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "candidates"
+          }
+        }
+      },
+      {
+        "name": "root!: String",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "path!: String",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "128036337ccd4a3bdbccdbc8a4218a02c433c204871a50c2f79d5e5a176ab352"
+}
