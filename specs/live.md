@@ -876,7 +876,8 @@ Wave 2 settled these:
   for the channel its feed is in by then, should a merge have moved it.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
-  is waited for, 15 s at most, to know them); else the transcoder's HLS
+  wakes waiting viewers as soon as the buffer has the PMT, with the same
+  15 s limit if it never comes); else the transcoder's HLS
   (`…/index.m3u8`), live channels fed from the tuner's buffer, keeping as
   much as the buffer does. The channel's own is at the picture's own size
   and shared. A session whose screen or network (as a feed's lines are

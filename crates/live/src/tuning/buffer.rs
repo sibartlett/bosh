@@ -155,6 +155,17 @@ impl Buffer {
         self.state().codecs.clone()
     }
 
+    /// A starting viewer needs the PMT, which may come after the first write.
+    pub async fn wait_for_codecs(&self) {
+        let mut written = self.written.subscribe();
+        let _ = written
+            .wait_for(|_| {
+                let state = self.state();
+                state.codecs.is_some() || state.closed
+            })
+            .await;
+    }
+
     /// The bytes it may still grow by before its oldest go: to its size
     /// cap, or, once it has held long enough to tell the rate its feed
     /// comes at ([`RATE_KNOWN_AFTER`], stalls left out), to what its time
@@ -484,6 +495,28 @@ mod tests {
             out.extend_from_slice(&reader.next().await.unwrap().unwrap());
         }
         out
+    }
+
+    #[tokio::test]
+    async fn a_starting_viewer_wakes_on_the_tables_or_the_end_of_the_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        for closes in [false, true] {
+            let (buffer, mut writer) =
+                Buffer::new(dir.path().join("b"), clock().0, Duration::from_secs(60), 1 << 30).await.unwrap();
+            let mut wait = std::pin::pin!(buffer.wait_for_codecs());
+            assert!(futures_util::poll!(&mut wait).is_pending());
+            writer.write(&live_api::ts::fake::pat()).await.unwrap();
+            assert!(futures_util::poll!(&mut wait).is_pending());
+            if closes {
+                buffer.close();
+            } else {
+                writer.write(&gop(1, 2)).await.unwrap();
+            }
+            assert!(futures_util::poll!(&mut wait).is_ready());
+            // A write or close before the viewer subscribes is seen too.
+            assert!(futures_util::poll!(std::pin::pin!(buffer.wait_for_codecs())).is_ready());
+            assert_eq!(buffer.codecs().is_none(), closes);
+        }
     }
 
     #[tokio::test]

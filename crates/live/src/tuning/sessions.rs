@@ -89,24 +89,18 @@ impl Tuning {
         // A tuner just started: its first bytes, to know what it sends.
         if !tuner.buffer.has_data() {
             let mut stop = tuner.stop.subscribe();
-            let wait = async {
-                loop {
-                    if tuner.buffer.codecs().is_some() || tuner.state().ended {
-                        break;
-                    }
-                    tokio::select! {
-                        () = tokio::time::sleep(Duration::from_millis(50)) => {}
-                        _ = stop.changed() => break,
-                    }
-                }
-            };
-            let _ = tokio::time::timeout(inner.timings.first_bytes, wait).await;
+            tokio::select! {
+                _ = tuner.buffer.wait_for_codecs() => {}
+                _ = stop.wait_for(|stopped| *stopped) => {}
+                () = tokio::time::sleep(inner.timings.first_bytes) => {}
+            }
         }
         // Not there as far as its provider said by now: that's why nothing
         // came, though it may still be asked.
         let not_there = {
             let mut state = tuner.state();
-            let not_there = state.not_there && state.bytes_in == 0;
+            // The buffer wakes us just before the pull adds this write to bytes_in.
+            let not_there = state.not_there && !tuner.buffer.has_data();
             state.waited_out |= not_there;
             state.offline || not_there
         };
