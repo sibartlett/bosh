@@ -6,8 +6,8 @@ import { readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function until(read) {
-  for (let i = 0; i < 150; i++) {
+export async function until(read, attempts = 150) {
+  for (let i = 0; i < attempts; i++) {
     const ready = await read();
     if (ready) return ready;
     await delay(200);
@@ -52,7 +52,7 @@ export async function withServer(browser, folder, run) {
     };
     await api("auth/setup", { code, name: "Viewer", password: crypto.randomUUID() });
     await api("server/setup", { at: "playback", changed: [], done: [], skipped: [], finished: true }, "PUT");
-    await run({ context, api, origin });
+    await run({ context, api, origin, pid: server.pid });
   } finally {
     await context?.close();
     if (server?.kill()) await once(server, "exit");
