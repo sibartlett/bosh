@@ -54,6 +54,9 @@ event. Moving requires the video clock to reach 250 ms past the requested place.
 The last column measures how much more will play at that point without another byte.
 Forward goes to 45 s and back to 22.5 s. All seeks on the limited connections were
 outside the buffer. Small differences and tails need more samples.
+The frame counter stops on the first seek. Ignore `before` on the backward
+seek in these raw files. It still holds the earlier count. The runner now
+omits it there. No comparison here uses that field.
 
 ### 4 Mbps, 100 ms
 

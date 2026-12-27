@@ -8,8 +8,9 @@ function arm({ seek, live, resume, beforeSeek }) {
     () => {
       const start = performance.now();
       if (seek) {
+        // The counter stops on the first release. A later seek has no fresh count.
+        if (!window.released) sample.before = window.lastPresented;
         window.released = true;
-        sample.before = window.lastPresented;
       }
       const ms = (t) => Math.round((t - start) * 10) / 10;
       document.addEventListener(
