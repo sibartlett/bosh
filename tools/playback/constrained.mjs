@@ -109,6 +109,11 @@ function observe({ seek, target }) {
   );
 }
 
+const resumes = {
+  Return: { method: "direct", at: 68_000 },
+  Continue: { method: "remux", at: 73_500 },
+};
+
 async function run({ context, api, works }, link, title) {
   const page = await context.newPage();
   // This Chromium also plays HLS natively. Exercise Bosh's Media Source path.
@@ -119,10 +124,9 @@ async function run({ context, api, works }, link, title) {
     };
   });
   const work = works[title];
-  const resume = title === "Return" || title === "Continue";
-  const method = title === "Continue" ? "remux" : title === "Return" ? "direct" : title.toLowerCase();
-  const resumeAt = title === "Continue" ? 73_500 : 68_000;
-  if (resume) await seedResume(api, work, resumeAt);
+  const resume = resumes[title];
+  const method = resume?.method ?? title.toLowerCase();
+  if (resume) await seedResume(api, work, resume.at);
   const { transfers, limit } = await network(page, link);
   const me = page.waitForResponse((r) => r.url().endsWith("/api/v1/me"));
   await page.goto("/works/" + work.id);
@@ -180,7 +184,7 @@ async function run({ context, api, works }, link, title) {
     return result;
   };
   const { answer, event } = resume
-    ? await action("resume", resumeAt, "blue", 500)
+    ? await action("resume", resume.at, "blue", 500)
     : await action("start", 0, "red", startup ? 6000 : 750);
   const { chosen, playing, server_choice } = answer.quality;
   assert.equal(chosen, "auto");

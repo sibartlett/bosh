@@ -9,6 +9,7 @@ import { held } from "../forms/testing";
 import * as format from "../format";
 import * as subtitles from "../subtitles";
 import { inOtherWords, me, serve, start, type Answer, type Route } from "../testing";
+import * as code from "./notLoaded";
 import { closePlayer } from "./store";
 import { noteListening, streaming, takeOver, video } from "./testing";
 
@@ -290,10 +291,13 @@ const playlist = () => document.head.querySelector<HTMLLinkElement>('link[rel="p
 test.each([
   { adaptive: false, close: false },
   { adaptive: false, close: true },
+  { adaptive: false, close: true, fails: true },
   { adaptive: true, close: false },
 ])(
-  "only a single rendition preloads its playlist (adaptive $adaptive, close early $close)",
-  async ({ adaptive, close }) => {
+  "only a single rendition preloads its playlist ($adaptive, close early $close) %#",
+  async ({ adaptive, close, fails }) => {
+    const probe = vi.spyOn(code, "whyNotLoaded");
+    hls.loads = !fails;
     let release!: () => void;
     hls.importing.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
     onTestFinished(release);
@@ -318,6 +322,7 @@ test.each([
     release();
     await vi.dynamicImportSettled();
     expect(hls.opened).toEqual(close ? [] : [url]);
+    expect(probe).not.toHaveBeenCalled();
     expect(playlist()).toBeNull();
   },
 );

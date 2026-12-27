@@ -10,10 +10,12 @@ Follow [Playback to first frame](README.md#playback-to-first-frame) and
 including `--startup`. Copy this change's runner to both builds. The baseline is
 `1bee6f159` on main, measured before editing playback. The candidate is
 `e5a27ca15`. Both used the same debug server, managed transcoder and a production
-web build, on an Apple M1 Max with 32 GiB, local disk, macOS 27.2.1, Rust 1.99.1,
+web build on an Apple M1 Max with 32 GiB, local disk, macOS 27.2.1, Rust 1.99.1,
 Node 22.23.1, Bun 1.4.4, FFmpeg 9.0.2 and headless Chromium 159.0.8154.6.
 All accounts, media and live feeds were temporary and synthetic. Only Chromium's
-connection to the loopback server was limited.
+connection to the loopback server was limited. After measurement, cleanup
+grouped the runner's resume cases and skipped a server check if the script
+fails after cancellation. Neither changes a successful play.
 
 ## Loading the library and playlist together
 

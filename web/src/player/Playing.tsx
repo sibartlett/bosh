@@ -326,6 +326,7 @@ export function Playing(props: {
       };
       // Its code didn't come: said, rather than tried again as a stream that fails is.
       const notLoaded = async () => {
+        if (cancelled) return;
         playlist?.remove();
         const why = await whyNotLoaded();
         if (!cancelled) on.current.onFailed(position(), { decode: false, track: null, notLoaded: why });
