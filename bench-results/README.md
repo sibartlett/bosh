@@ -227,6 +227,41 @@ picture. A callback describes submission to the compositor. It can't tell what r
 display. Live TV can show a still while filling its cushion. Its `playing_ms` records the playing event.
 See the [first comparison](2026-12-26-first-frame.md) and [seeking and resume](2026-12-27-seeking-and-resume.md).
 
+### Playback on a limited connection
+
+Use [the same setup and builds](#playback-to-first-frame). Copy the entire candidate
+`tools/playback/` to the baseline too. With a quiet machine, run from the root on each build.
+
+```sh
+node tools/playback/constrained.mjs > /tmp/before.json
+# Use /tmp/after.json on the candidate.
+```
+
+The [runner](../tools/playback/constrained.mjs) uses 960×540 test patterns with a 2.4 Mbps
+video target. Play the remux, transcode and direct file in turn. After 750 ms of playback
+seek to 45 s, play another 750 ms, seek back to 22.5 s and play six seconds across a segment
+boundary. Resume the other MP4 at 68 s and check the stop after half a second. Each play
+has a fresh tab. The server, browser cache and context last for the run. Chromium reports
+no native HLS in these tabs so that the production client uses hls.js. This changes only
+the answer to that capability query. The browser still downloads, decodes and presents the video.
+
+Repeat three times per connection. For the two away cases the page sends a forwarding header.
+The temporary server treats this unnamed peer as away and ignores the address. Check
+`/me` and the play request separately. No proxy is trusted. Half a second after the work's
+button appears, Chromium limits downloads in that tab to 4 Mbps with 100 ms latency or
+8 Mbps with 150 ms. The home control has neither header nor limit. Inspect `transfers` for
+actual media delivery. Times there are milliseconds from the play request. Divide eight
+times the data bytes by 1,000 times the difference between last and first data times in
+milliseconds for approximate Mbps. Prefer large transfers. Canceled requests can be partial.
+
+Require a successful exit, 36 plays and 90 actions. Check decisions, sizes, segment numbers
+and resume positions before comparing medians by connection, movie and action. Alongside
+the frame measures above, `was_buffered_ms` records how much was already available at the
+seek target. `playing_ms` times the playing event and `moving_ms` the video clock reaching
+250 ms past the target. `buffer_ms` and `ahead_ms` give buffered time at those two points.
+Each entry in `stalls_ms` times a wait for data after playing until playback restarts.
+Startup and seek waits count separately. Compare both stall counts and durations.
+
 ### Home and offline startup
 
 Run on the same quiet Mac or Linux computer for both builds. Use Node 22, Bun, the pinned Rust
