@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT show_id AS \"show!: Uuid\", episodes, episodes_watched, files, files_watched, seasons,\n                  times_watched, last_watched, last_played\n           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3\n             AND k.worked_out_on <= ?4\n             AND (k.fresh_until IS NULL OR k.fresh_until > ?4)\n             AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))",
+  "query": "SELECT show_id AS \"show!: Uuid\", episodes, episodes_watched, files, files_watched, seasons,\n                  times_watched, last_watched, last_played\n           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3\n             AND k.worked_out_on <= ?4\n             AND (k.fresh_until IS NULL OR k.fresh_until > ?4)\n             -- Keep both columns of the primary key in the lookup. An OR\n             -- here scans the entire profile twice per daily batch.\n             AND k.show_id IN (SELECT unhex(value) FROM json_each(?5)\n                               UNION ALL\n                               SELECT show_id FROM show_watch WHERE ?5 IS NULL AND profile_id = ?1)",
   "describe": {
     "columns": [
       {
@@ -118,5 +118,5 @@
       true
     ]
   },
-  "hash": "4b51b831ba9d60b5bd703ab83c30f54cc087a9b6534389649adc41e881ec2e89"
+  "hash": "f79ad4aebddd43ddf10c8dc638822e54ceabb5971ac75beefd44a4f9d7f35de7"
 }

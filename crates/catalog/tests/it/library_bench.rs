@@ -411,6 +411,39 @@ async fn measure() {
 }
 
 #[tokio::test]
+async fn not_started_includes_shows_without_counted_episodes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("library.db")).await;
+    seed(&db, 6).await;
+    let (catalog, clock) = catalog(&db);
+    let cpu = CpuPool::new(1);
+    let (profile, access) = viewer(false);
+    // Show 1 has one watched episode, but neither episode has aired yet.
+    // Show 2 is watched, 3 has a resume point and 6 has never been played.
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE works SET date = '2026-11-19' WHERE kind = 'episode' AND seq = 1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    catalog.played_to(&start_third_show()).await.unwrap();
+    let filter = WorksFilter { watch: Some((profile, WatchStatus::NotStarted)), ..WorksFilter::default() };
+    let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+    let check_page = async |expected: &[u32]| {
+        let page =
+            catalog.library_window(&cpu, &access, TV, &filter, order, (LibraryPlace::Start, PAGE)).await.unwrap();
+        check(&page, expected, 0);
+        assert_eq!(page.stops, Some(jump_counts(expected)));
+    };
+    check_page(&[1, 6]).await;
+    keep(&db, 6).await;
+    check_page(&[1, 6]).await;
+    clock.advance(Duration::from_secs(86_400));
+    check_page(&[6]).await;
+    db.close().await;
+}
+
+#[tokio::test]
 async fn watch_pages_follow_profile_day_and_commits_without_upkeep() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("library.db");

@@ -444,6 +444,13 @@ async fn availability_and_show_cards_seek_to_the_requested_shows_without_statist
     assert!(several.iter().any(|step| step.3 == seek), "{several:#?}");
 }
 
+#[tokio::test]
+async fn the_daily_watch_check_seeks_to_each_show_in_the_batch() {
+    let steps = plan("watch_state", "FROM show_watch k WHERE k.profile_id = ?1").await;
+    let seek = "SEARCH k USING PRIMARY KEY (profile_id=? AND show_id=?)";
+    assert!(steps.iter().any(|step| step.3 == seek), "{steps:#?}");
+}
+
 /// A watch state saved for other libraries is used if none of those that
 /// differ has an episode of the show. Without the index named SQLite read
 /// the whole of each library for each show.

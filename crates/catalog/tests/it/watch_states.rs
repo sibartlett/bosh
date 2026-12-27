@@ -835,6 +835,33 @@ async fn a_change_while_upkeep_waits_for_the_writer_is_counted() {
 }
 
 #[tokio::test]
+async fn upkeep_checks_a_long_show_in_its_own_write() {
+    let (_dir, db, catalog, _) = setup().await;
+    let profile = PROFILES[0];
+    let access = Access::everything();
+    // Even episodes without copies count toward the size of a write.
+    run(
+        &db,
+        "WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n < 5000)
+         INSERT INTO works(id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
+         SELECT unhex(printf('%032x', 10000+n)), 'episode', ?1, ?2, 'en', 'Extra', 'Extra', 'provider', n FROM numbers",
+        &[id(season_id(1, 1)), id(show_id(1))],
+    )
+    .await;
+    for everything in [false, true] {
+        let started = AtomicBool::new(false);
+        let stop = || started.swap(true, Ordering::Relaxed);
+        let first = catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
+        assert!(first.stopped);
+        assert_eq!(first.after, Some(show_id(1)));
+        assert_eq!(first.written, u64::from(!everything));
+        let rest = catalog.keep_watch_states(profile, &access, everything, first.after, &|| false).await.unwrap();
+        assert_eq!(rest.after, Some(show_id(4)));
+        assert_eq!(rest.written, if everything { 0 } else { 3 });
+    }
+}
+
+#[tokio::test]
 async fn upkeep_resumes_past_a_full_batch_including_the_first_possible_id() {
     let (_dir, db, catalog, _) = setup().await;
     let mut tx = db.write().await.unwrap();
