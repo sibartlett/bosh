@@ -70,6 +70,18 @@ export function useServerLost(): boolean {
   return useSyncExternalStore(hear, () => lostNow);
 }
 
+// The shell mounts its version check and its connection check together.
+// Share only this turn's public read. A later check needs its own deadline.
+const readServer = (signal?: AbortSignal) => call(api.GET("/api/v1/server", { signal }));
+let checking: ReturnType<typeof readServer> | undefined;
+export function checkServer(signal: AbortSignal) {
+  checking = readServer(signal);
+  queueMicrotask(() => {
+    checking = undefined;
+  });
+  return checking;
+}
+
 export function useServerReach() {
   const client = useQueryClient();
   // When it was lost, or null while it's in reach.
@@ -79,7 +91,7 @@ export function useServerReach() {
   const [later, setLater] = useState(false);
   const server = useQuery({
     queryKey: ["server"],
-    queryFn: () => call(api.GET("/api/v1/server")),
+    queryFn: () => checking ?? readServer(),
     refetchInterval: lostAt === null ? checkEvery : retryEvery,
     retry: false,
     // Asked even while the browser says it's offline, which pauses the

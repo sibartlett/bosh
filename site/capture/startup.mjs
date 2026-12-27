@@ -33,11 +33,17 @@ const answers = {
   "/api/v1/account/profiles": [{ ...profile, main: true, current: true }],
 };
 
-async function serve(route) {
+async function serve(route, downloads) {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
   // Leave the event stream pending. Closing it would make the client check the session again.
   if (url.pathname === "/api/v1/events") return;
+  if (downloads) {
+    if (url.pathname === "/api/v1/me")
+      return route.fulfill({ json: { ...answers[url.pathname], profile: { ...profile, downloads: true } } });
+    if (/^\/api\/v1\/devices\/[^/]+$/.test(url.pathname)) return route.fulfill({ status: 204 });
+    if (/^\/api\/v1\/devices\/[^/]+\/downloads$/.test(url.pathname)) return route.fulfill({ json: { downloads: [] } });
+  }
   if (url.pathname in answers) return route.fulfill({ json: answers[url.pathname] });
   if (url.pathname.startsWith("/api/")) return route.abort();
   const file = new URL(url.pathname === "/" ? "index.html" : url.pathname.slice(1), client);
@@ -62,7 +68,7 @@ function watchHome() {
   };
 }
 
-async function sample(browser) {
+async function sample(browser, downloads = false) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -86,7 +92,13 @@ async function sample(browser) {
     page.on("request", (request) => {
       if (request.resourceType() === "script" && !named.has(request.url())) unnamed.add(request.url());
     });
-    await page.route("**/*", serve);
+    await page.route("**/*", (route) => serve(route, downloads));
+    // The first worker is installing and doesn't control the tab. Keep
+    // requests in the page so the check sees everything Home loads.
+    if (downloads)
+      await page.addInitScript(() => {
+        navigator.serviceWorker.getRegistration = async () => ({ installing: {} });
+      });
     await page.routeWebSocket("**/*", () => {});
     await page.addInitScript(watchHome);
     await page.goto(origin, { waitUntil: "commit" });
@@ -106,6 +118,12 @@ async function sample(browser) {
     // The size limit counts only the scripts the HTML names, so Home must not request another before it shows.
     // The browser lists a script once it has loaded: wait for each, then compare when it was requested.
     // One requested by an effect as Home is drawn counts as before.
+    if (downloads)
+      await page.waitForFunction(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((entry) => entry.name.includes("/DownloadsPage-") && entry.name.endsWith(".js")),
+      );
     const scripts = [...unnamed];
     const listed = await page
       .waitForFunction((scripts) => {
@@ -140,6 +158,7 @@ const browser = await chromium.launch();
 try {
   console.log("Chromium", browser.version());
   await sample(browser); // Warm the browser process. Each context still starts empty.
+  await sample(browser, true);
   const samples = [];
   for (let i = 0; i < 21; i++) samples.push(await sample(browser));
   for (const key of ["home", "interactive"]) {

@@ -132,7 +132,7 @@ Keep raw events alongside the summary so percentiles can be checked.
 Use a quiet Mac or Linux computer with the same tools on both revisions. From the repository root use
 the pinned Rust toolchain, Bun, Node 22, FFmpeg and FFprobe (with libx264, MPEG-2 video, AAC and the
 lavfi test sources). Install Chromium once as in [CI](../specs/practices.md#ci). Copy
-[tools/playback](../tools/playback/) into the earlier checkout if it predates the benchmark. Run from a clean
+[tools/playback](../tools/playback/) and [its server helper](../tools/benchmark-server.mjs) into the earlier checkout if it predates the benchmark. Run from a clean
 production tree with the default Cargo target directory and no built-in service keys.
 
 ```sh
@@ -176,3 +176,45 @@ records the play or watch request and response when present, the video's load st
 (`media_ms`). This measures a frame submitted to the compositor, without a physical display. Live TV can
 show a still while filling its cushion. Its `playing_ms` separately records the playing event.
 See the [first comparison](2026-12-26-first-frame.md).
+
+### Home and offline startup
+
+Run on the same quiet Mac or Linux computer for both builds. Use Node 22, Bun, the pinned Rust
+toolchain, Chromium and FFmpeg with lavfi, H.264 and JPEG encoding. Use the default Cargo target,
+with no built-in service keys. For a revision without the benchmark copy
+[the runner](../tools/home-startup.mjs) and [its server helper](../tools/benchmark-server.mjs)
+into `tools/`. From the repository root run
+
+```sh
+bun install --frozen-lockfile
+(cd site && bun install --frozen-lockfile)
+(cd web && bun install --frozen-lockfile && bun run build)
+node site/node_modules/playwright-core/cli.js install chromium
+CARGO_BUILD_JOBS=8 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p bosh
+node tools/home-startup.mjs > /tmp/home-before.json
+# Repeat on the candidate, writing /tmp/home-after.json.
+```
+
+The runner creates a temporary server and owner, eight generated clips with posters and backdrops,
+and an HTTP proxy on loopback. The proxy waits 35 ms before forwarding each request, including
+the worker's. Bandwidth is unrestricted. The server serves the production client from disk.
+Only the signed-in cookie crosses from setup into each new 390 × 844 touch context.
+
+Compare the nine samples for each build. Times are milliseconds from navigation start, except
+`serverReads`, `earlyScripts` and `cached`, which are counts.
+
+- **Cold** opens Home with empty browser storage and no controlling worker. **Warm** opens it
+  in a new tab in the same context, after installation. Each checks the order of the eight links
+  against the server. `home` is the first frame with the first card and menu button visible,
+  `menu` the open menu after tapping it, and `art` the first loaded backdrop and first poster.
+  `homeAnswer` and `librariesAnswer` mark the response ends, even when kept data showed earlier.
+- `worker` is when the browser reports a ready registration. The runner checks the build
+  cache for Downloads and the offline player and rejects any API entries. `downloads` is when
+  the page asks for the Downloads module. `earlyScripts` counts scripts outside the HTML's
+  budget requested by the page before the Home frame. The worker fills its own cache separately.
+- **Offline** opens a third tab with networking disabled and checks the marked offline page
+  reaches the empty Downloads screen. A separate fresh visit holds idle callbacks, cuts the
+  connection when the menu opens and checks the original tab switches to Downloads in place.
+  `interrupted` records the time of the cut and whether the worker was ready and the Downloads
+  module had loaded in the page. This last check depends on the browser caching the scripts
+  before disconnection. None of the measured times are pass criteria.

@@ -1,0 +1,256 @@
+{
+  "revision": "0825fed462a8d058171c46519c79e61be401b8fc",
+  "browser": "159.0.8154.6",
+  "delay": 35,
+  "bytes": 248905,
+  "samples": [
+    {
+      "cold": {
+        "controlled": false,
+        "home": 417.7,
+        "menu": 449.1,
+        "art": 734.6,
+        "worker": 2266.1,
+        "homeAnswer": 400.4,
+        "librariesAnswer": 395.6,
+        "earlyScripts": 0,
+        "downloads": 420.2,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 242.4,
+        "menu": 276.3,
+        "art": 308.3,
+        "worker": 41.8,
+        "homeAnswer": 273.1,
+        "librariesAnswer": 268,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 340.9,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 392.1,
+        "menu": 424.6,
+        "art": 559.1,
+        "worker": 2273.3,
+        "homeAnswer": 381.3,
+        "librariesAnswer": 376.2,
+        "earlyScripts": 0,
+        "downloads": 398.2,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 241.9,
+        "menu": 277.3,
+        "art": 310.6,
+        "worker": 43.5,
+        "homeAnswer": 274.8,
+        "librariesAnswer": 270.1,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 342.6,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 393.4,
+        "menu": 425.6,
+        "art": 557.5,
+        "worker": 2253.6,
+        "homeAnswer": 382.5,
+        "librariesAnswer": 377.2,
+        "earlyScripts": 0,
+        "downloads": 399.5,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 246.3,
+        "menu": 277.9,
+        "art": 312.2,
+        "worker": 43.4,
+        "homeAnswer": 276.7,
+        "librariesAnswer": 271.7,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 340.7,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 393.8,
+        "menu": 423.5,
+        "art": 525.6,
+        "worker": 2270.3,
+        "homeAnswer": 383.1,
+        "librariesAnswer": 378.3,
+        "earlyScripts": 0,
+        "downloads": 398.6,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 244.6,
+        "menu": 277.9,
+        "art": 311.2,
+        "worker": 43.3,
+        "homeAnswer": 274.9,
+        "librariesAnswer": 270,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 340.8,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 392.2,
+        "menu": 442.4,
+        "art": 559.2,
+        "worker": 2278.9,
+        "homeAnswer": 382.1,
+        "librariesAnswer": 377.3,
+        "earlyScripts": 0,
+        "downloads": 399.2,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 241.7,
+        "menu": 276.3,
+        "art": 309.7,
+        "worker": 42.2,
+        "homeAnswer": 272.5,
+        "librariesAnswer": 268.3,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 341,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 392.7,
+        "menu": 422.4,
+        "art": 557.5,
+        "worker": 2260.4,
+        "homeAnswer": 382.1,
+        "librariesAnswer": 377.1,
+        "earlyScripts": 0,
+        "downloads": 397.6,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 247,
+        "menu": 276.1,
+        "art": 311.5,
+        "worker": 43.6,
+        "homeAnswer": 277.8,
+        "librariesAnswer": 272.5,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 341.1,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 391.8,
+        "menu": 425,
+        "art": 558.7,
+        "worker": 2255.8,
+        "homeAnswer": 381.2,
+        "librariesAnswer": 376.2,
+        "earlyScripts": 0,
+        "downloads": 397.8,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 246,
+        "menu": 277.9,
+        "art": 311.4,
+        "worker": 43.4,
+        "homeAnswer": 275.6,
+        "librariesAnswer": 272.1,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 342.4,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 392.8,
+        "menu": 423.4,
+        "art": 558.7,
+        "worker": 2283.2,
+        "homeAnswer": 382.2,
+        "librariesAnswer": 377.3,
+        "earlyScripts": 0,
+        "downloads": 399.1,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 246.4,
+        "menu": 278,
+        "art": 309.5,
+        "worker": 43.5,
+        "homeAnswer": 276,
+        "librariesAnswer": 271.5,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 340.6,
+      "cached": 142
+    },
+    {
+      "cold": {
+        "controlled": false,
+        "home": 395,
+        "menu": 424.1,
+        "art": 558.3,
+        "worker": 2230.2,
+        "homeAnswer": 384.1,
+        "librariesAnswer": 379,
+        "earlyScripts": 0,
+        "downloads": 401.2,
+        "serverReads": 1
+      },
+      "warm": {
+        "controlled": true,
+        "home": 246.5,
+        "menu": 276.5,
+        "art": 311,
+        "worker": 43.5,
+        "homeAnswer": 276.5,
+        "librariesAnswer": 271.8,
+        "earlyScripts": 0,
+        "serverReads": 1
+      },
+      "offline": 340.7,
+      "cached": 142
+    }
+  ],
+  "interrupted": {
+    "at": 425.3,
+    "installed": false,
+    "requested": false
+  }
+}

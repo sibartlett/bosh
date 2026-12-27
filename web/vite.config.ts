@@ -27,6 +27,7 @@ function serviceWorker(): Plugin {
   let folder = "dist";
   let root = ".";
   let base = "/";
+  const first = new Set<string>();
   return {
     name: "bosh-service-worker",
     apply: "build",
@@ -35,11 +36,30 @@ function serviceWorker(): Plugin {
       root = config.root;
       base = config.base;
     },
+    // The first tab isn't controlled yet. If it loses the connection
+    // before idle time, it can still import Downloads from the HTTP cache.
+    generateBundle(_, bundle) {
+      first.clear();
+      function include(file: string) {
+        const chunk = bundle[file];
+        if (chunk?.type !== "chunk" || first.has(file)) return;
+        first.add(file);
+        chunk.imports.forEach(include);
+      }
+      for (const chunk of Object.values(bundle)) {
+        if (
+          chunk.type === "chunk" &&
+          /\/(downloads\/DownloadsPage\.tsx|locales\/[^/]+\/downloads\.json)$/.test(chunk.facadeModuleId ?? "")
+        )
+          include(chunk.fileName);
+      }
+    },
     closeBundle: {
       sequential: true,
       async handler() {
         if (base !== "/") return;
         const files = filesIn(folder).filter((name) => !/\.(br|gz|map)$/.test(name) && name !== "sw.js");
+        files.sort((a, b) => Number(first.has(b)) - Number(first.has(a)));
         const hash = createHash("sha256");
         for (const name of files) hash.update(name).update(readFileSync(join(folder, name)));
         const kept = { version: hash.digest("hex").slice(0, 16), files: files.map((name) => `/${name}`) };

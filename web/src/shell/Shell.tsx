@@ -41,6 +41,7 @@ import { playingQuery } from "./playing";
 import { Dropped } from "./Dropped";
 import { useScrollPlace } from "./scrollPlace";
 import { CheckConnection, GoOffline } from "../offline/reach";
+import { loadAhead, useIdleAhead } from "../ahead";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import { keepSidebarFocus, onTv } from "./tv";
@@ -54,6 +55,20 @@ import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
 export const librariesQuery = { queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) };
+
+export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
+
+// Start both reads before the top bar's checks take the available connections.
+// HomePage shares them, including any kept answers.
+function HomeStart({ prepare }: { prepare: boolean }) {
+  const home = useQuery(homeQuery);
+  const libraries = useQuery(librariesQuery);
+  useIdleAhead(
+    "downloads",
+    prepare && (home.isLoadingError || libraries.isLoadingError || (!home.isPending && !libraries.isPending)),
+  );
+  return null;
+}
 
 /** The library a work's page is in, as the page says once it knows, with its setter. */
 const PageLibrary = createContext<[string | null, (library: string | null) => void]>([null, () => undefined]);
@@ -236,13 +251,22 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   }, [toggle]);
   const reach = useServerReach();
   const goOffline = useContext(GoOffline);
+  const checking = !!goOffline && !matchPath("/settings/backups/*", pathname);
+  const home = pathname === "/";
+  // The first worker doesn't control the tab that installed it. Have Downloads
+  // ready to switch in place. On Home, wait until the page shows.
+  const prepare = checking && collects && navigator.serviceWorker?.controller === null;
+  useEffect(() => {
+    if (prepare && !home) loadAhead("downloads");
+  }, [prepare, home]);
   const { t } = useTranslation("shell");
   // Those the profile hides stay out of the way here; search and links still reach them.
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
+      {home && <HomeStart prepare={prepare} />}
       {/* It goes only where Downloads has something to show: elsewhere the server bar says it, over what's on screen. */}
-      {goOffline && !matchPath("/settings/backups/*", pathname) && (
+      {checking && (
         <CheckConnection profile={me.profile.id} goOffline={collects ? goOffline : undefined} lost={reach.lose} />
       )}
       <div

@@ -24,7 +24,7 @@ import { api, call, type HomeRow, isAdmin, type Me, retry, type WorkInfo } from 
 import { sentAfter } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
 import { nearby } from "./focusNearby";
-import { librariesQuery, useScanning } from "./shell";
+import { homeQuery, librariesQuery, useScanning } from "./shell";
 import {
   collectionLink,
   fillEvery,
@@ -51,7 +51,7 @@ import { onTv } from "./shell/tv";
 import { focusable, inSight } from "./ui/focusable";
 import { drawnLogo, TitleBox } from "./titleLogo";
 
-export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
+export { homeQuery };
 
 /**
  * The works taken off Continue Watching that Home may still list: it's read
