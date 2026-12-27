@@ -119,6 +119,8 @@ interface Layout {
 export interface VirtualListProps<T> extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   items: T[];
   itemKey: (item: T) => string;
+  /** Current zero-based index by item key, when the caller has one. */
+  positions?: ReadonlyMap<string, number>;
   /** One element for each item: the list's cell. */
   children: (item: T, index: number) => ReactElement;
   /** Skip unchanged cells on focus and scroll. Leave off for content that reads the clock, such as day headings. */
@@ -145,6 +147,7 @@ const MemoCell = memo(Cell) as typeof Cell;
 export function VirtualList<T>({
   items,
   itemKey,
+  positions,
   children,
   reuseCells,
   as: List = "ul",
@@ -213,9 +216,10 @@ export function VirtualList<T>({
     return () => watch.disconnect();
   }, [read]);
 
-  const indexOf = (key: string | null | undefined) => (key ? items.findIndex((item) => itemKey(item) === key) : -1);
-  const focusRow = indexOf(focused);
-  const keepRow = indexOf(keep);
+  const indexOf = (key: string) =>
+    positions ? (positions.get(key) ?? -1) : items.findIndex((item) => itemKey(item) === key);
+  const focusRow = focused ? indexOf(focused) : -1;
+  const keepRow = keep ? indexOf(keep) : -1;
   const rangeExtractor = (range: Range) => {
     const drawn = defaultRangeExtractor(range);
     if (drawn.length === 0) return drawn;
@@ -338,8 +342,8 @@ export function VirtualList<T>({
 
   // Coming back to a place in it (shell/scrollPlace.ts): what's in sight,
   // and where an item is.
-  const now = useRef({ items, cells, itemKey, columns, on, virtualizer });
-  now.current = { items, cells, itemKey, columns, on, virtualizer };
+  const now = useRef({ indexOf, cells, itemKey, columns, on, virtualizer });
+  now.current = { indexOf, cells, itemKey, columns, on, virtualizer };
   useLayoutEffect(() => {
     if (!place) return;
     const handle: Handle = {
@@ -360,9 +364,9 @@ export function VirtualList<T>({
         return { place, key: itemKey(item), offset: Math.round(cell.getBoundingClientRect().top) };
       },
       scrollFor: (key, offset) => {
-        const { items, itemKey, columns, on, virtualizer } = now.current;
+        const { indexOf, columns, on, virtualizer } = now.current;
         if (!on) return null;
-        const index = items.findIndex((item) => itemKey(item) === key);
+        const index = indexOf(key);
         if (index < 0) return null;
         // Brings the rows' places up to date first.
         virtualizer.getVirtualItems();

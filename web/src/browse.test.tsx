@@ -957,6 +957,28 @@ test("on a TV, retrying Home puts focus back on its first action", async () => {
   });
 });
 
+test("overlapping library pages show the first copy until a refresh moves or removes it", async () => {
+  let refreshed = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      const first = [work("a", "Alien", 1979), work("b", "Blade Runner", 1982)];
+      const next = [work("b", "Blade Runner", 1982, { watched: true }), work("c", "Clue", 1985)];
+      const items = refreshed ? [work("d", "Arrival", 2016)] : first;
+      const page = url.searchParams.has("after") ? { items: next } : { next: "more", items };
+      return { status: 200, body: { total: 3, ...page } };
+    },
+  });
+  const { client } = start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+  const titles = () => [...document.querySelectorAll(".poster-grid strong")].map((el) => el.textContent);
+  await waitFor(() => expect(titles()).toEqual(["Alien", "Blade Runner", "Clue"]));
+  expect(screen.getByRole("link", { name: "Blade Runner 1982" })).toBeTruthy();
+  refreshed = true;
+  await act(() => client.invalidateQueries({ queryKey: ["works"] }));
+  await screen.findByRole("link", { name: "Blade Runner 1982 Watched" });
+  expect(titles()).toEqual(["Arrival", "Blade Runner", "Clue"]);
+});
+
 test("a library is a grid of its posters, a page at a time, and an administrator scans it", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1/works": (_, url) => ({

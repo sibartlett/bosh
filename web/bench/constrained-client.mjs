@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "../../site/node_modules/playwright-core/index.mjs";
 import { addMovies, until, withServer } from "../../tools/benchmark-server.mjs";
 
+const deep = process.argv.includes("--deep");
 const posters = 300;
 const total = 50000;
 const title = (n) => "Aster" + String(n).padStart(5, "0");
@@ -76,6 +77,11 @@ async function swipe(cdp) {
   });
 }
 
+async function metrics(cdp) {
+  const { metrics } = await cdp.send("Performance.getMetrics");
+  return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
+}
+
 async function start(cdp, page) {
   const decode = [];
   const collect = ({ value }) => {
@@ -83,9 +89,7 @@ async function start(cdp, page) {
   };
   cdp.on("Tracing.dataCollected", collect);
   await cdp.send("Tracing.start", { categories: "disabled-by-default-devtools.timeline" });
-  const read = async () =>
-    Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value]));
-  const before = await read();
+  const before = await metrics(cdp);
   await page.evaluate(() => {
     const frames = [],
       input = [];
@@ -110,7 +114,7 @@ async function start(cdp, page) {
   });
   return async () => {
     const result = await page.evaluate(() => window.stopMeasurement());
-    const after = await read();
+    const after = await metrics(cdp);
     const complete = once(cdp, "Tracing.tracingComplete");
     await cdp.send("Tracing.end");
     const [trace] = await complete;
@@ -126,6 +130,10 @@ async function memory(cdp, page, visits) {
   const { usedSize } = await cdp.send("Runtime.getHeapUsage");
   const { nodes, jsEventListeners } = await cdp.send("Memory.getDOMCounters");
   return { visits, usedSize, nodes, jsEventListeners, cells: await page.locator(".poster-grid li").count() };
+}
+
+function focusedTitle(page) {
+  return page.evaluate(() => document.activeElement.querySelector("strong")?.textContent);
 }
 
 async function revisit(page, phone, i) {
@@ -169,6 +177,104 @@ async function revisit(page, phone, i) {
   return [Math.round(opened - start), Math.round(performance.now() - opened)];
 }
 
+// The deep run jumps past the posters to the catalog entries without art.
+const zenith = (n) => "Zenith" + String(n).padStart(5, "0");
+const loaded = 10000;
+
+async function measure(cdp, run) {
+  const before = await metrics(cdp);
+  await run();
+  const after = await metrics(cdp);
+  const ms = (key) => Math.round((after[key] - before[key]) * 1000);
+  return { script: ms("ScriptDuration"), task: ms("TaskDuration"), elapsed: ms("Timestamp") };
+}
+
+async function checkWindow(page, earlier) {
+  const cells = await page.locator(".poster-grid li").evaluateAll((elements) =>
+    elements.map((el) => ({
+      pos: +el.ariaPosInSet,
+      size: +el.ariaSetSize,
+      name: el.querySelector("a.entry strong").textContent,
+    })),
+  );
+  assert.ok(cells.length && cells.length < 100);
+  for (const [i, cell] of cells.entries()) {
+    const pos = cells[0].pos + i;
+    const index = pos - earlier;
+    const name = index > 0 ? zenith(index) : title(posters + index);
+    assert.deepEqual(cell, { pos, size: loaded + earlier, name });
+  }
+}
+
+async function deepLibrary(page, cdp, phone, run) {
+  const size = (n) => page.waitForFunction((n) => +document.querySelector(".poster-grid li")?.ariaSetSize === n, n);
+  await page.getByRole("button", { name: "Z", exact: true }).click();
+  await page.locator(".jump-target").waitFor();
+  assert.equal(await focusedTitle(page), zenith(1));
+  await delay(350);
+  const initial = await memory(cdp, page, 0);
+  const forward = await measure(cdp, async () => {
+    for (let n = 200; n <= loaded; n += 100) {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await size(n);
+    }
+  });
+  console.error({ phone, run, forward });
+  await checkWindow(page, 0);
+  const button = page.getByRole("button", { name: "Show earlier titles" });
+  const backward = await measure(cdp, async () => {
+    for (let n = 100; n <= posters; n += 100) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator('.poster-grid [aria-posinset="1"]').waitFor();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await size(loaded + n);
+      assert.equal(await focusedTitle(page), title(posters + 100 - n));
+      await delay(350);
+      await checkWindow(page, n);
+    }
+  });
+  // Leave enough space below the row to avoid loading another page.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight - 5000));
+  await delay(350);
+  const pos = await page.evaluate(() => {
+    const cell = [...document.querySelectorAll(".poster-grid li")].find((li) => {
+      const r = li.getBoundingClientRect();
+      return r.top > 70 && r.bottom < innerHeight - 75;
+    });
+    cell.querySelector("a.entry").focus({ preventScroll: true });
+    return +cell.ariaPosInSet;
+  });
+  assert.ok(pos > loaded);
+  await delay(350);
+  async function moveTo(offset) {
+    if (phone) await page.locator(`[aria-posinset="${pos + offset}"] a.entry`).focus();
+    else await page.keyboard.press(offset ? "ArrowRight" : "ArrowLeft");
+    assert.equal(await focusedTitle(page), zenith(pos - posters + offset));
+  }
+  const focus = await measure(cdp, async () => {
+    for (let i = 1; i <= 80; i++) await moveTo(i % 2);
+  });
+  await checkWindow(page, posters);
+  const heap = [],
+    visits = [];
+  if (run === 0) {
+    for (let i = 0; i <= 64; i++) {
+      if (i) {
+        if (!phone) await moveTo(i % 2);
+        visits.push(await revisit(page, phone, i));
+      }
+      if (i % 16 === 0) {
+        await delay(300);
+        heap.push(await memory(cdp, page, i));
+        await checkWindow(page, posters);
+        console.error({ phone, i, heap: heap.at(-1) });
+      }
+    }
+  }
+  return { phone, run, initial, forward, backward, focus, pos, heap, visits };
+}
+
 async function trial(browser, context, origin, path, phone, run) {
   const client = await browser.newContext({
     baseURL: origin,
@@ -180,20 +286,32 @@ async function trial(browser, context, origin, path, phone, run) {
     hasTouch: phone,
     deviceScaleFactor: phone ? 2 : 1,
   });
-  const page = await client.newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.setDefaultTimeout(10000);
-  const cdp = await client.newCDPSession(page);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-  await cdp.send("Performance.enable");
-  await page.goto(path + (phone ? "" : "?tv=1"));
-  const link = page.locator(".poster-grid a.entry").first();
-  await link.waitFor();
-  await delay(600);
-  assert.equal(await page.locator("html.tv").count(), Number(!phone));
-  const columns = await page.locator(".poster-grid [data-index='0']").count();
-  assert.equal(columns, phone ? 2 : 6);
+  try {
+    const page = await client.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(10000);
+    const cdp = await client.newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await cdp.send("Performance.enable");
+    await page.goto(path + (phone ? "" : "?tv=1"));
+    const link = page.locator(".poster-grid a.entry").first();
+    await link.waitFor();
+    await delay(600);
+    assert.equal(await page.locator("html.tv").count(), Number(!phone));
+    const columns = await page.locator(".poster-grid [data-index='0']").count();
+    assert.equal(columns, phone ? 2 : 6);
+    const result = deep
+      ? await deepLibrary(page, cdp, phone, run)
+      : await scrollLibrary(page, cdp, phone, run, link, columns);
+    assert.deepEqual(errors, []);
+    return result;
+  } finally {
+    await client.close();
+  }
+}
+
+async function scrollLibrary(page, cdp, phone, run, link, columns) {
   if (!phone) await link.focus();
   const stop = await start(cdp, page);
   const steps = phone ? 32 : 24;
@@ -202,10 +320,7 @@ async function trial(browser, context, origin, path, phone, run) {
     else {
       await page.keyboard.press("ArrowDown");
       await delay(320);
-      assert.equal(
-        await page.evaluate(() => document.activeElement.querySelector("strong")?.textContent),
-        title(1 + i * columns),
-      );
+      assert.equal(await focusedTitle(page), title(1 + i * columns));
     }
   }
   await delay(600);
@@ -254,7 +369,7 @@ async function trial(browser, context, origin, path, phone, run) {
         const right = (i - 1) % period < edge;
         await page.keyboard.press(right ? "ArrowRight" : "ArrowLeft");
         const at = 1 + steps * columns + edge - Math.abs((i % period) - edge);
-        assert.equal(await page.evaluate(() => document.activeElement.querySelector("strong")?.textContent), title(at));
+        assert.equal(await focusedTitle(page), title(at));
       }
       visits.push(await revisit(page, phone, i));
       if (visits.length % 16 === 0) {
@@ -264,8 +379,6 @@ async function trial(browser, context, origin, path, phone, run) {
       }
     }
   }
-  assert.deepEqual(errors, []);
-  await client.close();
   return { phone, run, scroll, heap, visits, first: cells[0].pos, last: cells.at(-1).pos };
 }
 
@@ -276,7 +389,7 @@ try {
     const path = await fixture(folder, api);
     const samples = [];
     for (let run = 0; run < 3; run++)
-      for (const phone of [true, false]) {
+      for (const phone of deep ? [false, true] : [true, false]) {
         samples.push(await trial(browser, context, origin, path, phone, run));
       }
     console.log(JSON.stringify({ chromium: browser.version(), samples }));

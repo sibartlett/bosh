@@ -52,6 +52,29 @@ export function withFirst(first: Page, pages: Page[]): Page {
   };
 }
 
+// The query replaces its pages array when any page changes. Back can reuse
+// the same index without keeping old pages alive or writing it to storage.
+type Grid = { items: Page["items"]; positions: ReadonlyMap<string, number> };
+const grids = new WeakMap<Page[], Grid>();
+
+function gridItems(pages: Page[]): Grid {
+  const cached = grids.get(pages);
+  if (cached) return cached;
+  const items: Page["items"] = [];
+  const positions = new Map<string, number>();
+  // A title can move between pages refreshed separately. The first copy wins.
+  for (const page of pages) {
+    for (const work of page.items) {
+      if (positions.has(work.id)) continue;
+      positions.set(work.id, items.length);
+      items.push(work);
+    }
+  }
+  const grid = { items, positions };
+  grids.set(pages, grid);
+  return grid;
+}
+
 function gridKey(id: string, filtered?: string) {
   return filtered ? ["works", id, "filtered", filtered] : ["works", id];
 }
@@ -370,13 +393,8 @@ function Library({ id, me }: { id: string; me: Me }) {
   // One the profile doesn't see answers as one that doesn't exist.
   if ((libraries.data && !library) || (works.error instanceof Failure && works.error.status === 404))
     return <NothingHere />;
-  // A work moved from one page to the next while they're refreshed
-  // separately shows once.
-  const seen = new Set<string>();
-  const items = (works.data?.pages.flatMap((page) => page.items) ?? []).filter(
-    (work) => !seen.has(work.id) && seen.add(work.id),
-  );
-  const total = works.data?.pages[0]?.total;
+  const listing = works.data && gridItems(works.data.pages);
+  const total = first?.total;
   const noun = (n: number) =>
     library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
   // At the bar's end, so the head and its sections stay put from tab to tab.
@@ -431,8 +449,8 @@ function Library({ id, me }: { id: string; me: Me }) {
         <Problem error={works.error} retry={() => void works.refetch()} />
       )}
       {!works.data && !works.error && <GridSkeleton />}
-      {works.data &&
-        (items.length === 0 && filtered ? (
+      {listing &&
+        (listing.items.length === 0 && filtered ? (
           <EmptyState
             icon="sliders"
             title={library?.kind === "shows" ? t("filters.noShows") : t("filters.noTitles")}
@@ -444,7 +462,7 @@ function Library({ id, me }: { id: string; me: Me }) {
           >
             {t("filters.noneHint")}
           </EmptyState>
-        ) : items.length === 0 ? (
+        ) : listing.items.length === 0 ? (
           <EmptyState icon={kindIcon(library?.kind ?? "")} title={t("empty.title")}>
             {canScan === false ? t("empty.unsupported") : isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
@@ -458,7 +476,12 @@ function Library({ id, me }: { id: string; me: Me }) {
                 error={isFetchPreviousPageError ? works.error : null}
               />
             )}
-            <PosterGrid works={items} place={`library:${id}:${listed}`} keep={anchor.current?.id} />
+            <PosterGrid
+              works={listing.items}
+              positions={listing.positions}
+              place={`library:${id}:${listed}`}
+              keep={anchor.current?.id}
+            />
           </div>
         ))}
       <LoadMore list={paged} />
