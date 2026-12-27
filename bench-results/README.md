@@ -86,6 +86,26 @@ and watch upkeep run separately. The timings exclude HTTP, card details and rend
 See the [first baseline](2026-12-26-library.md) and [combined read](2026-12-26-library-reuse.md)
 for timings and raw samples.
 
+### Watch reads and upkeep
+
+Use the same setup with `run --refresh` on both revisions. This workload (`refresh-v1`) uses one
+process per size after seeding. Each stage reads the Started grid and jump counts six times for each
+profile, checking the same answers as above against the expected changes. After those reads for each
+profile, it times a single pass of `keep_watch_states` for missing or stale rows and checks the number
+written. Read times exclude upkeep. Peak RSS includes both profiles, reads, writes and upkeep.
+
+1. **Missing** starts empty. Every tenth show's second episode airs tomorrow. Each pass fills every show.
+2. **Play** saves a resume point through `played_to` on the third show's first episode. Only the
+   unrestricted profile starts it. The passes replace one and zero rows respectively.
+3. **Scan** removes the second episode's library entry for one show in ten, a different set from
+   those airing tomorrow. This models the catalog change at the end of a scan and runs its real
+   database triggers. It excludes file discovery and probing. Each pass replaces one row in ten.
+4. **Aired** advances the clock one day without a database write. Each pass replaces one row in ten.
+5. **Fresh** repeats the reads and checks that upkeep writes nothing.
+
+The samples include the resume write and the scan's single transaction, each timed once per size.
+See [watch refresh results](2026-12-26-watch-refresh.md) for measurements and commands.
+
 ### Comparing playback and concurrent work
 
 Use the same comparison command with separate workload names for the measurements to come. Keep the JSON

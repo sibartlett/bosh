@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use catalog::{
@@ -775,6 +776,87 @@ async fn a_kept_state_goes_when_an_episode_is_dated_ahead() {
     assert!(!catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
     let after = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
     assert_eq!(after.episodes + 1, before.episodes, "the episode no longer counts");
+}
+
+#[tokio::test]
+async fn specials_give_way_only_to_numbered_episodes_the_viewer_can_count() {
+    let (_dir, db, catalog, clock) = setup().await;
+    let profile = PROFILES[0];
+    let show = show_id(1);
+    let special = episode_id(1, 0, 0);
+    let numbered = episode_id(1, 1, 0);
+    run(&db, "UPDATE works SET date = ?1 WHERE root_id = ?2 AND kind = 'episode'", &[text(&day(2)), id(show)]).await;
+    run(&db, "UPDATE works SET date = NULL WHERE id = ?1", &[id(special)]).await;
+    run(&db, "UPDATE works SET date = ?1, min_age = 18 WHERE id = ?2", &[text(&day(1)), id(numbered)]).await;
+    catalog.mark_watched(profile, special, Mark::Watched).await.unwrap();
+    let all = Access::everything();
+    let limited = Access::new(None, vec![Rule { age: Some(12), unrated: true, ..Rule::default() }]);
+    let read = async |access: &Access| catalog.show_watch(access, profile, &[show]).await.unwrap()[&show];
+    let before = read(&all).await;
+    assert_eq!((before.episodes, before.files_watched, before.seasons), (1, 1, 1));
+    catalog.keep_watch_states(profile, &all, false, None, &|| false).await.unwrap();
+    clock.advance(Duration::from_secs(86_400));
+    let after = read(&all).await;
+    assert_eq!((after.episodes, after.files_watched, after.seasons), (1, 0, 2));
+    assert_eq!(after.last_watched, None);
+    catalog.keep_watch_states(profile, &all, false, None, &|| false).await.unwrap();
+    assert_eq!(read(&limited).await, before);
+    assert_eq!(read(&all).await, after);
+}
+
+#[tokio::test]
+async fn a_change_while_upkeep_waits_for_the_writer_is_counted() {
+    let (_dir, db, catalog, _) = setup().await;
+    let profile = PROFILES[0];
+    let access = Access::everything();
+    let mut tx = db.write().await.unwrap();
+    let change = async {
+        // Upkeep has picked the shows from its reader, but can't write yet.
+        while db.waiting_to_write() == 0 {
+            tokio::task::yield_now().await;
+        }
+        sqlx::query("UPDATE works SET date = ?1 WHERE root_id = ?2 AND kind = 'episode'")
+            .bind(day(1))
+            .bind(show_id(1))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let pass = catalog.keep_watch_states(profile, &access, false, None, &|| false);
+    tokio::pin!(pass);
+    tokio::select! {
+        _ = &mut pass => panic!("the writer is held"),
+        () = change => {}
+    }
+    assert_eq!(pass.await.unwrap().written, 4);
+    assert_eq!(catalog.kept_watch_states(&access, profile).await.unwrap()[&show_id(1)].episodes, 0);
+    assert!(catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn upkeep_resumes_past_a_full_batch_including_the_first_possible_id() {
+    let (_dir, db, catalog, _) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    for n in 0..200 {
+        let show = Uuid::from_u128(n);
+        work(&mut tx, show, "show", None, show, None, None, &[]).await;
+    }
+    tx.commit().await.unwrap();
+    let profile = PROFILES[0];
+    let access = Access::everything();
+    for everything in [false, true] {
+        let started = AtomicBool::new(false);
+        let stop = || started.swap(true, Ordering::Relaxed);
+        let first = catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
+        assert!(first.stopped);
+        assert_eq!(first.after, Some(Uuid::from_u128(199)));
+        assert_eq!(first.written, if everything { 0 } else { 200 });
+        let rest = catalog.keep_watch_states(profile, &access, everything, first.after, &|| false).await.unwrap();
+        assert!(!rest.stopped);
+        assert_eq!(rest.after, Some(show_id(4)));
+        assert_eq!(rest.written, if everything { 0 } else { 4 });
+    }
 }
 
 #[tokio::test]

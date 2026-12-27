@@ -27,9 +27,9 @@ fn viewer(restricted: bool) -> (Uuid, Access) {
     }
 }
 
-fn catalog(db: &db::Db) -> Catalog {
+fn catalog(db: &db::Db) -> (Catalog, Arc<ManualClock>) {
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone())
+    (Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone()), clock)
 }
 
 // One season and two aired episodes suffice to distinguish all three
@@ -78,7 +78,7 @@ async fn seed(db: &db::Db, titles: u32) {
 }
 
 async fn keep(db: &db::Db, titles: u32) {
-    let catalog = catalog(db);
+    let (catalog, _) = catalog(db);
     for restricted in [false, true] {
         let (profile, access) = viewer(restricted);
         let pass = catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
@@ -116,8 +116,15 @@ async fn time<T>(samples: &mut Value, name: &str, call: impl Future<Output = T>)
     result
 }
 
+fn jump_counts(begun: &[u32]) -> Vec<(String, usize)> {
+    "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        .chars()
+        .map(|c| (c.to_string(), begun.iter().filter(|&&n| letter(n) == c).count()))
+        .collect()
+}
+
 async fn browse(db: &db::Db, titles: u32, restricted: bool, runs: usize) -> Vec<Value> {
-    let catalog = catalog(db);
+    let (catalog, _) = catalog(db);
     let cpu = CpuPool::new(2);
     let (profile, access) = viewer(restricted);
     let order = LibraryOrder::named("title", false, profile).unwrap();
@@ -130,10 +137,7 @@ async fn browse(db: &db::Db, titles: u32, restricted: bool, runs: usize) -> Vec<
     let mut visible: Vec<_> = (1..=titles).filter(|n| !restricted || n % 5 != 0).collect();
     visible.sort_unstable_by_key(|&n| (letter(n), n));
     let begun: Vec<_> = visible.iter().copied().filter(|n| (n + u32::from(restricted)) % 3 == 1).collect();
-    let counts: Vec<_> = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        .chars()
-        .map(|c| (c.to_string(), begun.iter().filter(|&&n| letter(n) == c).count()))
-        .collect();
+    let counts = jump_counts(&begun);
     let jump = visible.partition_point(|&n| letter(n) < 'M');
     let mut samples = Vec::new();
     for _ in 0..runs {
@@ -175,6 +179,103 @@ async fn same_pages_and_counts_with_and_without_kept_states() {
     db.close().await;
 }
 
+// One database for both profiles so a scan invalidates both and a play
+// invalidates just the viewer. Refresh only after the repeated reads.
+async fn refresh(db: &db::Db, titles: u32, runs: usize) -> Vec<Value> {
+    let (catalog, clock) = catalog(db);
+    let cpu = CpuPool::new(2);
+    let mut samples = vec![json!({}); runs];
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(r#"UPDATE works SET date = '2026-11-19' WHERE kind = 'episode' AND "index" = 2 AND seq % 10 = 4"#)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    for stage in ["missing", "play", "scan", "aired", "fresh"] {
+        match stage {
+            "play" => {
+                db.gather_statistics().await.unwrap();
+                // The unrestricted viewer starts the third show.
+                let episode = Uuid::from_u128(14);
+                let play = catalog::PlayedTo {
+                    profile: viewer(false).0,
+                    work: episode,
+                    copy: episode,
+                    edition_key: String::new(),
+                    position: 120_000,
+                    duration: Some(1_800_000),
+                    credits: None,
+                };
+                let kept = time(&mut samples[0], "resume", catalog.played_to(&play)).await.unwrap();
+                assert_eq!(kept, catalog::Kept::Resume);
+                assert_eq!(catalog.progress(play.profile, episode, "").await.unwrap().unwrap().position, play.position);
+            }
+            "scan" => {
+                // A scan finds the last copy of the second episode gone
+                // from this library for one show in ten.
+                time(&mut samples[0], "remove", async {
+                    let mut tx = db.write().await.unwrap();
+                    let removed = sqlx::query(
+                        r#"DELETE FROM library_works WHERE work_id IN (
+                        SELECT id FROM works WHERE kind = 'episode' AND "index" = 2 AND seq % 10 = 1)"#,
+                    )
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                    assert_eq!(removed.rows_affected(), u64::from(titles / 10));
+                    tx.commit().await.unwrap();
+                })
+                .await;
+            }
+            "aired" => clock.advance(Duration::from_secs(86_400)),
+            _ => {}
+        }
+        for restricted in [false, true] {
+            let (profile, access) = viewer(restricted);
+            let name = if restricted { "restricted" } else { "unrestricted" };
+            let filter = WorksFilter { watch: Some((profile, WatchStatus::Started)), ..WorksFilter::default() };
+            let order = LibraryOrder::named("title", false, profile).unwrap().with_stops();
+            let mut begun: Vec<_> = (1..=titles)
+                .filter(|&n| {
+                    let visible = !restricted || n % 5 != 0;
+                    let played = !restricted && n == 3 && stage != "missing";
+                    let gone = n % 10 == 1 && matches!(stage, "scan" | "aired" | "fresh");
+                    let future = n % 10 == 4 && !matches!(stage, "aired" | "fresh");
+                    visible && (played || (!gone && !future && (n + u32::from(restricted)) % 3 == 1))
+                })
+                .collect();
+            begun.sort_unstable_by_key(|&n| (letter(n), n));
+            let counts = jump_counts(&begun);
+            for sample in &mut samples {
+                let read = catalog.library_window(&cpu, &access, TV, &filter, order, (LibraryPlace::Start, PAGE));
+                let page = time(sample, &format!("{stage}_{name}"), read).await.unwrap();
+                check(&page, &begun, 0);
+                assert_eq!(page.stops.as_ref(), Some(&counts));
+            }
+            let upkeep = catalog.keep_watch_states(profile, &access, false, None, &|| false);
+            let pass = time(&mut samples[0], &format!("{stage}_{name}_upkeep"), upkeep).await.unwrap();
+            let changed = match stage {
+                "missing" => titles,
+                "play" => u32::from(!restricted),
+                "scan" | "aired" => titles / 10,
+                _ => 0,
+            };
+            assert_eq!(pass.written, u64::from(changed), "{stage} {name}");
+        }
+    }
+    samples
+}
+
+#[tokio::test]
+async fn watch_reads_and_upkeep_after_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("library.db")).await;
+    seed(&db, 300).await;
+    refresh(&db, 300, 2).await;
+    db.close().await;
+}
+
 #[tokio::test]
 #[ignore = "run tools/library-bench.py in a release build"]
 async fn measure() {
@@ -184,6 +285,7 @@ async fn measure() {
     match std::env::var("BOSH_BENCH_STEP").unwrap().as_str() {
         "seed" => seed(&db, titles).await,
         "keep" => keep(&db, titles).await,
+        "refresh" => println!("samples={}", Value::Array(refresh(&db, titles, 6).await)),
         step @ ("restricted" | "unrestricted") => {
             let samples = browse(&db, titles, step == "restricted", 6).await;
             println!("samples={}", Value::Array(samples));

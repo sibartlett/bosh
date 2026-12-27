@@ -40,13 +40,17 @@ def step(binary, folder, titles, name):
     samples = json.loads(data.split("\n", 1)[0])
     peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
     metrics = {"peak_MiB": [round(peak, 2)]}
-    for clock in ("cpu", "wall"):
-        for call in samples[0]:
-            metrics[f"{call}_{clock}_ms"] = [sample[call][clock + "_us"] / 1000 for sample in samples]
+    for call in samples[0]:
+        # Refresh times each change and upkeep pass once, the reads six times.
+        calls = [sample[call] for sample in samples if call in sample]
+        if len(calls) != len(samples) and not (name == "refresh" and len(calls) == 1):
+            raise SystemExit(f"Missing samples for {titles} {name} {call}")
+        for clock in ("cpu", "wall"):
+            metrics[f"{call}_{clock}_ms"] = [entry[clock + "_us"] / 1000 for entry in calls]
     return metrics
 
 
-def run():
+def run(refresh):
     if sys.platform not in ("linux", "darwin"):
         raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -56,13 +60,19 @@ def run():
     cases = {}
     for titles in (1000, 10000, 50000):
         with tempfile.TemporaryDirectory() as folder:
+            if refresh:
+                print(f"{titles}/refresh", file=sys.stderr, flush=True)
+                step(binary, folder, titles, "seed")
+                cases[str(titles)] = step(binary, folder, titles, "refresh")
+                continue
             for states, setup in (("missing", "seed"), ("populated", "keep")):
                 step(binary, folder, titles, setup)
                 for profile in ("unrestricted", "restricted"):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
                     cases[case] = step(binary, folder, titles, profile)
-    print(json.dumps({"revision": revision, "workload": "library-v2", "system": platform.system(),
+    workload = "refresh-v1" if refresh else "library-v2"
+    print(json.dumps({"revision": revision, "workload": workload, "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 
 
@@ -103,13 +113,13 @@ def compare(before, after, combined):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run")
+    commands.add_parser("run").add_argument("--refresh", action="store_true", help="watch reads and upkeep after changes")
     diff = commands.add_parser("compare")
     diff.add_argument("--combined", action="store_true", help="compare the v1 pair with the v2 combined call")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
     args = parser.parse_args()
     if args.command == "run":
-        run()
+        run(args.refresh)
     else:
         compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()), args.combined)
