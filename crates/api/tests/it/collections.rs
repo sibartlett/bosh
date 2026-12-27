@@ -149,6 +149,18 @@ impl Server {
         self.catalog.libraries().await.unwrap()[0].id
     }
 
+    async fn vault(&self, library: Uuid, folder: &tempfile::TempDir) -> Uuid {
+        let connection = self.catalog.library(library).await.unwrap().unwrap().locations[0].connection;
+        let vault = NewLibrary {
+            name: "Vault".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: folder.path().to_str().unwrap().to_owned() }],
+        };
+        self.catalog.add_library(vault).await.unwrap().library.id
+    }
+
     fn titles(page: &Value) -> Vec<String> {
         page["items"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap().to_owned()).collect()
     }
@@ -608,16 +620,8 @@ async fn a_refused_rule_says_where_it_is_wrong() {
 async fn a_playlists_rule_names_only_libraries_its_profile_sees() {
     let s = server().await;
     let library = s.library().await;
-    let connection = s.catalog.library(library).await.unwrap().unwrap().locations[0].connection;
     let folder = tempfile::tempdir().unwrap();
-    let vault = NewLibrary {
-        name: "Vault".into(),
-        kind: "movies".into(),
-        language: "en".into(),
-        country: "US".into(),
-        locations: vec![NewLocation { connection, root: folder.path().to_str().unwrap().to_owned() }],
-    };
-    let vault = s.catalog.add_library(vault).await.unwrap().library.id;
+    let vault = s.vault(library, &folder).await;
     // Heat is in both.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
@@ -1200,21 +1204,8 @@ async fn collection_search_keeps_each_librarys_first_page_and_access_checks() {
     let s = server().await;
     let library = s.library().await;
     let heat = s.work("Heat").await;
-    let connection = s.catalog.library(library).await.unwrap().unwrap().locations[0].connection;
     let folder = tempfile::tempdir().unwrap();
-    let vault = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "Vault".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection, root: folder.path().to_str().unwrap().into() }],
-        })
-        .await
-        .unwrap()
-        .library
-        .id;
+    let vault = s.vault(library, &folder).await;
     let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
     s.ok("sam", Method::PUT, &limits, Some(json!({ "libraries": [library] }))).await;
 

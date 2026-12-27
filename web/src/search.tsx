@@ -7,7 +7,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { api, call, Failure, type Me, usesServerTransport } from "./api";
+import { api, call, failureFrom, type Me, usesServerTransport } from "./api";
 import { forNow } from "./askedAs";
 import type { components } from "./schema";
 import { useActiveTab } from "./ui/useActiveTab";
@@ -108,17 +108,7 @@ function collectionSearch(q: string) {
     signal.addEventListener("abort", cancel);
     try {
       const page = (await group.answer)[slot]!;
-      if ("status" in page)
-        throw new Failure(
-          page.status,
-          page.message,
-          {},
-          undefined,
-          undefined,
-          page.code,
-          {},
-          page.request_id ?? undefined,
-        );
+      if ("status" in page) throw failureFrom(page.status, page);
       return page;
     } finally {
       signal.removeEventListener("abort", cancel);

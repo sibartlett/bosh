@@ -169,7 +169,7 @@ pub(crate) async fn search(
             role: p.role,
         })
         .collect();
-    let box_sets = box_sets.iter().map(|v| crate::box_sets::card(v, false)).collect();
+    let box_sets = box_sets.into_iter().map(|v| crate::box_sets::card(&v, false)).collect();
     if found.is_empty() {
         return Json(SearchResults { titles: Vec::new(), people, box_sets }).into_response();
     }
