@@ -1517,7 +1517,9 @@ Up to six movies and shows that lately arrived, are here and play
   those it hides from Home: each one's newest arrival, then each one's
   next, until there are six. So a TV library whose episodes come every
   week doesn't crowd out the films. A library with none left gives its
-  turns to the others.
+  turns to the others. A library can take a turn even when none of its
+  collections are pinned. Once six titles fill the carousel on the first
+  turn through the libraries, Home skips the remaining carousel reads.
 - **An arrival** is a movie, or a show by its newest episode in that
   library that has aired, plays and is one the profile may see. A new
   episode of a show already here counts. Each title is shown once,
@@ -1614,7 +1616,9 @@ Added row of its own meanwhile ([Pinned rows](#pinned-rows)).
   is a row of its own, "Recently Added in <library>", in the profile's
   order of the libraries ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
-  collection.
+  collection. Home reads Recently Added in small batches of libraries.
+  Each library keeps its own 30 places, even for a title with copies in
+  several libraries.
 - Built: `GET` and `PUT /api/v1/rows/home` and
   `/api/v1/libraries/{id}/rows` (administrators; `PUT` sends every
   collection to be a row, in order), and `GET /api/v1/libraries/{id}/home`.

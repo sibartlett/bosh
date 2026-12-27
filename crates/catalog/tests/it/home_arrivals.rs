@@ -238,3 +238,61 @@ async fn a_shows_arrival_uses_its_newest_visible_episode_in_that_library() {
     assert_eq!(works(&found), [other, show]);
     assert_eq!((found[1].library, found[1].added), (SHOWS, 10));
 }
+
+#[tokio::test]
+async fn later_libraries_take_a_turn_before_an_earlier_one_takes_a_second() {
+    let f = fixture().await;
+    let mut libraries = vec![MOVIES];
+    let first = f.movie(1, 100).await;
+    let second = f.movie(2, 90).await;
+    let third = f.movie(3, 80).await;
+    let mut expected = vec![first];
+    for n in 1_u32..=12 {
+        let library = Uuid::from_u128(2000 + u128::from(n));
+        f.exec(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, 'movies', ?3, 'en', 'US', 0, 0)",
+            &[Id(&library), Text(&format!("Movies {n}")), Int(2 + i64::from(n))],
+        )
+        .await;
+        libraries.push(library);
+        // Some are empty, others hold only the same first choice.
+        if n % 2 == 0 {
+            f.put(library, first, 100).await;
+        }
+        if n % 3 == 0 {
+            let other = f.movie(n + 3, 0).await;
+            f.put(library, other, 10).await;
+            expected.push(other);
+        }
+    }
+    expected.push(second);
+    let access = Access::everything();
+    let arrivals = f.carousel(&access, &libraries).await;
+    assert_eq!(works(&arrivals), expected);
+    let more = f.catalog.home_arrivals(&access, ALEX, &libraries, &[], 7).await.unwrap();
+    expected.push(third);
+    assert_eq!(works(&more), expected);
+    assert!(f.catalog.home_arrivals(&access, ALEX, &libraries, &[], 0).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_movie_rows_limit_comes_after_access_and_ties_use_the_work_id() {
+    let f = fixture().await;
+    let mut expected = Vec::new();
+    for n in 1..=40 {
+        let movie = f.movie(n, 10).await;
+        if n % 5 == 0 {
+            f.scary(movie).await;
+        } else {
+            expected.push(movie);
+        }
+    }
+    expected.reverse();
+    expected.truncate(30);
+    let access = crate::newest_seen::limited();
+    let recent = f.catalog.recently_added(&access, MOVIES, None, 30).await.unwrap();
+    assert_eq!(recent.into_iter().map(|w| w.id).collect::<Vec<_>>(), expected);
+    let shows_only = Access::new(Some(vec![SHOWS]), access.rules().to_vec());
+    assert!(f.catalog.recently_added(&shows_only, MOVIES, None, 30).await.unwrap().is_empty());
+}

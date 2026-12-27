@@ -648,3 +648,17 @@ async fn a_bokmal_library_reads_norwegian_as_its_own_language() {
     s.exec("UPDATE libraries SET language = 'nn'", &[]).await;
     assert_eq!(s.json(SAM, &page).await["original_language"], "no");
 }
+
+#[tokio::test]
+async fn home_can_omit_the_carousel_but_not_a_failed_row() {
+    let s = server().await;
+    // Only the carousel asks SQLite for this index by name.
+    s.exec("DROP INDEX library_works_by_added", &[]).await;
+    let home = s.json(SAM, "/api/v1/home").await;
+    assert!(home.get("featured").is_none());
+    assert_eq!(titles(&home["rows"][0]), ["Heat"]);
+    assert_eq!(titles(&home["rows"][1]).len(), 2);
+
+    s.exec("ALTER TABLE collections RENAME COLUMN home_position TO unavailable", &[]).await;
+    assert_eq!(s.get(Some(SAM), "/api/v1/home").await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}

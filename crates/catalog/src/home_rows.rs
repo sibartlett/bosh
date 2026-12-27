@@ -85,19 +85,14 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         // A title still here for it: seen, with a copy in a library it sees.
-        let here = self.work_summaries(access, &finished).await?;
-        let Some(work) = finished.into_iter().find(|w| here.get(w).is_some_and(|s| s.copies > 0)) else {
+        let mut here = self.work_summaries(access, &finished).await?;
+        let Some(source) = finished.into_iter().filter_map(|id| here.remove(&id)).find(|s| s.copies > 0) else {
             return Ok(None);
         };
-        let Some(title) = sqlx::query_scalar!(
-            r#"SELECT title AS "title!: String" FROM works WHERE id = ?1 AND kind IN ('movie', 'show')"#,
-            work
-        )
-        .fetch_optional(self.db.read())
-        .await?
-        else {
+        if !matches!(source.kind.as_str(), "movie" | "show") {
             return Ok(None);
-        };
+        }
+        let (work, title) = (source.id, source.title);
         // TMDB's recommendations that are works here, in its order.
         let mut works: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT i.work_id AS "work!: Uuid" FROM works w
@@ -112,11 +107,11 @@ impl Catalog {
         works.extend(like.into_iter().map(|w| w.id));
         let mut once = HashSet::from([work]);
         works.retain(|w| once.insert(*w));
-        let (here, summaries, watched) = tokio::try_join!(
-            self.work_summaries(access, &works),
-            self.work_summaries(all, &works),
-            self.seen_by(all, profile, &works)
-        )?;
+        let shown =
+            async { if access == all { Ok(None) } else { self.work_summaries(access, &works).await.map(Some) } };
+        let (shown, summaries, watched) =
+            tokio::try_join!(shown, self.work_summaries(all, &works), self.seen_by(all, profile, &works))?;
+        let here = shown.as_ref().unwrap_or(&summaries);
         // Seen, here and playing now (a copy it may play), not watched,
         // and not left out (the web Home's carousel, above it).
         works.retain(|w| {
