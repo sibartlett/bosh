@@ -33,7 +33,7 @@ and 0.022–0.026 ms of wall time.
 The first unfiltered page cost 1.8–5.0 ms more CPU. That matters most at 1,000
 shows, where the first page alone took up to 2.4 times as much CPU. The observer
 opens once per database. At 50,000 shows, the reader peaked 0.7–1.0 MiB higher.
-The Started read with counts changed by −0.3% to +2.3% in warm CPU time and
+The Started read with counts changed by −0.3% to +2.2% in warm CPU time and
 −0.3% to +1.6% in warm wall time.
 
 ## First sequence
@@ -103,6 +103,20 @@ At 50,000 shows, warm read CPU rose 0.3–2.2% and wall time rose 0.2–1.4%.
 Peak RSS was 181.6 MiB on both. Across all sizes the largest increase in
 warm read CPU was 3.8%. These small changes do not establish a speedup for
 filters. The watch queries and upkeep are unchanged.
+
+## Final check
+
+After simplifying the tests and stopping the size check early for oversized
+listings, I ran the original workload again at `d66f8ea87`. Compare the
+[final samples](2026-12-26-library-pagination-final.json) with the same
+`b770ebea8` baseline. All 72 sequences passed. The four unfiltered calls saved
+38–75% of CPU and 26–75% of wall time. The first page alone cost 1.0–11.6 ms
+more CPU. Warm CPU for the filtered pair changed by −0.2% to +3.2%.
+
+At 50,000 shows with limits, the four calls took 142.4 ms CPU and 127.9 ms
+wall with missing states, and 153.3 ms CPU and 136.2 ms wall with populated
+states. The reader peaked at 61.7 and 34.3 MiB respectively, about 0.9 MiB
+above baseline in both cases.
 
 ## Where it helps
 
