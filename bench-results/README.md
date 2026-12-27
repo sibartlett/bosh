@@ -83,8 +83,10 @@ and sorting threads. Wall time includes waiting. Both exclude answer checks. Pea
 the reader process including the test harness and expectations, once per case. The compiler, fixture writer
 and watch upkeep run separately. The timings exclude HTTP, card details and rendering.
 
-See the [first baseline](2026-12-26-library.md) and [combined read](2026-12-26-library-reuse.md)
-for timings and raw samples.
+See the [first baseline](2026-12-26-library.md), [combined read](2026-12-26-library-reuse.md)
+and [paging results](2026-12-26-library-pagination.md) for timings and raw samples. With the
+last unfiltered order kept, only the first sequence's first unfiltered call builds that order.
+The Started calls still read their own keys on every request.
 
 ### Watch reads and upkeep
 
