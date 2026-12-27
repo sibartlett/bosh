@@ -774,9 +774,12 @@ impl Catalog {
                 .fetch_all(&mut *tx)
                 .await?;
                 works.extend(followers);
+                // Check only this file's parts. Listing all scanned copies
+                // for each file holds the writer even for a brand new file.
                 sqlx::query!(
                     "DELETE FROM copy_parts WHERE file_id = ?1 AND copy_id != ?2
-                         AND copy_id IN (SELECT id FROM copies WHERE origin = 'scanned' AND part_of IS NOT ?2)",
+                         AND EXISTS (SELECT 1 FROM copies c WHERE c.id = copy_parts.copy_id
+                                     AND c.origin = 'scanned' AND c.part_of IS NOT ?2)",
                     id,
                     copy
                 )

@@ -48,7 +48,7 @@ function arm({ seek, live }) {
   );
 }
 
-async function measure(page, events, button, { action, name, method, expected, target, color }) {
+export async function measure(page, events, button, { action, name, method, expected, target, color }) {
   const seek = action === "seek";
   const live = action === "live";
   const answers = [];

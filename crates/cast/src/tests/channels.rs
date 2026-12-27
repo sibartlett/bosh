@@ -1847,6 +1847,11 @@ async fn a_channel_dropped_for_a_change_is_told_so_however_long_the_later_one_ta
         },
         async {
             next(&mut sent, "LOAD").await;
+            // Alpha hears the interruption on a separate connection. Wait for
+            // it before starting Charlie's first-byte timeout.
+            tokio::time::timeout(Duration::from_secs(5), s.casting.inner.channel_media_ended.notified())
+                .await
+                .expect("Alpha's follower heard the interruption");
             s.cast(&sam, &tv, charlie).await
         }
     );

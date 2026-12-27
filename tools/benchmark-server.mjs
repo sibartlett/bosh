@@ -6,8 +6,8 @@ import { readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function until(read) {
-  for (let i = 0; i < 150; i++) {
+export async function until(read, attempts = 150) {
+  for (let i = 0; i < attempts; i++) {
     const ready = await read();
     if (ready) return ready;
     await delay(200);
@@ -15,10 +15,14 @@ export async function until(read) {
   throw Error("Fixture did not become ready");
 }
 
-export function addMovies(api, name, root) {
+export function movieLibrary(name, root) {
   // The scanner waits for recently written files to settle.
   for (const file of readdirSync(root)) utimesSync(join(root, file), 1700000000, 1700000000);
-  return api("libraries", { name, kind: "movies", locations: [{ root }] });
+  return { name, kind: "movies", locations: [{ root }] };
+}
+
+export function addMovies(api, name, root) {
+  return api("libraries", movieLibrary(name, root));
 }
 
 export async function withServer(browser, folder, run) {
@@ -52,7 +56,7 @@ export async function withServer(browser, folder, run) {
     };
     await api("auth/setup", { code, name: "Viewer", password: crypto.randomUUID() });
     await api("server/setup", { at: "playback", changed: [], done: [], skipped: [], finished: true }, "PUT");
-    await run({ context, api, origin });
+    await run({ context, api, origin, pid: server.pid });
   } finally {
     await context?.close();
     if (server?.kill()) await once(server, "exit");

@@ -218,3 +218,51 @@ Compare the nine samples for each build. Times are milliseconds from navigation 
   `interrupted` records the time of the cut and whether the worker was ready and the Downloads
   module had loaded in the page. This last check depends on the browser caching the scripts
   before disconnection. None of the measured times are pass criteria.
+
+### Browsing and playback during a scan
+
+Use the [playback setup](#playback-to-first-frame) above, including its web and server builds, Node 22.13+
+(with `node:sqlite`) and Chromium. Use the same quiet machine, disk, available processors, tools and build
+settings for both runs. The server must report the current commit. Allow about 1 GiB of temporary space
+in addition to the builds. On a revision without the runner, copy [contention.mjs](../tools/contention.mjs),
+[benchmark-server.mjs](../tools/benchmark-server.mjs) and [playback/trial.mjs](../tools/playback/trial.mjs) into the same places.
+From the repository root run
+
+```sh
+node tools/contention.mjs > /tmp/before.json
+# Rebuild at the candidate and repeat, writing /tmp/after.json instead.
+python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
+```
+
+The runner repeats combined, browse alone, playback alone and scan alone three times in that order.
+Each trial starts a new server with an empty data directory, a new account and a fresh browser context.
+The server scans and probes one direct-play clip. The runner seeds 2,600 catalog entries in a second
+library, including file and copy rows but no media on disk for those entries. It gathers SQLite statistics
+and reads the first page once. The OS file cache can be warm. The processor count in the workload name
+fixes the comparison to one server pool size. Keep the server's default worker settings.
+
+- Two browsing clients each request a page every 120 ms for 14.4 seconds. One starts at A and one at N.
+  Each steps through the alphabet, wrapping after Z. The runner times the HTTP request through reading the
+  answer, then checks all 60 IDs and titles in order, the offset, total and all 27 jump counts.
+- Four independent browser contexts open the clip's page before timing. They take turns pressing Play
+  every 525 ms for 24 starts, leaving time for the last to finish. Each returns to the page before
+  its next turn. The clip is a three-second H.264 MP4 with a red mark and silent AAC. The same checks
+  as [playback](#playback-to-first-frame) verify direct play, the chosen copy and stream, start at zero,
+  the visible mark and frame timestamp. Stalls count video `waiting` events in the interval from the frame
+  callback through the 120 ms observation after the runner receives the sample. These short plays test startup.
+- Adding the third library starts a first scan. Each of its 7,800 MP4s has a distinct filename and
+  fingerprint. The runner samples committed files every 300 ms and checks the scan still has work at
+  the end. In the combined trial it must make progress in both halves. After timing, the runner waits for
+  the scan to finish and checks every path and title, with one reachable copy per title. Completion time
+  includes this drain, measured to the next poll (200 ms apart). It excludes follow-up probes.
+
+Only a complete run writes JSON. Each trial includes scheduled (`t`) and actual (`at`) start times in
+milliseconds, so check delays and overlap before comparing. Percentiles use the nearest rank within
+one trial. CPU is the difference in the server process's cumulative CPU time at the two ends. On Linux,
+`ps` can round that time to whole seconds. Peak RSS
+is the largest of 49 samples from `ps` in that same window. Short peaks can fall between samples.
+Both exclude the managed transcoder, browser and runner. Throughput counts files committed by the last
+sample divided by elapsed seconds. Read it with the number unfinished and the full completion time.
+The comparison prints the first trial and the median of the next two, each with fresh server state.
+
+See [the first comparison under load](2026-12-26-contention.md) for the samples and results.

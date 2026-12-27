@@ -330,6 +330,33 @@ async fn a_file_renamed_to_another_film_keeps_its_labels_and_its_date() {
     assert_eq!(f.added(aliens).await, Some(NOW));
 }
 
+/// The second disc joins an existing copy. Only its old scanned copy
+/// loses the file, even if another copy also uses it.
+#[tokio::test]
+async fn regrouping_a_disc_preserves_other_uses_of_the_file() {
+    let f = fixture().await;
+    f.add("Film cd1.mkv", film("Film", 1995, None)).await;
+    let kept = f.copy("Film cd1.mkv").await.0;
+    f.add("Other.mkv", film("Other", 1996, None)).await;
+    f.sql(
+        "INSERT INTO copies (id, work_id, origin, added, seq)
+         SELECT f.id, c.work_id, 'downloaded', 0, 0
+         FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+         WHERE f.path = 'Other.mkv';
+         INSERT INTO copy_parts (copy_id, position, file_id) SELECT id, 0, id FROM files WHERE path = 'Other.mkv'",
+    )
+    .await;
+    let other = f.file("Other.mkv").await;
+    let parts = [("Film cd1.mkv", Some("Film cd1.mkv")), ("Film cd2.mkv", Some("Other.mkv"))];
+    f.place(&[(&parts, film("Film", 1995, None))]).await;
+    let uses: Vec<(Uuid, i64, Uuid)> =
+        sqlx::query_as("SELECT copy_id, position, file_id FROM copy_parts ORDER BY position")
+            .fetch_all(f.db.read())
+            .await
+            .unwrap();
+    assert_eq!(uses, [(other, 0, other), (kept, 1, f.file("Film cd1.mkv").await), (kept, 2, other)]);
+}
+
 #[tokio::test]
 async fn a_disc_that_leaves_its_stack_for_a_film_of_its_own_keeps_its_labels_and_its_date() {
     let f = fixture().await;
