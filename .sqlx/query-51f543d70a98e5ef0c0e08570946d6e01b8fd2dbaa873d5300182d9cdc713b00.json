@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM copy_parts WHERE file_id = ?1 AND copy_id != ?2\n                         AND EXISTS (SELECT 1 FROM copies c WHERE c.id = copy_parts.copy_id\n                                     AND c.origin = 'scanned' AND c.part_of IS NOT ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "51f543d70a98e5ef0c0e08570946d6e01b8fd2dbaa873d5300182d9cdc713b00"
+}

@@ -199,8 +199,10 @@ Each location finds changes by what its backend can do
   has two or more of the copy's files, or when it's a stack with every
   file of the copy that's there: a folder renamed moves whole, its
   missing discs with it. Else its files leave for the work their name
-  says. A file written again at a missing file's place takes it, and the
-  missing file goes.
+  says. To detach a file, the scan checks just the copies that use it.
+  It leaves the chosen copy, its other episodes and any copies made
+  outside scanning alone. A file written again at a missing file's place
+  takes it, and the missing file goes.
 - **Gone files** get `missing_since`, and their copies are hidden at
   once, for everyone, as if they had gone (decided by the owner): not
   listed, not offered to play, not counted in a library's numbers or the
