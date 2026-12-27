@@ -253,9 +253,10 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const goOffline = useContext(GoOffline);
   const checking = !!goOffline && !matchPath("/settings/backups/*", pathname);
   const home = pathname === "/";
-  // The first worker doesn't control the tab that installed it. Have Downloads
-  // ready to switch in place. On Home, wait until the page shows.
-  const prepare = checking && collects && navigator.serviceWorker?.controller === null;
+  // Have Downloads ready to switch to in place. The worker may not have it:
+  // the first one doesn't control the tab that installed it, and after an
+  // update the old build's still does. On Home, wait until the page shows.
+  const prepare = checking && collects;
   useEffect(() => {
     if (prepare && !home) loadAhead("downloads");
   }, [prepare, home]);

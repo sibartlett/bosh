@@ -3659,8 +3659,11 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   the destination page's code and words. A title's card fetches these
   alongside its details. Focusing the search field loads the search page.
   A title's page loads the player's code once the browser is idle.
-  On a device that keeps downloads, a tab the worker doesn't yet
-  control loads Downloads ahead in case the connection drops. On Home
+  On a device that keeps downloads, every tab loads Downloads ahead in
+  case the connection drops, whichever worker controls it: the first
+  worker doesn't control the tab that installed it, and after an update
+  the old build's worker stays until the next opening, without the new
+  build's files. Where the worker has them, this reads its cache. On Home
   this waits until the page or its error shows and the browser is idle.
   The worker asks for the Downloads scripts first as it keeps the build,
   so the browser can have them cached even before that idle time.
