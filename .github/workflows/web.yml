@@ -121,7 +121,8 @@ jobs:
       # if they're whole. Otherwise they come from the runner's mirror, which
       # has stalled runs: give up on it after four minutes and try once more.
       # As root, so the timeout also ends apt, which would keep its lock.
-      - run: |
+      - id: ready
+        run: |
           kept=~/.cache/playwright-packages
           if [ -d "$kept" ]; then
             if (cd "$kept" && sha256sum --quiet -c SHA256SUMS) &&
@@ -141,9 +142,13 @@ jobs:
         working-directory: site
       - run: node capture/startup.mjs
         working-directory: site
-      - run: node capture/navigation.mjs
+      # One of these checks failing says nothing of the next, so each runs if
+      # what it needs is there. For navigation that's every step up to `ready`,
+      # which is skipped if one before it fails: both builds, the site's
+      # dependencies and the browsers.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node capture/navigation.mjs
         working-directory: site
-      # Navigation failing says nothing of the site and its guides.
       - if: ${{ !cancelled() && steps.site.outcome == 'success' }}
         run: bun run build:site && bun scripts/assemble-demo.mjs && bun run check:docs
         working-directory: site
