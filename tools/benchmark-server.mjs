@@ -56,7 +56,7 @@ export async function withServer(browser, folder, run) {
     };
     await api("auth/setup", { code, name: "Viewer", password: crypto.randomUUID() });
     await api("server/setup", { at: "playback", changed: [], done: [], skipped: [], finished: true }, "PUT");
-    await run({ context, api, origin, pid: server.pid });
+    await run({ context, api, origin, pid: server.pid, stderr: server.stderr });
   } finally {
     await context?.close();
     if (server?.kill()) await once(server, "exit");

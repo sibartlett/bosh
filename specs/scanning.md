@@ -97,7 +97,8 @@ and gains posters and details as 6 and 7 catch up. A scan groups new
 files in batches as it reads them. After 150 new files or 15 seconds
 it places the complete groups in one transaction. Short batches let
 other writes, including Play, take their turn sooner. A batch takes
-the new files of each stack key (a copy's parts and editions, side by side in a folder) once its last file is read, so a
+the new files of each stack key (a copy's parts and editions, side by
+side in a folder) once its last file is read, so a
 stack is never split across batches; and only keys no gone file moved
 into, and whose known files are all there and in copies of that key
 alone, as nothing still to read can change how those group. On a first
