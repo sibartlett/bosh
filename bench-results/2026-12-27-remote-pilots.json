@@ -1,0 +1,2253 @@
+{
+  "base": "1bee6f1594814ad363f93350340038940745db21",
+  "browser": "159.0.8154.6",
+  "overlapRevision": "68a7b9ba59f63b6aba4f5c49721e95ed593cc3b6",
+  "progressive": [
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Remux",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2191.4,
+          "presented": 1,
+          "callback_ms": 2196.4,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 615.8,
+          "request_ms": 26.5,
+          "answer_ms": 141.8,
+          "stalls_ms": [],
+          "playing_ms": 2193,
+          "buffer_ms": 0,
+          "moving_ms": 2527,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 469
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 122,
+          "bytes": 506916,
+          "headers": 584,
+          "first": 584,
+          "last": 585
+        },
+        {
+          "type": "m3u8",
+          "start": 588,
+          "bytes": 231,
+          "headers": 694,
+          "first": 695,
+          "last": 695
+        },
+        {
+          "type": "m3u8",
+          "start": 698,
+          "bytes": 614,
+          "headers": 811,
+          "first": 811,
+          "last": 811
+        },
+        {
+          "type": "ts",
+          "start": 818,
+          "bytes": 1480500,
+          "segment": "0",
+          "headers": 932,
+          "first": 937,
+          "last": 4883
+        },
+        {
+          "type": "ts",
+          "start": 4894,
+          "bytes": 1234500,
+          "segment": "1",
+          "headers": 5006,
+          "first": 5012,
+          "last": 8303
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 1365,
+          "presented": 1,
+          "callback_ms": 1374.8,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 632.7,
+          "request_ms": 29.3,
+          "answer_ms": 136.2,
+          "stalls_ms": [],
+          "playing_ms": 1369,
+          "buffer_ms": 0,
+          "moving_ms": 1724,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 820
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 114,
+          "bytes": 506916,
+          "headers": 590,
+          "first": 590,
+          "last": 590
+        },
+        {
+          "type": "m3u8",
+          "start": 600,
+          "bytes": 581,
+          "headers": 712,
+          "first": 713,
+          "last": 713
+        },
+        {
+          "type": "m3u8",
+          "start": 720,
+          "bytes": 614,
+          "headers": 836,
+          "first": 836,
+          "last": 836
+        },
+        {
+          "type": "ts",
+          "start": 845,
+          "bytes": 673228,
+          "segment": "0",
+          "headers": 959,
+          "first": 964,
+          "last": 2759
+        },
+        {
+          "type": "m3u8",
+          "start": 2765,
+          "bytes": 683,
+          "headers": 2871,
+          "first": 2871,
+          "last": 2871
+        },
+        {
+          "type": "ts",
+          "start": 2872,
+          "bytes": 455148,
+          "segment": "v1-1",
+          "headers": 3603,
+          "first": 3607,
+          "last": 4814
+        },
+        {
+          "type": "ts",
+          "start": 4817,
+          "bytes": 459660,
+          "segment": "v1-2",
+          "headers": 4927,
+          "first": 4930,
+          "last": 6155
+        },
+        {
+          "type": "ts",
+          "start": 6158,
+          "bytes": 458156,
+          "segment": "v1-3",
+          "headers": 6272,
+          "first": 6275,
+          "last": 7491
+        },
+        {
+          "type": "ts",
+          "start": 7494,
+          "bytes": 0,
+          "segment": "v1-4"
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Continue",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "resume",
+          "method": "remux",
+          "media": "Continue",
+          "target_ms": 73500,
+          "errors": [],
+          "frame_ms": 4456.8,
+          "presented": 1,
+          "callback_ms": 4458,
+          "media_ms": 73500,
+          "color": "blue",
+          "visible": true,
+          "load_ms": 673,
+          "request_ms": 63.6,
+          "answer_ms": 177.2,
+          "stalls_ms": [],
+          "playing_ms": 4464,
+          "buffer_ms": 2499,
+          "moving_ms": 4790,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 2233,
+          "at_stop_ms": 74053,
+          "saved_ms": 74053
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 121,
+          "bytes": 506916,
+          "headers": 596,
+          "first": 596,
+          "last": 597
+        },
+        {
+          "type": "m3u8",
+          "start": 607,
+          "bytes": 231,
+          "headers": 718,
+          "first": 719,
+          "last": 719
+        },
+        {
+          "type": "m3u8",
+          "start": 725,
+          "bytes": 614,
+          "headers": 835,
+          "first": 835,
+          "last": 835
+        },
+        {
+          "type": "ts",
+          "start": 845,
+          "bytes": 1262984,
+          "segment": "18",
+          "headers": 958,
+          "first": 963,
+          "last": 4373
+        },
+        {
+          "type": "ts",
+          "start": 4385,
+          "bytes": 192000,
+          "segment": "19",
+          "headers": 4494,
+          "first": 4497,
+          "last": 5013
+        }
+      ]
+    }
+  ],
+  "overlap": [
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Remux",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 4994.3,
+          "presented": 2,
+          "callback_ms": 4980,
+          "media_ms": 104,
+          "color": "red",
+          "visible": true,
+          "load_ms": 618.6,
+          "request_ms": 26.5,
+          "answer_ms": 138.1,
+          "stalls_ms": [],
+          "playing_ms": 4970,
+          "buffer_ms": 3920,
+          "moving_ms": 5211,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 3756
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 118,
+          "bytes": 231,
+          "headers": 224,
+          "first": 224,
+          "last": 224
+        },
+        {
+          "type": "js",
+          "start": 119,
+          "bytes": 506916,
+          "headers": 585,
+          "first": 585,
+          "last": 585
+        },
+        {
+          "type": "m3u8",
+          "start": 591,
+          "bytes": 614,
+          "headers": 696,
+          "first": 696,
+          "last": 696
+        },
+        {
+          "type": "ts",
+          "start": 699,
+          "bytes": 1477304,
+          "segment": "0",
+          "headers": 808,
+          "first": 811,
+          "last": 4755
+        },
+        {
+          "type": "ts",
+          "start": 4786,
+          "bytes": 1264300,
+          "segment": "1",
+          "headers": 4895,
+          "first": 4899,
+          "last": 8280
+        },
+        {
+          "type": "ts",
+          "start": 8292,
+          "bytes": 976500,
+          "segment": "2",
+          "headers": 8400,
+          "first": 8404,
+          "last": 11019
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2719.8,
+          "presented": 1,
+          "callback_ms": 2724.8,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 667,
+          "request_ms": 61.7,
+          "answer_ms": 170.8,
+          "stalls_ms": [],
+          "playing_ms": 2724,
+          "buffer_ms": 0,
+          "moving_ms": 3073,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 3759
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 115,
+          "bytes": 581,
+          "headers": 221,
+          "first": 221,
+          "last": 221
+        },
+        {
+          "type": "js",
+          "start": 117,
+          "bytes": 506916,
+          "headers": 586,
+          "first": 586,
+          "last": 586
+        },
+        {
+          "type": "m3u8",
+          "start": 602,
+          "bytes": 614,
+          "headers": 718,
+          "first": 718,
+          "last": 718
+        },
+        {
+          "type": "ts",
+          "start": 726,
+          "bytes": 672852,
+          "segment": "0",
+          "headers": 837,
+          "first": 841,
+          "last": 2634
+        },
+        {
+          "type": "m3u8",
+          "start": 2658,
+          "bytes": 683,
+          "headers": 2764,
+          "first": 2764,
+          "last": 2764
+        },
+        {
+          "type": "ts",
+          "start": 2765,
+          "bytes": 456088,
+          "segment": "v1-1",
+          "headers": 3478,
+          "first": 3481,
+          "last": 4693
+        },
+        {
+          "type": "ts",
+          "start": 4702,
+          "bytes": 458720,
+          "segment": "v1-2",
+          "headers": 4809,
+          "first": 4814,
+          "last": 6037
+        },
+        {
+          "type": "ts",
+          "start": 6044,
+          "bytes": 457216,
+          "segment": "v1-3",
+          "headers": 6153,
+          "first": 6157,
+          "last": 7373
+        },
+        {
+          "type": "ts",
+          "start": 7381,
+          "bytes": 457404,
+          "segment": "v1-4",
+          "headers": 7489,
+          "first": 7492,
+          "last": 8709
+        },
+        {
+          "type": "ts",
+          "start": 8714,
+          "bytes": 7500,
+          "segment": "v1-5",
+          "headers": 8843,
+          "first": 8843,
+          "last": 8843
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Continue",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "resume",
+          "method": "remux",
+          "media": "Continue",
+          "target_ms": 73500,
+          "errors": [],
+          "frame_ms": 4261.8,
+          "presented": 1,
+          "callback_ms": 4275.3,
+          "media_ms": 73500,
+          "color": "blue",
+          "visible": true,
+          "load_ms": 639.6,
+          "request_ms": 27.1,
+          "answer_ms": 141.6,
+          "stalls_ms": [],
+          "playing_ms": 4266,
+          "buffer_ms": 2499,
+          "moving_ms": 4608,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 2244,
+          "at_stop_ms": 74039,
+          "saved_ms": 74040
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 121,
+          "bytes": 231,
+          "headers": 232,
+          "first": 232,
+          "last": 232
+        },
+        {
+          "type": "js",
+          "start": 122,
+          "bytes": 506916,
+          "headers": 597,
+          "first": 597,
+          "last": 597
+        },
+        {
+          "type": "m3u8",
+          "start": 610,
+          "bytes": 614,
+          "headers": 720,
+          "first": 721,
+          "last": 721
+        },
+        {
+          "type": "ts",
+          "start": 730,
+          "bytes": 1262984,
+          "segment": "18",
+          "headers": 840,
+          "first": 845,
+          "last": 4215
+        },
+        {
+          "type": "ts",
+          "start": 4231,
+          "bytes": 202500,
+          "segment": "19",
+          "headers": 4338,
+          "first": 4348,
+          "last": 4892
+        }
+      ]
+    }
+  ],
+  "short": [
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Remux",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 3255.2,
+          "presented": 1,
+          "callback_ms": 3262.2,
+          "media_ms": 63,
+          "color": "red",
+          "visible": true,
+          "load_ms": 612.8,
+          "request_ms": 26.2,
+          "answer_ms": 137.9,
+          "stalls_ms": [
+            1358
+          ],
+          "playing_ms": 3260,
+          "buffer_ms": 1920,
+          "moving_ms": 3493,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 1760
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 119,
+          "bytes": 506916,
+          "headers": 582,
+          "first": 582,
+          "last": 582
+        },
+        {
+          "type": "m3u8",
+          "start": 585,
+          "bytes": 231,
+          "headers": 696,
+          "first": 696,
+          "last": 696
+        },
+        {
+          "type": "m3u8",
+          "start": 698,
+          "bytes": 635,
+          "headers": 809,
+          "first": 809,
+          "last": 809
+        },
+        {
+          "type": "ts",
+          "start": 816,
+          "bytes": 790352,
+          "segment": "0",
+          "headers": 928,
+          "first": 933,
+          "last": 3041
+        },
+        {
+          "type": "ts",
+          "start": 3072,
+          "bytes": 686576,
+          "segment": "1",
+          "headers": 3175,
+          "first": 3180,
+          "last": 5016
+        },
+        {
+          "type": "ts",
+          "start": 5030,
+          "bytes": 1264300,
+          "segment": "2",
+          "headers": 5140,
+          "first": 5144,
+          "last": 8525
+        },
+        {
+          "type": "ts",
+          "start": 8542,
+          "bytes": 750000,
+          "segment": "3",
+          "headers": 8657,
+          "first": 8664,
+          "last": 10668
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2831.4,
+          "presented": 1,
+          "callback_ms": 2843.2,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 661,
+          "request_ms": 62.3,
+          "answer_ms": 172.4,
+          "stalls_ms": [],
+          "playing_ms": 2835,
+          "buffer_ms": 0,
+          "moving_ms": 3175,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 3769
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 117,
+          "bytes": 506916,
+          "headers": 587,
+          "first": 587,
+          "last": 587
+        },
+        {
+          "type": "m3u8",
+          "start": 596,
+          "bytes": 581,
+          "headers": 708,
+          "first": 708,
+          "last": 708
+        },
+        {
+          "type": "m3u8",
+          "start": 716,
+          "bytes": 614,
+          "headers": 822,
+          "first": 822,
+          "last": 822
+        },
+        {
+          "type": "ts",
+          "start": 830,
+          "bytes": 672852,
+          "segment": "0",
+          "headers": 948,
+          "first": 950,
+          "last": 2739
+        },
+        {
+          "type": "m3u8",
+          "start": 2770,
+          "bytes": 683,
+          "headers": 2881,
+          "first": 2881,
+          "last": 2881
+        },
+        {
+          "type": "ts",
+          "start": 2882,
+          "bytes": 454584,
+          "segment": "v1-1",
+          "headers": 3606,
+          "first": 3610,
+          "last": 4818
+        },
+        {
+          "type": "ts",
+          "start": 4826,
+          "bytes": 460036,
+          "segment": "v1-2",
+          "headers": 4934,
+          "first": 4938,
+          "last": 6165
+        },
+        {
+          "type": "ts",
+          "start": 6172,
+          "bytes": 457780,
+          "segment": "v1-3",
+          "headers": 6287,
+          "first": 6290,
+          "last": 7505
+        },
+        {
+          "type": "ts",
+          "start": 7509,
+          "bytes": 457592,
+          "segment": "v1-4",
+          "headers": 7618,
+          "first": 7623,
+          "last": 8838
+        },
+        {
+          "type": "ts",
+          "start": 8841,
+          "bytes": 0,
+          "segment": "v1-5"
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 3
+      },
+      "title": "Continue",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "resume",
+          "method": "remux",
+          "media": "Continue",
+          "target_ms": 73500,
+          "errors": [],
+          "frame_ms": 4417.3,
+          "presented": 1,
+          "callback_ms": 4442.5,
+          "media_ms": 73500,
+          "color": "blue",
+          "visible": true,
+          "load_ms": 654.4,
+          "request_ms": 58.8,
+          "answer_ms": 167.8,
+          "stalls_ms": [],
+          "playing_ms": 4422,
+          "buffer_ms": 2499,
+          "moving_ms": 4757,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 2248,
+          "at_stop_ms": 74037,
+          "saved_ms": 74038
+        }
+      ],
+      "transfers": [
+        {
+          "type": "js",
+          "start": 116,
+          "bytes": 506916,
+          "headers": 584,
+          "first": 584,
+          "last": 584
+        },
+        {
+          "type": "m3u8",
+          "start": 592,
+          "bytes": 231,
+          "headers": 702,
+          "first": 702,
+          "last": 702
+        },
+        {
+          "type": "m3u8",
+          "start": 709,
+          "bytes": 635,
+          "headers": 822,
+          "first": 822,
+          "last": 822
+        },
+        {
+          "type": "ts",
+          "start": 831,
+          "bytes": 1262984,
+          "segment": "19",
+          "headers": 947,
+          "first": 951,
+          "last": 4324
+        },
+        {
+          "type": "ts",
+          "start": 4353,
+          "bytes": 204000,
+          "segment": "20",
+          "headers": 4457,
+          "first": 4461,
+          "last": 5013
+        }
+      ]
+    }
+  ],
+  "combo": [
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 4
+      },
+      "title": "Remux",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "original",
+      "adaptive": false,
+      "output": {
+        "video": {
+          "copied": true,
+          "codec": "h264",
+          "width": 960,
+          "height": 540,
+          "kbps": null,
+          "dynamic_range": null,
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 1742.3,
+          "presented": 1,
+          "callback_ms": 1743.6,
+          "media_ms": 63,
+          "color": "red",
+          "visible": true,
+          "load_ms": 526.7,
+          "request_ms": 26.1,
+          "answer_ms": 131.9,
+          "stalls_ms": [],
+          "playing_ms": 1748,
+          "buffer_ms": 263,
+          "moving_ms": 1976,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 472
+        },
+        {
+          "name": "forward",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 45000,
+          "errors": [],
+          "before": 19,
+          "requested_ms": 45011,
+          "frame_ms": 4584.2,
+          "presented": 20,
+          "callback_ms": 4592.9,
+          "media_ms": 44979,
+          "color": "green",
+          "visible": true,
+          "load_ms": 10.8,
+          "seeked_ms": 4840.3,
+          "landed_ms": 45011,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 4841,
+          "buffer_ms": 471,
+          "moving_ms": 5143,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 591
+        },
+        {
+          "name": "back",
+          "method": "remux",
+          "media": "Remux",
+          "target_ms": 22500,
+          "errors": [],
+          "requested_ms": 22505,
+          "frame_ms": 4656.4,
+          "presented": 41,
+          "callback_ms": 4661.4,
+          "media_ms": 22479,
+          "color": "red",
+          "visible": true,
+          "load_ms": 12.4,
+          "seeked_ms": 4918.7,
+          "landed_ms": 22505,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 4919,
+          "buffer_ms": 428,
+          "moving_ms": 5227,
+          "size": [
+            960,
+            540
+          ],
+          "ahead_ms": 546
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 112,
+          "bytes": 231,
+          "headers": 222,
+          "first": 222,
+          "last": 222
+        },
+        {
+          "type": "js",
+          "start": 114,
+          "bytes": 506916,
+          "headers": 494,
+          "first": 494,
+          "last": 494
+        },
+        {
+          "type": "m3u8",
+          "start": 500,
+          "bytes": 614,
+          "headers": 609,
+          "first": 609,
+          "last": 609
+        },
+        {
+          "type": "ts",
+          "start": 612,
+          "bytes": 886500,
+          "segment": "0",
+          "headers": 726,
+          "first": 730,
+          "last": 2519
+        },
+        {
+          "type": "ts",
+          "start": 2522,
+          "bytes": 132000,
+          "segment": "11",
+          "headers": 2632,
+          "first": 2637,
+          "last": 3160
+        },
+        {
+          "type": "ts",
+          "start": 3165,
+          "bytes": 1270504,
+          "segment": "10",
+          "headers": 3272,
+          "first": 3277,
+          "last": 5895
+        },
+        {
+          "type": "ts",
+          "start": 5907,
+          "bytes": 1086000,
+          "segment": "11",
+          "headers": 6015,
+          "first": 6016,
+          "last": 8202
+        },
+        {
+          "type": "ts",
+          "start": 8207,
+          "bytes": 0,
+          "segment": "4"
+        },
+        {
+          "type": "ts",
+          "start": 8220,
+          "bytes": 1259788,
+          "segment": "4",
+          "headers": 8335,
+          "first": 8337,
+          "last": 10891
+        },
+        {
+          "type": "ts",
+          "start": 10897,
+          "bytes": 1222188,
+          "segment": "5",
+          "headers": 11008,
+          "first": 11011,
+          "last": 13464
+        },
+        {
+          "type": "ts",
+          "start": 13467,
+          "bytes": 1261668,
+          "segment": "6",
+          "headers": 13579,
+          "first": 13581,
+          "last": 16102
+        },
+        {
+          "type": "ts",
+          "start": 16109,
+          "bytes": 1264300,
+          "segment": "7",
+          "headers": 16222,
+          "first": 16224,
+          "last": 18753
+        },
+        {
+          "type": "ts",
+          "start": 18759,
+          "bytes": 183000,
+          "segment": "8",
+          "headers": 18870,
+          "first": 18874,
+          "last": 19237
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 4
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 1060.2,
+          "presented": 1,
+          "callback_ms": 1063.3,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 151.9,
+          "request_ms": 26.5,
+          "answer_ms": 132.6,
+          "stalls_ms": [],
+          "playing_ms": 1066,
+          "buffer_ms": 0,
+          "moving_ms": 1411,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 828
+        },
+        {
+          "name": "forward",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 45000,
+          "errors": [],
+          "before": 20,
+          "requested_ms": 45011,
+          "seeked_ms": 4837.3,
+          "landed_ms": 45011,
+          "frame_ms": 4833.8,
+          "presented": 21,
+          "callback_ms": 4844.7,
+          "media_ms": 44979,
+          "color": "green",
+          "visible": true,
+          "load_ms": 11.4,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 4837,
+          "buffer_ms": 471,
+          "moving_ms": 5142,
+          "size": [
+            640,
+            360
+          ],
+          "ahead_ms": 2768
+        },
+        {
+          "name": "back",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 22500,
+          "errors": [],
+          "requested_ms": 22505,
+          "seeked_ms": 1271.4,
+          "landed_ms": 22505,
+          "frame_ms": 1268.2,
+          "presented": 42,
+          "callback_ms": 1279.5,
+          "media_ms": 22479,
+          "color": "red",
+          "visible": true,
+          "load_ms": 11.9,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 1272,
+          "buffer_ms": 1516,
+          "moving_ms": 1594,
+          "size": [
+            640,
+            360
+          ],
+          "ahead_ms": 1257
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 112,
+          "bytes": 581,
+          "headers": 217,
+          "first": 217,
+          "last": 217
+        },
+        {
+          "type": "js",
+          "start": 114,
+          "bytes": 506916,
+          "headers": 121,
+          "first": 121,
+          "last": 121
+        },
+        {
+          "type": "m3u8",
+          "start": 220,
+          "bytes": 614,
+          "headers": 325,
+          "first": 326,
+          "last": 326
+        },
+        {
+          "type": "ts",
+          "start": 329,
+          "bytes": 600000,
+          "segment": "0",
+          "headers": 746,
+          "first": 749,
+          "last": 1954
+        },
+        {
+          "type": "ts",
+          "start": 1957,
+          "bytes": 132627,
+          "segment": "11",
+          "headers": 2717,
+          "first": 2721,
+          "last": 2982
+        },
+        {
+          "type": "ts",
+          "start": 2983,
+          "bytes": 673792,
+          "segment": "10",
+          "headers": 3743,
+          "first": 3746,
+          "last": 5091
+        },
+        {
+          "type": "m3u8",
+          "start": 5100,
+          "bytes": 683,
+          "headers": 5213,
+          "first": 5213,
+          "last": 5213
+        },
+        {
+          "type": "ts",
+          "start": 5215,
+          "bytes": 277112,
+          "segment": "v2-10",
+          "headers": 5831,
+          "first": 5834,
+          "last": 6385
+        },
+        {
+          "type": "ts",
+          "start": 6391,
+          "bytes": 279556,
+          "segment": "v2-11",
+          "headers": 6494,
+          "first": 6498,
+          "last": 7060
+        },
+        {
+          "type": "ts",
+          "start": 7062,
+          "bytes": 280120,
+          "segment": "v2-12",
+          "headers": 7171,
+          "first": 7174,
+          "last": 7735
+        },
+        {
+          "type": "ts",
+          "start": 7737,
+          "bytes": 278240,
+          "segment": "v2-5",
+          "headers": 8354,
+          "first": 8357,
+          "last": 8909
+        },
+        {
+          "type": "m3u8",
+          "start": 8910,
+          "bytes": 683,
+          "headers": 9023,
+          "first": 9023,
+          "last": 9023
+        },
+        {
+          "type": "ts",
+          "start": 9023,
+          "bytes": 455900,
+          "segment": "v1-6",
+          "headers": 9754,
+          "first": 9758,
+          "last": 10669
+        },
+        {
+          "type": "ts",
+          "start": 10671,
+          "bytes": 458720,
+          "segment": "v1-7",
+          "headers": 10777,
+          "first": 10781,
+          "last": 11696
+        },
+        {
+          "type": "ts",
+          "start": 11698,
+          "bytes": 459660,
+          "segment": "v1-8",
+          "headers": 11807,
+          "first": 11809,
+          "last": 12725
+        },
+        {
+          "type": "ts",
+          "start": 12727,
+          "bytes": 675108,
+          "segment": "8",
+          "headers": 13453,
+          "first": 13457,
+          "last": 14806
+        },
+        {
+          "type": "ts",
+          "start": 14809,
+          "bytes": 55500,
+          "segment": "9",
+          "headers": 14925,
+          "first": 14927,
+          "last": 15035
+        }
+      ]
+    }
+  ],
+  "adaptive": [
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 4
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2125.8,
+          "presented": 1,
+          "callback_ms": 2127.8,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 151.7,
+          "request_ms": 25.2,
+          "answer_ms": 132.8,
+          "stalls_ms": [],
+          "playing_ms": 2130,
+          "buffer_ms": 0,
+          "moving_ms": 2478,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 3763
+        },
+        {
+          "name": "forward",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 45000,
+          "errors": [],
+          "before": 20,
+          "requested_ms": 45011,
+          "frame_ms": 2159.1,
+          "presented": 21,
+          "callback_ms": 2159.8,
+          "media_ms": 44979,
+          "color": "green",
+          "visible": true,
+          "load_ms": 11.3,
+          "seeked_ms": 2162.6,
+          "landed_ms": 45011,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 2163,
+          "buffer_ms": 3010,
+          "moving_ms": 2459,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 2763
+        },
+        {
+          "name": "back",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 22500,
+          "errors": [],
+          "requested_ms": 22505,
+          "seeked_ms": 2139.5,
+          "landed_ms": 22505,
+          "frame_ms": 2136.5,
+          "presented": 42,
+          "callback_ms": 2146.8,
+          "media_ms": 22479,
+          "color": "red",
+          "visible": true,
+          "load_ms": 14,
+          "stalls_ms": [
+            528
+          ],
+          "was_buffered_ms": 0,
+          "playing_ms": 2140,
+          "buffer_ms": 1516,
+          "moving_ms": 2461,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 1261
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 113,
+          "bytes": 581,
+          "headers": 225,
+          "first": 225,
+          "last": 225
+        },
+        {
+          "type": "js",
+          "start": 115,
+          "bytes": 506916,
+          "headers": 122,
+          "first": 122,
+          "last": 122
+        },
+        {
+          "type": "m3u8",
+          "start": 228,
+          "bytes": 614,
+          "headers": 332,
+          "first": 332,
+          "last": 332
+        },
+        {
+          "type": "ts",
+          "start": 335,
+          "bytes": 673040,
+          "segment": "0",
+          "headers": 725,
+          "first": 728,
+          "last": 2072
+        },
+        {
+          "type": "ts",
+          "start": 2101,
+          "bytes": 405627,
+          "segment": "1",
+          "headers": 2208,
+          "first": 2214,
+          "last": 3021
+        },
+        {
+          "type": "ts",
+          "start": 3024,
+          "bytes": 675296,
+          "segment": "11",
+          "headers": 3789,
+          "first": 3792,
+          "last": 5138
+        },
+        {
+          "type": "ts",
+          "start": 5152,
+          "bytes": 675108,
+          "segment": "12",
+          "headers": 5258,
+          "first": 5262,
+          "last": 6622
+        },
+        {
+          "type": "ts",
+          "start": 6634,
+          "bytes": 677740,
+          "segment": "5",
+          "headers": 6744,
+          "first": 6747,
+          "last": 8109
+        },
+        {
+          "type": "ts",
+          "start": 8119,
+          "bytes": 672476,
+          "segment": "6",
+          "headers": 8858,
+          "first": 8862,
+          "last": 10209
+        },
+        {
+          "type": "m3u8",
+          "start": 10219,
+          "bytes": 683,
+          "headers": 10326,
+          "first": 10326,
+          "last": 10326
+        },
+        {
+          "type": "ts",
+          "start": 10327,
+          "bytes": 456276,
+          "segment": "v1-7",
+          "headers": 11064,
+          "first": 11067,
+          "last": 11975
+        },
+        {
+          "type": "ts",
+          "start": 11984,
+          "bytes": 458532,
+          "segment": "v1-8",
+          "headers": 12089,
+          "first": 12093,
+          "last": 13007
+        },
+        {
+          "type": "ts",
+          "start": 13012,
+          "bytes": 457592,
+          "segment": "v1-9",
+          "headers": 13121,
+          "first": 13125,
+          "last": 14037
+        },
+        {
+          "type": "ts",
+          "start": 14041,
+          "bytes": 348000,
+          "segment": "v1-10",
+          "headers": 14150,
+          "first": 14154,
+          "last": 14851
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 4
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2185.1,
+          "presented": 1,
+          "callback_ms": 2192.9,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 190.9,
+          "request_ms": 64,
+          "answer_ms": 171.1,
+          "stalls_ms": [],
+          "playing_ms": 2189,
+          "buffer_ms": 0,
+          "moving_ms": 2541,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 3756
+        },
+        {
+          "name": "forward",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 45000,
+          "errors": [],
+          "before": 20,
+          "requested_ms": 45011,
+          "seeked_ms": 2170.9,
+          "landed_ms": 45011,
+          "frame_ms": 2167.2,
+          "presented": 21,
+          "callback_ms": 2178,
+          "media_ms": 44979,
+          "color": "green",
+          "visible": true,
+          "load_ms": 12.2,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 2171,
+          "buffer_ms": 3010,
+          "moving_ms": 2475,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 2762
+        },
+        {
+          "name": "back",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 22500,
+          "errors": [],
+          "requested_ms": 22505,
+          "seeked_ms": 2762.7,
+          "landed_ms": 22505,
+          "frame_ms": 2759.7,
+          "presented": 42,
+          "callback_ms": 2778.1,
+          "media_ms": 22479,
+          "color": "red",
+          "visible": true,
+          "load_ms": 14.3,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 2763,
+          "buffer_ms": 1516,
+          "moving_ms": 3078,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 1262
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 113,
+          "bytes": 581,
+          "headers": 227,
+          "first": 228,
+          "last": 228
+        },
+        {
+          "type": "js",
+          "start": 115,
+          "bytes": 506916,
+          "headers": 123,
+          "first": 123,
+          "last": 123
+        },
+        {
+          "type": "m3u8",
+          "start": 230,
+          "bytes": 614,
+          "headers": 335,
+          "first": 335,
+          "last": 335
+        },
+        {
+          "type": "ts",
+          "start": 338,
+          "bytes": 673040,
+          "segment": "0",
+          "headers": 746,
+          "first": 750,
+          "last": 2093
+        },
+        {
+          "type": "ts",
+          "start": 2121,
+          "bytes": 409500,
+          "segment": "1",
+          "headers": 2225,
+          "first": 2227,
+          "last": 3047
+        },
+        {
+          "type": "ts",
+          "start": 3050,
+          "bytes": 675296,
+          "segment": "11",
+          "headers": 3810,
+          "first": 3813,
+          "last": 5168
+        },
+        {
+          "type": "ts",
+          "start": 5184,
+          "bytes": 675108,
+          "segment": "12",
+          "headers": 5288,
+          "first": 5292,
+          "last": 6653
+        },
+        {
+          "type": "ts",
+          "start": 6662,
+          "bytes": 674168,
+          "segment": "5",
+          "headers": 7428,
+          "first": 7431,
+          "last": 8774
+        },
+        {
+          "type": "ts",
+          "start": 8785,
+          "bytes": 674356,
+          "segment": "6",
+          "headers": 8896,
+          "first": 8901,
+          "last": 10253
+        },
+        {
+          "type": "ts",
+          "start": 10264,
+          "bytes": 676988,
+          "segment": "7",
+          "headers": 10370,
+          "first": 10374,
+          "last": 11723
+        },
+        {
+          "type": "ts",
+          "start": 11731,
+          "bytes": 677928,
+          "segment": "8",
+          "headers": 11837,
+          "first": 11841,
+          "last": 13193
+        },
+        {
+          "type": "ts",
+          "start": 13202,
+          "bytes": 673980,
+          "segment": "9",
+          "headers": 13316,
+          "first": 13320,
+          "last": 14666
+        },
+        {
+          "type": "ts",
+          "start": 14672,
+          "bytes": 90000,
+          "segment": "10",
+          "headers": 14787,
+          "first": 14788,
+          "last": 14970
+        }
+      ]
+    },
+    {
+      "link": {
+        "home": false,
+        "latency_ms": 100,
+        "mbps": 4
+      },
+      "title": "Transcode",
+      "chosen": "auto",
+      "playing": "original",
+      "server_choice": "2m",
+      "adaptive": true,
+      "output": {
+        "video": {
+          "copied": false,
+          "codec": "h264",
+          "width": 854,
+          "height": 480,
+          "kbps": 1808,
+          "dynamic_range": "sdr",
+          "tone_mapped": false
+        },
+        "audio": {
+          "copied": true,
+          "codec": "aac",
+          "channels": 2
+        },
+        "segments": "ts"
+      },
+      "events": [
+        {
+          "name": "start",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 0,
+          "errors": [],
+          "frame_ms": 2143.5,
+          "presented": 1,
+          "callback_ms": 2158.7,
+          "media_ms": 21,
+          "color": "red",
+          "visible": true,
+          "load_ms": 155.3,
+          "request_ms": 29.3,
+          "answer_ms": 135.9,
+          "stalls_ms": [],
+          "playing_ms": 2147,
+          "buffer_ms": 0,
+          "moving_ms": 2491,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 3766
+        },
+        {
+          "name": "forward",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 45000,
+          "errors": [],
+          "before": 20,
+          "requested_ms": 45011,
+          "seeked_ms": 2166.3,
+          "landed_ms": 45011,
+          "frame_ms": 2162.8,
+          "presented": 21,
+          "callback_ms": 2177.3,
+          "media_ms": 44979,
+          "color": "green",
+          "visible": true,
+          "load_ms": 12.5,
+          "stalls_ms": [],
+          "was_buffered_ms": 0,
+          "playing_ms": 2167,
+          "buffer_ms": 3010,
+          "moving_ms": 2459,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 2767
+        },
+        {
+          "name": "back",
+          "method": "transcode",
+          "media": "Transcode",
+          "target_ms": 22500,
+          "errors": [],
+          "requested_ms": 22505,
+          "seeked_ms": 2129.2,
+          "landed_ms": 22505,
+          "frame_ms": 2126.3,
+          "presented": 42,
+          "callback_ms": 2130.6,
+          "media_ms": 22479,
+          "color": "red",
+          "visible": true,
+          "load_ms": 15.1,
+          "stalls_ms": [
+            548
+          ],
+          "was_buffered_ms": 0,
+          "playing_ms": 2129,
+          "buffer_ms": 1516,
+          "moving_ms": 2445,
+          "size": [
+            854,
+            480
+          ],
+          "ahead_ms": 1259
+        }
+      ],
+      "transfers": [
+        {
+          "type": "m3u8",
+          "start": 113,
+          "bytes": 581,
+          "headers": 221,
+          "first": 221,
+          "last": 221
+        },
+        {
+          "type": "js",
+          "start": 114,
+          "bytes": 506916,
+          "headers": 122,
+          "first": 122,
+          "last": 122
+        },
+        {
+          "type": "m3u8",
+          "start": 224,
+          "bytes": 614,
+          "headers": 330,
+          "first": 330,
+          "last": 330
+        },
+        {
+          "type": "ts",
+          "start": 334,
+          "bytes": 673040,
+          "segment": "0",
+          "headers": 741,
+          "first": 743,
+          "last": 2088
+        },
+        {
+          "type": "ts",
+          "start": 2114,
+          "bytes": 403500,
+          "segment": "1",
+          "headers": 2222,
+          "first": 2228,
+          "last": 3032
+        },
+        {
+          "type": "ts",
+          "start": 3034,
+          "bytes": 675296,
+          "segment": "11",
+          "headers": 3791,
+          "first": 3794,
+          "last": 5148
+        },
+        {
+          "type": "ts",
+          "start": 5167,
+          "bytes": 675108,
+          "segment": "12",
+          "headers": 5270,
+          "first": 5274,
+          "last": 6635
+        },
+        {
+          "type": "ts",
+          "start": 6640,
+          "bytes": 677740,
+          "segment": "5",
+          "headers": 6753,
+          "first": 6755,
+          "last": 8108
+        },
+        {
+          "type": "ts",
+          "start": 8119,
+          "bytes": 672476,
+          "segment": "6",
+          "headers": 8859,
+          "first": 8862,
+          "last": 10209
+        },
+        {
+          "type": "m3u8",
+          "start": 10228,
+          "bytes": 683,
+          "headers": 10337,
+          "first": 10337,
+          "last": 10337
+        },
+        {
+          "type": "ts",
+          "start": 10338,
+          "bytes": 456276,
+          "segment": "v1-7",
+          "headers": 11069,
+          "first": 11073,
+          "last": 11981
+        },
+        {
+          "type": "ts",
+          "start": 11992,
+          "bytes": 458532,
+          "segment": "v1-8",
+          "headers": 12102,
+          "first": 12104,
+          "last": 13019
+        },
+        {
+          "type": "ts",
+          "start": 13025,
+          "bytes": 457592,
+          "segment": "v1-9",
+          "headers": 13136,
+          "first": 13140,
+          "last": 14051
+        },
+        {
+          "type": "ts",
+          "start": 14056,
+          "bytes": 319500,
+          "segment": "v1-10",
+          "headers": 14169,
+          "first": 14171,
+          "last": 14811
+        }
+      ]
+    }
+  ]
+}

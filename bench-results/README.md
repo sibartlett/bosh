@@ -294,6 +294,7 @@ for six seconds each without seeking. Resume a separate remux at 73.5 s, inside 
 and check the saved place after another half second. Require nine plays in three rounds.
 Compare the two playlist requests with the script and the first segment's last byte
 with the first picture. Add `request_ms` to the transfer times to count from the click.
+See [Remote playback startup](2026-12-27-remote-playback.md) for the comparison.
 
 ### Home and offline startup
 
