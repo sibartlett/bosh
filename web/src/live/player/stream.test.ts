@@ -1,8 +1,8 @@
-// The live player's HLS through hls.js (specs/web.md#live-tv): a media
+// The live player (specs/web.md#live-tv): raw TV buffering and HLS. A media
 // error is recovered once; one that comes back is a picture the browser
 // can't decode, which the player may ask smaller; others fail.
 import { afterEach, expect, test, vi } from "vitest";
-import { playHls, type StreamEvents } from "./stream";
+import { playHls, playTs, type StreamEvents } from "./stream";
 
 // jsdom has no Media Source Extensions: hls.js is stood in for, and its
 // errors raised by hand.
@@ -37,20 +37,63 @@ vi.mock("hls.js", () => ({
 
 afterEach(() => {
   made.length = 0;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-function opened() {
-  vi.stubGlobal("MediaSource", class {});
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  const events: StreamEvents = {
+function streamEvents(): StreamEvents {
+  return {
     onWaiting: vi.fn(),
     onMuted: vi.fn(),
     onFrozen: vi.fn(),
     onFailed: vi.fn(),
     onUndecodable: vi.fn(),
   };
+}
+
+test("raw TV waits for two seconds at startup and four after each stall, checking only while waiting", () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+  const video = document.createElement("video");
+  const play = vi.spyOn(video, "play").mockResolvedValue();
+  vi.spyOn(video, "load").mockImplementation(() => {});
+  vi.spyOn(video, "paused", "get").mockReturnValue(false);
+  let end = 2;
+  const buffered = vi.spyOn(video, "buffered", "get").mockReturnValue({
+    length: 1,
+    start: () => 0.25,
+    end: () => end,
+  });
+  const events = streamEvents();
+  const stream = playTs(video, "/ts", events, () => true, null);
+  vi.advanceTimersByTime(250);
+  expect(play).not.toHaveBeenCalled();
+  end = 2.25;
+  vi.advanceTimersByTime(50);
+  expect(video.currentTime).toBe(0.25);
+  expect(play).toHaveBeenCalledOnce();
+  buffered.mockClear();
+  vi.advanceTimersByTime(500);
+  expect(buffered).not.toHaveBeenCalled();
+  for (const at of [2, 6]) {
+    video.currentTime = at;
+    video.dispatchEvent(new Event("waiting"));
+    end = at + 3.99;
+    vi.advanceTimersByTime(500);
+    expect(video.playbackRate).toBe(0);
+    end = at + 4;
+    vi.advanceTimersByTime(250);
+    expect(video.playbackRate).toBe(1);
+  }
+  video.dispatchEvent(new Event("waiting"));
+  stream.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+function opened() {
+  vi.stubGlobal("MediaSource", class {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const events = streamEvents();
   const stream = playHls(document.createElement("video"), "/api/v1/live/streams/k/index.m3u8", events, 0);
   return { events, stream };
 }
@@ -105,13 +148,7 @@ function nativeFailing(code: number) {
   vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
   const video = document.createElement("video");
   Object.defineProperty(video, "error", { value: { code, message: "" } });
-  const events: StreamEvents = {
-    onWaiting: vi.fn(),
-    onMuted: vi.fn(),
-    onFrozen: vi.fn(),
-    onFailed: vi.fn(),
-    onUndecodable: vi.fn(),
-  };
+  const events = streamEvents();
   const stream = playHls(video, "/api/v1/live/streams/k/index.m3u8", events, 0);
   video.dispatchEvent(new Event("error"));
   return { events, stream };

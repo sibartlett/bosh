@@ -143,6 +143,7 @@ export function playTs(
       const from = ranges && ranges.length > 0 ? ranges.start(0) : null;
       const ahead = from !== null && end !== null ? end - Math.max(from, video.currentTime) : 0;
       if (from !== null && (ahead >= START_CUSHION_S || now - opened >= CUSHION_GIVES_UP_MS)) {
+        clearInterval(ticks);
         started = true;
         if (video.currentTime < from) video.currentTime = from;
         events.onWaiting(false);
@@ -153,6 +154,7 @@ export function playTs(
     if (stalledAt !== null) {
       const ahead = end === null ? 0 : end - video.currentTime;
       if (ahead >= STALL_CUSHION_S || now - stalledAt >= CUSHION_GIVES_UP_MS) {
+        clearInterval(ticks);
         stalledAt = null;
         video.playbackRate = 1;
         events.onWaiting(false);
@@ -181,6 +183,7 @@ export function playTs(
   const waiting = () => {
     if (!started || video.paused || stalledAt !== null) return;
     stalledAt = performance.now();
+    ticks = setInterval(tick, 250);
     video.playbackRate = 0;
     events.onWaiting(true);
   };
@@ -189,7 +192,8 @@ export function playTs(
   };
   video.addEventListener("waiting", waiting);
   video.addEventListener("playing", playing);
-  const ticks = setInterval(tick, 250);
+  // Look more often for the initial two seconds. Neither check runs during steady playback.
+  let ticks = setInterval(tick, 50);
   const looks = setInterval(look, 1000);
   events.onWaiting(true);
   void import("mpegts.js").then(
