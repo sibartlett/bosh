@@ -552,7 +552,7 @@ impl Catalog {
         profile: Uuid,
         collection: &Collection,
     ) -> Result<(CollectionLook, Vec<Uuid>), CatalogError> {
-        let (works, count) = self.collection_works(access, profile, collection, None, 0, u32::MAX).await?;
+        let (works, count) = self.works_for_detail(access, profile, collection).await?;
         let first = works.iter().copied().take(FIRST_READ as usize).collect();
         let counts = HashMap::from([(collection.id, (count, first))]);
         let mut looks = self.looks_of(access, std::slice::from_ref(collection), &counts).await?;

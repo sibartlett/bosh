@@ -436,6 +436,49 @@ async fn playlists_are_their_profiles() {
 }
 
 #[tokio::test]
+async fn pages_after_opening_match_fresh_reads_across_the_end_of_the_kept_order() {
+    let (f, [inception, heat, ..]) = movies().await;
+    let all = Access::everything();
+    let hidden = Access::new(None, vec![Rule { only: true, shown: vec!["Kids".into()], ..Rule::default() }]);
+    let hand =
+        f.catalog.add_collection(NewCollection { works: vec![inception, heat], ..manual("Hand") }).await.unwrap();
+    f.fill(hand.id, 1100).await;
+    let smart = async |by: &str| {
+        let rule = SmartRule::parse(&json!({"version":1,"kind":"movie","sort":{"by":by}})).unwrap();
+        f.catalog.add_collection(NewCollection { rule: Some(rule), ..manual(by) }).await.unwrap()
+    };
+    let fresh = Catalog::new(Context::new(f.clock.clone(), Arc::new(SeededRandom::new(7))), f.db.clone());
+    for list in [hand, smart("title").await, smart("random").await] {
+        let (look, ids) = f.catalog.collection_whole(&all, PROFILE, &list).await.unwrap();
+        assert_eq!(look.first, ids[..16]);
+        // Same profile and database version, different access.
+        let none = f.catalog.collection_works_after(&hidden, PROFILE, &list, None, None, 5).await.unwrap().unwrap();
+        assert_eq!(none.total, 0);
+        assert!(none.items.is_empty());
+        let mut after = None;
+        let mut shown = Vec::new();
+        loop {
+            let page = f
+                .catalog
+                .collection_works_after(&all, PROFILE, &list, None, after.as_ref(), 128)
+                .await
+                .unwrap()
+                .unwrap();
+            let expected =
+                fresh.collection_works_after(&all, PROFILE, &list, None, after.as_ref(), 128).await.unwrap().unwrap();
+            assert_eq!(page, expected);
+            assert_eq!(page.total, look.count);
+            shown.extend(page.items);
+            after = page.next;
+            if after.is_none() {
+                break;
+            }
+        }
+        assert_eq!(shown, ids);
+    }
+}
+
+#[tokio::test]
 async fn a_limited_rule_keeps_its_works_in_another_order() {
     let (f, [inception, heat, up, _]) = movies().await;
     // The two best rated, listed by title: the same two, not the first two

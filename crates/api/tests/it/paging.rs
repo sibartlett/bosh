@@ -425,6 +425,65 @@ impl Server {
 }
 
 #[tokio::test]
+async fn a_page_checks_visibility_before_reporting_another_orders_cursor() {
+    let s = server().await;
+    let chosen = [id("Alien"), id("Jaws"), id("Psycho")];
+    let uri = s.collection(MOVIES, json!({ "title": "Horror", "works": chosen })).await;
+    let detail = uri.trim_end_matches("/works");
+    assert_eq!(s.ok("kid", Method::GET, detail, None).await["count"], 3);
+    let first = s.page("kid", &uri, 1, None).await;
+    let after = first["next"].as_str().unwrap();
+    let wrong = with(&uri, &format!("sort=title&after={after}"));
+    assert_eq!(s.refused("kid", &wrong).await, BAD_AFTER);
+    s.limit_the_kid().await;
+    for path in [detail.to_owned(), uri.clone(), with(&uri, &format!("after={after}")), wrong] {
+        assert_eq!(s.status("kid", Method::GET, &path, None).await, StatusCode::NOT_FOUND, "{path}");
+    }
+    // Malformed places are still rejected before the lookup.
+    assert_eq!(s.refused("kid", &with(&uri, "after=bad")).await, BAD_AFTER);
+    assert_eq!(titles(&s.page("sam", &uri, 1, Some(after)).await), ["Jaws"]);
+
+    // Follow the work at its new position even if the page now starts past the end.
+    let moved = format!("{uri}/{}/position", id("Alien"));
+    assert_eq!(s.status("owner", Method::PUT, &moved, Some(json!({"index":2}))).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.status("kid", Method::GET, &uri, None).await, StatusCode::NOT_FOUND);
+    let end = s.page("sam", &uri, 1, Some(after)).await;
+    assert!(titles(&end).is_empty());
+    assert_eq!(end["total"], 3);
+    assert!(end.get("next").is_none());
+}
+
+#[tokio::test]
+async fn a_smart_page_follows_the_viewer_and_the_day_after_opening() {
+    let s = server().await;
+    let rule = json!({"version":1,"kind":"movie","match":{"all":[
+        {"field":"added","op":"in_last","values":[2],"unit":"days"},
+        {"field":"watch_state","op":"is","values":["unwatched"]}
+    ]}});
+    let uri = s.collection(MOVIES, json!({"title":"New","rule":rule})).await;
+    let detail = uri.trim_end_matches("/works");
+    assert_eq!(s.ok("sam", Method::GET, detail, None).await["count"], 2);
+    let first = s.page("sam", &uri, 1, None).await;
+    assert_eq!(titles(&first), ["Se7en"]);
+    s.catalog.mark_watched(SAM.profile, id("Zodiac"), catalog::Mark::Watched).await.unwrap();
+    let end = s.page("sam", &uri, 1, first["next"].as_str()).await;
+    assert_eq!(end["total"], 1);
+    assert!(titles(&end).is_empty());
+    assert_eq!(s.ok("sam", Method::GET, detail, None).await["count"], 1);
+    assert_eq!(titles(&s.page("kid", &uri, 10, None).await), ["Se7en", "Zodiac"]);
+
+    // Nothing changed on disk. Only Zodiac still qualifies, and Sam watched it.
+    s.clock.advance(Duration::from_secs(86400));
+    let empty = s.page("sam", &uri, 1, None).await;
+    assert_eq!(empty["total"], 0);
+    assert!(titles(&empty).is_empty());
+    assert_eq!(titles(&s.page("kid", &uri, 10, None).await), ["Zodiac"]);
+    s.clock.advance(Duration::from_secs(86400));
+    assert_eq!(s.status("sam", Method::GET, &uri, None).await, StatusCode::NOT_FOUND);
+    assert_eq!(s.page("owner", &uri, 10, None).await["total"], 0);
+}
+
+#[tokio::test]
 async fn a_manual_collection_pages_in_each_of_its_orders() {
     let s = server().await;
     // Chosen in an order of their own: the films backwards.
