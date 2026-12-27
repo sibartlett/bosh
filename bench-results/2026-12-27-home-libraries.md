@@ -3,7 +3,7 @@
 PERF25, part of #1071. [Run instructions](README.md#home-across-many-libraries).
 The [baseline](2026-12-27-home-libraries-before.jsonl) uses `c64b05d38` with
 the benchmark in `ecb55d772`. The [second run](2026-12-27-home-libraries-after.jsonl)
-uses `e48239f8a`. Both builds use Rust 1.99.1 in release mode,
+uses `ecf3e7a7b`. Both builds use Rust 1.99.1 in release mode,
 16 code generation units and no link-time optimization, on a ten-processor
 Apple silicon Mac with macOS 27.2.1.
 
@@ -40,31 +40,41 @@ network and rendering. No NAS or physical player was tested.
 ## Results
 
 With 100 libraries and the default pins, a single Home request took
-22 ms for the administrator and 57 ms for the limited profile, down
-from 182 and 636 ms. The gains were smaller without Top Unwatched.
-With five libraries and Recent pins the medians were within 0.24 ms
-of the originals, some slightly higher. Small differences can be noise.
-These runs measure the changes together. No timing gates a test.
+23 ms for the administrator and 58 ms for the limited profile, down
+from 182 and 636 ms. Both profiles also saw shorter waits with the
+Recent pins at 25 and 100 libraries. At five libraries, eight requests
+for the default layout finished sooner. The Recent layout was up to
+1.06 ms slower, for a single administrator request. These runs measure
+the changes together. The test has no timing threshold.
 
 | Libraries | Pins | Profile | Recent rows | One before | One after | Eight before | Eight after |
 |---:|---|---|---:|---:|---:|---:|---:|
-| 5 | Default | Admin | 5 | 11.33 | 11.27 | 41.25 | 32.80 |
-| 5 | Default | Limited | 3 | 10.79 | 10.26 | 32.70 | 28.94 |
-| 5 | Recent | Admin | 5 | 9.20 | 9.43 | 29.36 | 29.58 |
-| 5 | Recent | Limited | 3 | 10.38 | 10.38 | 27.86 | 28.04 |
-| 25 | Default | Admin | 25 | 52.62 | 14.44 | 301.77 | 70.62 |
-| 25 | Default | Limited | 23 | 90.01 | 17.80 | 350.81 | 77.55 |
-| 25 | Recent | Admin | 25 | 20.79 | 12.65 | 84.49 | 58.47 |
-| 25 | Recent | Limited | 23 | 22.20 | 17.50 | 79.80 | 63.44 |
-| 100 | Default | Admin | 25 | 181.87 | 22.16 | 1075.90 | 84.14 |
-| 100 | Default | Limited | 24 | 635.86 | 57.05 | 1765.74 | 150.53 |
-| 100 | Recent | Admin | 49 | 51.80 | 24.63 | 165.65 | 106.74 |
-| 100 | Recent | Limited | 48 | 78.36 | 58.66 | 268.47 | 165.41 |
+| 5 | Default | Admin | 5 | 11.33 | 11.53 | 41.25 | 32.62 |
+| 5 | Default | Limited | 3 | 10.79 | 10.32 | 32.70 | 29.97 |
+| 5 | Recent | Admin | 5 | 9.20 | 10.26 | 29.36 | 30.11 |
+| 5 | Recent | Limited | 3 | 10.38 | 10.42 | 27.86 | 28.02 |
+| 25 | Default | Admin | 25 | 52.62 | 14.72 | 301.77 | 69.54 |
+| 25 | Default | Limited | 23 | 90.01 | 17.87 | 350.81 | 76.79 |
+| 25 | Recent | Admin | 25 | 20.79 | 12.85 | 84.49 | 57.92 |
+| 25 | Recent | Limited | 23 | 22.20 | 17.59 | 79.80 | 63.29 |
+| 100 | Default | Admin | 25 | 181.87 | 22.71 | 1075.90 | 82.91 |
+| 100 | Default | Limited | 24 | 635.86 | 57.89 | 1765.74 | 154.36 |
+| 100 | Recent | Admin | 49 | 51.80 | 24.64 | 165.65 | 108.90 |
+| 100 | Recent | Limited | 48 | 78.36 | 58.23 | 268.47 | 165.68 |
 
 All 24 comparisons matched on the SHA-256 digest of the complete
 response, total rows, Recently Added rows and cards in rows. Each of
 the 81 timed responses per layout, profile and library count matched
 its warm-up byte for byte, including row order, card fields and artwork.
+
+I repeated the comparison in reverse order with the same binaries,
+running the [changed build](2026-12-27-home-libraries-repeat-after.jsonl)
+before the [baseline](2026-12-27-home-libraries-repeat-before.jsonl).
+All digests and counts matched again. Every case at 25 and 100 libraries
+was faster in both comparisons. At five libraries with Recent pins,
+the single administrator request went from 9.66 to 9.46 ms on repeat.
+Eight requests for the limited profile went from 27.71 to 29.10 ms.
+There is no consistent speedup for that small layout.
 
 ## Where Home spends its time
 
@@ -79,7 +89,8 @@ its warm-up byte for byte, including row order, card fields and artwork.
   Shows, edited conditions and sort overrides still use the general
   evaluator. The specialized query adds a second place to maintain
   the movie rule. A test compares membership and merge keys against
-  the general evaluator.
+  the general evaluator. Home encodes the profile limits once for
+  these movie queries, and once for the carousel's arrival queries.
 - Recently Added still takes a separate page per library. Home reads
   three at a time in profile order. This overlaps work at the cost of
   using up to two more readers than the old loop. A page of movies
