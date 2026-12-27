@@ -16,10 +16,10 @@ use crate::names::{fold, fold_char};
 pub const EXTENSIONS: &[(&str, &str)] =
     &[("srt", "subrip"), ("vtt", "webvtt"), ("ass", "ass"), ("ssa", "ssa"), ("sup", "hdmv_pgs_subtitle")];
 
-/// A location's subtitle files, each with its name in lower case, and its
-/// videos' names without their extensions in lower case, both by their
-/// folders as they're written: a folder named alike in another case is
-/// another.
+/// A location's subtitle files, each with its name as
+/// [`crate::names::fold`] makes it, and its videos' names without their
+/// extensions, folded so too, both by their folders as they're written: a
+/// folder named alike in another case is another.
 pub struct Listed<'a> {
     pub by_folder: &'a HashMap<String, Vec<(String, Entry)>>,
     pub videos: &'a HashMap<String, Vec<String>>,

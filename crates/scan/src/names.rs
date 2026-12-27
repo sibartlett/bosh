@@ -507,9 +507,15 @@ pub(crate) fn fold_char(c: char) -> impl Iterator<Item = char> {
 /// The key two files of one stack share: their folder and name without the
 /// part number (`Heat (1995)/Heat (1995) - cd1.avi` and `… - cd2.avi`).
 pub fn stack_key(path: &str) -> String {
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    format!("{folder}/{}", fold(stack_stem(path)))
+}
+
+/// The name of the file at `path` without its extension and part number, in
+/// its own case.
+pub(crate) fn stack_stem(path: &str) -> &str {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (_, stem) = part_of(file_stem(file), folder.rsplit('/').next());
-    format!("{folder}/{}", fold(stem))
+    part_of(file_stem(file), folder.rsplit('/').next()).1
 }
 
 #[cfg(test)]
@@ -899,7 +905,7 @@ pub(crate) mod tests {
         assert_eq!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Heat (1995)/Heat (1995) - CD2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Other/Heat (1995) - cd2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995).mkv"), stack_key("Heat (1995)/Heat (1995) 4K.mkv"));
-        assert_eq!(stack_key("Films/Οδυσσευς - cd1.avi"), stack_key("Films/ΟΔΥΣΣΕΥΣ - cd2.avi"));
+        assert_eq!(stack_key("Films/Τελος.Extended - cd1.avi"), stack_key("Films/ΤΕΛΟΣ.EXTENDED - cd2.avi"));
     }
 
     #[test]

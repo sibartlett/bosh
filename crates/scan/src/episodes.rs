@@ -200,9 +200,15 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
 /// without the part number. A `part` or `pt` counts here whatever the
 /// name's year: two episodes named alike have two numbers.
 pub fn stack_key(path: &str) -> String {
-    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (_, stem) = part_of(file_stem(file));
-    format!("{folder}/{}", fold(stem))
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    format!("{folder}/{}", fold(stack_stem(path)))
+}
+
+/// The name of the file at `path` without its extension and part number, in
+/// its own case.
+pub(crate) fn stack_stem(path: &str) -> &str {
+    let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+    part_of(file_stem(file)).1
 }
 
 /// A stem's part number, and the stem without it (`DVD5` and `DVD9` are

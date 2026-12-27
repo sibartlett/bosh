@@ -81,8 +81,9 @@ const SEASON_IN_FOLDER: &[(&str, &[&str])] = &[
     ("season.thumb", &["landscape"]),
 ];
 
-/// A location's picture files, by their paths without their extensions in
-/// lower case, the folders that hold one movie, and how names are read.
+/// A location's picture files, by their paths without their extensions as
+/// [`crate::names::fold`] makes them, the folders that hold one movie, and
+/// how names are read.
 pub struct Listed<'a> {
     pub by_stem: &'a HashMap<String, Vec<Entry>>,
     pub one_movie: &'a HashSet<&'a str>,

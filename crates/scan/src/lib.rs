@@ -1401,12 +1401,12 @@ pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Resul
 /// read.
 struct Listing {
     movies: Vec<Entry>,
-    /// NFO files, by their paths in lower case: names that differ only in
+    /// NFO files, by their paths as [`names::fold`] makes them: names that differ only in
     /// case are several.
     nfos: HashMap<String, Vec<Entry>>,
-    /// Pictures, by their paths without their extensions in lower case.
+    /// Pictures, by their paths without their extensions, folded so too.
     pictures: HashMap<String, Vec<Entry>>,
-    /// Subtitle files, each with its name in lower case, by their folders.
+    /// Subtitle files, each with its name folded so, by their folders.
     subtitles: HashMap<String, Vec<(String, Entry)>>,
     /// The folders other drives are mounted at.
     drives: Vec<Mounted>,
@@ -1844,7 +1844,7 @@ fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
     };
     let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
     let beside = in_folder(&format!("{}.nfo", subtitles::stem(file)))
-        .or_else(|| at(format!("{}.nfo", listed.kind.stack_key(path).trim_start_matches('/'))));
+        .or_else(|| in_folder(&format!("{}.nfo", listed.kind.stack_stem(path))));
     match listed.kind {
         Kind::Movies => beside.or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten()),
         // An episode without its own takes its show folder's.
@@ -2010,4 +2010,36 @@ fn episode_nfo(mut sidecar: NfoSidecar, bytes: &[u8]) -> ReadNfo {
         locked: episode.locked,
     };
     ReadNfo { sidecar, fields: Some(local) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Not every file system can hold two names that differ only in case.
+    #[test]
+    fn a_stacks_nfo_in_its_own_case_comes_first() {
+        let entry = |path: &str| Entry {
+            path: SourcePath::new(path).unwrap(),
+            kind: EntryKind::File,
+            size: 10,
+            modified: None,
+            version: None,
+            drive: None,
+        };
+        let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
+        for path in ["Films/HEAT.nfo", "Films/Heat.nfo", "Films/heat.nfo", "Films/ΤΕΛΟΣ.nfo", "Films/Τελος.nfo"]
+        {
+            by_path.entry(names::fold(path)).or_default().push(entry(path));
+        }
+        let one_movie = HashSet::new();
+        for kind in [Kind::Movies, Kind::Shows] {
+            let listed = ListedNfos { by_path: &by_path, one_movie: &one_movie, kind, max_year: 2028 };
+            let of = |path: &str| nfo_for(&listed, path).map(|e| e.path.as_str());
+            assert_eq!(of("Films/Heat - cd1.avi"), Some("Films/Heat.nfo"));
+            assert_eq!(of("Films/Τελος - cd1.avi"), Some("Films/Τελος.nfo"));
+            assert_eq!(of("Films/ΤΕΛΟΣ - cd1.avi"), Some("Films/ΤΕΛΟΣ.nfo"));
+            assert_eq!(of("Films/τελος - cd1.avi"), Some("Films/ΤΕΛΟΣ.nfo"), "else the first by name");
+        }
+    }
 }
