@@ -11,7 +11,7 @@ control (`src/remote/`), Account, Settings (moving in from Plex in
 Styled with Tailwind 4 over the design's tokens (`src/tokens.css`, the
 mockup's as is, mapped in `src/styles.css`); the shared components are
 in `src/ui/`, the shell in `src/shell/`, and the browsing pieces
-(posters, shelves, grids) in `src/browse.tsx` with their styles in
+in `src/browse.tsx` (posters and shelves) and `src/PosterGrid.tsx`, with their styles in
 `src/browse.css` ([DESIGN.md](../DESIGN.md#mapping-to-the-stack)).
 `public/theme.js` applies light or dark, and the last profile's theme, font
 set and text size (`src/shell/look.ts`), before the page draws.

@@ -4,7 +4,7 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { at, me, serve, start } from "../testing";
-import { forgetListSizes } from "../ui";
+import { forgetListSizes } from "../ui/VirtualList";
 import { forgetShellShown } from "./Shell";
 
 afterEach(() => {

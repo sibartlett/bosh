@@ -4,7 +4,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { count } from "../format";
-import { GridSkeleton, PosterGrid } from "../browse";
+import { GridSkeleton } from "../browse";
+import { PosterGrid } from "../PosterGrid";
 import { EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, usePageTitle } from "../ui";
 import { myListKey, myListPage } from "./myList";
 import { pagedQuery } from "../queries";

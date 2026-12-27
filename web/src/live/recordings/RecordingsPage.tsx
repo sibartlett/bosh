@@ -31,8 +31,8 @@ import {
   Problem,
   Skeleton,
   Spinner,
-  VirtualList,
 } from "../../ui";
+import { VirtualList } from "../../ui/VirtualList";
 import { useFocusNearby } from "../../focusNearby";
 import { ChannelLogo } from "../logo";
 import { timeSpan } from "../player/data";

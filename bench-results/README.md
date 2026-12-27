@@ -338,6 +338,9 @@ Compare the nine samples for each build. Times are milliseconds from navigation 
   module had loaded in the page. This last check depends on the browser caching the scripts
   before disconnection. None of the measured times are pass criteria.
 
+See [Home and the first grid](2026-12-27-startup.md) for the initial scripts, worker cache,
+first visits to My List and a library, and how to repeat the interrupted script checks.
+
 ### Browsing and playback during a scan
 
 Use the [playback setup](#playback-to-first-frame) above, including its web and server builds, Node 22.13+

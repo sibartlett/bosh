@@ -16,6 +16,7 @@ import {
   type HTMLAttributes,
   type ReactElement,
 } from "react";
+import { registerList } from "./listAnchor";
 
 /** How far past the window rows are drawn. */
 const OVERSCAN = 3;
@@ -34,48 +35,6 @@ const SIZES_KEPT = 50;
 /** Forgets what lists measured: for tests. */
 export function forgetListSizes() {
   sizes.clear();
-}
-
-/** A place in a list: an item, and how far below the window's top it starts. */
-export interface ListAnchor {
-  place: string;
-  key: string;
-  offset: number;
-}
-
-interface Handle {
-  anchor: () => ListAnchor | null;
-  scrollFor: (key: string, offset: number) => number | null;
-}
-
-/** The lists shown, by place. */
-const handles = new Map<string, Handle>();
-
-/**
- * Where the page is in the lists shown: the item with focus if it's in
- * sight, else the first in sight, in the list that has one.
- */
-export function listAnchor(): ListAnchor | null {
-  for (const handle of handles.values()) {
-    const anchor = handle.anchor();
-    if (anchor) return anchor;
-  }
-  return null;
-}
-
-/**
- * Where the page scrolls to for an anchor's item to be where it was: in
- * its list, else another shown with it (the list sorted otherwise); null
- * while it isn't there.
- */
-export function scrollForAnchor({ place, key, offset }: ListAnchor): number | null {
-  const own = handles.get(place)?.scrollFor(key, offset);
-  if (own != null) return own;
-  for (const [other, handle] of handles) {
-    const y = other === place ? null : handle.scrollFor(key, offset);
-    if (y != null) return y;
-  }
-  return null;
 }
 
 /** How many columns a grid lays out: its tracks as the page resolved them; a list's one. */
@@ -346,7 +305,7 @@ export function VirtualList<T>({
   now.current = { indexOf, cells, itemKey, columns, on, virtualizer };
   useLayoutEffect(() => {
     if (!place) return;
-    const handle: Handle = {
+    return registerList(place, {
       anchor: () => {
         const { cells, itemKey, on } = now.current;
         const el = list.current;
@@ -373,11 +332,7 @@ export function VirtualList<T>({
         const row = virtualizer.measurementsCache[Math.floor(index / columns)];
         return row ? row.start - offset : null;
       },
-    };
-    handles.set(place, handle);
-    return () => {
-      if (handles.get(place) === handle) handles.delete(place);
-    };
+    });
   }, [place]);
 
   const cellOf = (target: EventTarget | null) => {

@@ -25,11 +25,11 @@ import {
   Stale,
   Switch,
   Unseen,
-  VirtualList,
   buttonClass,
   type Note,
   usePageTitle,
 } from "../ui";
+import { VirtualList } from "../ui/VirtualList";
 import { usePlayList, useStarts } from "../collections/playing";
 import { onTv } from "../shell/tv";
 import {

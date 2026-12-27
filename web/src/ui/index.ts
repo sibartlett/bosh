@@ -1,5 +1,6 @@
 // The client's shared components (DESIGN.md#mapping-to-the-stack): one of
-// each, for every page to use.
+// each, for every page to use. Import VirtualList directly so Home
+// doesn't load the virtualizer with the other controls.
 export { Badge } from "./Badge";
 export { BareButton, Button, buttonClass, IconButton, offLook } from "./Button";
 export { BareRadio } from "./BareRadio";
@@ -33,7 +34,6 @@ export { ServerBar, type ServerState } from "./ServerBar";
 export { Skeleton } from "./Skeleton";
 export { Spinner } from "./Spinner";
 export { Switch } from "./Switch";
-export { forgetListSizes, VirtualList } from "./VirtualList";
 export { type Note, UndoNote } from "./UndoNote";
 export { Unseen } from "./Unseen";
 export { usePageTitle, WindowTitle } from "./pageTitle";
