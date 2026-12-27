@@ -455,6 +455,43 @@ mod tests {
         }
     }
 
+    // The same 50,000 short titles and ties as tools/library-bench.py.
+    // Keep allocation of the input outside the three timers.
+    #[test]
+    #[ignore = "local timings on synthetic library keys"]
+    #[allow(clippy::disallowed_methods, clippy::print_stdout)]
+    fn title_order_costs() {
+        use std::time::Instant;
+
+        let order = listing(1, false).order;
+        let zone = Zone::utc();
+        for _ in 0..20 {
+            let mut rows: Vec<_> = (1..=50_000_u32)
+                .map(|n| WorksAfter {
+                    id: Uuid::from_u128(u128::from(n) * 4),
+                    sort_title: format!("{}{:05}", char::from(b'A' + ((n / 7) % 26) as u8), n / 7),
+                    key: SortKey::Null,
+                })
+                .collect();
+            let start = Instant::now();
+            for row in &mut rows {
+                fold_title(&mut row.sort_title);
+            }
+            let folded = Instant::now();
+            rows.sort_unstable_by(|a, b| order.compare(a, b));
+            let sorted = Instant::now();
+            let counts = order.stops(&rows, &zone);
+            let counted = Instant::now();
+            assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), rows.len());
+            println!(
+                "fold/sort/count us: {} {} {}",
+                (folded - start).as_micros(),
+                (sorted - folded).as_micros(),
+                (counted - sorted).as_micros()
+            );
+        }
+    }
+
     #[test]
     fn both_orders_and_counts_share_one_limit() {
         let pages = LibraryPages::default();

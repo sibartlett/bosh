@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from math import ceil
 from pathlib import Path
 from statistics import median
 
@@ -57,6 +58,22 @@ def step(binary, folder, titles, name):
     return metrics
 
 
+def first_load(binary, folder, titles, profile):
+    # Each reader opens new connections and starts with no cached order.
+    # Its first next/back/jump are already warm, after the first page.
+    metrics = {}
+    for _ in range(20):
+        for name, values in step(binary, folder, titles, profile).items():
+            if len(values) == 1:
+                metrics.setdefault(name, []).append(values[0])
+            else:
+                if name.startswith(("pair_", "first_")):
+                    metrics.setdefault("cold_" + name, []).append(values[0])
+                    values = values[1:]
+                metrics.setdefault("warm_" + name, []).extend(values)
+    return metrics
+
+
 def run(workload):
     if sys.platform not in ("linux", "darwin"):
         raise SystemExit("Run on Linux or macOS for process CPU time and peak RSS.")
@@ -87,7 +104,8 @@ def run(workload):
                 for profile in ("unrestricted", "restricted"):
                     case = f"{titles}/{profile}/{states}"
                     print(case, file=sys.stderr, flush=True)
-                    cases[case] = step(binary, folder, titles, profile)
+                    read = first_load if workload == "first-load-v1" else step
+                    cases[case] = read(binary, folder, titles, profile)
     print(json.dumps({"revision": revision, "workload": workload, "system": platform.system(),
                       "arch": platform.machine(), "cases": cases}, indent=2))
 
@@ -119,8 +137,13 @@ def compare(before, after, combined):
             new = b[case][metric]
             if not old or len(old) != len(new):
                 raise SystemExit(f"Missing or different sample counts for {case} {metric}")
-            rows = [("single", old[0], new[0])] if len(old) == 1 else [
-                ("first", old[0], new[0]), ("warm", median(old[1:]), median(new[1:]))]
+            if before["workload"] == "first-load-v1":
+                rank = ceil(0.95 * len(old)) - 1
+                rows = [("median", median(old), median(new)), ("p95", sorted(old)[rank], sorted(new)[rank])]
+            elif len(old) == 1:
+                rows = [("single", old[0], new[0])]
+            else:
+                rows = [("first", old[0], new[0]), ("warm", median(old[1:]), median(new[1:]))]
             for phase, x, y in rows:
                 change = f"{(y / x - 1):+.1%}" if x else "n/a"
                 print(case, metric, phase, x, y, change)
@@ -132,6 +155,8 @@ if __name__ == "__main__":
     runner = commands.add_parser("run")
     runner.set_defaults(workload="library-v2")
     modes = runner.add_mutually_exclusive_group()
+    modes.add_argument("--first-load", dest="workload", action="store_const", const="first-load-v1",
+                       help="repeat the library workload with 20 fresh readers per case")
     modes.add_argument("--filtered", dest="workload", action="store_const", const="filtered-v1",
                        help="filtered pages, overlapping reads and unrelated writes")
     modes.add_argument("--writes", dest="workload", action="store_const", const="writes-v1",

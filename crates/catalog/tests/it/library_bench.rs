@@ -32,49 +32,23 @@ fn catalog(db: &db::Db) -> (Catalog, Arc<ManualClock>) {
     (Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone()), clock)
 }
 
-// One season and two aired episodes suffice to distinguish all three
-// watch states. Give seven shows the same title so a page cuts through ties.
+mod shows;
+
 async fn seed(db: &db::Db, titles: u32) {
     let mut tx = db.write().await.unwrap();
-    sqlx::query(
-        "CREATE TEMP TABLE shows AS
-         WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n < ?1)
-         SELECT n, unhex(printf('%032x', n*4)) AS show, unhex(printf('%032x', n*4+1)) AS season,
-                char(65 + (n/7)%26) || printf('%05d', n/7) AS title,
-                CASE WHEN n%5 = 0 THEN 18 ELSE 10 END AS age FROM numbers",
-    )
-    .bind(titles)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     sqlx::raw_sql(
         r#"INSERT INTO libraries(id, name, kind, position, language, country, created, seq)
            VALUES (zeroblob(16), 'TV', 'shows', 0, 'en', 'US', 0, 0);
            INSERT INTO accounts(id, name, created) VALUES (zeroblob(16), 'Household', 0);
            INSERT INTO profiles(id, account_id, name, role, main, created)
            VALUES (unhex(printf('%032x', 1)), zeroblob(16), 'All', 3, 1, 0),
-                  (unhex(printf('%032x', 2)), zeroblob(16), 'Limited', 3, 0, 0);
-           INSERT INTO works(id, kind, parent_id, root_id, language, title, sort_title, "index", date, min_age, origin, seq)
-           SELECT show, 'show', NULL, show, 'en', title, title, NULL, NULL, age, 'provider', n FROM shows
-           UNION ALL
-           SELECT season, 'season', show, show, 'en', 'Season', 'Season', 1, NULL, age, 'provider', n FROM shows
-           UNION ALL
-           SELECT unhex(printf('%032x', n*4+1+e)), 'episode', season, show, 'en', 'Episode', 'Episode',
-                  e, '2024-01-01', age, 'provider', n FROM shows CROSS JOIN (SELECT 1 e UNION ALL SELECT 2);
-           INSERT INTO library_works(library_id, work_id, parent_id, root_id, kind, copies, reachable)
-           SELECT zeroblob(16), id, parent_id, root_id, kind, 1, 1 FROM works;
-           INSERT INTO copies(id, work_id, added, origin, seq)
-           SELECT id, id, 0, 'scanned', seq FROM works WHERE kind = 'episode';
-           INSERT INTO work_states(profile_id, work_id, watched, times_watched, seq)
-           SELECT p.id, w.id, 1, 1, 0 FROM works w CROSS JOIN profiles p
-           WHERE w.kind = 'episode' AND w."index" <= (w.seq + 1 - p.main) % 3;
-           DROP TABLE temp.shows;"#,
+                  (unhex(printf('%032x', 2)), zeroblob(16), 'Limited', 3, 0, 0);"#,
     )
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    db.gather_statistics().await.unwrap();
+    shows::seed(db, TV, titles, viewer(false).0, viewer(true).0).await;
 }
 
 async fn keep(db: &db::Db, titles: u32) {
