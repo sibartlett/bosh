@@ -135,8 +135,8 @@ export async function measure(page, events, button, { action, name, method, expe
   page.off("pageerror", error);
   assert.equal(answers.length, seek ? 0 : 1);
 
+  const answer = seek ? null : await answers[0].json();
   if (!seek) {
-    const answer = await answers[0].json();
     assert.ok(streams.has(live ? answer.stream : answer.url), "Did not read the chosen stream");
     assert.equal(answer.method ?? answer.delivery, method);
     if (live) {
@@ -160,7 +160,7 @@ export async function measure(page, events, button, { action, name, method, expe
   else assert.deepEqual(errors, []);
   const event = { name, method, media: live ? expected.name : expected.title, target_ms: target, errors, ...sample };
   events.push(event);
-  return event;
+  return { event, session: answer?.session };
 }
 
 export async function trial({ context, works, channels, api }, events, directOnly) {
@@ -189,7 +189,7 @@ export async function trial({ context, works, channels, api }, events, directOnl
     await page.goto("/works/" + work.id);
     const button = page.getByRole("button", { name: resume ? "Resume" : "Play", exact: true });
     const method = directOnly ? "direct" : resume ? "remux" : title.toLowerCase();
-    const play = await measure(page, events, button, {
+    const { event, session } = await measure(page, events, button, {
       action: resume ? "resume" : "beforeSeek",
       name: resume ? "resume" : method,
       method,
@@ -223,22 +223,25 @@ export async function trial({ context, works, channels, api }, events, directOnl
           { capture: true, once: true },
         );
       });
+      // An earlier progress report may still be in flight. Watch for a new request
+      // for this session. Chromium can omit a keepalive request's body.
       const [stop] = await Promise.all([
-        page.waitForResponse((r) => r.url().endsWith("/report")),
+        page.waitForRequest((request) => {
+          if (request.method() !== "POST" || new URL(request.url()).pathname !== `/api/v1/playback/${session}/report`)
+            return false;
+          const body = request.postDataJSON();
+          return body === null || body.state === "stopped";
+        }),
         page.getByRole("button", { name: "Stop and close the player", exact: true }).click(),
       ]);
-      assert.ok(stop.ok());
+      assert.ok((await stop.response())?.ok());
       const at_stop_ms = await page.evaluate(() => window.atStop);
-      // Chromium can omit a keepalive request's body from the automation API.
-      const reported = stop.request().postDataJSON();
+      const reported = stop.postDataJSON();
       const saved = (await api("works/" + work.id)).resume.position_ms;
-      if (reported) {
-        assert.equal(reported.state, "stopped");
-        assert.equal(saved, reported.position_ms);
-      }
+      if (reported) assert.equal(saved, reported.position_ms);
       assert.ok(Math.abs(saved - at_stop_ms) < 250);
       assert.ok(saved >= target && saved < target + 2000);
-      Object.assign(play, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
+      Object.assign(event, { at_stop_ms, reported_ms: reported?.position_ms, saved_ms: saved });
     }
   }
   if (directOnly) return page.close();
