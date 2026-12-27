@@ -4,11 +4,16 @@ import { chromium } from "../../site/node_modules/playwright-core/index.mjs";
 import { withFixture } from "./fixture.mjs";
 import { measure, seedResume, stopMovie } from "./trial.mjs";
 
+// On the tighter link, play through the first boundary without a seek.
+const startup = process.argv[2] === "--startup";
+if (process.argv.length !== (startup ? 3 : 2)) throw Error("Usage: node tools/playback/constrained.mjs [--startup]");
+
 // Browser-local only. Record deliveries including unfinished ranges and aborted segments.
 // Keep neither stream addresses nor request headers in the results.
 async function network(page, link) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
+  if (startup) await cdp.send("Network.clearBrowserCache");
   const requests = new Map();
   const transfers = [];
   let start;
@@ -104,6 +109,11 @@ function observe({ seek, target }) {
   );
 }
 
+const resumes = {
+  Return: { method: "direct", at: 68_000 },
+  Continue: { method: "remux", at: 73_500 },
+};
+
 async function run({ context, api, works }, link, title) {
   const page = await context.newPage();
   // This Chromium also plays HLS natively. Exercise Bosh's Media Source path.
@@ -114,10 +124,9 @@ async function run({ context, api, works }, link, title) {
     };
   });
   const work = works[title];
-  const resume = title === "Return";
-  const method = resume ? "direct" : title.toLowerCase();
-  const resumeAt = 68_000;
-  if (resume) await seedResume(api, work, resumeAt);
+  const resume = resumes[title];
+  const method = resume?.method ?? title.toLowerCase();
+  if (resume) await seedResume(api, work, resume.at);
   const { transfers, limit } = await network(page, link);
   const me = page.waitForResponse((r) => r.url().endsWith("/api/v1/me"));
   await page.goto("/works/" + work.id);
@@ -175,16 +184,16 @@ async function run({ context, api, works }, link, title) {
     return result;
   };
   const { answer, event } = resume
-    ? await action("resume", resumeAt, "blue", 500)
-    : await action("start", 0, "red", 750);
+    ? await action("resume", resume.at, "blue", 500)
+    : await action("start", 0, "red", startup ? 6000 : 750);
   const { chosen, playing, server_choice } = answer.quality;
   assert.equal(chosen, "auto");
   assert.equal(playing, "original");
-  if (!resume) {
+  if (!resume && !startup) {
     await action("forward", 45000, "green", 750);
     await action("back", 22500, "red", 6000);
-    await page.mouse.move(300, 300);
   }
+  if (!resume) await page.mouse.move(300, 300);
   await stopMovie(page, answer.session, resume ? { api, work, event } : null);
   assert.deepEqual(errors, []);
   await page.close();
@@ -212,13 +221,17 @@ try {
   await withFixture(
     browser,
     async (setup) => {
-      for (const link of [
-        { home: false, latency_ms: 100, mbps: 4 },
-        { home: false, latency_ms: 150, mbps: 8 },
-        { home: true, latency_ms: 0, mbps: null },
-      ]) {
+      const titles = startup ? ["Remux", "Transcode", "Continue"] : ["Remux", "Transcode", "Direct", "Return"];
+      const links = startup
+        ? [{ home: false, latency_ms: 100, mbps: 3 }]
+        : [
+            { home: false, latency_ms: 100, mbps: 4 },
+            { home: false, latency_ms: 150, mbps: 8 },
+            { home: true, latency_ms: 0, mbps: null },
+          ];
+      for (const link of links) {
         for (let i = 0; i < 3; i++)
-          for (const title of ["Remux", "Transcode", "Direct", "Return"]) {
+          for (const title of titles) {
             const sample = await run(setup, link, title);
             console.error(
               link.mbps,

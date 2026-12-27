@@ -59,6 +59,18 @@ function stopOf(error: unknown): StopNote | undefined {
   return { by: details.stopped_by, message: typeof details.message === "string" ? details.message : null };
 }
 
+// Ask for the master playlist while hls.js loads. Match its same-origin
+// request so the browser can give it this response, even with no-store.
+function preloadPlaylist(url: string) {
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "fetch";
+  link.crossOrigin = "";
+  link.href = url;
+  document.head.append(link);
+  return link;
+}
+
 /** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */
 function bufferedEnd(video: HTMLVideoElement): number | null {
   const ranges = video.buffered;
@@ -305,12 +317,17 @@ export function Playing(props: {
       video.src = url;
       setTracksReady(true);
     } else {
+      // Keep the request timing hls.js uses to choose between renditions.
+      const playlist = decision.adaptive ? null : preloadPlaylist(url);
       let cancelled = false;
       destroy = () => {
+        playlist?.remove();
         cancelled = true;
       };
       // Its code didn't come: said, rather than tried again as a stream that fails is.
       const notLoaded = async () => {
+        if (cancelled) return;
+        playlist?.remove();
         const why = await whyNotLoaded();
         if (!cancelled) on.current.onFailed(position(), { decode: false, track: null, notLoaded: why });
       };
@@ -363,6 +380,7 @@ export function Playing(props: {
           }
         });
         hls.loadSource(url);
+        playlist?.remove();
         hls.attachMedia(video);
         destroy = () => hls.destroy();
       }, notLoaded);

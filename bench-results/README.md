@@ -281,6 +281,21 @@ seek target. `playing_ms` times the playing event and `moving_ms` the video cloc
 Each entry in `stalls_ms` times a wait for data after playing until playback restarts.
 Startup and seek waits count separately. Compare both stall counts and durations.
 
+To check startup through the first segment boundary, also run from the root on each build.
+
+```sh
+node tools/playback/constrained.mjs --startup > /tmp/startup-before.json
+# Use /tmp/startup-after.json on the candidate.
+```
+
+This uses the same away setup at 3 Mbps and 100 ms latency. Clear Chromium's HTTP cache
+before each play so that loading hls.js counts every time. Play the remux and transcode
+for six seconds each without seeking. Resume a separate remux at 73.5 s, inside a segment,
+and check the saved place after another half second. Require nine plays in three rounds.
+Compare the two playlist requests with the script and the first segment's last byte
+with the first picture. Add `request_ms` to the transfer times to count from the click.
+See [Remote playback startup](2026-12-27-remote-playback.md) for the comparison.
+
 ### Home and offline startup
 
 Run on the same quiet Mac or Linux computer for both builds. Use Node 22, Bun, the pinned Rust
