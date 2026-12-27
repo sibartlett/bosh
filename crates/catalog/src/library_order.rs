@@ -78,24 +78,24 @@ impl Ordered {
         }
         Self { rows, bytes, stops: OnceLock::new() }
     }
-
-    fn stops(&self, order: LibraryOrder, zone: &Zone) -> Vec<(String, usize)> {
-        self.stops
-            .get_or_init(|| {
-                let stops = order.stops(&self.rows, zone);
-                let bytes = stops.capacity() * size_of::<(String, usize)>()
-                    + stops.iter().map(|(value, _)| value.capacity()).sum::<usize>();
-                (stops, bytes)
-            })
-            .0
-            .clone()
-    }
 }
 
 #[derive(Default)]
 struct Slot {
     current: Weak<Entry>,
     kept: Option<(Arc<Entry>, usize)>,
+}
+
+impl Slot {
+    fn find(&self, listing: &Listing) -> Option<Arc<Entry>> {
+        // The replacement may still be loading or have been canceled.
+        if let Some((entry, _)) = &self.kept
+            && &entry.listing == listing
+        {
+            return Some(entry.clone());
+        }
+        self.current.upgrade().filter(|entry| &entry.listing == listing)
+    }
 }
 
 #[derive(Default)]
@@ -116,18 +116,29 @@ impl LibraryPages {
 
     fn find(&self, listing: &Listing) -> Option<Arc<Entry>> {
         let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        slots[listing.slot()].current.upgrade().filter(|entry| &entry.listing == listing)
+        slots[listing.slot()].find(listing)
     }
 
     fn entry(&self, listing: Listing) -> Arc<Entry> {
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         let slot = &mut slots[listing.slot()];
-        if let Some(entry) = slot.current.upgrade().filter(|entry| entry.listing == listing) {
+        if let Some(entry) = slot.find(&listing) {
             return entry;
         }
         let entry = Arc::new(Entry { listing, rows: Default::default() });
         slot.current = Arc::downgrade(&entry);
         entry
+    }
+
+    fn keep_with_stops(&self, entry: &Arc<Entry>, ordered: &Ordered, zone: &Zone) -> Vec<(String, usize)> {
+        let (stops, _) = ordered.stops.get_or_init(|| {
+            let stops = entry.listing.order.stops(&ordered.rows, zone);
+            let bytes = stops.capacity() * size_of::<(String, usize)>()
+                + stops.iter().map(|(value, _)| value.capacity()).sum::<usize>();
+            (stops, bytes)
+        });
+        self.keep(entry, ordered);
+        stops.clone()
     }
 
     // Only keep a completed read. If another request replaced it in
@@ -376,8 +387,12 @@ impl Catalog {
         let zone = self.context.zone();
         Ok(cpu
             .run_soon(move || {
-                let stops = order.include_stops.then(|| ordered.stops(order, &zone));
-                pages.keep(&entry, &ordered);
+                let stops = if order.include_stops {
+                    Some(pages.keep_with_stops(&entry, &ordered, &zone))
+                } else {
+                    pages.keep(&entry, &ordered);
+                    None
+                };
                 order.window(&ordered.rows, page, &zone, stops)
             })
             .await?)
@@ -400,13 +415,7 @@ impl Catalog {
         {
             let pages = self.library_pages.clone();
             let zone = self.context.zone();
-            return Ok(cpu
-                .run_soon(move || {
-                    let stops = ordered.stops(order, &zone);
-                    pages.keep(&entry, &ordered);
-                    stops
-                })
-                .await?);
+            return Ok(cpu.run_soon(move || pages.keep_with_stops(&entry, &ordered, &zone)).await?);
         }
         let mut rows = self
             .library_keys(access, library, filter, Some((order.sort, order.profile)), &self.context.today())
@@ -438,7 +447,7 @@ mod tests {
             filter: WorksFilter { available, ..WorksFilter::default() },
             today: "2026-11-18".into(),
             order: LibraryOrder {
-                sort: WorksSort::Released,
+                sort: WorksSort::Name,
                 descending: false,
                 profile: Uuid::nil(),
                 include_stops: false,
@@ -459,16 +468,30 @@ mod tests {
         assert!(pages.find(&listing(1, false)).is_some());
         assert!(pages.find(&listing(1, true)).is_some());
         let entry = pages.entry(listing(1, true));
-        let order = LibraryOrder { sort: WorksSort::Name, ..entry.listing.order };
         let ordered = Ordered { rows: vec![], bytes: 10, stops: OnceLock::new() };
-        assert_eq!(ordered.stops(order, &Zone::utc()).len(), 27);
-        pages.keep(&entry, &ordered);
+        assert_eq!(pages.keep_with_stops(&entry, &ordered, &Zone::utc()).len(), 27);
         assert!(pages.find(&listing(1, false)).is_none());
         let huge = SortKey::Text(String::with_capacity(LibraryPages::MAX_BYTES));
         let rows = vec![WorksAfter { key: huge, sort_title: String::new(), id: Uuid::nil() }];
         pages.keep(&entry, &Ordered::new(&entry.listing, rows));
         drop(entry);
         assert!(pages.find(&listing(1, true)).is_none());
+    }
+
+    #[tokio::test]
+    async fn canceled_replacement_leaves_matching_pages_and_counts_available() {
+        let pages = LibraryPages::default();
+        let kept = pages.entry(listing(1, true));
+        let ordered = kept.rows.get_or_init(|| async { Arc::new(Ordered::new(&kept.listing, vec![])) }).await;
+        pages.keep_with_stops(&kept, ordered, &Zone::utc());
+        let mut different = listing(1, true);
+        different.filter.genre = Some("Drama".into());
+        let replacement = pages.entry(different);
+        assert!(!Arc::ptr_eq(&kept, &replacement));
+        drop(replacement);
+        assert!(pages.find(&listing(1, true)).is_some_and(|entry| Arc::ptr_eq(&entry, &kept)));
+        assert!(Arc::ptr_eq(&pages.entry(listing(1, true)), &kept));
+        assert!(pages.find(&listing(2, true)).is_none());
     }
 
     #[tokio::test]
