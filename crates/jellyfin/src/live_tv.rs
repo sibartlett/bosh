@@ -460,7 +460,7 @@ pub(crate) fn view_id(jellyfin: &Jellyfin) -> Uuid {
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct LiveItem {
-    name: String,
+    pub(crate) name: String,
     server_id: String,
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1412,13 +1412,13 @@ async fn program(
     seen_program(&jellyfin, &caller, id).await?.map(Json).ok_or(JfError::NotFound)
 }
 
-/// A channel, with its media source, or a program the caller sees, for
+/// A channel (with its media source when requested) or a program for
 /// `/Items/{id}`; `None` when `id` is none of them.
-pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Response>> {
-    if let Some(channel) = seen_channel(jellyfin, caller, id, true).await? {
-        return Ok(Some(Json(channel).into_response()));
+pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, sources: bool) -> JfResult<Option<LiveItem>> {
+    if let Some(channel) = seen_channel(jellyfin, caller, id, sources).await? {
+        return Ok(Some(channel));
     }
-    Ok(seen_program(jellyfin, caller, id).await?.map(|p| Json(p).into_response()))
+    seen_program(jellyfin, caller, id).await
 }
 
 /// The channels and programs among `ids` the caller sees, for `/Items`

@@ -465,37 +465,58 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
         return Ok(Json(item).into_response());
     }
-    other_item(&jellyfin, &caller, id).await
+    Ok(Json(other_item(&jellyfin, &caller, id, true).await?).into_response())
+}
+
+/// The name and type for DisplayContent, with the same visibility as
+/// requesting the item, without opening media sources or starting previews.
+pub(crate) async fn display(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<(String, &'static str)> {
+    if let Some(work) = named(jellyfin, caller, &[id]).await?.pop() {
+        let kind = work.item_type().ok_or(JfError::NotFound)?;
+        return Ok((work.title, kind));
+    }
+    match other_item(jellyfin, caller, id, false).await? {
+        Listing::Work(item) => Ok((item.name, item.kind)),
+        Listing::Live(item) => {
+            let kind = item.kind();
+            Ok((item.name, kind))
+        }
+    }
 }
 
 /// A visible list or any other item outside the catalog's works.
-async fn other_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Response> {
+async fn other_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, details: bool) -> JfResult<Listing> {
     if let Some(folder) = crate::lists::item(jellyfin, caller, id).await? {
-        return Ok(Json(folder).into_response());
+        return Ok(Listing::work(folder));
     }
-    non_list_item(jellyfin, caller, id).await
+    non_list_item(jellyfin, caller, id, details).await
 }
 
-async fn non_list_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Response> {
+async fn non_list_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, details: bool) -> JfResult<Listing> {
     if let Some(library) = libraries(jellyfin, caller).await?.iter().find(|l| l.id == id) {
-        let view = as_views(jellyfin, &[library]).await.pop().ok_or(JfError::MissingItem)?;
-        return Ok(Json(view).into_response());
+        let view = if details {
+            as_views(jellyfin, &[library]).await.pop().ok_or(JfError::MissingItem)?
+        } else {
+            libraries::view(jellyfin, library, None)
+        };
+        return Ok(Listing::work(view));
     }
     if let Some(person) = browse::person(jellyfin, caller, id).await? {
-        return Ok(Json(person).into_response());
+        return Ok(Listing::work(person));
     }
     if id == crate::live_tv::view_id(jellyfin) && crate::live_tv::has_live(jellyfin, caller).await? {
-        return Ok(Json(live_view(jellyfin).await).into_response());
+        return Ok(Listing::work(live_view(jellyfin).await));
     }
     // Live TV's trouble doesn't keep a genre or a studio from opening.
-    let live = crate::live_tv::item(jellyfin, caller, id).await;
+    let live = crate::live_tv::item(jellyfin, caller, id, details).await;
     if let Ok(Some(live)) = live {
-        return Ok(live);
+        return Ok(Listing::Live(Box::new(live)));
     }
     if let Some(named) = browse::genre_or_studio(jellyfin, caller, id).await? {
-        return Ok(Json(named).into_response());
+        return Ok(Listing::work(named));
     }
-    live?.ok_or(JfError::MissingItem)
+    live?;
+    Err(JfError::MissingItem)
 }
 
 /// `/Items/{id}/Ancestors`: what a work is in, the nearest first: an
@@ -522,7 +543,7 @@ async fn ancestors(
                 return Ok(Json(vec![view]));
             }
         } else {
-            non_list_item(&jellyfin, &caller, id).await?;
+            non_list_item(&jellyfin, &caller, id, true).await?;
         }
         return Ok(Json(Vec::new()));
     }
@@ -763,9 +784,7 @@ async fn visible_item(jellyfin: &Jellyfin, caller: &Caller, path: &crate::watche
         check_user(caller, user)?;
     }
     let id = item_id(jellyfin, caller, &path.id)?.id;
-    if named(jellyfin, caller, &[id]).await?.is_empty() {
-        other_item(jellyfin, caller, id).await?;
-    }
+    display(jellyfin, caller, id).await?;
     Ok(id)
 }
 

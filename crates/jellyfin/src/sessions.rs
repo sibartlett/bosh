@@ -42,6 +42,7 @@ use crate::client::{Body, Q, field};
 use crate::erased::{erased, get, post};
 use crate::ids::{hex, parse};
 use crate::items::{TICKS_PER_MS, tag};
+use crate::socket::Connection;
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
 mod moving;
@@ -255,7 +256,7 @@ struct App {
     capabilities: Option<Capabilities>,
     /// Its open sockets, by their numbers, the newest last: messages go to
     /// the newest.
-    sockets: Vec<(u64, Outbox)>,
+    sockets: Vec<(u64, Connection)>,
     registration: Option<Registration>,
     /// When it last said anything, for forgetting the longest unseen.
     seen: u64,
@@ -311,9 +312,12 @@ impl Apps {
         self.by_token.get(&token).map(|a| a.target.clone())
     }
 
-    /// The app as a target by its target's id.
+    fn app_by_target(&self, id: Uuid) -> Option<&App> {
+        self.by_token.values().find(|a| a.target.id == id)
+    }
+
     fn by_target(&self, id: Uuid) -> Option<Arc<AppTarget>> {
-        self.by_token.values().find(|a| a.target.id == id).map(|a| a.target.clone())
+        self.app_by_target(id).map(|a| a.target.clone())
     }
 }
 
@@ -324,11 +328,11 @@ impl App {
     #[must_use]
     fn place(&mut self, targets: &targets::Targets, renamed: bool) -> Option<Registration> {
         let capabilities = self.capabilities.as_ref().filter(|c| c.media_control);
-        let (Some(capabilities), Some((_, outbox))) = (capabilities, self.sockets.last()) else {
+        let (Some(capabilities), Some((_, socket))) = (capabilities, self.sockets.last()) else {
             self.target.unlink();
             return self.registration.take();
         };
-        let changed = self.target.link(capabilities, outbox.clone());
+        let changed = self.target.link(capabilities, socket.outbox.clone());
         match &self.registration {
             // The same target, still registered: told, not added again,
             // which would take it away with the registration it replaced.
@@ -679,7 +683,7 @@ impl AppTarget {
     pub(crate) fn stopped(&self, by: &str, message: Option<&str>) -> Result<(), TargetError> {
         let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
         let mut messages = Vec::new();
-        if let Some(text) = message.filter(|_| self.takes_messages()) {
+        if let Some(text) = message.filter(|_| self.takes("DisplayMessage")) {
             let mut arguments = serde_json::Map::new();
             arguments.insert("Header".into(), targets::cut(by.to_owned()).into());
             arguments.insert("Text".into(), text.into());
@@ -696,7 +700,7 @@ impl AppTarget {
     pub(crate) fn live_ended(&self, header: &str, text: &str) -> Result<(), TargetError> {
         let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
         let mut messages = vec![playstate_message(&inner, "Stop", None, self.who.profile)];
-        if self.takes_messages() {
+        if self.takes("DisplayMessage") {
             let mut arguments = serde_json::Map::new();
             arguments.insert("Header".into(), header.into());
             arguments.insert("Text".into(), text.into());
@@ -706,9 +710,9 @@ impl AppTarget {
         self.pass(messages)
     }
 
-    /// Whether it shows messages: it said so, and its socket is open.
-    fn takes_messages(&self) -> bool {
-        lock(&self.outbox).is_some() && self.supports("DisplayMessage")
+    /// The app listed the command and has a socket open.
+    fn takes(&self, command: &str) -> bool {
+        lock(&self.outbox).is_some() && self.supports(command)
     }
 }
 
@@ -1078,15 +1082,14 @@ impl Jellyfin {
         }
     }
 
-    /// The app of `token` opened a socket: messages for it go to `outbox`,
-    /// until [`Jellyfin::socket_closed`] with the number given.
-    pub(crate) fn socket_opened(&self, token: &accounts::TokenViewer, client: &Client, outbox: Outbox) -> u64 {
+    /// Send commands to this socket until it closes or a newer one opens.
+    pub(crate) fn socket_opened(&self, token: &accounts::TokenViewer, client: &Client, socket: Connection) -> u64 {
         let targets = self.targets().clone();
         let (number, gone) = {
             let mut apps = self.apps();
             let number = apps.tick();
             let (app, renamed) = apps.app(&self.inner, &SignIn::of(token), &AppName::of(client, token));
-            app.sockets.push((number, outbox));
+            app.sockets.push((number, socket));
             (number, app.place(&targets, renamed))
         };
         drop(gone);
@@ -1100,7 +1103,7 @@ impl Jellyfin {
         let gone = {
             let mut apps = self.apps();
             let Some(app) = apps.by_token.get_mut(&token) else { return };
-            app.sockets.retain(|(n, _)| *n != number);
+            app.sockets.retain(|(n, ..)| *n != number);
             app.place(&targets, false)
         };
         drop(gone);
@@ -1520,8 +1523,8 @@ fn commands_of(can: &[Capability], kind: TargetKind, app: Option<&AppTarget>) ->
             commands.extend(["Mute", "Unmute", "ToggleMute"]);
         }
     }
-    if app.is_some_and(AppTarget::takes_messages) {
-        commands.push("DisplayMessage");
+    if let Some(app) = app {
+        commands.extend(["DisplayMessage", "DisplayContent"].into_iter().filter(|c| app.takes(c)));
     }
     commands.into_iter().map(str::to_owned).collect()
 }
@@ -2288,7 +2291,7 @@ fn show(
     timeout_ms: Option<i64>,
 ) -> JfResult<StatusCode> {
     check_control(jellyfin, caller, id)?;
-    let target = jellyfin.apps().by_target(id).filter(|t| t.takes_messages());
+    let target = jellyfin.apps().by_target(id).filter(|t| t.takes("DisplayMessage"));
     let target = target.ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
     let clean = |text: &str, most: usize| -> String {
         text.chars().filter(|c| !c.is_control() || *c == '\n').take(most).collect::<String>().trim().to_owned()

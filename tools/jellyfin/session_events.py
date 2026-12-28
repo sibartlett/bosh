@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from delivery import record
 from probe import safe
-from servers import HERE, MISSING, Client, FixtureError, library, member, movies, server
+from servers import HERE, MISSING, MOVIES, Client, FixtureError, library, member, movies, restrict, server
 from watch_history import new_play
 
 
@@ -96,7 +96,7 @@ def connected(client):
 
 
 def sign_in(owner, device):
-    client = Client(owner.port, owner.bosh)
+    client = Client(owner.port, owner.bosh, owner.name)
     client.password = owner.password
     client.device = device
     client.auth = client.login()
@@ -139,6 +139,12 @@ def command(frame, alpha):
             "GoHome": {},
             "SetVolume": {"Volume": "35"},
         }
+        if name == "DisplayContent":
+            args = data.get("Arguments")
+            if args == {"ItemId": alpha, "ItemName": "Stale", "ItemType": "Series"}:
+                return {"general": name, "arguments": "supplied"}
+            if args == expected[name] | {"ItemId": MISSING}:
+                return {"general": name, "arguments": "missing"}
         if name in expected:
             return {"general": name, "arguments": data.get("Arguments") == expected[name]}
         return {"general": "unknown"}
@@ -153,7 +159,7 @@ def deliveries(sockets, alpha):
     return {name: messages for name, sock in sockets.items() if (messages := sock.commands(alpha))}
 
 
-def controls(p, owner, other, target, sockets):
+def controls(p, owner, other, target, sockets, view):
     def action(n, label, *, actor=owner, query="", body=None, command_name="", session=target):
         p(n, "D2", "x-" + label, query, actor=actor, id=session, command=command_name, user=other.user, body=body)
         p.results[p.current][-1]["delivery"] = deliveries(sockets, owner.alpha)
@@ -167,14 +173,13 @@ def controls(p, owner, other, target, sockets):
     action(123, "other-account", actor=other, command_name="Stop")
     action(126, "other-account", actor=other, body={"Text": "Hello"})
 
-    view = {"itemId": owner.alpha, "itemName": "Audit Alpha", "itemType": "Movie"}
     for field in view:
         action(127, "without-" + field, query=urlencode({k: v for k, v in view.items() if k != field}))
     action(127, "blank", query=urlencode(view | {"itemName": " "}))
     action(127, "invalid", query=urlencode(view | {"itemType": "Invalid"}))
     action(127, "missing-session", session=MISSING, query=urlencode(view))
     action(127, "other-account", actor=other, query=urlencode(view))
-    action(127, "complete", query=urlencode(view))
+
     action(128, "system", command_name="GoHome")
     action(129, "add")
     action(130, "remove")
@@ -202,9 +207,21 @@ def players(p, owner):
         "PlayableMediaTypes": ["Video"],
         "SupportedCommands": ["DisplayMessage", "SetVolume", "DisplayContent"],
     }
-    query = "SupportsMediaControl=true&PlayableMediaTypes=Video&SupportedCommands=DisplayMessage"
-    p(120, "U1", "x-second", query, actor=second)
-    other.setup("POST", "/Sessions/Capabilities?" + query)
+    basic = "SupportsMediaControl=true&PlayableMediaTypes=Video&SupportedCommands=DisplayMessage"
+    p(120, "U1", "x-second", basic, actor=second)
+    other.setup("POST", "/Sessions/Capabilities?" + basic)
+
+    view = {"itemId": owner.alpha, "itemName": "Audit Alpha", "itemType": "Movie"}
+
+    def browse(label, actor, player, **changes):
+        session = player.auth.data["SessionInfo"]["Id"]
+        path = f"/Sessions/{session}/Viewing?" + urlencode(view | changes)
+        response = actor.request("POST", path)
+        p(127, "D2", "x-" + label, response=response)
+        p.results[p.current][-1].update(
+            delivery=deliveries(sockets, owner.alpha),
+            metadata=any(value.encode() in response.body for value in (owner.alpha, "Audit Alpha", "Stale")),
+        )
 
     def sessions(label, caller=owner, query=""):
         p.current = "b119.x-" + label
@@ -276,7 +293,16 @@ def players(p, owner):
                 paused=safe(row["PlayState"]["IsPaused"]),
                 position=row["PlayState"]["PositionTicks"] == 40000000,
             )
-            controls(p, owner, other, target, sockets)
+            browse("complete", owner, screen)
+            browse("stale-metadata", owner, screen, itemName="Stale", itemType="Series")
+            browse("missing-item", owner, screen, itemId=MISSING)
+            browse("unsupported", owner, second)
+            screen.setup("POST", "/Sessions/Capabilities?" + basic)
+            browse("withdrawn", owner, screen)
+            screen.setup("POST", "/Sessions/Capabilities/Full", caps | {"SupportsMediaControl": False})
+            browse("no-control", owner, screen)
+            screen.setup("POST", "/Sessions/Capabilities/Full", caps)
+            controls(p, owner, other, target, sockets, view)
             p(81, "U1", "x-screen", actor=screen, body=body)
             for sock in sockets.values():
                 sock.drain()
@@ -290,11 +316,34 @@ def players(p, owner):
             p(123, "U1", "x-reconnected", actor=owner, id=target, command="Stop")
             sockets["screen"] = selected
             p.results[p.current][-1]["delivery"] = deliveries(sockets, owner.alpha)
+            browse("reconnected", owner, screen)
             p(155, "U1", "x-screen", actor=screen)
             ended(p, screen, selected, "logout")
             sessions("logout")
+        del sockets["screen"]
+        browse("logged-out", owner, screen)
+        other.setup("POST", "/Sessions/Capabilities/Full", caps)
+        second.setup("POST", "/Sessions/Capabilities/Full", caps)
+        remote = sign_in(other, "member-remote")
+        browse("member-visible", remote, other)
+        restrict(owner, other)
+        if not owner.bosh:
+            outsider.take("UserUpdated")
+        for client in (other, remote):
+            if client.setup("GET", "/Items?" + MOVIES)["Items"]:
+                raise FixtureError("member library still visible")
+        for label, actor, player in (
+            ("hidden-both", remote, other),
+            ("hidden-player", owner, other),
+            ("hidden-remote", other, second),
+        ):
+            browse(label, actor, player)
+        remote.setup("POST", "/Sessions/Logout")
         p(159, "U1", "x-revoke", actor=owner, body={"CurrentPw": owner.password, "NewPw": secrets.token_urlsafe(24)})
         ended(p, second, peer, "revoked")
+        del sockets["second"]
+        browse("revoked-player", owner, second)
+        browse("revoked-remote", second, other)
         sessions("revoked")
 
 

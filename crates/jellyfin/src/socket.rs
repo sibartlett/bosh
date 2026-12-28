@@ -21,6 +21,7 @@
 //! doesn't keep it from ending when idle.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::Router;
@@ -110,7 +111,7 @@ async fn socket(
     let language = jellyfin.language(accept_language).await;
     let socket = Socket {
         jellyfin,
-        raw,
+        raw: raw.into(),
         token,
         limits,
         client,
@@ -130,11 +131,18 @@ async fn socket(
     upgrade.max_message_size(MESSAGE_AT_MOST).on_upgrade(move |ws| socket.run(ws))
 }
 
+/// A weak reference lets a remote check the exact sign-in without
+/// keeping the socket's credential alive after it closes.
+pub(crate) struct Connection {
+    pub(crate) outbox: crate::sessions::Outbox,
+    pub(crate) raw: Weak<str>,
+}
+
 /// One app's socket.
 struct Socket {
     jellyfin: Jellyfin,
     /// Its token, to check again.
-    raw: String,
+    raw: Arc<str>,
     token: accounts::TokenViewer,
     limits: limits::Effective,
     client: Client,
@@ -283,7 +291,8 @@ impl Socket {
 
     async fn run(mut self, mut ws: WebSocket) {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
-        let number = self.jellyfin.socket_opened(&self.token, &self.client, outbox);
+        let connection = Connection { outbox, raw: Arc::downgrade(&self.raw) };
+        let number = self.jellyfin.socket_opened(&self.token, &self.client, connection);
         let device = self.jellyfin.app_device_open(&self.token);
         let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number, _device: device };
         let mut people = self.jellyfin.inner.catalog.people_changes();

@@ -494,7 +494,7 @@ impl Server {
         assert_eq!(asked.status(), StatusCode::OK);
     }
 
-    /// An app password for sam's main profile.
+    /// An app password for Sam's current profile.
     async fn app_password(&self) -> String {
         let main = self.accounts.session(self.sam.split_once('=').unwrap().1).await.unwrap().unwrap();
         self.accounts.make_app_password(&main, "Phone").await.unwrap().password.expose().to_owned()
@@ -1212,30 +1212,49 @@ async fn ping_requires_a_query_id_and_ignores_playback_fields_in_the_body() {
 }
 
 #[tokio::test]
-async fn viewing_checks_the_request_and_control_without_forwarding_it() {
+async fn viewing_checks_the_request_and_control_before_sending_to_a_capable_player() {
     let s = server().await;
-    let (_, mut socket, id) = moonfin(&s).await;
+    let (screen, mut socket, id) = moonfin(&s).await;
     let (token, user) = s.sign_in(SWIFTFIN, "sam").await;
     let (other, _) = s.sign_in(SWIFTFIN, "alex").await;
+    let mut peer = app_socket(&s, &token).await;
+    next_of(&mut peer, "ForceKeepAlive").await;
+    s.app(SWIFTFIN, &token, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
     let path = format!("/Sessions/{id}");
-    for query in [
-        "itemType=Movie&itemName=Heat",
-        "itemId=1&itemName=Heat",
-        "itemId=1&itemType=Movie",
-        "itemId=1&itemType=Movie&itemName=%20",
-        "itemId=1&itemType=Invalid&itemName=Heat",
-    ] {
-        let uri = format!("{path}/Viewing?{query}");
-        assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
-    }
     let view = format!("Viewing?ItemId={}&itemType=movie&itemName=Heat", s.id());
     let uri = format!("{path}/{view}");
-    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    // The screen hasn't listed DisplayContent yet.
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
+    let said = s.app(MOONFIN, &screen, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    let rows = json(s.app(SWIFTFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+    assert!(rows[0]["SupportedCommands"].as_array().unwrap().contains(&json!("DisplayContent")));
+    // Make each bad field the only reason to reject the request.
+    let item = s.id();
+    for query in [
+        "itemType=Movie&itemName=Heat".to_owned(),
+        "itemId=1&itemType=Movie&itemName=Heat".to_owned(),
+        format!("itemId={item}&itemName=Heat"),
+        format!("itemId={item}&itemType=Movie"),
+        format!("itemId={item}&itemType=Movie&itemName=%20"),
+        format!("itemId={item}&itemType=Invalid&itemName=Heat"),
+    ] {
+        let invalid = format!("{path}/Viewing?{query}");
+        assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &invalid, None).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let direct = json!({
+        "Name": "DisplayContent", "Arguments": {"ItemId": item, "ItemName": "Stale", "ItemType": "Movie"}
+    });
+    let command = s.app(SWIFTFIN, &token, Method::POST, &format!("{path}/Command"), Some(direct)).await;
+    assert_eq!(command.status(), StatusCode::BAD_REQUEST);
+    let absent = uri.replace(&s.id(), &Uuid::nil().to_string());
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &absent, None).await.status(), StatusCode::NOT_FOUND);
     assert_eq!(s.app(SWIFTFIN, &other, Method::POST, &uri, None).await.status(), StatusCode::NOT_FOUND);
     let missing = format!("/Sessions/{}/{view}", Uuid::nil());
     assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &missing, None).await.status(), StatusCode::NOT_FOUND);
     for (method, command) in [
         (Method::POST, "System/GoHome".to_owned()),
+        (Method::POST, "Command/DisplayContent".to_owned()),
         (Method::POST, format!("User/{user}")),
         (Method::DELETE, format!("User/{user}")),
     ] {
@@ -1243,6 +1262,85 @@ async fn viewing_checks_the_request_and_control_without_forwarding_it() {
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     }
     assert!(until_keep_alive(&mut socket).await.is_empty());
+
+    let mut newest = app_socket(&s, &screen).await;
+    next_of(&mut newest, "ForceKeepAlive").await;
+    // A stale name or type in the request can't be passed off as the item's.
+    for (item, kind, name) in [(s.work, "Movie", "Heat"), (s.library, "CollectionFolder", "Movies")] {
+        let uri = format!("{path}/Viewing?itemId={item}&itemName=Stale&itemType=series");
+        assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+        let frame = next(&mut newest).await;
+        assert_eq!(frame["MessageType"], "GeneralCommand");
+        assert_eq!(
+            frame["Data"],
+            json!({
+                "Name": "DisplayContent", "ControllingUserId": user,
+                "Arguments": {"ItemId": item.simple().to_string(), "ItemName": name, "ItemType": kind}
+            })
+        );
+    }
+    s.app(MOONFIN, &screen, Method::POST, "/Sessions/Capabilities/Full", Some(moonfin_capabilities())).await;
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
+    s.app(MOONFIN, &screen, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    assert!(until_keep_alive(&mut socket).await.is_empty());
+    assert!(until_keep_alive(&mut newest).await.is_empty());
+    s.accounts.sign_out_jellyfin_token(&screen).await.unwrap();
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(next(&mut socket).await["closed"], jellyfin::CLOSE_SIGNED_OUT);
+    assert_eq!(next(&mut newest).await["closed"], jellyfin::CLOSE_SIGNED_OUT);
+    assert!(until_keep_alive(&mut peer).await.is_empty());
+}
+
+#[tokio::test]
+async fn viewing_never_crosses_profiles_or_keeps_access_after_a_library_is_hidden() {
+    let s = server_checking_every(Duration::from_secs(3600)).await;
+    let (main, mut parent, parent_id) = moonfin(&s).await;
+    s.app(MOONFIN, &main, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let viewer = s.accounts.session(s.sam.split_once('=').unwrap().1).await.unwrap().unwrap();
+    let kid = s.accounts.add_profile(&viewer, viewer.account, "Kid").await.unwrap().id;
+    s.accounts.switch_profile(&viewer, kid, None).await.unwrap();
+    let password = s.app_password().await;
+    let player = s.sign_in_with(SWIFTFIN, &password).await;
+    let remote = s.sign_in_with(MOONFIN, &s.app_password().await).await;
+    s.app(SWIFTFIN, &player, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let mut child = app_socket(&s, &player).await;
+    next_of(&mut child, "ForceKeepAlive").await;
+    let rows = json(s.app(MOONFIN, &remote, Method::GET, "/Sessions?DeviceId=iphone-1", None).await).await;
+    let child_id = rows[0]["Id"].as_str().unwrap();
+    let view = async |token: &str, id: &str| {
+        let uri = format!("/Sessions/{id}/Viewing?itemId={}&itemName=Stale&itemType=Movie", s.id());
+        s.app(MOONFIN, token, Method::POST, &uri, None).await
+    };
+    assert_eq!(view(&remote, child_id).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(next(&mut child).await["Data"]["Arguments"]["ItemName"], "Heat");
+    assert_eq!(view(&main, child_id).await.status(), StatusCode::FORBIDDEN);
+    s.limits.set(kid, limits::Limits { libraries: Some(vec![]), ..Default::default() }).await.unwrap();
+    for (from, to, status) in [
+        (&remote, child_id, StatusCode::NOT_FOUND),
+        (&remote, &parent_id, StatusCode::FORBIDDEN),
+        (&main, child_id, StatusCode::FORBIDDEN),
+    ] {
+        let response = view(from, to).await;
+        assert_eq!(response.status(), status);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8_lossy(&bytes);
+        assert!(!body.contains("Heat") && !body.contains(&s.id()) && !body.contains("Stale"));
+    }
+    s.limits.set(kid, Default::default()).await.unwrap();
+    // The replacement sign-in keeps the session id. The old socket must
+    // receive no command, even before it handles the sign-in change.
+    let replacement = s.sign_in_with(SWIFTFIN, &password).await;
+    assert_eq!(view(&remote, child_id).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(next(&mut child).await["closed"], jellyfin::CLOSE_SIGNED_OUT);
+    s.app(SWIFTFIN, &replacement, Method::POST, SWIFTFIN_CAPABILITIES, None).await;
+    let mut child = app_socket(&s, &replacement).await;
+    next_of(&mut child, "ForceKeepAlive").await;
+    assert_eq!(view(&remote, child_id).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(next(&mut child).await["Data"]["Name"], "DisplayContent");
+    s.accounts.sign_out_jellyfin_token(&remote).await.unwrap();
+    assert_eq!(view(&remote, child_id).await.status(), StatusCode::UNAUTHORIZED);
+    assert!(until_keep_alive(&mut child).await.is_empty());
+    assert!(until_keep_alive(&mut parent).await.is_empty());
 }
 
 #[tokio::test]

@@ -16,7 +16,7 @@ and `/Users/{id}/PlayedItems/{id}`), with `datePlayed` for sync tools. Shows, th
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
 [sessions and remote control](#sessions-and-remote-control) with validation of playback pings and
-remote browsing requests (browse delivery is pending),
+delivery of remote browsing requests,
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
@@ -1764,11 +1764,17 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
 - **Remote browsing.** `POST /Sessions/{id}/Viewing` requires a nonblank
   `itemId`, `itemName` and a Jellyfin item type name in `itemType`. Invalid
   input returns 400. As for messages, a missing target or one in another
-  account returns 404 and another profile's target returns 403. A 204
-  acknowledges the request. Bosh sends no `DisplayContent` command yet.
-  [Decision 348](https://github.com/sibartlett/bosh/issues/1099) requires
-  both profiles to see the item before delivery. System commands and adding
-  or removing users on a session still return 400.
+  account returns 404 and another profile's target returns 403. Only a
+  connected Jellyfin player that lists `DisplayContent` takes the command.
+  Another kind of target or an app without that capability gets 400.
+  Under [decision 348](https://github.com/sibartlett/bosh/issues/1099),
+  the item must be visible to both sign-ins. Bosh looks it up as for
+  `/Items/{id}` and checks that the remote and player still share the
+  same account, profile and access. A missing or hidden item gets 404.
+  A 204 means Bosh queued a `GeneralCommand` named `DisplayContent` on
+  the selected player's newest socket, with the item's ID, name and type
+  from Bosh. The player decides whether to open it. System commands and
+  adding or removing users on a session still return 400.
 - **Queues** ([playback.md](playback.md#the-queue)): on a session whose
   queue the server holds (the web client's players, casts); other
   `PlayCommand`s (`PlayInstantMix`) answer `400`:

@@ -46,7 +46,7 @@ of differences change.
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
   include populated artwork, marker providers, hardware tuners and recording in real apps,
-  remote browsing in Bosh and event catch-up after read failures. Empty responses and invalid requests
+  remote browsing on real devices and event catch-up after read failures. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
 ## Changing a case
@@ -183,13 +183,13 @@ requires `EnableRewatching=true`. With the flag set explicitly, both servers agr
 The [connected players](../tools/jellyfin/session_events.py) use fresh servers so changing the
 password leaves the other fixtures alone. Run `python3 tools/jellyfin/compare.py --show sessions`
 to check the [results](../tools/jellyfin/expected/sessions.jsonl). The original `b136` checks
-an HTTP upgrade. The 43 additional cases use a remote, two players on its profile (screen and
+an HTTP upgrade. The 56 additional cases use a remote, two players on its profile (screen and
 second) and a third on a separate member account. Bun opens the sockets with a sign-in header.
 A keep-alive reply on each connection separates one command's frames from the next.
 
 - **Lists and subscriptions.** The second player reports capabilities by query and the screen
-  by JSON. Both take messages. Only the screen reports volume control and remote browsing.
-  Bosh leaves browsing off the list of supported commands. After `SessionsStart`, the screen's
+  by JSON. Both take messages. At first only the screen reports volume control and remote browsing.
+  Both servers list those capabilities. After `SessionsStart`, the screen's
   capability update triggers a list. The member sees only its own session on both servers.
   Bosh restricts even the administrator to the same account. Jellyfin shows the administrator
   the member as well. After `SessionsStop`, the players see no more lists during playback.
@@ -200,11 +200,21 @@ A keep-alive reply on each connection separates one command's frames from the ne
   Requests from the member to stop, message or browse on the screen deliver nothing (404 on
   Bosh, 403 on Jellyfin).
 - **Viewing.** Omitting the item ID, name or type, leaving the name blank or giving an invalid
-  type gets 400. A complete request for an absent session gets 404. For the screen both return
-  204, but only Jellyfin sends `DisplayContent` with Alpha's ID, name and type (`b127.x-complete`).
-  [JF7a](https://github.com/sibartlett/bosh/issues/1099) covers delivery and both profiles'
-  access to the item. Bosh refuses `System/GoHome` and adding or removing a session user with
-  400. Jellyfin sends GoHome and accepts both user requests.
+  type gets 400. A complete request for an absent session gets 404. Both servers return 204
+  and deliver `DisplayContent` with Alpha's ID, name and type to the screen alone
+  (`b127.x-complete`), including after reconnect. With a stale name and type, Jellyfin forwards
+  the supplied values. Bosh sends the current name and type. Jellyfin also forwards a missing
+  ID, sends to the second player without browse support and keeps sending after the screen
+  withdraws browsing or media control. Bosh refuses missing items and targets with 404 and
+  unsupported commands with 400. It also refuses `System/GoHome` and adding or removing a
+  session user with 400. Jellyfin sends GoHome and accepts both user requests.
+- **Access changes.** A second remote on the member's profile can open Alpha on the member's
+  player. After removing library access, check that both member sign-ins list no movies.
+  Jellyfin still sends Alpha to that player at the request of either remote. Bosh refuses both
+  with 404. The member still can't control the administrator's player. For these requests
+  `delivery` checks the commands on every connected socket and `metadata` checks for the
+  movie ID or title in the HTTP body. The [Rust tests](../crates/jellyfin/tests/it/remote.rs)
+  also check separate profiles of one account, which can't control each other (403).
 - **Sign-ins.** The screen reconnects with the same session ID and receives Stop. It signs out.
   Changing the password from the remote revokes the second player's token. Each affected
   session disappears, the socket closes (4401 on Bosh, 1000 on Jellyfin), and the old token
@@ -295,6 +305,7 @@ replaces the whole set without changing its own Home. The `x-order` and `x-neste
 servers. Only Bosh rejects the 4,097-byte value in `x-large`. Each read checks what survived. A member
 asking for the owner's preferences gets 404 on Bosh and 403 on Jellyfin.
 
-Decision 349 lets a manager omit both the parent and initial titles when exactly one library
-qualifies. Keep the [library and list checks](#libraries-and-lists) for the other cases.
-Remote browsing still has an approved change pending in [sessions](../tools/jellyfin/expected/sessions.jsonl).
+Decision 348 enables [remote browsing](#sessions-and-remote-control) within Bosh's existing
+control and visibility rules. Decision 349 lets a manager omit both the parent and initial titles
+when exactly one library qualifies. Keep the [library and list checks](#libraries-and-lists)
+for the other cases.

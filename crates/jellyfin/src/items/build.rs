@@ -136,6 +136,18 @@ impl Fields {
     }
 }
 
+impl Listed {
+    pub(super) fn item_type(&self) -> Option<&'static str> {
+        match self.kind.as_str() {
+            "movie" => Some("Movie"),
+            "show" => Some("Series"),
+            "season" => Some("Season"),
+            "episode" => Some("Episode"),
+            _ => None,
+        }
+    }
+}
+
 /// `works` with each season's and episode's place in its show, read
 /// where its listing didn't give it; those whose show the caller doesn't
 /// see are left out.
@@ -221,6 +233,7 @@ pub(crate) async fn build(
         let facts = facts.get(&work.id);
         let mut item = Item {
             name: work.title.clone(),
+            kind: work.item_type().unwrap_or("Movie"),
             server_id: jellyfin.server_id(),
             id: id.clone(),
             media_type: media_of(&work.kind),
@@ -263,7 +276,6 @@ pub(crate) async fn build(
         match work.kind.as_str() {
             "show" => {
                 let counts = counts.get(&work.id).copied().unwrap_or_default();
-                item.kind = "Series";
                 item.is_folder = true;
                 item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
                 item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
@@ -282,7 +294,6 @@ pub(crate) async fn build(
             }
             "season" => {
                 let Some(season) = &work.season else { continue };
-                item.kind = "Season";
                 item.is_folder = true;
                 item.index_number = Some(season.number);
                 item.parent_id = Some(hex(season.show));
@@ -303,7 +314,6 @@ pub(crate) async fn build(
                 let Some(episode) = &work.episode else { continue };
                 let row = &episode.row;
                 let duration = durations.get(&work.id).copied().or(row.duration);
-                item.kind = "Episode";
                 item.can_download = caller.downloads() && episode.here();
                 item.index_number = row.number;
                 item.index_number_end = episode.end;
@@ -332,7 +342,6 @@ pub(crate) async fn build(
             }
             _ => {
                 let duration = durations.get(&work.id).copied();
-                item.kind = "Movie";
                 item.can_download = caller.downloads();
                 item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
                 item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
