@@ -3,6 +3,7 @@
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
+from delivery import delivery
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
 
 
@@ -149,6 +150,9 @@ def live(p, c):
 
 
 def media(p, c):
+    # Keep the primary PlaybackInfo and its later play reports close together.
+    delivery(p, c.bosh)
+
     p(78, "D2", query=f"deviceId={c.device}&playSessionId={MISSING}")
     p(78, "D2", "x-no-params")
     p(82, "B6")

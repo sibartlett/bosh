@@ -14,8 +14,8 @@ from servers import HERE, PIN, FixtureError, build, pair
 EXPECTED = HERE / "expected"
 UNTESTED = (
     "U1 episodes and restart",
-    "populated artwork, subtitles and tiles",
-    "active transcoding",
+    "populated artwork",
+    "marker providers and worker cleanup",
     "tuner, guide and recordings",
     "socket frames and remote delivery",
     "password revocation",
