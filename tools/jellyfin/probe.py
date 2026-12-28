@@ -1,6 +1,8 @@
 """Select client-visible fields and replace generated values with fixture identities."""
 
+import json
 import re
+import subprocess
 from datetime import UTC, datetime
 
 from inventory import inventory
@@ -49,7 +51,7 @@ class Probe:
 
     def identity(self, value):
         for attr in (
-            "user", "other", "alpha", "beta", "view", "shorts", "collection", "playlist", "source", "empty", "public",
+            "user", "other", "viewer", "alpha", "beta", "view", "shorts", "collection", "playlist", "source", "empty", "public",
         ):
             if value and value == getattr(self.owner, attr, None):
                 return attr
@@ -130,7 +132,9 @@ class Probe:
             result.update(upgrade=safe(headers.get("Upgrade")), accept=bool(headers.get("Sec-WebSocket-Accept")))
             return result
         result["type"] = safe(r.mime)
-        if n in (86, 88, 89, 94, 95):
+        if n in (43, 44, 45, 46, 161, 162):
+            result.update(picture(r))
+        elif n in (86, 88, 89, 94, 95):
             result.update(bytes=len(r.body), length=int(headers.get("Content-Length", -1)))
             if n != 86:
                 result.update(
@@ -154,6 +158,8 @@ class Probe:
         if obj is None or isinstance(obj, bool):
             return obj
         if n in (0, 1):
+            if n == 1 and "Genres" in obj:
+                obj = obj | {"Genres": [genre["Name"] for genre in obj["Genres"]]}
             fields = pick(obj, "Years Genres Tags OfficialRatings")
             for key in ("AudioLanguages", "SubtitleLanguages"):
                 if key in obj:
@@ -290,11 +296,28 @@ class Probe:
                 "prefs": prefs,
                 "count": len(obj["CustomPrefs"]),
             }
-        if n == 158:
+        if n in (101, 158):
             return {"token": bool(obj["AccessToken"]), "user": self.user(obj["User"])}
         if isinstance(obj, list):
             return [self.item(i) for i in obj]
         return self.page(obj)
+
+
+def picture(response):
+    fields = {
+        "empty": not response.body,
+        "etag": bool(response.headers.get("ETag")),
+        "private": "private" in response.headers.get("Cache-Control", ""),
+    }
+    if response.body:
+        streams = json.loads(subprocess.check_output(
+            ["ffprobe", "-f", "image2pipe",
+             "-show_entries", "stream=codec_name,width,height", "-of", "json", "pipe:0"],
+            input=response.body, stderr=subprocess.DEVNULL,
+        ))["streams"]
+        stream, = streams
+        fields.update(width=stream["width"], height=stream["height"], jpeg=stream["codec_name"] == "mjpeg")
+    return fields
 
 
 def problem(response):
@@ -377,9 +400,15 @@ WORDS = {
     "Empty",
     "Auditor",
     "Member",
+    "Viewer",
+    "Drama",
+    "Sample",
+    "PG",
     "PlaylistsFolder",
     "Collections",
     "Movie",
+    "Episode",
+    "Season",
     "BoxSet",
     "Playlist",
     "CollectionFolder",
@@ -445,7 +474,7 @@ def pick(obj, names):
 def path_kind(value):
     if not value:
         return "empty"
-    if value in ("/Audit Alpha (2025).mp4", "/Audit Beta (2026).mp4"):
+    if value in ("/Audit Alpha (2025).mp4", "/Audit Beta (2026).mp4", "/Audit Show S01E01.mp4"):
         return "filename"
     return "full"
 

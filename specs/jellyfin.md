@@ -677,7 +677,9 @@ and in `/UserViews`, so `isHidden=true` finds none.
   of movies or shows out of `/Genres` and `/Studios`, where
   `IncludeItemTypes` isn't given. A program is `Program`, `LiveTvProgram` or
   `TvProgram` in either, and a channel `TvChannel` or `LiveTvChannel`.
-- **`StartIndex`** is answered as asked, past the end too. On recursive
+- **`StartIndex`** on recursive movie lists is answered as asked for
+  nonnegative values, past the end too. For `-1` Bosh returns zero and
+  Jellyfin 12.4 echoes −1. Both list the first movie. On recursive
   movie pages, `EnableTotalRecordCount=false` makes `TotalRecordCount` the
   number of items on this page, zero past the end. Both `/Items` and
   `/Users/{userId}/Items` honor these options.
@@ -2224,8 +2226,9 @@ join the other's.
 ## Apps tested
 
 The [local server comparison](../docs/jellyfin-comparison.md) exercises the registered methods against
-Jellyfin 12.4, including app permissions, reads after writes and playback thresholds. Its expectations
-record current differences, including bugs. Only a run with an app checks how that app uses the answers.
+Jellyfin 12.4, including app permissions, reads after writes and playback thresholds. The
+[follow-up audit](../docs/jellyfin-audit.md) separates measured differences from the checks
+that still need a device. Only a run with an app checks how that app uses the answers.
 
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.

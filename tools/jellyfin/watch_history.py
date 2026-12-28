@@ -152,6 +152,18 @@ def thresholds(p, c, movie):
         report(p, c, movie, play, 81, label, 545000)
 
 
+def rapid_seek(p, c, movie):
+    data(c, "DELETE", "/UserPlayedItems/" + movie)
+    play = new_play(c, movie)
+    start = time.monotonic()
+    report(p, c, movie, play, 79, "rapid", 0)
+    report(p, c, movie, play, 80, "within-second", 120000)
+    check(time.monotonic() - start < 1, "missed first second")
+    time.sleep(1.05)
+    report(p, c, movie, play, 80, "after-second", 180000)
+    report(p, c, movie, play, 81, "rapid", 180000)
+
+
 def rewatch(p, c, ids):
     item = ids["one"]
     for name in ("one", "two"):
@@ -196,5 +208,6 @@ def watch_history(p, owner):
             snapshot(p, fresh, ids, "restart")
             patches(p, fresh, {"movie": c.alpha, **ids})
             thresholds(p, fresh, c.alpha)
+            rapid_seek(p, fresh, c.alpha)
             data(fresh, "DELETE", "/UserPlayedItems/" + c.alpha)
             rewatch(p, fresh, ids)

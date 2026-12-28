@@ -134,7 +134,7 @@ class Client:
             auth = {"X-Requested-With": "web", "Cookie": self.cookie}
         else:
             auth = {"Authorization": self.authorization()}
-        if body is not None:
+        if body is not None and not isinstance(body, bytes):
             auth["Content-Type"] = "application/json"
             body = json.dumps(body).encode()
         if path == "/socket":
@@ -159,6 +159,10 @@ class Client:
         if not 200 <= answer.status < 300:
             raise FixtureError(f"{self.name} setup {method} HTTP {answer.status}")
         return answer.data
+
+    def approve_pairing(self, code, profile):
+        request = self.setup("POST", "/api/v1/quick-connect/lookup", {"code": code})
+        self.setup("POST", "/api/v1/quick-connect/approve", {"code": code, "profile": profile, "request": request["id"]})
 
     def login(self):
         self.token = ""
@@ -321,6 +325,8 @@ def library(client, folder):
 
     items = wait("two probed movies", scanned)
     client.view = client.setup("GET", "/UserViews")["Items"][0]["Id"]
+    if not client.bosh:
+        client.library = client.view
     for title, year, _, seconds in FILMS:
         item = next(i for i in items if i["Name"] == "Audit " + title)
         movie = item["Id"]
@@ -363,12 +369,12 @@ def member(owner):
     return other
 
 
-def restrict(owner, other):
+def restrict(owner, other, libraries=()):
     if owner.bosh:
-        owner.setup("PUT", f"/api/v1/profiles/{other.profile}/limits", {"libraries": []})
+        owner.setup("PUT", f"/api/v1/profiles/{other.profile}/limits", {"libraries": list(libraries)})
     else:
         policy = owner.setup("GET", f"/Users/{other.user}")["Policy"]
-        policy.update(EnableAllFolders=False, EnabledFolders=[])
+        policy.update(EnableAllFolders=False, EnabledFolders=list(libraries))
         owner.setup("POST", f"/Users/{other.user}/Policy", policy)
 
 
