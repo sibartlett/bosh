@@ -6,10 +6,9 @@
 //! - **Never larger**: a picture keeps its shape and is only ever made
 //!   smaller. Asked for no size, or for one it's already within, it's
 //!   served as it's stored.
-//! - **A few sizes**: the width worked out from what's asked is rounded up
-//!   to one of [`WIDTHS`], the quality to one of [`QUALITIES`] and a blur
-//!   to one of [`BLURS`], so each picture has few variants however it's
-//!   asked for.
+//! - **A few cached sizes**: round up to one of [`WIDTHS`] for cards and
+//!   fill requests. For strict bounds, fit both axes and cache only common
+//!   sizes. Quality and blur always use [`QUALITIES`] and [`BLURS`].
 //! - **Bounded work**: at most [`AT_ONCE`] pictures are resized at a time,
 //!   on the processor pool; a picture's size is read from its header before
 //!   it's decoded (not behind the pool's work, as a copy already made waits
@@ -71,8 +70,7 @@ use crate::picture::{self, Format};
 use crate::plate::Bounds;
 use crate::webp;
 
-/// The widths a picture is made: what's asked for is rounded up to the
-/// next, each at most a quarter wider than the one before.
+/// Widths for cards and fill requests, rounded up to cover the box.
 pub const WIDTHS: &[u32] = &[160, 240, 320, 400, 480, 600, 720, 900, 1080, 1280, 1600, 1920, 2560, 3840];
 /// The qualities a JPEG is written at.
 pub const QUALITIES: &[u8] = &[60, 75, 90];
@@ -130,6 +128,8 @@ const LEFT: Duration = Duration::from_secs(60 * 60);
 /// larger, and its shape is kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Ask {
+    /// Fit inside the given bounds without rounding up to a card width.
+    pub exact: bool,
     /// At most this wide (Jellyfin's `width`, which Jellyfin itself would
     /// stretch to).
     pub width: Option<u32>,
@@ -184,9 +184,11 @@ impl Ask {
         if self.is_plain() {
             return format!("\"{source}\"");
         }
+        // A validator for the old, rounded-up copy must miss after an upgrade.
+        let sizing = if self.exact { "fit-" } else { "" };
         let n = |v: Option<u32>| v.map_or(String::new(), |v| v.to_string());
         format!(
-            "\"{source}-{}.{}.{}.{}.{}.{}.{}.{}.{}\"",
+            "\"{source}-{sizing}{}.{}.{}.{}.{}.{}.{}.{}.{}\"",
             n(self.width),
             n(self.height),
             n(self.max_width),
@@ -222,6 +224,9 @@ pub fn unchanged<'a>(if_none_match: impl IntoIterator<Item = &'a str>, etag: &st
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Plan {
     width: u32,
+    /// When scaling by height, deriving it again from the rounded width
+    /// could exceed the bound (187 wide on a 2:3 poster gives 281, not 280).
+    height: Option<u32>,
     quality: u8,
     blur: u32,
     want: Want,
@@ -230,7 +235,8 @@ struct Plan {
 impl Plan {
     /// Its name among a picture's variants.
     fn name(&self) -> String {
-        format!("w{}-q{}-b{}-{}", self.width, self.quality, self.blur, self.want.letter())
+        let height = self.height.map_or_else(String::new, |h| format!("h{h}"));
+        format!("w{}{height}-q{}-b{}-{}", self.width, self.quality, self.blur, self.want.letter())
     }
 }
 
@@ -238,33 +244,27 @@ fn plan(width: u32, height: u32, ask: &Ask) -> Option<Plan> {
     if ask.is_plain() || width == 0 || height == 0 {
         return None;
     }
-    let given = |v: Option<u32>| v.filter(|v| *v > 0).map(f64::from);
-    let least = |a: Option<f64>, b: Option<f64>| match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+    // Give the width and height ratios a common denominator (w * h).
+    // This keeps half-pixels exact and the same scale for both axes.
+    let (w, h) = (u64::from(width), u64::from(height));
+    let bound = |side, a, b| [a, b].into_iter().flatten().filter(|n| *n > 0).fold(side, u32::min);
+    let max_w = bound(width, ask.width, ask.max_width);
+    let max_h = bound(height, ask.height, ask.max_height);
+    let fit = (u64::from(max_w) * h).min(u64::from(max_h) * w);
+    let fill = (u64::from(ask.fill_width.unwrap_or(0)) * h).max(u64::from(ask.fill_height.unwrap_or(0)) * w);
+    let scale = if fill == 0 { fit } else { fill.min(fit) };
+    let wanted = pixels(scale, h);
+    let (out, high) = if ask.exact {
+        let high = pixels(scale, w);
+        // Share the existing width-only copies whenever they give exactly this size.
+        (wanted, (high != scaled_height(width, height, wanted)).then_some(high))
+    } else {
+        (WIDTHS.iter().copied().find(|step| *step >= wanted).unwrap_or(width).min(width), None)
     };
-    let (w, h) = (f64::from(width), f64::from(height));
-    // Covering the fill box, if one is given; then within every bound;
-    // never larger.
-    let mut scale = match (given(ask.fill_width), given(ask.fill_height)) {
-        (None, None) => 1.0,
-        (fw, fh) => (fw.unwrap_or(0.0) / w).max(fh.unwrap_or(0.0) / h),
-    };
-    if let Some(most) = least(given(ask.width), given(ask.max_width)) {
-        scale = scale.min(most / w);
-    }
-    if let Some(most) = least(given(ask.height), given(ask.max_height)) {
-        scale = scale.min(most / h);
-    }
-    let scale = scale.min(1.0);
-    // Rounded, at least a pixel, at most the picture's.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let wanted = ((w * scale).round() as u32).clamp(1, width);
-    let snapped = WIDTHS.iter().copied().find(|step| *step >= wanted).unwrap_or(width).min(width);
     let blur = ask.blur.filter(|b| *b > 0).map_or(0, |b| BLURS.iter().copied().find(|s| *s >= b).unwrap_or(40));
     // As large as it is and not blurred, it's as it's stored, whatever
     // format is asked for: apps take each of the four.
-    if snapped == width && blur == 0 {
+    if out == width && high.is_none() && blur == 0 {
         return None;
     }
     let quality = match ask.quality.unwrap_or(QUALITY) {
@@ -272,20 +272,35 @@ fn plan(width: u32, height: u32, ask: &Ask) -> Option<Plan> {
         68..=82 => QUALITIES[1],
         _ => QUALITIES[2],
     };
-    Some(Plan { width: snapped, quality, blur, want: ask.format })
+    Some(Plan { width: out, height: high, quality, blur, want: ask.format })
+}
+
+/// Round to the nearest pixel. The product of two u32 values plus
+/// half a side fits in u64, even for the virtual size in plan_by_width.
+fn pixels(product: u64, divisor: u64) -> u32 {
+    u32::try_from((product + divisor / 2) / divisor).unwrap_or(u32::MAX).max(1)
+}
+
+fn scaled_height(w: u32, h: u32, width: u32) -> u32 {
+    pixels(u64::from(h) * u64::from(width), u64::from(w))
+}
+
+/// Keep a finite set of sizes per source even for arbitrary query values.
+/// Include the poster sizes requested by Moonfin, Swiftfin and Home Assistant.
+fn common(edge: u32) -> bool {
+    WIDTHS.contains(&edge) || matches!(edge, 200 | 280 | 300 | 360 | 500)
 }
 
 /// The plan for `ask` when only widths bound it, for a picture wide enough
 /// that they make it smaller: its size isn't needed to know it. A variant
 /// kept under this plan's name is what [`plan`] gives for the picture's real
-/// size: one is only named by one of [`WIDTHS`] when its picture is at least
-/// that wide. With a height asked for, the picture's shape decides, so
-/// there's none.
+/// size. A cached width never exceeds the original. With a height asked
+/// for, the picture's shape decides, so there's none.
 fn plan_by_width(ask: &Ask) -> Option<Plan> {
     if [ask.height, ask.max_height, ask.fill_height].iter().any(|v| v.is_some_and(|v| v > 0)) {
         return None;
     }
-    plan(u32::MAX, u32::MAX, ask).filter(|plan| WIDTHS.contains(&plan.width))
+    plan(u32::MAX, u32::MAX, ask).filter(|plan| common(plan.width))
 }
 
 /// A picture to serve.
@@ -512,22 +527,23 @@ impl Resizer {
         let Some(plan) = plan(width, height, ask).filter(|_| !too_big) else {
             return Ok(source.take().await?.map(Made::stored_arc));
         };
+        let cache = !ask.exact || common(plan.height.unwrap_or(plan.width));
         let name = format!("{hash}-{}", plan.name());
         if self.has_failed(&name) {
             return Ok(source.take().await?.map(Made::stored_arc));
         }
-        if let Some(made) = self.kept(&name).await {
+        if cache && let Some(made) = self.kept(&name).await {
             if on_disk && !written {
                 self.keep_size(hash, size).await;
             }
             return Ok(Some(made));
         }
-        // Made once, however many ask at once.
+        // A second request can reuse a cached size once the first finishes.
         let making = self.making(&name).lock_owned().await;
         if self.has_failed(&name) {
             return Ok(source.take().await?.map(Made::stored_arc));
         }
-        if let Some(made) = self.kept(&name).await {
+        if cache && let Some(made) = self.kept(&name).await {
             return Ok(Some(made));
         }
         // Read one original ahead per resize turn, so a page of misses
@@ -540,7 +556,7 @@ impl Resizer {
         };
         let Some(bytes) = source.get().await? else { return Ok(None) };
         // Wait in the request so cancellation drops both the queued read
-        // and its place in line. Once started, finish and keep the copy.
+        // and its place in line. Once started, finish even if the request ends.
         let turn = self.inner.permits.clone().acquire_owned().await.map_err(io::Error::other)?;
         drop(reading);
         let resizer = self.clone();
@@ -553,7 +569,9 @@ impl Resizer {
                     caught(|| render(&bytes, plan)).unwrap_or(Err(RenderError::Panicked))
                 })
                 .await?;
-            resizer.record(&task_name, &task_hash, (on_disk || written).then_some(size), &made).await;
+            if cache || made.is_err() {
+                resizer.record(&task_name, &task_hash, (on_disk || written).then_some(size), &made).await;
+            }
             Ok::<_, io::Error>(made)
         };
         let task = tokio::spawn(work.in_current_span());
@@ -1110,8 +1128,7 @@ fn target(
         return Err(RenderError::NotOne);
     }
     let width = plan.width.min(w);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let height = ((f64::from(h) * f64::from(width) / f64::from(w)).round() as u32).clamp(1, h);
+    let height = plan.height.unwrap_or_else(|| scaled_height(w, h, width)).min(h);
     // Made smaller as it's stored, turned after.
     let target = if turned { (height, width) } else { (width, height) };
     if held(already_held, target, alpha) > MAX_HELD {
@@ -1257,6 +1274,7 @@ mod bench;
 #[cfg(test)]
 pub(crate) mod tests {
     mod cards;
+    mod sizes;
 
     use std::sync::atomic::AtomicUsize;
 
@@ -1320,33 +1338,6 @@ pub(crate) mod tests {
 
     fn ask(max_width: u32) -> Ask {
         Ask { max_width: Some(max_width), ..Ask::default() }
-    }
-
-    #[test]
-    fn sizes_are_bounds_and_round_up_to_a_few_widths() {
-        let plain = Ask::default();
-        assert_eq!(plan(2000, 3000, &plain), None, "nothing asked");
-        assert_eq!(plan(2000, 3000, &ask(500)).map(|p| p.width), Some(600));
-        assert_eq!(plan(2000, 3000, &ask(480)).map(|p| p.width), Some(480));
-        assert_eq!(plan(2000, 3000, &ask(5000)), None, "never larger");
-        assert_eq!(plan(300, 450, &ask(290)), None, "rounded up past it: as it is");
-        // Height bounds it too: 300 high is 200 wide, rounded to 240.
-        let high = Ask { max_height: Some(300), ..Ask::default() };
-        assert_eq!(plan(2000, 3000, &high).map(|p| p.width), Some(240));
-        // Width and height together are both bounds; Jellyfin would
-        // stretch.
-        let both = Ask { width: Some(1000), height: Some(300), ..Ask::default() };
-        assert_eq!(plan(2000, 3000, &both).map(|p| p.width), Some(240));
-        // A fill box is covered: 400 by 400 from 2:3 is 400 wide.
-        let fill = Ask { fill_width: Some(400), fill_height: Some(400), ..Ask::default() };
-        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(400));
-        let fill = Ask { fill_width: Some(400), fill_height: Some(900), ..Ask::default() };
-        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(600));
-        // Within the bounds still.
-        let fill = Ask { fill_height: Some(900), max_width: Some(300), ..Ask::default() };
-        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(320));
-        // Zero is none.
-        assert_eq!(plan(2000, 3000, &ask(0)), None);
     }
 
     #[test]

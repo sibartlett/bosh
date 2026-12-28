@@ -59,11 +59,14 @@ pub(crate) fn ask(q: &Q) -> Ask {
             Some(v.min(f64::from(u32::MAX)).round() as u32)
         })
     };
+    let bounds = ["width", "height", "maxWidth", "maxHeight"].map(n);
+    let [width, height, max_width, max_height] = bounds;
     Ask {
-        width: n("width"),
-        height: n("height"),
-        max_width: n("maxWidth"),
-        max_height: n("maxHeight"),
+        exact: bounds.into_iter().flatten().any(|v| v > 0),
+        width,
+        height,
+        max_width,
+        max_height,
         fill_width: n("fillWidth"),
         fill_height: n("fillHeight"),
         quality: n("quality"),

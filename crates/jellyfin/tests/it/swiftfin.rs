@@ -2773,8 +2773,7 @@ async fn pictures_open_by_a_media_sources_id() {
 /// Pictures at the size asked for, as Swiftfin asks (`imageSource`: the
 /// width at the screen's scale as `maxWidth`, `quality` and the tag), as
 /// jellyfin-web asks (`fillWidth` and `fillHeight`), and as a logo with
-/// `format=png`. Each width is rounded up to one of a few; none is made
-/// larger than it is.
+/// `format=png`. Only fill requests round up to a card width.
 #[tokio::test]
 async fn pictures_come_at_the_size_asked_for() {
     let s = server().await;
@@ -2806,11 +2805,12 @@ async fn pictures_come_at_the_size_asked_for() {
     let again = s.router.clone().oneshot(request).await.unwrap();
     assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
     assert_eq!(again.headers()["etag"], etag.as_str());
+    assert_eq!(again.headers()["cache-control"], "private, max-age=31536000, immutable");
+    assert!(bytes(again).await.is_empty());
     // Another size is another `ETag`.
     let other = s.send(Method::GET, &format!("/Items/{id}/Images/Primary?maxWidth=300&tag={tag}"), None, None).await;
     assert_ne!(other.headers()["etag"], etag.as_str());
-    // Rounded up to one of a few widths.
-    assert_eq!(size_of(&bytes(other).await), (320, 480));
+    assert_eq!(size_of(&bytes(other).await), (300, 450));
     // Without its tag, or with an old one, it's checked each time, as the
     // API's pictures are.
     let old = s.send(Method::GET, &format!("/Items/{id}/Images/Primary?maxWidth=600&tag=0123"), None, None).await;
@@ -2828,17 +2828,17 @@ async fn pictures_come_at_the_size_asked_for() {
     assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (1920, 1080));
     // `maxHeight` bounds it too.
     let uri = format!("/Items/{id}/Images/Backdrop?maxHeight=300");
-    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (600, 338));
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (533, 300));
     // The logo keeps its see-through parts, as a PNG.
     let uri = format!("/Items/{id}/Images/Logo?maxWidth=500&format=png&quality=90");
     let answer = s.send(Method::GET, &uri, None, None).await;
     assert_eq!(answer.headers()["content-type"], "image/png");
     let logo = image::load_from_memory(&bytes(answer).await).unwrap().to_rgba8();
-    assert_eq!(logo.dimensions(), (600, 233));
+    assert_eq!(logo.dimensions(), (500, 194));
     assert_eq!(logo.get_pixel(5, 5).0[3], 0);
     // Blurred, as a background is.
     let uri = format!("/Items/{id}/Images/Backdrop?blur=20&maxWidth=200");
-    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (240, 135));
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (200, 113));
     // Never larger than it is, nor without a size asked for: as it's
     // stored.
     for uri in [format!("/Items/{id}/Images/Primary?maxWidth=5000"), format!("/Items/{id}/Images/Primary?format=webp")]
