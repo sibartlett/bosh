@@ -182,6 +182,11 @@ in the app or the browser. It counts a play when you reach 90% of
 the video. If Bosh recognizes an earlier start to the end credits,
 it counts the play there.
 
+An app that loses its connection can miss changes you make on other
+devices. After it reconnects, refresh the library and reopen the movie
+to see your latest saved position. Refresh collections, favorites and
+watched marks too if they look out of date.
+
 If the time is wrong, check which profile you used in the browser.
 On your main profile, open **Account → Apps and devices** to see
 which profile the app uses. If the browser was on the wrong profile,

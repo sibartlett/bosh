@@ -46,10 +46,11 @@ Each case counts at most once, with status taking precedence.
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
-  include person photos, marker providers, hardware tuners and recording in real apps,
-  remote browsing on real devices and event catch-up after read failures. Empty responses and invalid requests
-  cover only those inputs. See the separate [released client runs](jellyfin-clients.md).
-  Broad SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
+  include person photos, marker providers, hardware tuners, recording in real apps and remote
+  browsing on real devices. Empty responses and invalid requests cover only those inputs.
+  See the separate checks for [event recovery](#event-recovery) and
+  [released clients](jellyfin-clients.md). Broad SDK and emulator checks belong to
+  [#484](https://github.com/sibartlett/bosh/issues/484).
 
 ## Changing a case
 
@@ -331,9 +332,31 @@ A keep-alive reply on each connection separates one command's frames from the ne
 Delivery here means a socket received the command. [#486](https://github.com/sibartlett/bosh/issues/486)
 still needs the Moonfin and Swiftfin device menu, playback, queue, cross-app controls, messages,
 reconnect, sign-out and second-account checks. See also [CLI-13](../specs/hand-checks.md) for
-stopping a real player from Activity. The fixture doesn't force a watch-state read to fail at
-every token check or a failed library read after a scan. The repeated retries and changes
-missed during catch-up remain open in #486.
+stopping a real player from Activity.
+
+#### Event recovery
+
+From the repository root, run the Bosh checks with disposable accounts and media.
+
+```sh
+cargo test -p jellyfin --lib forwarder_lag
+cargo test -p jellyfin --test it remote::recovery
+```
+
+The first check isolates the forwarder. After 257 changes it sends one request to catch up.
+Forwarding the last 256 instead can overflow the socket's own buffer and mask the lost event.
+The [socket tests](../crates/jellyfin/tests/it/remote/recovery.rs) check the resulting
+`LibraryChanged` and `UserDataChanged` frames and read the collections, views and watch
+state back over the API. They make individual SQLite reads fail, including the lookup
+immediately after adding a title to a collection and the library list at the end of a scan
+with no counted change. The test clock controls retries through a sustained failure.
+
+Only connected apps with current access should get the update. Two apps on one profile
+get its latest mark once each. A different account gets none. The tests also change viewing
+limits, disconnect, sign out and replace credentials while a retry is pending. A new
+connection starts from the current counters. Refresh the library and collection lists,
+favorites, played marks and resume positions after reconnecting. These Bosh tests add
+no cases to the historical paired comparison.
 
 ### Playing a movie
 

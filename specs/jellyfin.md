@@ -16,8 +16,8 @@ client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
 and `/Users/{id}/PlayedItems/{id}`), with `datePlayed` for sync tools. Shows, their seasons and
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
-[sessions and remote control](#sessions-and-remote-control) with validation of playback pings and
-delivery of remote browsing requests,
+[sessions and remote control](#sessions-and-remote-control) with playback ping validation,
+remote browsing and recovery of library and watch-state updates,
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
@@ -1686,14 +1686,29 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
   asks with `SessionsStart` (`"due,period"`, a second to a minute), the
-  sessions its profile sees (`Sessions`, when they changed). A socket
-  that falls behind the changes (a burst, a slow app) misses none, and is
-  told nothing it holds already: each library it sees where something
-  changed or left since it was last told of it is told what changed (one
-  where nothing did isn't told), and one `UserDataChanged` names the works
-  whose data changed since it opened or last caught up (the latest 500),
-  but those whose latest change it was told of as it came; a change, or
-  a catching up, that can't be read is caught up at the next token check. Messages are
+  sessions its profile sees (`Sessions`, when they changed).
+- **Catching up.** When the event hub's forwarder falls more than 256
+  changes behind, it asks each connected socket to check all its visible
+  libraries once. A socket that falls behind does the same. It reports
+  counted changes since it last told the app about each library. For watch
+  state it sends one `UserDataChanged` with the latest state of up to 500
+  changed works the profile can still see, excluding changes already
+  reported (it remembers the last 1,024). If the opening counter couldn't
+  be read, the socket counts from the earliest notification it receives.
+  If it falls behind before receiving one, it reads up to 500 recent
+  works on that profile, which can include marks made before it opened.
+  If a read fails, the socket retries at a sign-in check after 30 seconds,
+  then after 60, 120 and at most 240 seconds between attempts. It warns
+  once per socket and stream until that stream recovers. Further changes join the
+  pending read. A scan whose library list couldn't be read still prompts
+  a refresh even if no count changed. The socket remembers up to 64 such
+  libraries. If the list overflows or the socket falls behind again during
+  that retry, it refreshes all visible libraries once. It checks the
+  original token and current limits before reading changes and waits if
+  it can't check them. Closing the socket discards pending work. On
+  reconnect, apps need to read their libraries, collections and watch
+  state again to see changes missed while disconnected.
+- **Messages and sign-ins.** Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it
