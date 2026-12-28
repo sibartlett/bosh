@@ -198,6 +198,8 @@ watch_status AS NOT MATERIALIZED (
     FROM watch)
                SELECT w.id AS "id!: Uuid", w.sort_title,
                       CASE ?9
+                       -- Title order already has its key in sort_title.
+                       WHEN 'name' THEN NULL
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'latest_episode' THEN (

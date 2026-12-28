@@ -206,12 +206,14 @@ impl LibraryOrder {
 
     fn compare(self, a: &WorksAfter, b: &WorksAfter) -> Ordering {
         let titles = || a.sort_title.cmp(&b.sort_title);
-        let primary = if self.sort == WorksSort::Name { titles() } else { a.key.sql_cmp(&b.key) };
+        if self.sort == WorksSort::Name {
+            return self.direction(titles()).then_with(|| a.id.cmp(&b.id));
+        }
         // Unrated last in either direction, as for smart collections.
         let unrated = self.sort == WorksSort::RatingAge;
         (unrated && a.key == SortKey::Null)
             .cmp(&(unrated && b.key == SortKey::Null))
-            .then(self.direction(primary))
+            .then(self.direction(a.key.sql_cmp(&b.key)))
             .then_with(titles)
             .then(a.id.cmp(&b.id))
     }
@@ -244,18 +246,27 @@ impl LibraryOrder {
         if !self.has_stops() {
             return Vec::new();
         }
-        let mut counts = BTreeMap::new();
-        if self.sort == WorksSort::Name {
-            for c in "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
-                counts.insert(c.to_string(), 0);
+        let mut stops: Vec<_> = if self.sort == WorksSort::Name {
+            // The bar always has the same 27 stops, including empty ones.
+            // Allocate a string per stop only after counting the titles.
+            let mut counts = [0; 27];
+            for row in rows {
+                let index = match letter(&row.sort_title) {
+                    '#' => 0,
+                    c => 1 + usize::from(c as u8 - b'A'),
+                };
+                counts[index] += 1;
             }
-        }
-        for row in rows {
-            if let Some(stop) = self.stop(row, zone, false) {
-                *counts.entry(stop).or_default() += 1;
+            "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".bytes().map(|b| char::from(b).to_string()).zip(counts).collect()
+        } else {
+            let mut counts = BTreeMap::new();
+            for row in rows {
+                if let Some(stop) = self.stop(row, zone, false) {
+                    *counts.entry(stop).or_default() += 1;
+                }
             }
-        }
-        let mut stops: Vec<_> = counts.into_iter().collect();
+            counts.into_iter().collect()
+        };
         if self.descending {
             stops.reverse();
         }
@@ -452,6 +463,43 @@ mod tests {
                 profile: Uuid::nil(),
                 include_stops: false,
             },
+        }
+    }
+
+    // The same 50,000 short titles and ties as tools/library-bench.py.
+    // Keep allocation of the input outside the three timers.
+    #[test]
+    #[ignore = "local timings on synthetic library keys"]
+    #[allow(clippy::disallowed_methods, clippy::print_stdout)]
+    fn title_order_costs() {
+        use std::time::Instant;
+
+        let order = listing(1, false).order;
+        let zone = Zone::utc();
+        for _ in 0..20 {
+            let mut rows: Vec<_> = (1..=50_000_u32)
+                .map(|n| WorksAfter {
+                    id: Uuid::from_u128(u128::from(n) * 4),
+                    sort_title: format!("{}{:05}", char::from(b'A' + ((n / 7) % 26) as u8), n / 7),
+                    key: SortKey::Null,
+                })
+                .collect();
+            let start = Instant::now();
+            for row in &mut rows {
+                fold_title(&mut row.sort_title);
+            }
+            let folded = Instant::now();
+            rows.sort_unstable_by(|a, b| order.compare(a, b));
+            let sorted = Instant::now();
+            let counts = order.stops(&rows, &zone);
+            let counted = Instant::now();
+            assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), rows.len());
+            println!(
+                "fold/sort/count us: {} {} {}",
+                (folded - start).as_micros(),
+                (sorted - folded).as_micros(),
+                (counted - sorted).as_micros()
+            );
         }
     }
 

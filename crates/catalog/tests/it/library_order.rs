@@ -50,6 +50,48 @@ async fn movies() -> Fixture {
 }
 
 #[tokio::test]
+async fn raw_title_cursor_keeps_accents_and_breaks_ties_by_id() {
+    let f = movies().await;
+    f.exec("UPDATE works SET sort_title = 'echo' WHERE title = 'zulu'", &[]).await;
+    let all = Access::everything();
+    let filter = WorksFilter { genre: Some("All".into()), ..WorksFilter::default() };
+    let read = |after| f.catalog.library_works_filtered(&all, MOVIES, after, 4, &filter);
+    let first = read(None).await.unwrap();
+    assert_eq!(first.total, 9);
+    assert_eq!(first.next, Some(("echo".to_owned(), Uuid::from_u128(2))));
+    let second = read(first.next).await.unwrap();
+    let last = read(second.next).await.unwrap();
+    assert_eq!(last.next, None);
+    let ids: Vec<_> = first.items.iter().chain(&second.items).chain(&last.items).map(|w| w.id.as_u128()).collect();
+    assert_eq!(ids, [6, 4, 8, 2, 9, 3, 1, 7, 5]);
+    f.db.close().await;
+}
+
+#[tokio::test]
+async fn descending_jump_counts_include_empty_letters_and_folded_titles() {
+    let f = movies().await;
+    let cpu = CpuPool::new(1);
+    let order = LibraryOrder::named("title", true, ALEX).unwrap();
+    let stops =
+        f.catalog.library_letters(&cpu, &Access::everything(), MOVIES, &WorksFilter::default(), order).await.unwrap();
+    let expected: Vec<_> = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        .chars()
+        .rev()
+        .map(|c| {
+            let count = match c {
+                '#' => 4,
+                'A' | 'Z' => 1,
+                'E' => 3,
+                _ => 0,
+            };
+            (c.to_string(), count)
+        })
+        .collect();
+    assert_eq!(stops, expected);
+    f.db.close().await;
+}
+
+#[tokio::test]
 async fn each_cursor_matches_a_fresh_read_in_both_directions() {
     let f = movies().await;
     let cpu = CpuPool::new(1);

@@ -146,3 +146,78 @@ async fn many_libraries() {
         }
     }
 }
+
+// Use the catalog benchmark's titles, ties and watch histories through
+// the router. The main pages benchmark warms each call before timing it.
+#[path = "../../../../catalog/tests/it/library_bench/shows.rs"]
+mod shows;
+
+#[tokio::test]
+#[ignore = "local timings on a synthetic library"]
+async fn library_first_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = libraries(dir.path()).await;
+    let titles = 50_000;
+    let kid = OTHERS[1].profile;
+    shows::seed(&lib.db, lib.tv, titles, OWNER.profile, kid).await;
+    let (db, app, _, _) = api(dir.path(), &lib.context).await;
+    ok(
+        &app.router(),
+        &Call {
+            method: Method::PUT,
+            body: Some(json!({"age":{"how":"age","age":13},"libraries":[lib.tv]})),
+            ..Call::get("limits", format!("/api/v1/profiles/{kid}/limits")).by(1)
+        },
+    )
+    .await;
+    db.close().await;
+
+    for saved in [false, true] {
+        for who in [0, 2] {
+            let restricted = who == 2;
+            if saved {
+                let (profile, access) = if restricted {
+                    (kid, Access::new(Some(vec![lib.tv]), vec![Rule { age: Some(13), ..Rule::default() }]))
+                } else {
+                    (OWNER.profile, Access::everything())
+                };
+                let pass = lib.catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
+                assert_eq!(pass.written, u64::from(titles));
+                lib.db.gather_statistics().await.unwrap();
+            }
+            for started in [false, true] {
+                let watch = if started { "&watch=started" } else { "" };
+                let uri = format!("/api/v1/libraries/{}/works?limit=60&include_stops=true{watch}", lib.tv);
+                let call = Call::get("Library", uri).by(who);
+                let total = (1..=titles)
+                    .filter(|n| (!restricted || n % 5 != 0) && (!started || (n + u32::from(restricted)) % 3 == 1))
+                    .count();
+                let mut first = Vec::new();
+                let mut warm = Vec::new();
+                let mut expected = None;
+                for _ in 0..20 {
+                    let (db, app, _, _) = api(dir.path(), &lib.context).await;
+                    let router = app.router();
+                    for samples in [&mut first, &mut warm] {
+                        let start = Instant::now();
+                        let (status, body) = send(&router, &call).await;
+                        samples.push(start.elapsed().as_micros());
+                        assert!(status.is_success());
+                        let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(page["total"], total);
+                        assert_eq!(page["items"].as_array().unwrap().len(), 60);
+                        assert_eq!(page["stops"].as_array().unwrap().len(), 27);
+                        let hash: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+                        assert_eq!(expected.get_or_insert_with(|| hash.clone()), &hash);
+                    }
+                    db.close().await;
+                }
+                println!(
+                    "{}",
+                    json!({"saved":saved,"restricted":restricted,"started":started,"first_us":first,
+                           "warm_us":warm,"sha256":expected})
+                );
+            }
+        }
+    }
+}
