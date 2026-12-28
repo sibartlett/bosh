@@ -53,3 +53,25 @@ class SessionEvents(unittest.TestCase):
     def test_stop_after_reconnect_reaches_only_the_selected_socket(self):
         for side in records()["b123.x-reconnected"][3:]:
             self.assertEqual(side["delivery"], {"screen": [{"playstate": "Stop"}]})
+
+    def test_browsing_delivers_the_catalog_item_only_to_the_selected_player(self):
+        expected = records()
+        for label, player in (("complete", "screen"), ("reconnected", "screen"), ("member-visible", "member")):
+            for side in expected["b127.x-" + label][3:]:
+                self.assertEqual(side["status"], 204)
+                self.assertEqual(side["delivery"], {player: [{"general": "DisplayContent", "arguments": True}]})
+        bosh, jellyfin = expected["b127.x-stale-metadata"][3:]
+        self.assertEqual(bosh["delivery"], expected["b127.x-complete"][3]["delivery"])
+        self.assertEqual(jellyfin["delivery"]["screen"][0]["arguments"], "supplied")
+
+    def test_rejected_browsing_reveals_no_item(self):
+        expected = records()
+        for label in (
+            "missing-item", "unsupported", "withdrawn", "no-control", "logged-out", "hidden-both",
+            "hidden-player", "hidden-remote", "revoked-player", "revoked-remote",
+        ):
+            with self.subTest(label=label):
+                side = expected["b127.x-" + label][3]
+                self.assertGreaterEqual(side["status"], 400)
+                self.assertEqual(side["delivery"], {})
+                self.assertIs(side["metadata"], False)

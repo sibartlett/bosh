@@ -213,9 +213,11 @@ confirm which features work on your device or version of the app.
 
 To control playback from another app, use the same Bosh profile
 on both devices. Keep the player open and connected. If your remote
-offers to open a movie’s details on the other device, open them on
-the player itself. Bosh can accept that request without sending it
-to the player.
+offers to show a movie’s details on another device, choose the player
+where you want to see them. Both apps need access to the movie.
+If nothing opens, check the profile on each device. Some players
+accept playback controls but can’t open details from a remote.
+In that case, open the movie’s details on the player itself.
 
 If an app cancels a video conversion, Bosh stops that conversion
 right away. Other players keep going. Canceling alone doesn’t mark

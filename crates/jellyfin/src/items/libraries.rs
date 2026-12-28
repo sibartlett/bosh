@@ -62,7 +62,7 @@ pub(super) async fn as_views(jellyfin: &Jellyfin, libraries: &[&Library]) -> Vec
     libraries.iter().map(|library| view(jellyfin, library, covers.get(&library.id))).collect()
 }
 
-fn view(jellyfin: &Jellyfin, library: &Library, cover: Option<&Cover>) -> Item {
+pub(super) fn view(jellyfin: &Jellyfin, library: &Library, cover: Option<&Cover>) -> Item {
     let shape = cover.map(|cover| metadata::cover::shape(cover, "poster"));
     Item {
         name: library.name.clone(),
