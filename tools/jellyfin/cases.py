@@ -14,9 +14,14 @@ def browse(p, c):
         p(n, "I1" if n <= 34 else "B5" if n <= 42 else "U1", id=MISSING if n == 29 else c.alpha)
     for n in range(131, 136):
         p(n, "U1", id=MISSING)
-    for n in (35, 37, 39, 40, 42):
+    for n in (28, 30, *range(35, 43)):
         p(n, "B5", "x-missing", id=MISSING)
-    p(28, "B3", "x-invalid", id="invalid")
+        p(n, "B3", "x-invalid", id="invalid")
+    p(2, "B3", "x-invalid", id="invalid")
+    for n in (26, 27, 33, 34):
+        p(n, "B3", "x-blank", "limit=")
+        p(n, "B3", "x-played", MOVIES + "&IsPlayed=false&Unknown=bad")
+        p(n, "B3", "x-both", MOVIES + "&IsPlayed=maybe&LiMiT=2147483648")
     for n in (26, 27):
         for option in (
             "EnableUserData=false",
@@ -106,10 +111,32 @@ def history(p, c):
         ("null", {"LastPlayedDate": None}),
         ("bad-rating", {"IsFavorite": True, "Rating": 11}),
     ]
-    for label, body in writes:
-        p(16, "B4", "v-" + label, body=body)
-        p(17, "B4", "x-" + label)
-    p(166, "B4", "v-reset")
+    for write, read, mark, reset in ((16, 17, 165, 166), (18, 19, 167, 168)):
+        p(mark, "B4", "x-compact", "datePlayed=20240506123456")
+        p(read, "B4", "x-mark")
+        p(reset, "B4", "x-clear")
+        for label, body in [
+            ("maximum", {"Rating": 10, "PlayCount": "4", "PlaybackPositionTicks": "9"}),
+            ("zeroes", {"PlayCount": 0, "PlaybackPositionTicks": 0}),
+            *writes,
+            ("low-rating", {"Played": True, "Rating": -1}),
+            ("favorite", {"IsFavorite": "false", "PlayCount": 17}),
+            ("likes", {"Likes": "true", "PlayCount": 17}),
+            ("bad-date", {"LastPlayedDate": "20240506123456", "PlayCount": 17}),
+            ("duplicate", {"Played": True, "played": "false", "PlayCount": 17}),
+            ("bad-count", {"PlayCount": 2147483648, "IsFavorite": True}),
+            ("cancelled", {"PlayCount": 6, "playCount": None, "Rating": 11, "rating": None, "Key": True, "ItemId": 4}),
+            ("key", {"PlayCount": 6, "Key": {}}),
+            ("item-id", {"PlayCount": 6, "ItemId": []}),
+            ("nulls", {"Played": None, "IsFavorite": None, "Rating": None, "PlaybackPositionTicks": None}),
+        ]:
+            prefix = "v-" if write == 16 and (label, body) in writes else "x-"
+            p(write, "B4", prefix + label, body=body)
+            p(read, "B4", "x-" + label)
+        p(reset, "B4", "v-reset" if reset == 166 else "x-reset")
+        p(write, "B3", "x-invalid", id="invalid", body={"PlayCount": 9})
+        p(read, "B3", "x-invalid", id="invalid")
+        p(read, "B4", "x-after-invalid")
 
 
 def sorting(p, c):
@@ -389,7 +416,8 @@ def access(p, c):
     p(54, "I2", "x-owned")
     restrict(c, other)
     p(26, "I1", "x-hidden", MOVIES, actor=other)
-    p(28, "I1", "x-hidden", actor=other)
+    for n in (28, 30, *range(35, 43)):
+        p(n, "B5", "x-hidden", actor=other, user=c.other)
     p(94, "I1", "x-hidden", actor=other, headers={"Range": "bytes=0-15"})
     p(16, "I1", "x-hidden", "userId=" + c.other, body={"PlayCount": 99})
     p(28, "I2", "x-hidden-collection", id=c.collection, actor=other)

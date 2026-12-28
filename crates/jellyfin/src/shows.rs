@@ -421,6 +421,7 @@ fn next_of(episodes: &[ShowEpisode], first_episode: bool) -> Option<(Option<i64>
 /// watched since then; with `enableRewatching=false`, none gone through
 /// again.
 async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
@@ -444,6 +445,7 @@ async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -
 /// next 90 days, the soonest first, each virtual until it's here; with
 /// `ParentId`, a library's shows'; paged by `StartIndex` and `Limit`.
 async fn upcoming(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }

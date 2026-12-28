@@ -14,10 +14,15 @@
 
 use axum::Json;
 use axum::Router;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use catalog::{ItemPatch as Change, ItemUpdate};
+use serde::de::{Error, MapAccess, Visitor};
+use serde_json::Value;
 
-use crate::client::{Body, Q};
+use crate::client::Q;
 use crate::erased::{erased, post};
 use crate::items::{DISLIKE, LIKE, UserData};
 use crate::watched::ItemPath;
@@ -82,38 +87,69 @@ async fn unrate(
     change(&jellyfin, &caller, &path.id, Change { rating: Some(None), ..Change::default() }).await
 }
 
-/// Validate all fields before changing any of them. Null leaves a field
-/// alone, and an explicit rating follows (and overrides) a like.
-fn body_change(body: &Body) -> JfResult<Change> {
-    let invalid = || JfError::BadRequest("jellyfin.invalidItemData");
-    if !body.0.is_object() {
-        return Err(invalid());
+/// Read every occurrence, including repeated keys in different cases.
+/// Converting to a JSON object first would discard earlier invalid values.
+struct ItemData(JfResult<Change>);
+
+impl<'de> serde::Deserialize<'de> for ItemData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(DataFields)
     }
-    let flag = |key| {
-        body.get(key)
-            .map(|value| {
-                value.as_bool().or_else(|| value.as_str()?.to_ascii_lowercase().parse().ok()).ok_or_else(invalid)
-            })
-            .transpose()
-    };
-    let number = |key| body.get(key).map(|_| body.number(key).ok_or_else(invalid)).transpose();
-    let date_ticks =
-        body.get("LastPlayedDate").map(|v| crate::watched::played_date(v.as_str().ok_or_else(invalid)?)).transpose()?;
-    let count = number("PlayCount")?.map(i32::try_from).transpose().map_err(|_| invalid())?;
-    let likes = flag("Likes")?.map(|likes| if likes { LIKE } else { DISLIKE });
-    let rating = body
-        .get("Rating")
-        .map(|_| body.number_f64("Rating").filter(|v| (0.0..=10.0).contains(v)).ok_or_else(invalid))
-        .transpose()?
-        .or(likes);
-    Ok(Change {
-        favorite: flag("IsFavorite")?,
-        played: flag("Played")?,
-        count,
-        date_ticks,
-        position_ticks: number("PlaybackPositionTicks")?,
-        rating: rating.map(Some),
-    })
+}
+
+struct DataFields;
+
+impl<'de> Visitor<'de> for DataFields {
+    type Value = ItemData;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("userDataDto")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<ItemData, M::Error> {
+        let mut patch = Change::default();
+        let mut likes = None;
+        let mut invalid_field = None;
+        // The last occurrence wins. A final null cancels a previous
+        // assignment to that field without clearing the stored value.
+        while let Some((mut key, value)) = map.next_entry::<String, Option<Value>>()? {
+            let invalid = || M::Error::custom("userDataDto");
+            let flag = |v: Value| v.as_bool().ok_or_else(invalid);
+            let integer = |v: Value| v.as_i64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(invalid);
+            let count = |v| i32::try_from(integer(v)?).map_err(|_| invalid());
+            let number = |v: Value| v.as_f64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(invalid);
+            let date = |v: Value| v.as_str().and_then(crate::watched::json_date).ok_or_else(invalid);
+            key.make_ascii_lowercase();
+            match key.as_str() {
+                "isfavorite" => patch.favorite = value.map(flag).transpose()?,
+                "played" => patch.played = value.map(flag).transpose()?,
+                "likes" => likes = value.map(flag).transpose()?.map(|liked| if liked { LIKE } else { DISLIKE }),
+                "playcount" => patch.count = value.map(count).transpose()?,
+                "playbackpositionticks" => patch.position_ticks = value.map(integer).transpose()?,
+                "lastplayeddate" => patch.date_ticks = value.map(date).transpose()?,
+                "rating" => patch.rating = value.map(number).transpose()?.map(Some),
+                // Jellyfin binds these fields but doesn't save them.
+                "unplayeditemcount" => {
+                    value.map(count).transpose()?;
+                }
+                "playedpercentage" => {
+                    value.map(number).transpose()?;
+                }
+                // The two text fields accept scalar values. Use only
+                // known field names in errors, never an input key.
+                "key" | "itemid" if matches!(value, Some(Value::Array(_) | Value::Object(_))) => {
+                    invalid_field.get_or_insert(if key == "key" {
+                        JfError::Validation(&["$.Key", "userDataDto"])
+                    } else {
+                        JfError::Validation(&["$.ItemId", "userDataDto"])
+                    });
+                }
+                _ => {}
+            }
+        }
+        patch.rating = patch.rating.or_else(|| likes.map(Some));
+        Ok(ItemData(invalid_field.map_or(Ok(patch), Err)))
+    }
 }
 
 async fn set_data(
@@ -121,10 +157,20 @@ async fn set_data(
     caller: Caller,
     Path(path): Path<ItemPath>,
     q: Q,
-    Json(value): Json<serde_json::Value>,
-) -> JfResult<Json<UserData>> {
+    body: Result<Json<ItemData>, JsonRejection>,
+) -> JfResult<Response> {
+    let patch = match body {
+        Ok(Json(ItemData(patch))) => patch?,
+        Err(e) if matches!(e.status(), StatusCode::PAYLOAD_TOO_LARGE | StatusCode::UNSUPPORTED_MEDIA_TYPE) => {
+            return Ok(e.status().into_response());
+        }
+        Err(_) => return Err(JfError::Validation(&["$", "userDataDto"])),
+    };
     let caller = path.target(&jellyfin, caller, &q).await?;
-    change(&jellyfin, &caller, &path.id, body_change(&Body(value))?).await
+    if patch.rating.flatten().is_some_and(|v| !(0.0..=10.0).contains(&v)) {
+        return Err(JfError::BadRequest("jellyfin.invalidRating"));
+    }
+    Ok(change(&jellyfin, &caller, &path.id, patch).await?.into_response())
 }
 
 async fn get_data(
@@ -150,17 +196,16 @@ mod tests {
 
     #[test]
     fn a_body_changes_what_it_names() {
-        let body = Body(serde_json::json!({ "isFavorite": "true", "PLAYED": false, "Likes": true }));
+        let read = |text: &str| serde_json::from_str::<ItemData>(text).map(|body| body.0.unwrap());
         assert_eq!(
-            body_change(&body).unwrap(),
+            read(r#"{"isFavorite":true,"PLAYED":false,"Likes":true}"#).unwrap(),
             Change { favorite: Some(true), played: Some(false), rating: Some(Some(LIKE)), ..Change::default() }
         );
-        let rated = Body(serde_json::json!({ "Rating": "7.4", "Likes": false }));
-        assert_eq!(body_change(&rated).unwrap().rating, Some(Some(7.4)), "a rating over a like");
-        let high = Body(serde_json::json!({ "Rating": 40 }));
-        assert!(body_change(&high).is_err());
-        let none = Body(serde_json::json!({ "Rating": 0, "Likes": true }));
-        assert_eq!(body_change(&none).unwrap().rating, Some(Some(0.0)));
-        assert_eq!(body_change(&Body(serde_json::json!({}))).unwrap(), Change::default());
+        assert_eq!(read(r#"{"Rating":"7.4","Likes":false}"#).unwrap().rating, Some(Some(7.4)));
+        assert_eq!(read(r#"{"Rating":0,"Likes":true}"#).unwrap().rating, Some(Some(0.0)));
+        assert_eq!(read("{}").unwrap(), Change::default());
+        assert_eq!(read(r#"{"Played":true,"Played":null}"#).unwrap(), Change::default());
+        assert!(read(r#"{"Played":"true","Played":true}"#).is_err());
+        assert!(read(r#"{"Played":true,"played":"false"}"#).is_err());
     }
 }

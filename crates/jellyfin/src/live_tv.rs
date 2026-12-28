@@ -7,10 +7,8 @@
 //! read from the tuner's pause buffer: no app ever sees a provider's
 //! address.
 //!
-//! Every route applies the profile's Live TV access and groups: a profile
-//! that doesn't watch Live TV sees no channel and plays none, and hidden
-//! channels and groups are never sent. Which channels the apps list is
-//! Settings → Live TV's (`live::AppChannels`).
+//! Every route applies the profile's Live TV access and groups. Apps
+//! list the channels chosen in Settings → Live TV (`live::AppChannels`).
 //!
 //! Programs carry their recording, as a timer (`crate::recordings`), and
 //! their matched work's picture and watch state.
@@ -1172,6 +1170,7 @@ async fn chosen_only(tuning: &Tuning) -> JfResult<bool> {
 /// `/LiveTv/Channels`: the channels the profile lists, in Group order, a
 /// page at a time (500 at most), with what's on now.
 async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<LiveItem>>> {
+    q.check_limit()?;
     let asked = Asked { q: &q, body: None };
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
@@ -1555,6 +1554,7 @@ async fn program_items(jellyfin: &Jellyfin, caller: &Caller, programs: &[AppProg
 }
 
 async fn programs(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<LiveItem>>> {
+    q.check_limit()?;
     programs_of(&jellyfin, &caller, &Asked { q: &q, body: None }).await
 }
 

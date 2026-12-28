@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod validation;
+
 use crate::shapes;
 
 use std::sync::Arc;
