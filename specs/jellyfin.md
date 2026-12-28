@@ -310,7 +310,10 @@ to pick. The server can list profiles there, Plex-style:
 
 `POST /Users/{id}/Configuration` and `POST /Users/Configuration` take the
 whole `UserConfiguration`, which jellyfin-web sends back for any change to
-its settings. These are saved, as the profile's own:
+its settings. Both write only to the token's profile. A different user in
+the path or the `userId` query gives 404, even for an administrator or
+another profile on the same account. The next sign-in returns the saved
+values in `User.Configuration`. `GET /Users/Me` returns them in `Configuration`.
 
 - **`OrderedViews`**: the order of the libraries, as the profile's own
   ([catalog.md](catalog.md#peoples-data)), so the web client has it too.
@@ -347,14 +350,20 @@ its settings. These are saved, as the profile's own:
   sent back as the app last read or sent it changes nothing, as for the
   languages, and neither does one that isn't true or false.
 
-The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
-"regardless of language", always reads false, as Bosh looks for the profile's
-language first. `MyMediaExcludes` always reads empty.
-jellyfin-web's page has no box for a library in it, only for collections
-and the like, so it always sends every library as shown, and saving that
-would show the ones the profile hides. `POST /DisplayPreferences`, which has
-jellyfin-web's Home sections, is accepted and not kept too: Home's rows are
-Bosh's own.
+Bosh accepts the other fields without saving them. `PlayDefaultAudioTrack`
+always reads false because Bosh looks for the profile's language first.
+`MyMediaExcludes` and `LatestItemsExcludes` always read empty. jellyfin-web
+sends every library as shown, even those the profile hides in Bosh. Changing
+the order keeps those libraries hidden on Home and in navigation. Libraries
+outside the profile's limits never appear in its order.
+
+`POST /DisplayPreferences/{id}` returns 204 and discards the sort and
+`CustomPrefs`, including jellyfin-web's Home sections. Bosh keeps its own
+[Home rows](catalog.md#home-and-rows). GET returns `SortName`, `Ascending`
+and an empty `CustomPrefs` even after a restart. The response identifies
+the requested preference and client, including [Home Assistant's
+`usersettings`](#home-assistant). Jellyfin 12.4 keeps the sort and custom
+values separately for each user, client and preference ID across restarts.
 
 jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
 subtitles. It's told there is no fallback font; every other part of the
@@ -1907,11 +1916,12 @@ so people get it without installing anything:
   token). While what plays can't be read, every session is listed with
   no `NowPlayingItem`. The picture comes as `MaxWidth` and `format` ask
   ([Pictures](#pictures)).
-- **One server and account in Home Assistant**: Jellyfin answers
-  `/DisplayPreferences/usersettings` with the same `Id` for every user on
-  every server, so Home Assistant refuses a second Jellyfin server or
-  account as already set up; the server does no differently. That's for
-  Home Assistant to fix (its user's id is in the sign-in's answer).
+- **One server and account in Home Assistant**: for
+  `/DisplayPreferences/usersettings?userId={user}&client=emby`, Bosh
+  returns the literal `Id` `usersettings`. Jellyfin 12.4 returns a fixed
+  UUID. Each stays the same across users, servers and restarts, so Home
+  Assistant treats a second account or server with that ID as already
+  configured. The sign-in response gives the user ID separately.
 - **Tested in CI** (`crates/jellyfin/tests/it/home_assistant.rs`, the
   integration's calls replayed as `jellyfin-apiclient-python` 1.21.0
   makes them, headers and bodies included): signing in with a name and

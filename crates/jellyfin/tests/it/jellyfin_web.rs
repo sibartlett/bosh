@@ -328,6 +328,35 @@ async fn the_order_of_libraries_is_saved_and_what_the_profile_hides_is_kept() {
     assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn both_configuration_routes_return_the_saved_profile_at_the_next_sign_in() {
+    let s = server().await;
+    let (mut token, user) = s.sign_in().await;
+    let cinema = films(&s, 1001, "Cinema").await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    s.catalog.set_profile_libraries(profile, None, &[cinema]).await.unwrap();
+    let mut config = s.get(&token, "/Users/Me").await["Configuration"].take();
+    for (path, audio, subtitle, mode, autoplay, order) in [
+        (format!("/Users/Configuration?userId={user}"), "fre", "ger", "Always", false, [cinema, s.library]),
+        (format!("/Users/{user}/Configuration"), "OriginalLanguage", "spa", "OnlyForced", true, [s.library, cinema]),
+    ] {
+        config["AudioLanguagePreference"] = json!(audio);
+        config["SubtitleLanguagePreference"] = json!(subtitle);
+        config["SubtitleMode"] = json!(mode);
+        config["EnableNextEpisodeAutoPlay"] = json!(autoplay);
+        config["OrderedViews"] = json!(order.map(hex));
+        let answer = s.send(Method::POST, &path, Some(config.clone()), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let login = json(s.send(Method::POST, "/Users/AuthenticateByName", Some(body), None).await).await;
+        token = login["AccessToken"].as_str().unwrap().to_owned();
+        assert_eq!(login["User"]["Configuration"], config, "{path}");
+        assert_eq!(s.get(&token, "/Users/Me").await["Configuration"], config, "{path}");
+        let libraries = s.catalog.profile_libraries(profile).await.unwrap();
+        assert!(libraries.iter().any(|l| l.library.id == cinema && l.hidden));
+    }
+}
+
 /// jellyfin-web's Playback and Subtitles pages (`playbackSettings.js`,
 /// `subtitlesettings.js`): the user read, what their form has set in its
 /// configuration, and the whole of it sent back.

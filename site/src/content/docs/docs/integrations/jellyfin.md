@@ -107,6 +107,14 @@ Turning **Play next episode automatically** on or off in an app changes
 **Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
 as it’s set there.
 
+### Library order and Home
+
+If an app saves a new library order to the server, you’ll see that order
+in Bosh on the same profile. Libraries you hid in Bosh stay hidden.
+Changing the app’s Home sections leaves your Bosh Home rows alone.
+Bosh doesn’t save the app’s sort order for titles, so it may reset the
+next time you open the app.
+
 ### Library pictures
 
 Apps that show a picture for each library get one made from the posters of

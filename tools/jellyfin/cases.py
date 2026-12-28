@@ -1,5 +1,8 @@
 """b numbers are stable references to docs/jellyfin-endpoints.md. Additional inputs start with v or x."""
 
+from tempfile import TemporaryDirectory
+from urllib.parse import urlencode
+
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
 
 
@@ -182,17 +185,31 @@ def system(p, c):
     p(162, "I1", id=c.user)
 
 
+def display_preferences(p, c):
+    # Change one dimension at a time.
+    cases = [
+        (c, f"userId={c.user}&client=audit", "audit", "value"),
+        (c, f"userId={c.user}&client=emby", "audit", "client"),
+        (c, f"userId={c.user}&client=emby", "usersettings", "home"),
+        (c.member, f"userId={c.other}&client=emby", "usersettings", "member"),
+    ]
+    for actor, query, key, value in cases:
+        label = "" if value == "value" else f"x-{value}"
+        p(156, "I3", label, query, actor=actor, id=key)
+        body = {"Id": key, "SortBy": "DateCreated", "SortOrder": "Descending", "CustomPrefs": {"audit": value}}
+        if key == "usersettings":
+            body["CustomPrefs"]["homesection0"] = "resume"
+        p(157, "I3", label, query, actor=actor, id=key, body=body)
+        p(156, "I3", label + "-saved" if label else "v-saved", query, actor=actor, id=key)
+    # Later writes must leave each earlier combination alone.
+    for actor, query, key, value in cases[:-1]:
+        p(156, "I3", f"x-check-{value}", query, actor=actor, id=key)
+
+
 def settings(p, c):
-    query = f"userId={c.user}&client=audit"
-    p(156, "I3", query=query, id="audit")
-    p(
-        157,
-        "I3",
-        query=query,
-        id="audit",
-        body={"Id": "audit", "SortBy": "DateCreated", "SortOrder": "Descending", "CustomPrefs": {"audit": "value"}},
-    )
-    p(156, "I3", "v-saved", query, id="audit")
+    c.member = member(c)
+    c.other = c.member.user
+    display_preferences(p, c)
     config = c.setup("GET", "/Users/Me")["Configuration"]
     p(163, "I3", body=config | {"EnableNextEpisodeAutoPlay": False})
     config = p(152, "I3", "x-current")["Configuration"]
@@ -204,6 +221,49 @@ def settings(p, c):
     config.update(PlayDefaultAudioTrack=True, MyMediaExcludes=[c.view])
     p(163, "I3", "x-ignored", body=config)
     p(152, "I3", "x-ignored")
+
+
+def second_library(c, folder):
+    # Add it after the catalog and access cases so their root views don't change.
+    if c.bosh:
+        c.setup("POST", "/api/v1/libraries", {"name": "Shorts", "kind": "movies", "locations": [{"root": folder}]})
+    else:
+        wait("initial scan", lambda: scan_idle(c))
+        query = urlencode({"name": "Shorts", "collectionType": "movies", "paths": folder})
+        c.setup("POST", "/Library/VirtualFolders?" + query, {"LibraryOptions": {"EnableRealtimeMonitor": False}})
+
+    def added():
+        views = c.setup("GET", "/UserViews")["Items"]
+        return next((v["Id"] for v in views if v["Name"] == "Shorts"), None)
+
+    return wait("second library", added)
+
+
+def configuration(p, c, config):
+    # Every POST changes just one field in what the previous sign-in returned.
+    for n, changes in (
+        (163, {
+            "EnableNextEpisodeAutoPlay": True,
+            "AudioLanguagePreference": "fre",
+            "SubtitleLanguagePreference": "ger",
+            "SubtitleMode": "Always",
+            "OrderedViews": [c.shorts, c.view],
+        }),
+        (164, {
+            "EnableNextEpisodeAutoPlay": False,
+            "AudioLanguagePreference": "OriginalLanguage",
+            "SubtitleLanguagePreference": "spa",
+            "SubtitleMode": "OnlyForced",
+            "OrderedViews": [c.view, c.shorts],
+        }),
+    ):
+        for field, value in changes.items():
+            label = f"x-{n}-{field}"
+            p(n, "I3", label, id=c.user, body=config | {field: value})
+            c.device = label
+            config = p(158, "I3", label, response=c.login())["User"]["Configuration"]
+        c.member.device = f"member-{n}"
+        p(158, "I3", f"x-{n}-member", response=c.member.login())
 
 
 def lists(p, c):
@@ -245,8 +305,7 @@ def lists(p, c):
 
 
 def access(p, c):
-    other = member(c)
-    c.other = other.user
+    other = c.member
     p(153, "I1", "x-two")
     p(154, "I1", "x-other", id=c.other)
     for n in (21, 27, 30, 32, 34):
@@ -311,10 +370,14 @@ def pairing(p, c):
 
 
 def account(p, c):
-    p(158, "I1", "x-fresh", response=c.login())
-    for n in (159, 160):
-        p(n, "I1", id=c.user, body={"CurrentPw": c.password, "NewPw": c.password})
-        p(158, "I1", f"x-after-{n}", response=c.login())
+    # Quick Connect approval can replace the device's token before the library setup.
+    fresh = p(158, "I1", "x-fresh", response=c.login())
+    with TemporaryDirectory() as folder:
+        c.shorts = second_library(c, folder)
+        configuration(p, c, fresh["User"]["Configuration"])
+        for n in (159, 160):
+            p(n, "I1", id=c.user, body={"CurrentPw": c.password, "NewPw": c.password})
+            p(158, "I1", f"x-after-{n}", response=c.login())
     p(155, "I1")
     p(152, "I1", "x-logged-out")
 
