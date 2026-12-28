@@ -250,7 +250,12 @@ export async function seedResume(api, work, target) {
   assert.equal((await api("works/" + work.id)).resume.position_ms, target);
 }
 
-export async function stopMovie(page, session, resume) {
+export async function stopMovie(
+  page,
+  session,
+  resume,
+  button = page.getByRole("button", { name: "Stop and close the player", exact: true }),
+) {
   if (resume)
     await page.evaluate(() => {
       addEventListener(
@@ -270,7 +275,7 @@ export async function stopMovie(page, session, resume) {
       const body = request.postDataJSON();
       return body === null || body.state === "stopped";
     }),
-    page.getByRole("button", { name: "Stop and close the player", exact: true }).click(),
+    button.click(),
   ]);
   assert.ok((await stop.response())?.ok());
   if (!resume) return;
