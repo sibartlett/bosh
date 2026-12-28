@@ -127,9 +127,12 @@ def fixtures(root):
     nfo.write_text(NFO)
     os.utime(nfo, (1700000000,) * 2)
     season = make_show(root, films)
-    (season / "Audit Show S01E01.nfo").write_text(
+    episode = season / "Audit Show S01E01.nfo"
+    episode.write_text(
         "<episodedetails><title>First</title><season>1</season><episode>1</episode><mpaa>PG</mpaa></episodedetails>"
     )
+    # A fast scan can reach Shows before a newly written sidecar has settled.
+    os.utime(episode, (1700000000,) * 2)
     return films
 
 
