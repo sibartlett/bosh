@@ -1,294 +1,247 @@
 # Jellyfin 12.4 behavior audit
 
-Bosh and Jellyfin both report version 12.4.0. A client can save a movie's play count, date and position
-on either server and read them back. It can still get a different first page when it sorts those movies,
-a different resume point after playback, or a response it can't decode for theme media.
-
-**Start with the date sort, item query options and theme media response.** These affect valid requests
-and can be tested with two movies. Keep profile isolation and file access rules in place. Decide how
-playback should affect shared watch history before changing when a play counts.
+On December 28, 2026 we repeated the [original audit][original] after
+[#1104](https://github.com/sibartlett/bosh/pull/1104) through
+[#1117](https://github.com/sibartlett/bosh/pull/1117). For the **same 310 cases**, different HTTP
+statuses fell from **61 to 35**. Date sorting, field selection, validation, theme pages, pings and
+generic timer defaults now agree on the original points at issue. A client can still get different
+watch history, list membership, permissions or defaults after a successful request.
 
 ## Coverage
 
-The December 28, 2026 comparison uses two isolated local servers.
-The [endpoint results](jellyfin-endpoints.md) link the **169 explicit operations on 132 path templates**
-to their source and give both HTTP statuses for each primary request. The inventory covers the routes
-mounted by [Bosh's Jellyfin router](../crates/jellyfin/src/lib.rs#L326), including legacy aliases, 97 GETs
-(including the socket upgrade), 48 POSTs, 15 DELETEs and 9 explicit HEADs. It excludes automatic HEAD and
-OPTIONS handling, UDP discovery, alternate URL prefixes and Jellyfin endpoints Bosh doesn't register.
-A file placeholder counts once per method, even when different filenames select different behavior.
+Both [Bosh fb613f690][bosh] and [Jellyfin 83d0d0e][jellyfin] report 12.4.0. The
+[endpoint table](jellyfin-endpoints.md) covers all **169 explicit operations on 132 paths**,
+unchanged from the [original table][table]. That's 97 GETs including a socket upgrade, 48 POSTs,
+15 DELETEs and 9 explicit HEADs. Each file template counts once per method. Automatic HEAD and
+OPTIONS, UDP discovery, other prefixes and upstream routes Bosh doesn't mount are outside this count.
 
-| Paired requests | Same status | Different status |
-| --- | ---: | ---: |
-| One per operation | 145 | 24 |
-| Additional inputs and readbacks | 104 | 37 |
-| Total | 249 | 61 |
+| Cases per clean run | Cases | Different status | Same status, other difference | Same measurements |
+| --- | ---: | ---: | ---: | ---: |
+| One per operation | 169 | 20 | 33 | 116 |
+| [Original variants](#the-141-additional-requests-counted-above) | 141 | 15 | 43 | 83 |
+| Original 310 together | 310 | 35 | 76 | 199 |
+| Other checks in the first automated run | 163 | 17 | 74 | 72 |
+| Added from JF2 through JF10, including the four follow-up batches | 866 | 53 | 368 | 445 |
+| New here, 49 catalog and sign-in cases and 4 playback reports | 53 | 5 | 36 | 12 |
+| **All cases** | **1,392** | **110** | **554** | **728** |
 
-These are request counts. A 204 can hide a discarded write. A difference can be an extra method, a deliberate
-restriction or a Jellyfin 500. Follow-up experiments with playback, sorting, profiles and episodes are separate
-from these counts. The audit samples behavior on both servers. It doesn't certify every parameter, response
-field, client, role or state transition.
+The [first automated comparison][first] preserved the 310 inputs and added 163 controls. It found
+24 different statuses on primary requests, 37 on variants and 25 on controls. Four primary differences closed (b82, b104, b105,
+b127), as did 22 variants (17 bad limits, two invalid played filters, two malformed history writes
+and size zero). The remaining 15 variant statuses all involve an unknown user. Eight of the first
+163 controls also converged (five missing resources, an invalid item ID, missing cancellation
+parameters and a one-library empty collection). All 1,339 cases present before this follow-up remain,
+with 105 status differences and 518 other differences at equal status.
 
-- **B** marks a reproducible compatibility bug or a missing part of a supported request. Some gaps are
-  already documented in the [compatibility spec](../specs/jellyfin.md).
-- **D** marks a decision about behavior shared with Bosh or the scope of a feature.
-- **I** marks an intentional difference or extension. Keep the restriction unless the owner changes it.
-- **U** marks a comparison that needs a better fixture or more evidence.
-- **Compatible in the tested case** means the stated observation agrees. In particular, empty lists,
-  missing items and a successful socket upgrade give no evidence about populated results or later events.
+Each result column counts **paired cases**. The 310 row is a subtotal. A case can include a readback,
+a process check or frames from multiple players. Setup and readiness checks don't count.
+[The comparator](../tools/jellyfin/compare.py) counts a case once if any selected field, type,
+order or presence differs. Even `25.0` and `25` differ here. The original totals covered statuses
+only. Field selection has grown since the first automated run. The
+[expectations](../tools/jellyfin/expected/) record each projection separately, including known
+differences. Two clean runs must match both sides. An empty list tests no populated result, and
+HTTP 204 alone says nothing about a saved change or a delivered command.
 
 ## Bugs and gaps in supported requests
 
-### B1. Sorting by last play can put the wrong movie on the first page
+The B numbers identify the original defects. The [compatibility spec](../specs/jellyfin.md)
+describes the current rules. [Decisions 345–349 and implementation notes 350–363][decisions]
+explain which differences to keep. The case numbers below are stable across the two inventories.
 
-Clear both movies with `DELETE /UserPlayedItems/{id}`. For each, send
-`POST /UserItems/{id}/UserData` with only the two fields below. Leave `Played` unset.
+### B1. Last play and count sorting
 
-| Movie | PlayCount | LastPlayedDate |
-| --- | ---: | --- |
-| Audit Alpha | 4 | 2025-01-01T00:00:00Z |
-| Audit Beta | 2 | 2024-01-01T00:00:00Z |
+Fixed in [#1106](https://github.com/sibartlett/bosh/pull/1106) (352). Clear both movies, then
+write count 4 and January 1, 2025 on Alpha, count 2 and January 1, 2024 on Beta, without `Played`.
+[Sorting](../tools/jellyfin/expected/sorting.jsonl) now puts Beta first ascending and Alpha first
+descending by either key on both servers, including a limit of one and the next legacy page.
+Counts 1,000,002 and 1,000,001 stay distinct even with the dates in the opposite order.
+Ties put Alpha first in both directions.
 
-Request `GET /Items?Recursive=true&IncludeItemTypes=Movie&SortBy=DatePlayed&SortOrder=Ascending`.
-Both responses show the saved dates. Bosh lists Alpha first in **both** directions. Jellyfin lists Beta
-first ascending and Alpha first descending. With `SortBy=PlayCount` these ordinary counts sort correctly.
-A separate test with counts 1,000,002 and 1,000,001 also loses the distinction in Bosh's count sort.
+### B2. Item fields, totals and filters
 
-The [catalog sort](../crates/catalog/src/queried.rs#L743) uses watch and progress records. The
-[per-item data](../crates/catalog/src/item_data.rs) can retain a date independently. Test that the
-sort uses the same values clients read, before applying the page limit.
+Also in #1106. On both recursive movie routes the [bare requests](../tools/jellyfin/expected/browse.jsonl)
+omit user data and images when asked. With totals off and limit one, both report one. The episode
+page still reports two for one returned episode. The root ignores paging. All nine empty-result
+filters now exclude both bare movies. Legacy Filters gives no years without a parent and 2025
+and 2026 for Movies. The [populated results](jellyfin-comparison.md#populated-items-and-pictures)
+separate imported facts from filtering on stored facts.
 
-### B2. Item lists ignore options that change fields, totals and membership
+Two paging differences remain. Both servers return the same movies for `StartIndex=-1`, but Bosh
+[reports 0](../crates/jellyfin/src/items/asked.rs#L406) and Jellyfin echoes −1 (`b26.v-StartIndex=-1`, `b27.v-StartIndex=-1`). The empty
+[artist pages](../crates/jellyfin/src/browse.rs#L1117) report 0 versus 1 for `startIndex=1` (`b6.v-page`, `b7.v-page`). These are
+observations, outside the approved exceptions. No missed titles appeared in these cases.
 
-Use `GET /Items?Recursive=true&IncludeItemTypes=Movie` and append one option at a time. The first two
-rows also reproduce on `/Users/{user}/Items`. The episode check uses `/Shows/{id}/Episodes`.
+### B3. Request binding
 
-| Option | Bosh | Jellyfin |
-| --- | --- | --- |
-| `EnableUserData=false` | Both movies and both episodes still include UserData | All four omit it |
-| `EnableTotalRecordCount=false&Limit=1` | One movie, total 2 | One movie, total 1 |
-| `EnableImages=false` | ImageTags still present | ImageTags absent |
-| Each filter below, alone | Both movies | No movies |
+[#1110](https://github.com/sibartlett/bosh/pull/1110) (355). The 17 GETs are Similar, Persons,
+Genres, Studios, both artist lists, both forms each of Items, Resume and Latest, Live TV Channels,
+Programs and Recordings, Next Up and Upcoming. All now reject `limit=bad` with 400. Single movie
+lookups still ignore that parameter. Both movie lists reject `IsPlayed=maybe` and both servers
+give 400 for `/Items/invalid`. See the [variants](../tools/jellyfin/expected/query_variants.jsonl)
+and the blank, combined-error and hidden-item controls in [browse](../tools/jellyfin/expected/browse.jsonl)
+and [access](../tools/jellyfin/expected/access.jsonl). The probes compare validation field names
+and the presence of messages, leaving message text and trace identifiers out.
 
-The movies have no downloaded metadata. The filters are `MinWidth=9999`, `MinHeight=9999`,
-`HasOverview=true`, `HasTmdbId=true`, `HasImdbId=true`, `HasOfficialRating=true`, `LocationTypes=Virtual`,
-`Person=Unknown` and `IsLocked=true`. The [spec lists ignored filters](../specs/jellyfin.md#browsing).
-Start with those that Bosh can evaluate from its catalog. Check omissions separately from empty arrays.
+### B4. History writes
 
-Two useful controls keep the fix narrow. The episode list with `EnableTotalRecordCount=false&Limit=1`
-still reports 2 on **both** servers. Without a parent or recursion, neither server pages the root listing.
-Also, `GET /Items/Filters` with no query returns years 2025 and 2026 on Bosh and no years on Jellyfin.
-Check the default library scope before changing how the years are computed.
+[#1110](https://github.com/sibartlett/bosh/pull/1110) (355). On both [UserData routes](../tools/jellyfin/expected/history.jsonl),
+a string boolean or compact JSON date now gets 400 without saving other changes. The compact
+`datePlayed` query still works. Rating 11 fails. Zero rating, negative count or position, a
+pre-epoch date and a null date bind. The original import reads back count 3, 25% and the exact
+seven-digit fraction on both servers. Ratings and percentages can differ in numeric representation.
 
-### B3. Invalid query values can silently broaden a request
+### B5. Theme media and missing items
 
-For each of these 17 GETs, `?limit=bad` returns 200 on Bosh and 400 on Jellyfin.
+[#1110](https://github.com/sibartlett/bosh/pull/1110) and [#1113](https://github.com/sibartlett/bosh/pull/1113)
+(355, 359). Both now return three empty pages in `b39`, with Alpha as owner for videos and themes
+and an all-zero soundtrack owner. Missing and hidden SpecialFeatures, LocalTrailers, ThemeMedia,
+Intros and Ancestors return 404, including the available legacy forms. A visible movie's ancestors
+still stop at its library on Bosh. See [navigation](jellyfin-comparison.md#libraries-and-lists).
+Actual theme files remain outside the fixture.
 
-- `/Items/{id}/Similar`, `/Persons`, `/Genres`, `/Studios`, `/Artists`, `/Artists/AlbumArtists`
-- `/Items`, `/UserItems/Resume`, `/Items/Latest` and their three `/Users/{user}/Items` forms
-- `/LiveTv/Channels`, `/LiveTv/Programs`, `/LiveTv/Recordings`, `/Shows/NextUp`, `/Shows/Upcoming`
+### B6. Ping and network information
 
-On both recursive movie lists, `IsPlayed=maybe` returns both movies on Bosh and 400 on Jellyfin.
-`GET /Items/invalid` gives 404 vs 400. Validate recognized parameters where the controller binds them.
-For example, adding `limit=bad` to a single movie lookup succeeds on both servers.
+[#1114](https://github.com/sibartlett/bosh/pull/1114) and [#1117](https://github.com/sibartlett/bosh/pull/1117)
+(360, 363). Playback ping requires a nonblank query ID on both servers. A stale ID can get 204,
+so check the paused session and the history reads too. Both system pings return a quoted JSON
+string and both endpoint flags are true on loopback. [Proxy cases](jellyfin-comparison.md#server-responses)
+preserve Bosh's stricter trust rules.
 
-### B4. User data accepts values Jellyfin rejects
+### B7. Timer defaults and missing timers
 
-Send each body separately to `POST /UserItems/{id}/UserData`. Bosh accepts
-`{"Played":"true"}` and `{"LastPlayedDate":"20240506123456"}` with 200. Jellyfin returns 400 for both.
-[Bosh's parser](../crates/jellyfin/src/favorites.rs#L87) accepts a string boolean and reuses the
-played-date parser. Keep validation of the JSON body separate from the `datePlayed` query parameter.
-
-A rating of 11 gets 400 on both. Both accept a negative count, negative position, pre-epoch date,
-zero rating and a null date in separate writes. Preserve the cases that work when tightening validation.
-
-### B5. Theme media has the wrong shape and absent items can look empty
-
-For an existing movie without themes, `GET /Items/{id}/ThemeMedia` returns `[]` on Bosh. Jellyfin
-returns an object with `ThemeVideosResult`, `ThemeSongsResult` and `SoundtrackSongsResult`. A client
-expecting the object can fail to decode even a movie that has no extras.
-
-For a well-formed nonexistent movie ID, the modern `SpecialFeatures`, `LocalTrailers`, `ThemeMedia`,
-`Intros` and `Ancestors` routes all return 200 on Bosh and 404 on Jellyfin.
-[Several routes share constant responses](../crates/jellyfin/src/items.rs#L85). Check the visible item
-before returning an empty result. For an existing movie, the ancestor list ends at the library on Bosh.
-Jellyfin adds a `UserRootFolder`.
-
-### B6. Ping and network information differ
-
-- `POST /Sessions/Playing/Ping` without `playSessionId` gets 204 vs 400.
-- Both verbs on `/System/Ping` return the words “Jellyfin Server”. Bosh sends plain text. Jellyfin
-  sends a JSON string under the test client's default headers. A JSON decoder sees different input.
-- On loopback, `GET /System/Endpoint` reports `IsInNetwork=true` on both. Bosh
-  [hardcodes IsLocal to false](../crates/jellyfin/src/users.rs#L191). Jellyfin reports true.
-  Test trusted proxies separately before changing address handling.
-
-### B7. A client can't ask for generic timer defaults
-
-With no tuner configured, `GET /LiveTv/Timers/Defaults` without `programId` gets 400 on Bosh and a
-200 defaults object on Jellyfin. [Bosh requires an airing](../crates/jellyfin/src/recordings.rs#L533).
-For a missing single timer, `GET /LiveTv/Timers/{id}` gets 404 vs 200 with JSON null. A missing series
-timer gets 404 on both. Test these cases separately from scheduling a real recording.
+[#1112](https://github.com/sibartlett/bosh/pull/1112) (358). With recording rights, an omitted or blank
+program ID now gives generic defaults. Both servers return JSON null with 200 for a missing single
+timer and 404 for a missing series timer. [Live TV and recordings](jellyfin-comparison.md#live-tv-and-recordings)
+covers known airings, access checks, repeats, canceled timers and recording playback.
 
 ## Decisions before changing behavior
 
 ### D1. What counts as a play and where a movie resumes
 
-Reset a 600-second movie with `DELETE /UserPlayedItems/{id}` before each row. POST to
-`/Sessions/Playing` with `ItemId` and `PositionTicks=0`, then to its `/Progress` and `/Stopped` routes
-with the same ID and target position in ticks (10,000,000 per second). Omit `PlaySessionId`.
-Read `GET /UserItems/{id}/UserData` after each call. All reports return 204.
-
-| Stop position | Bosh after stop | Jellyfin after stop |
-| --- | --- | --- |
-| 45 s | Unplayed, count 0, no position | Unplayed, count 1, resumes at 45 s |
-| 120 s | Unplayed, count 0, resumes at 120 s | Unplayed, count 1, resumes at 120 s |
-| 540 s (90%) | Played, count 1, no position | Unplayed, count 1, resumes at 540 s |
-| 545 s | Played, count 1, no position | Played, count 1, no position |
-
-Jellyfin [adds a play at start][start] and [checks percentages][resume] with [defaults of 5% and 90%][defaults].
-[Bosh's playback rules](../crates/catalog/src/played.rs#L17) skip the first minute and count 90% itself
-as watched. The [sessionless report handler](../crates/jellyfin/src/sessionless.rs#L59) uses those rules.
-Keep the native history consistent across Bosh clients. If exact Jellyfin counts are required, first decide
-whether an abandoned start should count in the web client and how retries should be deduplicated.
+**Keep shared history** (345, 357, [#1111](https://github.com/sibartlett/bosh/pull/1111)).
+On a 600-second movie, Jellyfin counts at start and resumes from 30 through 540 seconds.
+Bosh resumes from 60 seconds until just before 540 and counts at 540. Explicit imports keep their
+own count, date and ticks. [History checks](jellyfin-comparison.md#watch-history) include rapid
+reports, retries, folder marks, restart, Resume membership and the Next Up rewatch default.
 
 ### D2. Requests that acknowledge an action without performing it
 
-- `DELETE /Videos/ActiveEncodings` with device and play session IDs returns 204 on both for a missing job.
-  Without them Bosh still returns 204 and Jellyfin returns 400. [Bosh waits for the stop report](../crates/jellyfin/src/play.rs#L1444).
-  [Jellyfin tries to stop matching jobs][stop]. Verify actual worker lifetime with an active transcode
-  before deciding whether cancellation should end a Bosh playback session.
-- `POST /Sessions/{id}/Viewing` with only `itemId` returns 204 on Bosh and 400 on Jellyfin.
-  [Bosh acknowledges it](../crates/jellyfin/src/sessions.rs#L79). [Jellyfin requires item type, ID and name][viewing]
-  and sends a browse command. Adding a remote action requires deciding which sessions may receive it.
-  Bosh rejects system commands and adding or removing session users. The user operations on a missing
-  session give 400 vs 404. The unknown system command gives 400 on both.
+- **Cancellation now stops the matching worker** (346, 353, 356,
+  [#1107](https://github.com/sibartlett/bosh/pull/1107) and [#1109](https://github.com/sibartlett/bosh/pull/1109)).
+  Both require device and session IDs. A 204 may also be an idempotent retry or refer to another
+  player's job. [Playback checks](jellyfin-comparison.md#playing-a-movie) distinguish worker and file
+  cleanup, history, continued playback and the ability to request the playlist again.
+- **Viewing now sends DisplayContent** (348, 360, 362,
+  [#1114](https://github.com/sibartlett/bosh/pull/1114) and [#1116](https://github.com/sibartlett/bosh/pull/1116)).
+  An item ID alone gets 400. Both send complete requests to the selected capable player. Bosh
+  supplies its own item details and checks access again. System commands and extra users stay
+  disabled. [Socket evidence](jellyfin-comparison.md#sessions-and-remote-control) identifies recipients
+  and distinguishes reconnect from simultaneous sockets.
 
 ### D3. Bitrate tests return different lengths
 
-`GET /Playback/BitrateTest` returns 102,400 bytes on Bosh and 131,072 on Jellyfin. For `size=100`
-the lengths are 100 and 128. [Jellyfin rents a buffer][bitrate] that can be larger than requested.
-For `size=0` Bosh sends an empty 200 and Jellyfin returns 400. The source limits are
-[10,000,000 bytes on Bosh](../crates/jellyfin/src/play.rs#L68) and 100,000,000 on Jellyfin.
-Keep exact positive lengths and the Bosh cap. Consider rejecting zero. The
-[default in the spec](../specs/jellyfin.md#playing) describes the input size. The observed response is larger.
+**Keep exact bytes up to the cap** (363, #1117). Zero now fails with 400. Both accept 100 and
+send 100 versus 128 bytes. Bosh defaults to 102,400 and caps at 10,000,000. Jellyfin sends
+131,072 by default and rounds the tested sizes near the cap up to 16,777,216.
+[Boundary cases](jellyfin-comparison.md#server-responses) check the header and the bytes.
 
 ## Intentional differences and extensions
 
+The [exception checklist](https://github.com/sibartlett/bosh/issues/1092) and
+[regression index](jellyfin-comparison.md#differences-to-preserve-or-revisit) cover the following limits.
+
 ### I1. App tokens have narrower access
 
-[One profile per token](../specs/jellyfin.md#profiles-and-users) and [no server administration](../specs/jellyfin.md#signing-in)
-explain several differences even when the account owns the server.
-
-- The signed-in administrator reports `IsAdministrator=false` on Bosh and true on Jellyfin. After adding
-  a second profile or user, `/Users` shows one vs two. Reading the other user, their movie list, a movie,
-  views, resume list, latest items or Next Up gets 404 vs 200. In contrast, the administrator's explicit
-  `POST /UserItems/{movie}/UserData?userId={other}` with `{"PlayCount":17}` and legacy readback
-  work on both without changing the caller's count. Test each operation's target rules independently.
-- With the caller in the legacy path and an unknown `userId` in the query, the item list, single item,
-  resume and latest routes give 404 vs 200. An unknown query user also gives 404 vs 200 on Similar,
-  Persons, Genres, Studios, both artist lists, Channels, Programs, Recordings and Upcoming. Movie
-  recommendations give 404 vs 400. These tests establish response differences only.
-- `/Library/VirtualFolders` gives 403 vs 200. Root items and media folders omit Jellyfin's empty Playlists
-  folder. `Fields=Path` on the recursive movie list omits the field on Bosh. Jellyfin supplies it.
-  A movie reports `CanDelete=false` vs true. Only a missing ID was used for item deletion.
-- [Quick Connect](../specs/jellyfin.md#quick-connect) requires approval through Bosh's web client.
-  The API's authorize request with an invalid code gives 403 vs 404.
+Keep one profile per token. An administrator's app still lacks general administration, full file
+paths and movie deletion rights. A visible Beta survives DELETE on Bosh (403) and disappears on
+Jellyfin (204). Targeted history writes have a separate administrator exception and check the target's
+libraries. For a [known second user](../tools/jellyfin/expected/access.jsonl), the administrator's
+app gets 404 versus 200 for the user, views, root items, single movie, Resume, Latest and Next Up.
+Among the original unknown-user variants, Bosh returns 404 where Jellyfin returns 200
+on the four legacy item routes, Similar, Persons, Genres, Studios, both artist lists, Channels,
+Programs, Recordings and Upcoming, and 400 on Recommendations. The comparison tests the responses,
+without assuming which user upstream selected. [Pairing and roles](jellyfin-comparison.md#sign-in-and-library-limits)
+exercise browser-only approval, a second profile, a separate account, partial library access,
+logout and revocation.
 
 ### I2. Ownership of playlists and collections
 
-[Bosh playlists are private](../specs/jellyfin.md#collections-playlists-and-editing). Creating one with `IsPublic=true` gets
-400 vs 200. Adding a share with `CanEdit=true` gets 400 vs 500 even with a second user in the fixture.
-Reading that user's share gets 404 vs 200 and removing it gets 204 vs 404. These results don't establish
-that the second user could actually open the playlist.
-
-`POST /Collections?name=Empty` gets 400 vs 200. [Bosh needs a library](../crates/jellyfin/src/lists.rs#L850)
-from a parent or the first work. With an initial movie both servers create a collection, accept a second
-movie, list the collection for the first and accept removal of the second.
+Keep playlists private and collection writes limited to managers. A share request still fails
+on both servers. Jellyfin's response to a share lookup doesn't prove access. Bosh keeps the
+manual collection order and distinct playlist entries. **An empty collection now succeeds**
+when exactly one library qualifies (349, 359, 361, [#1115](https://github.com/sibartlett/bosh/pull/1115)).
+[Creation and edit cases](jellyfin-comparison.md#libraries-and-lists) cover explicit, ambiguous,
+missing and malformed destinations and verify the resulting library. The initial rename anomaly
+remains unexplained. Both runs returned Renamed and Alpha on the first read and
+again after the Jellyfin scan, without retry.
 
 ### I3. Preferences, server capabilities and extra methods
 
-- POST `/DisplayPreferences/audit?userId={self}&client=audit` with `Id=audit`, `SortBy=DateCreated`,
-  `SortOrder=Descending` and `CustomPrefs={"audit":"value"}`. Both return 204. GET the same URL.
-  [Bosh returns defaults](../specs/jellyfin.md#settings-apps-save) (`SortName`, `Ascending`, empty preferences).
-  Jellyfin returns the saved values. User configuration is separate. After posting the caller's configuration
-  with next-episode autoplay disabled through both routes, both servers read it back disabled.
-- Bosh lists no plugins, packages or SyncPlay groups. Jellyfin lists six plugins and a nonempty package
-  catalog in this installation. Both have no groups. Bosh exposes only `EnableFallbackFont` in the
-  encoding configuration. The culture lists have 114 vs 494 entries on the test host.
-- Bosh also accepts GET to initiate Quick Connect and HEAD on downloads and the two subtitle paths.
-  Jellyfin returns 405 for those verbs. Keep working client aliases.
-- Both artist endpoints [always list no artists](../crates/jellyfin/src/browse.rs#L1082) on Bosh.
-  The movie-only fixture also returns empty results on Jellyfin.
+**Display preferences now persist** (347, 351, 354,
+[#1105](https://github.com/sibartlett/bosh/pull/1105) and [#1108](https://github.com/sibartlett/bosh/pull/1108)).
+Bosh replaces a bounded set and leaves its own Home alone. Both user configuration routes keep the
+five supported fields. The [settings checks](jellyfin-comparison.md#differences-to-preserve-or-revisit) distinguish
+defaults, ignored fields and denials. Keep the GET pairing alias, download and subtitle HEADs, empty
+artist lists and [limited server capabilities](jellyfin-comparison.md#server-responses). Neither an
+empty group list nor a synthetic package catalog establishes support for those features.
 
 ## U1. What still needs verification
 
-- **Series and episodes.** A direct series UserData write with `Played=true` and count 7 leaves the
-  episodes alone on both. The series still reads unplayed with count 7. Marking episode 1 makes episode 2
-  next on both. A dated series mark then leaves episode 1's direct count at 2 vs 1. After repeated series
-  and season marks and a series clear, Jellyfin's item list shows episode 1 unplayed while its direct
-  UserData read still shows played. Bosh's two reads agree. Repeat after restart and compare both reads
-  before drawing a conclusion about persistence.
-- **Media.** PlaybackInfo returns the same 600-second duration and two tracks. Bosh reports `mp4` vs
-  `mov,mp4,m4a,3gp,3g2,mj2`. Static MP4 GET and HEAD and download GET honor `Range: bytes=0-15`
-  with 206 and matching Content-Range. A missing HLS segment gets 404 vs 400 and a missing subtitle
-  track gets 404 vs 500. A 320-wide trickplay playlist gets 200 vs 404. Retest with a running transcode,
-  generated tiles, real subtitle tracks and populated artwork. The missing-image checks cover no resizing.
-- **Live TV.** Without a tuner, `IsEnabled` is false vs true. An unknown stream token, empty timer
-  creates and updates with missing IDs can produce 500 on Jellyfin. Use a controlled guide and tuner for
-  scheduling, cancellation and stream lifetime. Keep Bosh's explicit errors for invalid requests.
-- **Sessions and accounts.** Test two connected players, actual command delivery, socket messages,
-  completed pairing, a non-administrator and a restricted library. The password tests set the existing
-  password again. They establish neither policy equivalence nor token revocation.
+The comparison now exercises [episodes and restart](jellyfin-comparison.md#watch-history),
+[media delivery](jellyfin-comparison.md#playing-a-movie), [artwork](jellyfin-comparison.md#populated-items-and-pictures),
+[the local tuner](jellyfin-comparison.md#live-tv-and-recordings), [sign-in](jellyfin-comparison.md#sign-in-and-library-limits)
+and [connected players](jellyfin-comparison.md#sessions-and-remote-control). No new owner decision
+is required to record these results. The following limits remain separate from the pass count.
+
+- **Observed differences needing follow-up.** The paging values in B2, NFO cast, tags and episode
+  rating, untagged audio and the intermittent playlist rename are separate from the approved changes.
+  Reproduce the rename with the first response and the later scan result before attributing a cause.
+- **Missing fixtures.** No matched person photo, actual theme extras, provider box sets, smart lists,
+  music library, installed marker provider, populated SyncPlay group or external package service.
+  A local source and simulated network addresses don't exercise real routing or discovery.
+  No comparison of password policies, two-step sign-in or all expiry paths.
+- **[Jellyfin apps and events](https://github.com/sibartlett/bosh/issues/486).** Moonfin and Swiftfin
+  still need pairing and disabling, device menus, queue and cross-app controls, messages, reconnect,
+  sign-out and a second account. A delivered command doesn't prove the player acted on it. Failed
+  watch-state and library reads during event catch-up remain open. Home Assistant's second-server
+  behavior also needs the owner.
+- **[Live TV](https://github.com/sibartlett/bosh/issues/487).** Physical tuners, provider accounts and
+  limits, connection conflicts, sustained viewing, sound and offline playback remain unverified.
+- **[Hand checks](../specs/hand-checks.md)** remain separate. CLI-1, CLI-2 and CLI-11 cover resume,
+  finishing and shows. CLI-8 and CLI-9 cover tuning and recording. CLI-10 and CLI-12 cover subtitles,
+  guide playback and discovery. CLI-13 covers Activity stopping a player. CLI-16, CLI-17, CLI-18 and
+  CLI-28 cover previews, markers, lists and casting. No device result is claimed here.
 
 ## Repeating the comparison
 
-Run the [local server comparison](jellyfin-comparison.md) to replay the 310 requests and check the results
-twice against fresh data. The steps below describe the original run.
+From the repository root, with the [comparison prerequisites](jellyfin-comparison.md), run
 
-Use disposable data directories and synthetic accounts. This exercise writes history, edits lists,
-changes account settings and logs out. Keep credentials and raw server logs out of the repository.
+```sh
+python3 -m unittest discover -s tools/jellyfin
+python3 tools/jellyfin/compare.py --routes
+python3 -u tools/jellyfin/compare.py
+```
 
-1. Build [Bosh at 6c93f20](https://github.com/sibartlett/bosh/tree/6c93f2020b3b25c3595bbb1b6cdbf8a22f2e9e16)
-   with the [source prerequisites](../README.md#run-from-source). From its root run
-   `cargo build -p bosh -p transcoder` and ensure the server finds `bosh-transcoder`, FFmpeg and ffprobe.
-   With the .NET 10 SDK, run `dotnet build Jellyfin.Server -c Release` from
-   [Jellyfin v12.4 at 83d0d0e](https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d).
-   The audit build adds `-p:RunAnalyzers=false -p:NuGetAudit=false -p:TreatWarningsAsErrors=false`
-   and runs without the web client. Run the servers on separate loopback ports.
-2. Set up one administrator on each server, no tuner, and one Movies library with the same generated
-   MP4s, no subtitles, external metadata or artwork. From an empty media directory, for example, run
-
-   ```sh
-   ffmpeg -f lavfi -i color=black:s=160x120:r=1 -f lavfi -i anullsrc -t 600 -c:v libx264 -c:a aac 'Audit Alpha (2025).mp4'
-   ffmpeg -f lavfi -i color=blue:s=192x128:r=2 -f lavfi -i anullsrc -t 610 -c:v libx264 -c:a aac 'Audit Beta (2026).mp4'
-   ```
-
-3. Sign in via `/Users/AuthenticateByName`. Send the MediaBrowser authorization header with the local
-   token and a consistent client, device and device ID. Send JSON for request bodies. Use each server's
-   own user, movie, collection, playlist and entry IDs. Use 32 hex f characters for a missing ID.
-   Check `/System/Info/Public` for 12.4.0 and PlaybackInfo for 6,000,000,000 ticks on Alpha before
-   comparing percentages. For the socket row, request a WebSocket upgrade with the device ID and
-   the disposable token. Keep the resulting URL out of logs and reports.
-4. Start with the read-only rows of the [inventory](jellyfin-endpoints.md) on the clean library.
-   Pair favorite and rating writes with their deletes. On both user data routes, POST the JSON below
-   and GET it back. Both preserve the date and return 25% played. POST the current and then legacy
-   played routes with `datePlayed=2025-02-03T10:11:12Z` before either DELETE. The counts go from 3
-   to 4 to 5 and back to 0. Run the extra writes and query variants below before playback. The primary
-   playback reports send 120 seconds even on start. Test remote commands against a missing session.
-   Create lists before their edits and read them back afterwards. Reauthenticate after password tests
-   and log out last.
-
-   ```json
-   {"Played":true,"PlayCount":3,"PlaybackPositionTicks":1500000000,"LastPlayedDate":"2024-05-01T00:00:00.1234567Z","Rating":6.5}
-   ```
-
-5. For the follow-ups, add a second Bosh profile and a second Jellyfin user, and one series with a
-   single season and two episodes. Reset the relevant history before each experiment. Compare fields
-   and subsequent reads as well as HTTP status. Ignore generated IDs, timestamps of creation and names
-   specific to the local installation.
+Expect 169 operations and the counts above on each clean run, followed by
+`PASS both clean runs matched every expectation`. Use `--show catalog` for the new library and
+account projections. The suite creates disposable accounts, generated media and separate databases.
+The [original run][original] used [6c93f20](https://github.com/sibartlett/bosh/tree/6c93f2020b3b25c3595bbb1b6cdbf8a22f2e9e16)
+and the same Jellyfin pin. Its manual steps and [per-operation observations][table] remain available.
 
 ### The 141 additional requests counted above
+
+Search the linked results for `.v-`. The two difference columns use the same disjoint counts
+as the coverage table.
+
+| Inputs | Cases | Status | Other fields | What differed |
+| --- | ---: | ---: | ---: | --- |
+| [Query combinations](../tools/jellyfin/expected/query_variants.jsonl) | 96 | 15 | 17 | Unknown users (I1), artist offsets, root folders, permissions, paths and folder user data |
+| [Movie lists](../tools/jellyfin/expected/browse.jsonl) | 28 | 0 | 14 | Permissions, paths and the negative offset. Movie membership and order agree. |
+| [History](../tools/jellyfin/expected/history.jsonl) | 11 | 0 | 8 | Numeric type of the rating. The two invalid writes and out-of-range rating all fail. |
+| [Bitrate](../tools/jellyfin/expected/media.jsonl) | 2 | 0 | 1 | Length for size 100 |
+| [Playback](../tools/jellyfin/expected/playback.jsonl) | 1 | 0 | 1 | Both resume at 120 seconds. Counts are 0 and 1. |
+| [Settings](../tools/jellyfin/expected/settings.jsonl) | 2 | 0 | 2 | Preference ID and built-ins, administrator and deletion rights and default audio. Both save the sort, custom key and autoplay. |
+| [Playlist](../tools/jellyfin/expected/lists.jsonl) | 1 | 0 | 0 | Both keep just Beta, private with no shares. |
 
 - **96** apply `limit=0`, `limit=bad`, an unknown `userId` and `limit=1&startIndex=1` separately to
   the 17 GETs in B3 plus the two single-item GETs, UserViews, Movies/Recommendations, LiveTv/Timers,
@@ -303,9 +256,9 @@ changes account settings and logs out. Keep credentials and raw server logs out 
 - **6** are the two explicit bitrate sizes and four readbacks after playback, display preferences,
   user configuration and playlist edits.
 
-[start]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/Session/SessionManager.cs#L843
-[resume]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/Library/UserDataManager.cs#L455
-[defaults]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/MediaBrowser.Model/Configuration/ServerConfiguration.cs#L133
-[stop]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/HlsSegmentController.cs#L103
-[viewing]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SessionController.cs#L80
-[bitrate]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/MediaInfoController.cs#L329
+[original]: https://github.com/sibartlett/bosh/blob/974558dd9be385e4fcc65a1bf757e1d6917cfe9a/docs/jellyfin-audit.md
+[table]: https://github.com/sibartlett/bosh/blob/974558dd9be385e4fcc65a1bf757e1d6917cfe9a/docs/jellyfin-endpoints.md
+[bosh]: https://github.com/sibartlett/bosh/tree/fb613f690dc175a76e0e08a6ac9efcc349ceb565
+[jellyfin]: https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d
+[first]: https://github.com/sibartlett/bosh/tree/f806fb33a1cbb8d7ea92ad447cc9cad1227fb96a/tools/jellyfin
+[decisions]: https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811

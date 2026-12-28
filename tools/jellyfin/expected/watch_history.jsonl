@@ -335,3 +335,7 @@
 ["b31.x-finish","GET /useritems/resume","U1",{"status":200,"items":[]},{"status":200,"items":[]}]
 ["b131.x-finish-true","GET /shows/nextup","U1",{"status":200,"items":["two"]},{"status":200,"items":["two"]}]
 ["b131.x-finish-false","GET /shows/nextup","U1",{"status":200,"items":[]},{"status":200,"items":[]}]
+["b79.x-rapid","POST /sessions/playing","D1",{"status":204,"read":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":0},"resume":false},{"status":204,"read":{"Played":false,"PlayCount":1,"PlaybackPositionTicks":0,"LastPlayedDate":"now"},"resume":false}]
+["b80.x-within-second","POST /sessions/playing/progress","D1",{"status":204,"read":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":0},"resume":false},{"status":204,"read":{"Played":false,"PlayCount":1,"PlaybackPositionTicks":1200000000,"LastPlayedDate":"now"},"resume":true}]
+["b80.x-after-second","POST /sessions/playing/progress","D1",{"status":204,"read":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":1800000000,"LastPlayedDate":"now"},"resume":true},{"status":204,"read":{"Played":false,"PlayCount":1,"PlaybackPositionTicks":1800000000,"LastPlayedDate":"now"},"resume":true}]
+["b81.x-rapid","POST /sessions/playing/stopped","D1",{"status":204,"read":{"Played":false,"PlayCount":0,"PlaybackPositionTicks":1800000000,"LastPlayedDate":"now"},"resume":true},{"status":204,"read":{"Played":false,"PlayCount":1,"PlaybackPositionTicks":1800000000,"LastPlayedDate":"now"},"resume":true}]

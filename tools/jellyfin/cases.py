@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from catalog import catalog
 from delivery import delivery
 from list_cases import (
     collection_contents, collection_libraries, empty_library, navigation, owned, playlist_access, playlist_edits, refresh,
@@ -479,8 +480,7 @@ def pairing(p, c):
     query = "secret=" + pending["Secret"]
     p(99, "I1", "x-app", query)
     if c.bosh:
-        request = c.setup("POST", "/api/v1/quick-connect/lookup", {"code": code})
-        c.setup("POST", "/api/v1/quick-connect/approve", {"code": code, "profile": c.profile, "request": request["id"]})
+        c.approve_pairing(code, c.profile)
     p(99, "I1", "x-approved", query)
 
 
@@ -517,4 +517,5 @@ AREAS = [
     collection_libraries,
     pairing,
     account,
+    catalog,
 ]

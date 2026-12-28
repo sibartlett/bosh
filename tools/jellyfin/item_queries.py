@@ -103,6 +103,7 @@ def episodes(c, folder):
     page = c.setup("GET", path + "?EnableUserData=false&EnableImages=false&EnableTotalRecordCount=false&Limit=1")
     check(page["TotalRecordCount"] == 2 and len(page["Items"]) == 1, "episode count")
     check(not {"UserData", "ImageTags", "BackdropImageTags"}.intersection(page["Items"][0]), "episode fields")
+    return next(item for item in (first, second) if item["Name"] == "First")
 
 
 def make_show(root, films):
@@ -113,19 +114,24 @@ def make_show(root, films):
     return season
 
 
+def fixtures(root):
+    films = root / "Movies"
+    movies(films)
+    nfo = films / "Audit Alpha (2025).nfo"
+    nfo.write_text(NFO)
+    os.utime(nfo, (1700000000,) * 2)
+    season = make_show(root, films)
+    (season / "Audit Show S01E01.nfo").write_text(
+        "<episodedetails><title>First</title><season>1</season><episode>1</episode><mpaa>PG</mpaa></episodedetails>"
+    )
+    return films
+
+
 def main():
     build()
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
-        films = root / "Movies"
-        movies(films)
-        nfo = films / "Audit Alpha (2025).nfo"
-        nfo.write_text(NFO)
-        os.utime(nfo, (1700000000,) * 2)
-        season = make_show(root, films)
-        (season / "Audit Show S01E01.nfo").write_text(
-            "<episodedetails><title>First</title><season>1</season><episode>1</episode><mpaa>PG</mpaa></episodedetails>"
-        )
+        films = fixtures(root)
         for name in ("Bosh", "Jellyfin"):
             with server(root / name, name == "Bosh") as client:
                 client.login()

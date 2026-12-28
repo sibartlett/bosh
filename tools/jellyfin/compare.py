@@ -13,7 +13,7 @@ from servers import HERE, PIN, FixtureError, build, pair
 
 EXPECTED = HERE / "expected"
 UNTESTED = (
-    "populated artwork",
+    "person photos and provider box sets",
     "marker providers",
     "hardware tuners and recording in real apps",
     "remote browsing on real devices and event catch-up after read failures",
@@ -95,6 +95,16 @@ def compare(expected, observed):
                     yield f"{key} {' '.join(fields)}"
 
 
+def differences(rows):
+    statuses = fields = 0
+    for *_, bosh, jellyfin in rows:
+        if bosh["status"] != jellyfin["status"]:
+            statuses += 1
+        elif next(changed(bosh, jellyfin), None) is not None:
+            fields += 1
+    return statuses, fields
+
+
 def counts(data):
     primary = {k for k in data if "." not in k}
     if primary != {f"b{n}" for n in ROUTES}:
@@ -103,8 +113,8 @@ def counts(data):
     if len(variants) != 141:
         raise ValueError("incomplete audit variants")
     for keys, label in ((primary, "primary"), (variants, "variants"), (data.keys() - primary - variants, "additional")):
-        differences = sum(data[k][3]["status"] != data[k][4]["status"] for k in keys)
-        print(f"{len(keys)} {label}, {differences} different statuses")
+        statuses, fields = differences(data[k] for k in keys)
+        print(f"{len(keys)} {label}, {statuses} different statuses, {fields} same status but different fields")
 
 
 def main():

@@ -9,15 +9,19 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from compare import compare, records
+from compare import compare, differences, records
 from inventory import coverage, mounted
 from probe import ROUTES, Probe
-from servers import FixtureError, Response, run, wait
+from servers import ROOT, FixtureError, Response, run, wait
 
 
 class Inventory(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = records()
+
     def test_primary_cases_and_variants(self):
-        rows = records()
+        rows = self.rows
         self.assertEqual(coverage(ROUTES, mounted()), [])
         self.assertEqual({f"b{i}" for i in ROUTES}, {k for k in rows if "." not in k})
         variants = Counter()
@@ -33,6 +37,19 @@ class Inventory(unittest.TestCase):
             variants,
             {"query_variants": 96, "browse": 28, "history": 11, "media": 2, "playback": 1, "settings": 2, "lists": 1},
         )
+
+    def test_primary_results_in_the_report_match_the_paired_evidence(self):
+        table = (ROOT / "docs/jellyfin-endpoints.md").read_text()
+        for key, row in self.rows.items():
+            if "." in key:
+                continue
+            area, route, _, bosh, jellyfin = row
+            statuses, fields = differences([row])
+            result = "status" if statuses else "fields" if fields else "same"
+            self.assertIn(
+                f"[`{route}`][{key}] | {bosh['status']} | {jellyfin['status']} | "
+                f"[{result}](../tools/jellyfin/expected/{area}.jsonl)", table, key,
+            )
 
     def test_only_mounted_verbs_and_new_routes(self):
         with TemporaryDirectory() as folder:

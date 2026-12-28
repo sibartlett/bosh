@@ -1,9 +1,11 @@
 """Guard decision 345 independently of changes to the captured responses."""
 
 import unittest
+from unittest.mock import patch
 
 from compare import records
-from watch_history import POSITIONS_MS, state
+from servers import FixtureError
+from watch_history import POSITIONS_MS, rapid_seek, state
 
 
 class WatchHistory(unittest.TestCase):
@@ -32,6 +34,24 @@ class WatchHistory(unittest.TestCase):
                             expected["LastPlayedDate"] = "now"
                         self.assertEqual(side["read"], expected, key)
                         self.assertIs(side["resume"], resume, key)
+
+    def test_rapid_seek_reads_both_sides_of_the_write_interval(self):
+        for key, ticks in (("within-second", (0, 1200000000)), ("after-second", (1800000000, 1800000000))):
+            for side, position in zip(self.rows["b80.x-" + key][3:], ticks):
+                self.assertEqual(side["status"], 204)
+                self.assertEqual(side["read"]["PlaybackPositionTicks"], position)
+                self.assertIs(side["resume"], position > 0)
+
+    def test_missing_the_timing_window_fails_without_retry(self):
+        with (
+            patch("watch_history.data"),
+            patch("watch_history.new_play", return_value="play"),
+            patch("watch_history.report") as report,
+            patch("watch_history.time.monotonic", side_effect=[0, 1]),
+            self.assertRaisesRegex(FixtureError, "missed first second"),
+        ):
+            rapid_seek(None, None, "movie")
+        self.assertEqual(report.call_count, 2)
 
     def test_explicit_history_keeps_ticks_and_omits_unknown_text(self):
         fields = {"PlayCount": 9, "PlaybackPositionTicks": 450000001, "LastPlayedDate": "2021-02-03T04:05:06.1234567Z"}
