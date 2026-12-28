@@ -504,7 +504,9 @@ impl Socket {
             }
         }
         if let Err(next) = self.checked().await {
-            self.data_failed();
+            if matches!(next, Next::Carry) {
+                self.data_failed();
+            }
             return next;
         }
         let result = match change {
@@ -545,11 +547,12 @@ impl Socket {
         // A show or a season as an item of it carries, played by its
         // episodes (rare: a favorite or a rating); the rest cheaply, as
         // marking a show changes each of its episodes.
+        let mut caller = None;
         let mut plain = Vec::with_capacity(seen.len());
         for work in works {
             let Some(summary) = seen.get(&work) else { continue };
             if matches!(summary.kind.as_str(), "show" | "season") {
-                let caller = crate::Caller {
+                let caller = caller.get_or_insert_with(|| crate::Caller {
                     token: self.token.clone(),
                     limits: self.limits.clone(),
                     app_device: self.jellyfin.app_device(&self.token),
@@ -557,8 +560,8 @@ impl Socket {
                     path_home: None,
                     address: None,
                     receiver: false,
-                };
-                match crate::items::item_user_data(&self.jellyfin, &caller, work).await {
+                });
+                match crate::items::item_user_data(&self.jellyfin, caller, work).await {
                     Ok(data) => list.push(data),
                     Err(JfError::NotFound) => {}
                     Err(_) => return None,
@@ -567,10 +570,12 @@ impl Socket {
                 plain.push(work);
             }
         }
-        let data = catalog.people_data(profile, &plain).await.ok()?;
-        let durations = catalog.durations(&self.limits.access, &plain).await.ok()?;
-        for work in plain {
-            list.push(crate::items::user_data(&hex(work), data.get(&work), durations.get(&work).copied()));
+        if !plain.is_empty() {
+            let data = catalog.people_data(profile, &plain).await.ok()?;
+            let durations = catalog.durations(&self.limits.access, &plain).await.ok()?;
+            for work in plain {
+                list.push(crate::items::user_data(&hex(work), data.get(&work), durations.get(&work).copied()));
+            }
         }
         if list.is_empty() {
             return Some(Next::Carry);
@@ -643,7 +648,9 @@ impl Socket {
             return Next::Carry;
         }
         if let Err(next) = self.checked().await {
-            self.library_failed();
+            if matches!(next, Next::Carry) {
+                self.library_failed();
+            }
             return next;
         }
         self.libraries(ws, change).await
@@ -690,7 +697,9 @@ impl Socket {
                 if matches!(change, LibraryChange::CatchUp)
                     && let Err(next) = self.still_allowed().await
                 {
-                    self.library_failed();
+                    if matches!(next, Next::Carry) {
+                        self.library_failed();
+                    }
                     return next;
                 }
                 if !say(ws, self.tell_library(library, changes)).await {
@@ -755,7 +764,7 @@ impl Socket {
     /// The check every [`SESSION_CHECKED_EVERY`]: the sign-in still holds,
     /// and what its profile may see is read again.
     async fn checked(&mut self) -> Result<(), Next> {
-        let now = self.jellyfin.inner.context.clock().elapsed();
+        let now = self.now();
         match self.jellyfin.inner.accounts.jellyfin_token_checked(&self.raw).await {
             Ok(Some(token))
                 if token.id == self.token.id

@@ -1314,11 +1314,7 @@ pub(crate) struct RowsRequest {
 /// A collection stays in the same library. Resolve it before writing so
 /// publishing a committed change needs no further database read.
 async fn library_of(state: &AppState, id: Uuid) -> Result<Uuid, Box<Response>> {
-    match state.catalog.collection(id).await {
-        Ok(Some(collection)) => Ok(collection.library),
-        Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
-        Err(err) => Err(Box::new(internal(&err))),
-    }
+    Ok(in_seen_library(state, &Access::everything(), id).await?.library)
 }
 
 async fn rows_of(state: &AppState, language: Lang, viewer: &Viewer, place: RowPlace) -> Response {

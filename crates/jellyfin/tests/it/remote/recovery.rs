@@ -2,47 +2,46 @@
 //! disposable database. Keep writes, token checks and keep-alives working.
 
 use super::*;
-use std::sync::atomic::AtomicUsize;
+use tokio::sync::watch;
 use tracing_subscriber::prelude::*;
 
 const CHECK: Duration = Duration::from_millis(50);
 
 // A barrier for failures that produce no frame. The single-thread runtime
 // keeps the subscriber local to this test, even under cargo test.
-#[derive(Clone, Default)]
-struct Failures {
-    warnings: Arc<AtomicUsize>,
-    retries: Arc<AtomicUsize>,
-}
+#[derive(Clone)]
+struct Failures(watch::Sender<(usize, usize)>);
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Failures {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        if event.metadata().target() == "jellyfin::socket" {
-            match *event.metadata().level() {
-                tracing::Level::WARN => &self.warnings,
-                tracing::Level::DEBUG => &self.retries,
-                _ => return,
+        let metadata = event.metadata();
+        if metadata.target() == "jellyfin::socket" && metadata.fields().field("changes").is_some() {
+            match *metadata.level() {
+                tracing::Level::WARN => self.0.send_modify(|counts| counts.0 += 1),
+                tracing::Level::DEBUG => self.0.send_modify(|counts| counts.1 += 1),
+                _ => {}
             }
-            .fetch_add(1, Ordering::Relaxed);
         }
     }
 }
 
 impl Failures {
-    fn listen(&self) -> tracing::subscriber::DefaultGuard {
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(self.clone()))
+    fn listen() -> (Self, tracing::subscriber::DefaultGuard) {
+        let failures = Self(watch::Sender::new((0, 0)));
+        let logs = tracing::subscriber::set_default(tracing_subscriber::registry().with(failures.clone()));
+        (failures, logs)
     }
 
     async fn wait(&self, warnings: usize, retries: usize) {
-        let counts = || (self.warnings.load(Ordering::Relaxed), self.retries.load(Ordering::Relaxed));
-        let ready = async {
-            while counts().0 + counts().1 < warnings + retries {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
+        let mut counts = self.0.subscribe();
+        let ready = counts.wait_for(|(w, r)| w + r >= warnings + retries);
         let _ = tokio::time::timeout(Duration::from_secs(5), ready).await;
-        assert_eq!(counts(), (warnings, retries));
+        assert_eq!(*counts.borrow(), (warnings, retries));
     }
+}
+
+fn only_library(id: Uuid) -> limits::Limits {
+    limits::Limits { libraries: Some(vec![id]), ..limits::Limits::default() }
 }
 
 async fn connected(s: &Server, token: &str) -> Socket {
@@ -88,13 +87,7 @@ async fn the_forwarder_recovers_the_library_that_fell_out_of_the_hub() {
     let other = s.second_library().await;
     let (sam, _) = s.sign_in(MOONFIN, "sam").await;
     let (alex, profile) = s.sign_in(SWIFTFIN, "alex").await;
-    s.limits
-        .set(
-            Uuid::parse_str(&profile).unwrap(),
-            limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() },
-        )
-        .await
-        .unwrap();
+    s.limits.set(Uuid::parse_str(&profile).unwrap(), only_library(other)).await.unwrap();
     let mut sams = connected(&s, &sam).await;
     let mut alexs = connected(&s, &alex).await;
     let changes = s.hub.library_changes();
@@ -157,19 +150,12 @@ async fn the_scan_is_still_owed_without_a_counted_change() {
     let (alex, user) = s.sign_in(SWIFTFIN, "alex").await;
     let mut sams = connected(&s, &sam).await;
     let mut alexs = connected(&s, &alex).await;
-    let failures = Failures::default();
-    let _logs = failures.listen();
+    let (failures, _logs) = Failures::listen();
     let before = s.catalog.change_number().await.unwrap();
     run(&s.db, "ALTER TABLE libraries RENAME COLUMN name TO unavailable").await;
     s.jellyfin.library_changed(s.library);
     failures.wait(2, 0).await;
-    s.limits
-        .set(
-            Uuid::parse_str(&user).unwrap(),
-            limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() },
-        )
-        .await
-        .unwrap();
+    s.limits.set(Uuid::parse_str(&user).unwrap(), only_library(other)).await.unwrap();
     for _ in 0..10 {
         s.jellyfin.library_changed(s.library);
         s.jellyfin.library_may_have_changed(other);
@@ -218,8 +204,7 @@ async fn repeated_failures_back_off_and_both_apps_get_only_the_latest_mark() {
     let mut first = connected(&s, &sam).await;
     let mut other = connected(&s, &second).await;
     let mut theirs = connected(&s, &alex).await;
-    let failures = Failures::default();
-    let _logs = failures.listen();
+    let (failures, _logs) = Failures::listen();
     let profile = Uuid::parse_str(&user).unwrap();
     break_data(&s).await;
     s.catalog.mark_watched(profile, s.work, catalog::Mark::Watched).await.unwrap();
@@ -270,8 +255,7 @@ async fn a_retry_checks_what_each_profile_can_still_watch() {
     let (alex, member) = s.sign_in(SWIFTFIN, "alex").await;
     let mut sams = connected(&s, &sam).await;
     let mut alexs = connected(&s, &alex).await;
-    let failures = Failures::default();
-    let _logs = failures.listen();
+    let (failures, _logs) = Failures::listen();
     break_data(&s).await;
     for who in [&user, &member] {
         s.catalog.mark_watched(Uuid::parse_str(who).unwrap(), s.work, catalog::Mark::Watched).await.unwrap();
@@ -300,8 +284,7 @@ async fn closing_signing_out_and_replacing_a_token_discard_pending_work() {
     let mut closed = connected(&s, &sam).await;
     let mut signed_out = connected(&s, &sam).await;
     let mut replaced = connected(&s, &old).await;
-    let failures = Failures::default();
-    let _logs = failures.listen();
+    let (failures, _logs) = Failures::listen();
     let profile = Uuid::parse_str(&user).unwrap();
     break_data(&s).await;
     s.catalog.mark_watched(profile, s.work, catalog::Mark::Watched).await.unwrap();
@@ -340,8 +323,7 @@ async fn unreadable_limits_never_authorize_a_refresh_from_cached_access() {
     let (token, user) = s.sign_in(MOONFIN, "alex").await;
     let profile = Uuid::parse_str(&user).unwrap();
     let mut socket = connected(&s, &token).await;
-    let failures = Failures::default();
-    let _logs = failures.listen();
+    let (failures, _logs) = Failures::listen();
     run(&s.db, "ALTER TABLE profile_limits RENAME COLUMN limits TO unavailable").await;
     s.jellyfin.library_changed(s.library);
     s.catalog.mark_watched(profile, s.work, catalog::Mark::Watched).await.unwrap();
@@ -351,7 +333,7 @@ async fn unreadable_limits_never_authorize_a_refresh_from_cached_access() {
     // library's refresh can now reach this socket.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("ALTER TABLE profile_limits RENAME COLUMN unavailable TO limits").execute(&mut *tx).await.unwrap();
-    let limits = limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() };
+    let limits = only_library(other);
     s.limits.set_profile_limits(&mut tx, profile, limits).await.unwrap();
     tx.commit().await.unwrap();
     s.jellyfin.library_changed(other);
