@@ -997,6 +997,7 @@ async fn finished_works(
 /// lists is kept a while for the token's next pages, so they build only
 /// their own items.
 async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
+    q.check_limit()?;
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }

@@ -22,7 +22,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 #[derive(serde::Deserialize)]
 pub(crate) struct ItemPath {
     pub(crate) id: String,
-    user: Option<String>,
+    pub(crate) user: Option<String>,
 }
 
 impl ItemPath {
@@ -47,8 +47,45 @@ impl ItemPath {
     }
 }
 
+/// JSON dates use the extended ISO form. Jellyfin accepts up to 16
+/// fractional digits but stores only the first seven, in 100 ns ticks.
+pub(crate) fn json_date(text: &str) -> Option<i64> {
+    let (date, rest) = text.split_at_checked(10)?;
+    if date.as_bytes().get(4) != Some(&b'-') || date.as_bytes().get(7) != Some(&b'-') {
+        return None;
+    }
+    if rest.is_empty() {
+        return played_date(date).ok();
+    }
+    let time = rest.strip_prefix('T')?;
+    let (clock, zone) = time.split_at(time.find(['Z', '+', '-']).unwrap_or(time.len()));
+    if !matches!(zone, "" | "Z") && zone.len() != 3 && !(zone.len() == 6 && zone.as_bytes().get(3) == Some(&b':')) {
+        return None;
+    }
+    let (hms, fraction) = clock.split_once('.').unwrap_or((clock, ""));
+    if !matches!(hms.len(), 5 | 8)
+        || hms.as_bytes().get(2) != Some(&b':')
+        || hms.get(5..).is_some_and(|s| !s.is_empty() && (!s.starts_with(':') || s == ":60"))
+    {
+        return None;
+    }
+    if clock != hms
+        && (hms.len() != 8 || !(1..=16).contains(&fraction.len()) || !fraction.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let shortened = (fraction.len() > 7).then(|| format!("{date}T{hms}.{fraction:.7}{zone}"));
+    let parts = jiff::fmt::temporal::Pieces::parse(shortened.as_deref().unwrap_or(text)).ok()?;
+    let offset = parts.to_numeric_offset().unwrap_or(jiff::tz::Offset::UTC);
+    if offset.seconds().unsigned_abs() > 14 * 3600 || parts.date().year() < 1 {
+        return None;
+    }
+    let at = offset.to_timestamp(parts.date().to_datetime(parts.time()?)).ok()?;
+    ticks(at).ok()
+}
+
 /// UTC ticks since 1970. The query also accepts a compact UTC timestamp.
-pub(crate) fn played_date(text: &str) -> JfResult<i64> {
+fn played_date(text: &str) -> JfResult<i64> {
     let text = text.trim();
     let utc = jiff::tz::TimeZone::UTC;
     let at = if text.len() == 14 && text.bytes().all(|b| b.is_ascii_digit()) {
@@ -60,7 +97,11 @@ pub(crate) fn played_date(text: &str) -> JfResult<i64> {
             .or_else(|_| text.parse::<jiff::civil::DateTime>().and_then(|date| utc.to_timestamp(date)))
     }
     .map_err(|_| JfError::BadRequest("jellyfin.invalidPlayedDate"))?;
-    if utc.to_datetime(at).year() < 1 {
+    ticks(at)
+}
+
+fn ticks(at: jiff::Timestamp) -> JfResult<i64> {
+    if jiff::tz::TimeZone::UTC.to_datetime(at).year() < 1 {
         return Err(JfError::BadRequest("jellyfin.invalidPlayedDate"));
     }
     Ok(at.as_nanosecond().div_euclid(100) as i64)
@@ -98,7 +139,7 @@ pub(crate) async fn update(
     id: &str,
     update: ItemUpdate,
 ) -> JfResult<Json<UserData>> {
-    let named = jellyfin.item_named(caller.token.id, id).ok_or(JfError::NotFound)?;
+    let named = crate::items::item_id(jellyfin, caller, id)?;
     let work = named.id;
     let catalog = &jellyfin.inner.catalog;
     let (access, profile) = (&caller.limits.access, caller.token.profile);

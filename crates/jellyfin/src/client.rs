@@ -176,7 +176,11 @@ impl Q {
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
-        self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+        self.first(name).filter(|v| !v.is_empty())
+    }
+
+    fn first(&self, name: &str) -> Option<&str> {
+        self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
     /// A list: values joined by commas or `|`, or the parameter repeated.
@@ -224,6 +228,33 @@ impl Q {
         self.get(name).map(str::trim).filter(|v| !v.is_empty()).map(|v| v.eq_ignore_ascii_case("true") || v == "1")
     }
 
+    /// Latest's limit defaults to 20 when absent, but unlike a nullable
+    /// limit it can't be explicitly blank.
+    fn invalid_limit(&self, latest: bool) -> bool {
+        self.first("limit").map(str::trim).is_some_and(
+            |v| {
+                if v.is_empty() { latest } else { v.parse::<i32>().is_err() }
+            },
+        )
+    }
+
+    pub(crate) fn check_limit(&self) -> Result<(), JfError> {
+        if self.invalid_limit(false) { Err(JfError::Validation(&["limit"])) } else { Ok(()) }
+    }
+
+    pub(crate) fn check_item_filters(&self, latest: bool) -> Result<(), JfError> {
+        let invalid_played = self
+            .get("isPlayed")
+            .map(str::trim)
+            .is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("true") && !v.eq_ignore_ascii_case("false"));
+        match (self.invalid_limit(latest), invalid_played) {
+            (true, true) => Err(JfError::Validation(&["limit", "isPlayed"])),
+            (true, false) => Err(JfError::Validation(&["limit"])),
+            (false, true) => Err(JfError::Validation(&["isPlayed"])),
+            (false, false) => Ok(()),
+        }
+    }
+
     pub(crate) fn number(&self, name: &str) -> Option<i64> {
         self.get(name).and_then(|v| v.trim().parse().ok())
     }
@@ -259,11 +290,6 @@ impl Body {
     /// A number, sent as one or as text.
     pub(crate) fn number(&self, name: &str) -> Option<i64> {
         self.get(name).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
-    }
-
-    /// A number with a fraction, sent as one or as text.
-    pub(crate) fn number_f64(&self, name: &str) -> Option<f64> {
-        self.get(name).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
     }
 
     /// A boolean, sent as one or as text (`"True"`).

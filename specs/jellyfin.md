@@ -20,7 +20,8 @@ episodes, browsed, played, in Next up and Continue Watching, and marked
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
 `/Items`' filters and sorts, the filter lists, people, similar titles,
-item details and changing the password ([Browsing](#browsing)). Live TV is built, with recordings and timers
+item details, empty theme results, request validation and changing the
+password ([Browsing](#browsing)). Live TV is built, with recordings and timers
 ([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
 `TranscodingUrl` ([Playing](#playing)). Favorites are My List and likes
@@ -604,6 +605,23 @@ everywhere, with `Recursive` or a filter) runs as one catalog query
 profile's limits in it as everywhere else. Seasons and the children of a
 show or season are listed from the show, as [Shows](#shows) says.
 
+On the following GETs, a `Limit` that can't be read as a signed 32-bit
+integer gets 400, even when the list would be empty.
+
+- `/Items`, `/UserItems/Resume`, `/Items/Latest` and their
+  `/Users/{user}/Items` forms
+- `/Items/{id}/Similar`, `/Persons`, `/Genres`, `/Studios`, `/Artists`
+  and `/Artists/AlbumArtists`
+- `/LiveTv/Channels`, `/LiveTv/Programs`, `/LiveTv/Recordings`,
+  `/Shows/NextUp` and `/Shows/Upcoming`
+
+A blank `Limit` counts as omitted except on Latest, where it gets 400.
+The item list and Latest also require `true` or `false` for `IsPlayed`,
+in any case. An item opened by ID ignores both options. A malformed
+item ID on these item lookups gets 400. The JSON response names the
+parameters in `errors` and gives the problem type, title and status.
+Bosh leaves out submitted values and server diagnostics.
+
 Infuse checks `GET /UserViews/GroupingOptions` (also
 `/Users/{id}/GroupingOptions`) while opening its home screen. It gets the
 profile's movie and show libraries by name and ID. Its library mode checks
@@ -807,8 +825,9 @@ finds none.
   and show, or a season's show, then the library: the first in the
   profile's order that holds it (its show, for an episode with no file).
   `/Items/{id}/Collections` gives the collections put together by hand and
-  the box set a title is in, as the profile sees them. Both are empty for
-  anything but a title the profile sees.
+  the box set a title is in, as the profile sees them. The ancestor list
+  ends at the library, without Jellyfin's extra user root folder. A view
+  has no ancestors. Collections are empty for anything but a visible title.
 - **People**: `/Persons?searchTerm=` finds the people credited in works
   the profile sees; a person opens as a `Person` item, with their photo,
   and `PersonIds` lists their films and shows. A person in nothing the
@@ -870,8 +889,15 @@ finds none.
   has them in each. `Limit=0` gives none and the total.
   `EnableTotalRecordCount=false` spares counting programs: the total is then
   those up to the page's last.
-- **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
-  `RemoteTrailers`) answer none, since the catalog has none yet.
+- **Extras and themes**. For an item the profile sees, `SpecialFeatures`
+  and `LocalTrailers` return empty arrays and `Intros` an empty page.
+  `ThemeMedia` has three empty pages. `ThemeVideosResult` and
+  `ThemeSongsResult` give the item's ID as `OwnerId`. The owner of
+  `SoundtrackSongsResult` is the all-zero ID. These routes and
+  `Ancestors` return the same JSON 404 for a missing item and one the
+  profile can't see, including on the older routes that name the user.
+- **Not yet**: the catalog has no extras or trailers, including
+  `RemoteTrailers`.
   `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's
   programs and recordings leave that kind out).
 - **`/Localization/Cultures`**: the languages with a two-letter code,
@@ -1542,10 +1568,18 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   have a position. No playback thresholds apply. A show or season write
   leaves its episodes alone and its played flag still reads by episode
   counts. `GET` reads the same data an item carries.
-- Dates accept ISO 8601 (UTC unless an offset is given) and compact
-  UTC `yyyyMMddHHmmss`. Dates and positions keep 100 ns ticks, including
-  dates before 1970 and after now. A bad date, count or position gets
-  400 before anything changes.
+- In `UserData`, send `Played`, `IsFavorite` and `Likes` as JSON booleans.
+  `LastPlayedDate` takes an ISO date such as `2024-05-06` or a timestamp
+  such as `2024-05-06T12:34:56.1234567Z` (UTC unless an offset is given).
+  Only the `datePlayed` query also accepts compact UTC `yyyyMMddHHmmss`.
+  Dates and positions keep 100 ns ticks, including dates before 1970.
+  Zero and negative counts and positions are accepted. A binding error
+  gets a JSON 400 naming `$` and `userDataDto`. An array or object in
+  `Key` or `ItemId` gets `$.Key` or `$.ItemId` in place of `$`. If a field
+  occurs twice, both values must bind. A final null leaves the stored
+  value alone. An out-of-range rating
+  gets a plain text 400. Neither changes any field. The same rules apply
+  on `/Users/{user}/Items/{id}/UserData`.
 - `IsFavorite` and `/UserFavoriteItems/{id}` change My List for titles
   it holds. Other favorites, including episodes, stay on the item.
   `Likes` and `/UserItems/{id}/Rating?likes=` set 10 for a like, 1 for

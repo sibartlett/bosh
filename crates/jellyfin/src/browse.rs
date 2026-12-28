@@ -1043,10 +1043,11 @@ async fn similar(
     Path(id): Path<String>,
     q: Q,
 ) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
+    let id = items::item_id(&jellyfin, &caller, &id)?.id;
     let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).unwrap_or(LIKE);
     let like = jellyfin.inner.catalog.works_like(&caller.limits.access, id, limit, catalog::BoxSetFilms::First).await?;
     let works: Vec<Listed> =
@@ -1071,6 +1072,7 @@ pub(crate) async fn person(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> Jf
 /// credited in works the caller sees, the most credited first; none
 /// without a search.
 async fn persons(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
+    q.check_limit()?;
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
@@ -1113,6 +1115,7 @@ async fn studios(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRe
 
 /// `/Artists` and `/Artists/AlbumArtists`: none, as there's no music yet.
 async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
@@ -1124,6 +1127,7 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
 /// `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
 /// `NameLessThan`. None are favorites or rated: only titles are.
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     let asked = asked_of(jellyfin, caller, q, items::kinds(q)).await?;
     let excluded = items::excluded(q);
     let asked = asked.map(|(mut kinds, library)| {

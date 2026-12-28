@@ -2047,9 +2047,9 @@ async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
     let unsaid = s.send(Method::POST, &format!("/UserItems/{}/Rating", hex(episode)), None, Some(&token)).await;
     assert_eq!(unsaid.status(), StatusCode::BAD_REQUEST);
 
-    // UserData sets what it names, keys in any case and values as text.
+    // UserData sets what it names, keys in any case and a rating as text.
     let uri = format!("/UserItems/{}/UserData", hex(episode));
-    let body = json!({ "isfavorite": "true", "Played": "True", "Rating": "8" });
+    let body = json!({ "isfavorite": true, "Played": true, "Rating": "8" });
     let data = json(s.send(Method::POST, &uri, Some(body), Some(&token)).await).await;
     shapes::check("UserItemDataDto", &data);
     assert_eq!(data["IsFavorite"], true, "an episode can be a favorite: {data}");

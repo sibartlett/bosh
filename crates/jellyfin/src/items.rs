@@ -86,10 +86,10 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users/{user}/items/{id}/specialfeatures", get(empty_array))
         .route("/items/{id}/localtrailers", get(empty_array))
         .route("/users/{user}/items/{id}/localtrailers", get(empty_array))
-        .route("/items/{id}/thememedia", get(empty_array))
+        .route("/items/{id}/thememedia", get(theme_media))
         // Nothing plays before a title.
-        .route("/items/{id}/intros", get(crate::recordings::none))
-        .route("/users/{user}/items/{id}/intros", get(crate::recordings::none))
+        .route("/items/{id}/intros", get(intros))
+        .route("/users/{user}/items/{id}/intros", get(intros))
         .route("/items/{id}/ancestors", get(ancestors))
         .route("/items/{id}/images/{kind}", get(image).head(erased(image)))
         .route("/items/{id}/images/{kind}/{index}", get(image_at).head(erased(image_at)))
@@ -406,6 +406,7 @@ pub(crate) fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
 /// catalog's query alone answers (`Genres`, `PersonIds` and the like)
 /// keeps those named by `Ids` it keeps, and none of the others.
 async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
+    q.check_item_filters(false)?;
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
@@ -436,6 +437,17 @@ async fn user_items(
     items(State(jellyfin), caller, q).await
 }
 
+/// Validate the path before looking up a token's media source. The
+/// general id reader also accepts dashes in arbitrary positions.
+pub(crate) fn item_id(jellyfin: &Jellyfin, caller: &Caller, id: &str) -> JfResult<Named> {
+    let id = id.trim();
+    let invalid = JfError::Validation(&["itemId"]);
+    if !matches!(id.len(), 32 | 36) || Uuid::try_parse(id).is_err() {
+        return Err(invalid);
+    }
+    jellyfin.item_named(caller.token.id, id).ok_or(invalid)
+}
+
 /// `/Items/{id}`: a movie or an episode with its media sources (by one of
 /// theirs, as that version), a show, a season, a view, a person, Live TV's
 /// channel, program or view, or a genre or studio.
@@ -443,11 +455,7 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let Named { id, copy } = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
-    if let Some(library) = libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
-        let view = as_views(&jellyfin, &[library]).await.pop().ok_or(JfError::NotFound)?;
-        return Ok(Json(view).into_response());
-    }
+    let Named { id, copy } = item_id(&jellyfin, &caller, &id)?;
     if let Some(work) = named(&jellyfin, &caller, &[id]).await?.pop() {
         let work = Listed { version: copy, ..work };
         let item =
@@ -457,24 +465,34 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
         return Ok(Json(item).into_response());
     }
-    if let Some(person) = browse::person(&jellyfin, &caller, id).await? {
+    other_item(&jellyfin, &caller, id).await
+}
+
+/// Views, lists, people and Live TV can have an item page too, even
+/// though they have no titles above them or extras of their own.
+async fn other_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Response> {
+    if let Some(library) = libraries(jellyfin, caller).await?.iter().find(|l| l.id == id) {
+        let view = as_views(jellyfin, &[library]).await.pop().ok_or(JfError::MissingItem)?;
+        return Ok(Json(view).into_response());
+    }
+    if let Some(person) = browse::person(jellyfin, caller, id).await? {
         return Ok(Json(person).into_response());
     }
-    if let Some(folder) = crate::lists::item(&jellyfin, &caller, id).await? {
+    if let Some(folder) = crate::lists::item(jellyfin, caller, id).await? {
         return Ok(Json(folder).into_response());
     }
-    if id == crate::live_tv::view_id(&jellyfin) && crate::live_tv::has_live(&jellyfin, &caller).await? {
-        return Ok(Json(live_view(&jellyfin).await).into_response());
+    if id == crate::live_tv::view_id(jellyfin) && crate::live_tv::has_live(jellyfin, caller).await? {
+        return Ok(Json(live_view(jellyfin).await).into_response());
     }
     // Live TV's trouble doesn't keep a genre or a studio from opening.
-    let live = crate::live_tv::item(&jellyfin, &caller, id).await;
+    let live = crate::live_tv::item(jellyfin, caller, id).await;
     if let Ok(Some(live)) = live {
         return Ok(live);
     }
-    if let Some(named) = browse::genre_or_studio(&jellyfin, &caller, id).await? {
+    if let Some(named) = browse::genre_or_studio(jellyfin, caller, id).await? {
         return Ok(Json(named).into_response());
     }
-    live?.ok_or(JfError::NotFound)
+    live?.ok_or(JfError::MissingItem)
 }
 
 /// `/Items/{id}/Ancestors`: what a work is in, the nearest first: an
@@ -490,11 +508,12 @@ async fn ancestors(
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
+    let id = item_id(&jellyfin, &caller, &id)?.id;
     let (parent, show) = jellyfin.inner.catalog.parents(&[id]).await?.remove(&id).unwrap_or((id, id));
     // Itself first, for whether it's seen; a parent that's the show, once.
     let mut above = named(&jellyfin, &caller, &[id, parent, show]).await?;
     if above.first().is_none_or(|work| work.id != id) {
+        other_item(&jellyfin, &caller, id).await?;
         return Ok(Json(Vec::new()));
     }
     above.remove(0);
@@ -538,6 +557,7 @@ async fn user_item(
 /// are `Video`: none for `MediaTypes` of `Audio` or `Book` alone, which an
 /// app's Continue Listening and Continue Reading ask for.
 async fn resume(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    q.check_limit()?;
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
@@ -580,6 +600,7 @@ async fn user_resume(
 /// either way, as they're items to Jellyfin like any other. With `IsPlayed`,
 /// only those played or not, looked for as far back as it takes.
 async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<Vec<Item>>> {
+    q.check_item_filters(true)?;
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
@@ -726,6 +747,65 @@ async fn user_latest(
     latest(State(jellyfin), caller, q).await
 }
 
-async fn empty_array(_caller: Caller) -> Json<[(); 0]> {
-    Json([])
+/// Unlike a UserData request, browsing always uses the token's profile.
+async fn visible_item(jellyfin: &Jellyfin, caller: &Caller, path: &crate::watched::ItemPath, q: &Q) -> JfResult<Uuid> {
+    for user in [path.user.as_deref(), q.get("userId")].into_iter().flatten() {
+        check_user(caller, user)?;
+    }
+    let id = item_id(jellyfin, caller, &path.id)?.id;
+    if named(jellyfin, caller, &[id]).await?.is_empty() {
+        other_item(jellyfin, caller, id).await?;
+    }
+    Ok(id)
+}
+
+async fn empty_array(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(path): Path<crate::watched::ItemPath>,
+    q: Q,
+) -> JfResult<Json<[(); 0]>> {
+    visible_item(&jellyfin, &caller, &path, &q).await?;
+    Ok(Json([]))
+}
+
+async fn intros(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(path): Path<crate::watched::ItemPath>,
+    q: Q,
+) -> JfResult<Json<QueryResult<()>>> {
+    visible_item(&jellyfin, &caller, &path, &q).await?;
+    Ok(Json(QueryResult::all(Vec::new())))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct ThemeResult {
+    owner_id: String,
+    #[serde(flatten)]
+    page: QueryResult<()>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct ThemeMedia {
+    theme_videos_result: ThemeResult,
+    theme_songs_result: ThemeResult,
+    soundtrack_songs_result: ThemeResult,
+}
+
+async fn theme_media(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(path): Path<crate::watched::ItemPath>,
+    q: Q,
+) -> JfResult<Json<ThemeMedia>> {
+    let id = visible_item(&jellyfin, &caller, &path, &q).await?;
+    let empty = |owner| ThemeResult { owner_id: hex(owner), page: QueryResult::all(Vec::new()) };
+    Ok(Json(ThemeMedia {
+        theme_videos_result: empty(id),
+        theme_songs_result: empty(id),
+        soundtrack_songs_result: empty(Uuid::nil()),
+    }))
 }

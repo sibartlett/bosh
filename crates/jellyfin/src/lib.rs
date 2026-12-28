@@ -457,10 +457,12 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
         request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()).map(str::to_owned);
     // Scoped, so what it asks of the transcoder carries the id too.
     let mut response = id.scope(next.run(request).instrument(span.clone())).await;
-    if let Some(Words(words)) = response.extensions().get::<Words>().cloned() {
+    if let Some(words) = response.extensions().get::<Words>().cloned() {
         let language = jellyfin.language(accept_language.as_deref()).await;
-        response.headers_mut().remove(header::CONTENT_LENGTH);
-        *response.body_mut() = axum::body::Body::from(words.render(language));
+        if language != i18n::ENGLISH {
+            response.headers_mut().remove(header::CONTENT_LENGTH);
+            *response.body_mut() = axum::body::Body::from(words.render(language));
+        }
     }
     span.in_scope(|| tracing::debug!(status = response.status().as_u16(), "answered"));
     let headers = response.headers_mut();
@@ -490,8 +492,8 @@ async fn time_limit(request: Request, next: Next) -> Response {
     }
 }
 
-/// An answer that isn't a success, as Jellyfin gives them: a status, and
-/// at most a line of text.
+/// Jellyfin errors carry a status, sometimes with a message or JSON
+/// problem details.
 #[derive(Debug)]
 pub(crate) enum JfError {
     Unauthorized,
@@ -501,6 +503,9 @@ pub(crate) enum JfError {
     /// Why, as a key of the server's catalogs.
     ForbiddenWhy(&'static str),
     NotFound,
+    MissingItem,
+    /// Jellyfin's binding errors name only the parameters the route reads.
+    Validation(&'static [&'static str]),
     /// Why, as a key of the server's catalogs (`crates/i18n/locales`).
     BadRequest(&'static str),
     /// Bad, saying why with words to fill in.
@@ -514,13 +519,64 @@ pub(crate) enum JfError {
 /// An error's words, kept on its answer: [`every_answer`] writes them again
 /// in the request's language.
 #[derive(Clone)]
-struct Words(Text);
+enum Words {
+    Plain(Text),
+    MissingItem,
+    Validation(&'static [&'static str]),
+}
+
+impl Words {
+    fn problem(self, status: StatusCode) -> Response {
+        let mut response =
+            (status, [(header::CONTENT_TYPE, "application/json")], self.render(i18n::ENGLISH)).into_response();
+        response.extensions_mut().insert(self);
+        response
+    }
+
+    /// Keep the problem details clients use, without echoing submitted
+    /// values, JSON parser output or server diagnostics.
+    fn render(&self, language: &str) -> String {
+        use serde_json::json;
+        let t = |key| i18n::t(language, key);
+        match self {
+            Self::Plain(words) => words.render(language),
+            Self::MissingItem => json!({
+                "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+                "title": t("jellyfin.itemNotFound"),
+                "status": 404,
+            })
+            .to_string(),
+            Self::Validation(fields) => {
+                let mut errors = json!({});
+                for &field in *fields {
+                    let key = match field {
+                        "limit" => "jellyfin.invalidLimit",
+                        "isPlayed" => "jellyfin.invalidPlayed",
+                        "itemId" => "jellyfin.invalidItemId",
+                        "userDataDto" => "jellyfin.requiredItemData",
+                        _ => "jellyfin.invalidItemData",
+                    };
+                    errors[field] = json!([t(key)]);
+                }
+                json!({
+                    "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                    "title": t("jellyfin.validationErrors"),
+                    "status": 400,
+                    "errors": errors,
+                })
+                .to_string()
+            }
+        }
+    }
+}
 
 impl IntoResponse for JfError {
     /// In English, with the words kept on the answer for [`every_answer`].
     fn into_response(self) -> Response {
         let retry_after = if let Self::TooMany(seconds) = self { Some(seconds) } else { None };
         let (status, words) = match self {
+            Self::MissingItem => return Words::MissingItem.problem(StatusCode::NOT_FOUND),
+            Self::Validation(fields) => return Words::Validation(fields).problem(StatusCode::BAD_REQUEST),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, None),
             Self::Forbidden => (StatusCode::FORBIDDEN, None),
             Self::UnauthorizedWhy(why) => (StatusCode::UNAUTHORIZED, Some(Text::new(why))),
@@ -538,7 +594,7 @@ impl IntoResponse for JfError {
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
         }
         if let Some(words) = words {
-            response.extensions_mut().insert(Words(words));
+            response.extensions_mut().insert(Words::Plain(words));
         }
         response
     }

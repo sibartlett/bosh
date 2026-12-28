@@ -164,6 +164,11 @@ another play. To correct a date without adding a play, have the tool
 update only `LastPlayedDate` in `UserData`. Marking a title played or
 unplayed in an app clears its resume point.
 
+If a sync tool gets error 400 when updating `UserData`, Bosh leaves
+the whole update unsaved. Check that the tool sends dates like
+`2024-05-06T12:34:56Z` and uses `true` or `false` without quotes for
+`Played`, `IsFavorite` and `Likes`. Correct the values and try again.
+
 ## What works in each app
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for

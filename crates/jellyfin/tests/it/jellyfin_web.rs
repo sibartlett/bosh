@@ -207,7 +207,8 @@ async fn a_title_says_what_its_in_and_nothing_plays_before_it() {
     assert_eq!(ancestors(first).await, [show, library.clone()]);
     assert_eq!(ancestors(severance).await, std::slice::from_ref(&library));
     assert!(ancestors(s.library).await.is_empty());
-    assert!(ancestors(Uuid::from_u128(5)).await.is_empty());
+    let missing = format!("/Items/{}/Ancestors", hex(Uuid::from_u128(5)));
+    assert_eq!(status(&s, &token, &missing).await, StatusCode::NOT_FOUND);
 
     // Its show in two libraries, the episode in the second alone.
     let second = films(&s, 1003, "More shows").await;
@@ -249,8 +250,10 @@ async fn a_title_says_what_its_in_and_nothing_plays_before_it() {
     // A profile its limits keep from the show isn't told where it is.
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
     limit(&s, &user, hiding("Gore")).await;
-    assert!(ancestors(severance).await.is_empty());
-    assert!(ancestors(episode).await.is_empty());
+    for hidden in [severance, episode] {
+        let path = format!("/Items/{}/Ancestors", hex(hidden));
+        assert_eq!(status(&s, &token, &path).await, StatusCode::NOT_FOUND);
+    }
     assert!(s.items(&token, &collections(severance)).await.is_empty());
     let other = hex(Uuid::from_u128(5));
     for path in ["Ancestors", "Collections"] {
