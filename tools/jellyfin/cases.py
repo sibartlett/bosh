@@ -1,9 +1,11 @@
 """b numbers are stable references to docs/jellyfin-endpoints.md. Additional inputs start with v or x."""
 
 from tempfile import TemporaryDirectory
-from urllib.parse import urlencode
 
 from delivery import delivery
+from list_cases import (
+    collection_contents, collection_libraries, empty_library, navigation, owned, playlist_access, playlist_edits, refresh,
+)
 from live import configured
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
 from watch_history import watch_history
@@ -14,6 +16,7 @@ def browse(p, c):
         p(n, "I3" if n >= 6 else "B2")
     for n in range(20, 51):
         p(n, "I1" if n <= 34 else "B5" if n <= 42 else "U1", id=MISSING if n == 29 else c.alpha)
+    p(42, "B5", "x-library", id=c.view)
     for n in range(131, 136):
         p(n, "U1", id=MISSING)
     for n in (28, 30, *range(35, 43)):
@@ -305,22 +308,6 @@ def settings(p, c):
     p(152, "I3", "x-ignored")
 
 
-def second_library(c, folder):
-    # Add it after the catalog and access cases so their root views don't change.
-    if c.bosh:
-        c.setup("POST", "/api/v1/libraries", {"name": "Shorts", "kind": "movies", "locations": [{"root": folder}]})
-    else:
-        wait("initial scan", lambda: scan_idle(c))
-        query = urlencode({"name": "Shorts", "collectionType": "movies", "paths": folder})
-        c.setup("POST", "/Library/VirtualFolders?" + query, {"LibraryOptions": {"EnableRealtimeMonitor": False}})
-
-    def added():
-        views = c.setup("GET", "/UserViews")["Items"]
-        return next((v["Id"] for v in views if v["Name"] == "Shorts"), None)
-
-    return wait("second library", added)
-
-
 def configuration(p, c, config):
     # Every POST changes just one field in what the previous sign-in returned.
     for n, changes in (
@@ -351,28 +338,36 @@ def configuration(p, c, config):
 
 def lists(p, c):
     # The first collection creates a virtual folder and schedules a library scan.
-    p(51, "I2", "x-empty", "name=Empty")
+    empty = p(51, "I2", "x-empty", "name=Empty")
     if not c.bosh:
+        c.empty = empty["Id"]
         wait("collections library", lambda: scan_idle(c))
     c.collection = p(51, "I2", query="name=Pair&ids=" + c.alpha)["Id"]
-    if c.bosh:
-        owned = c.setup("GET", f"/api/v1/libraries/{c.library}/collections")["items"]
-        if not any(row["id"].replace("-", "") == c.collection and row["library"] == c.library for row in owned):
-            raise ValueError("collection in wrong library")
-    else:
+    collection_contents(p, c, "x-initial")
+    if not c.bosh:
         # Let the first queued metadata refresh finish before another write can race it.
         wait("collection metadata", lambda: c.setup("GET", "/Items/" + c.collection).get("ProductionYear"))
     p(52, "I2", id=c.collection, query="ids=" + c.beta)
+    collection_contents(p, c, "x-added")
     p(54, "I2")
     p(54, "I2", "x-added", id=c.beta)
     p(53, "I2", id=c.collection, query="ids=" + c.beta)
     p(54, "I2", "x-removed", id=c.beta)
+    collection_contents(p, c, "x-removed")
     private = {"Name": "Private", "UserId": c.user, "Ids": [c.alpha], "IsPublic": False}
     c.playlist = p(55, "I2", body=private)["Id"]
-    p(55, "I2", "x-public", body=private | {"Name": "Public", "IsPublic": True})
+    public = p(55, "I2", "x-public", body=private | {"Name": "Public", "IsPublic": True})
+    if not c.bosh:
+        c.public = public["Id"]
+        wait("initial playlist metadata", lambda: c.setup("GET", "/Items/" + c.playlist).get("RunTimeTicks"))
     p(56, "I2", id=c.playlist)
     p(57, "I2", id=c.playlist, body={"Name": "Renamed", "Ids": [c.alpha]})
     p(28, "I2", "x-renamed", id=c.playlist)
+    p(58, "I2", "x-renamed", id=c.playlist)
+    if not c.bosh:
+        refresh(c)
+    p(28, "I2", "x-refreshed", id=c.playlist)
+    p(58, "I2", "x-refreshed", id=c.playlist)
     p(59, "I2", id=c.playlist, query=f"ids={c.beta}&userId={c.user}")
     entries = p(58, "I2", id=c.playlist)["Items"]
     first = entries[0]["PlaylistItemId"]
@@ -381,6 +376,7 @@ def lists(p, c):
     p(60, "I2", id=c.playlist, query="entryIds=" + first)
     p(56, "I2", "v-edited", id=c.playlist)
     p(58, "I2", "x-remaining", id=c.playlist)
+    playlist_edits(p, c)
     p(62, "I2", id=c.playlist)
     p(63, "I2", id=c.playlist)
     p(64, "I2", id=c.playlist, user=MISSING, body={"CanEdit": True})
@@ -412,19 +408,26 @@ def access(p, c):
         p(17, "I1", f"x-other-{n}", actor=other)
         p(n, "I1", "x-denied", "userId=" + c.user + option, actor=other)
         p(17, "I1", f"x-owner-{n}")
-    p(56, "I2", "x-member", id=c.playlist, actor=other)
-    p(59, "I2", "x-member", "ids=" + c.alpha, id=c.playlist, actor=other)
-    p(56, "I2", "x-owner", id=c.playlist)
-    p(64, "I2", "x-share", id=c.playlist, user=c.other, body={"CanEdit": True})
-    p(63, "I2", "x-share", id=c.playlist, user=c.other)
-    p(58, "I2", "x-after-share", id=c.playlist, actor=other)
-    p(65, "I2", "x-unshare", id=c.playlist, user=c.other)
+    playlist_access(p, c)
     p(51, "I2", "x-member", "name=Member&ids=" + c.alpha, actor=other)
+    collection_contents(p, c, "x-denied-create")
     p(52, "I2", "x-member", "ids=" + c.beta, id=c.collection, actor=other)
     p(54, "I2", "x-after-member", id=c.beta)
+    collection_contents(p, c, "x-denied-add")
     p(53, "I2", "x-member", "ids=" + c.alpha, id=c.collection, actor=other)
     p(54, "I2", "x-owned")
+    collection_contents(p, c, "x-denied-remove")
+    p(51, "I2", "x-wrong-parent", f"name=Wrong&parentId={MISSING}&ids={c.beta}")
+    if c.bosh and owned(c, c.library) != {c.collection}:
+        raise ValueError("invalid parent fell back to first work")
+    reverse = p(51, "I2", "x-reverse", f"name=Reverse&parentId={c.view}&ids={c.beta},{c.alpha}")["Id"]
+    p(26, "I2", "x-reverse", "ParentId=" + reverse)
+    if c.bosh and owned(c, c.library) != {c.collection, reverse}:
+        raise ValueError("explicit collection in wrong library")
     restrict(c, other)
+    for n in (20, 22, 25, 26):
+        p(n, "I1", "x-hidden-lists", actor=other)
+    p(42, "B5", "x-hidden-list", id=c.collection, actor=other)
     p(26, "I1", "x-hidden", MOVIES, actor=other)
     for n in (28, 30, *range(35, 43)):
         p(n, "B5", "x-hidden", actor=other, user=c.other)
@@ -459,7 +462,7 @@ def account(p, c):
     p(156, "I3", "x-login", f"userId={c.user}&client=emby", id="usersettings")
     p(156, "I3", "x-login-original", f"userId={c.user}&client=audit", id="audit")
     with TemporaryDirectory() as folder:
-        c.shorts = second_library(c, folder)
+        c.shorts = empty_library(c, folder)
         configuration(p, c, fresh["User"]["Configuration"])
         for n in (159, 160):
             p(n, "I1", id=c.user, body={"CurrentPw": c.password, "NewPw": c.password})
@@ -481,7 +484,9 @@ AREAS = [
     sorting,
     settings,
     lists,
+    navigation,
     access,
+    collection_libraries,
     pairing,
     account,
 ]

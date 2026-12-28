@@ -48,23 +48,34 @@ class Probe:
         return response.data
 
     def identity(self, value):
-        for attr in ("user", "other", "alpha", "beta", "view", "shorts", "collection", "playlist", "source"):
+        for attr in (
+            "user", "other", "alpha", "beta", "view", "shorts", "collection", "playlist", "source", "empty", "public",
+        ):
             if value and value == getattr(self.owner, attr, None):
                 return attr
         return self.folders.get(value, "unmapped")
 
-    def item(self, obj):
+    def remember_folder(self, value):
+        self.folders.setdefault(value, "folder-" + str(len(self.folders) + 1))
+
+    def item(self, obj, *, ancestor=False):
         fields = pick(obj, "Name Type CollectionType ProductionYear RunTimeTicks CanDelete CanDownload")
         # The playlist duration is recalculated in the background after a rename.
         if obj.get("Type") == "Playlist":
             fields.pop("RunTimeTicks", None)
         if "Id" in obj:
-            if obj.get("Type") == "UserRootFolder" or obj.get("CollectionType") in ("playlists", "boxsets"):
-                self.folders.setdefault(obj["Id"], "folder-" + str(len(self.folders) + 1))
+            if obj.get("CollectionType") in ("playlists", "boxsets"):
+                self.remember_folder(obj["Id"])
             fields["Id"] = self.identity(obj["Id"])
+        if ancestor or self.area == "navigation":
+            fields.update(pick(obj, "IsFolder LocationType"))
+            if "ParentId" in obj:
+                fields["ParentId"] = self.identity(obj["ParentId"])
         if "PlaylistItemId" in obj:
             entry = obj["PlaylistItemId"]
             fields["entry"] = self.entries.setdefault(entry, len(self.entries) + 1) if entry else None
+            if self.area in ("lists", "access"):
+                fields["entryIsWork"] = bool(entry and entry == obj.get("Id"))
         if "UserData" in obj:
             fields["UserData"] = self.state(obj["UserData"])
         if "ImageTags" in obj:
@@ -159,6 +170,12 @@ class Probe:
                 for k in ("ThemeVideosResult", "ThemeSongsResult", "SoundtrackSongsResult")
                 if k in obj
             }
+        if n == 42:
+            # Parents can occur later in the same chain.
+            for folder in obj:
+                if folder.get("Type") in ("AggregateFolder", "UserRootFolder"):
+                    self.remember_folder(folder["Id"])
+            return [self.item(folder, ancestor=True) for folder in obj]
         if n in (51, 55):
             return {"created": bool(re.fullmatch(r"[a-fA-F0-9]{32}", obj.get("Id", "")))}
         if n == 56:
@@ -329,6 +346,8 @@ WORDS = {
     "Pair",
     "Renamed",
     "Private",
+    "Public",
+    "Empty",
     "Auditor",
     "Member",
     "PlaylistsFolder",
@@ -339,6 +358,10 @@ WORDS = {
     "CollectionFolder",
     "UserRootFolder",
     "ManualPlaylistsFolder",
+    "UserView",
+    "AggregateFolder",
+    "FileSystem",
+    "Virtual",
     "Folder",
     "movies",
     "playlists",

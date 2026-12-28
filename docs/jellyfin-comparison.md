@@ -77,6 +77,58 @@ during a rename while Jellyfin refreshes it, so the rename check uses the name a
 reads. Media checks include MIME type, byte count, range headers and the MP4 signature. Check the exact
 field selection before relying on a result. Add new fields explicitly and keep unknown strings out of reports.
 
+### Libraries and lists
+
+Compare the [initial browse](../tools/jellyfin/expected/browse.jsonl) with
+[navigation after edits](../tools/jellyfin/expected/navigation.jsonl). The probes follow the
+folder IDs from the root into each list view and compare them with the ancestors.
+
+- **Views.** Both servers offer Movies for grouping throughout. Jellyfin lists an empty
+  Playlists folder at the root and in media folders, then adds a separate per-user Playlists
+  view when a playlist is available. Bosh uses one folder in all three places and lists it
+  only for a profile with playlists. The owner previously excluded Movies from Home in
+  `b164`. Jellyfin omits it from UserViews until asked for `IncludeHidden=true`.
+  Bosh keeps the profile's libraries in order ahead of its list views. Media folders are
+  alphabetical. A member gets only their own visible folders there on Bosh and 403 on Jellyfin.
+- **Ancestors.** Alpha stays in Movies after joining a collection and playlist. A list leads
+  back to its parent folder. Bosh stops there. Jellyfin adds a `UserRootFolder` above Movies
+  and Collections and an `AggregateFolder` above Playlists. Bosh has no corresponding
+  directories to browse. It omits their IDs and disk paths. The member gets 404 for the
+  private playlist's ancestors and, after losing library access, the collection's too.
+- **Creation.** The [library fixture](../tools/jellyfin/expected/collection_libraries.jsonl)
+  starts with no libraries, then adds Movies and Shorts. With zero, one and two eligible
+  libraries, an empty request without a parent gets 400 on Bosh and 200 on Jellyfin.
+  Decision 349 changes only the single-library case in [JF9a](https://github.com/sibartlett/bosh/issues/1101).
+  Both accept Shorts as an explicit parent. Bosh's native listing verifies the library and
+  managing app. Jellyfin stores collections in its own Collections folder even with an
+  unknown parent. Bosh rejects that parent even when Beta could supply a library.
+- **Order.** The [edit cases](../tools/jellyfin/expected/lists.jsonl) start Pair with Alpha,
+  add Beta and remove Beta. The member's create, add and remove all get 403 and leave
+  Pair alone. With Beta and Alpha in that order and Movies as the parent (`b26.x-reverse`),
+  Bosh keeps the manual order. Jellyfin returns Alpha first. Both show Beta then Alpha
+  immediately after moving Alpha to index 1 in the playlist. After replacement with Beta,
+  Alpha, Beta, Bosh gives each occurrence its own ID. Removing the last one leaves Beta,
+  Alpha. Jellyfin uses the movie ID for both copies and removes both.
+- **Rename.** [#1106](https://github.com/sibartlett/bosh/pull/1106) saw an intermittent
+  name difference in `b28.x-renamed`. Jellyfin's
+  [playlist manager](https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Emby.Server.Implementations/Playlists/PlaylistManager.cs#L604-L638)
+  queues a metadata refresh while replacing entries, before saving the new name.
+  In 60 local trials (30 with and 30 without waiting for initial duration), the name
+  was correct immediately, 100 ms later and after a scan. The cause remains unconfirmed.
+  The comparison waits for the initial duration on creation, then checks the very first
+  name and entries after the combined rename and replacement. It checks both again after
+  a new Jellyfin library scan completes. Bosh saves synchronously. Neither read retries
+  a stale name. Duration can lag behind the entries and is outside these assertions.
+- **Sharing.** In the [access cases](../tools/jellyfin/expected/access.jsonl), the member
+  cannot rename, replace, append, move or remove entries. The owner's share attempt gets
+  400 on Bosh and 500 on Jellyfin. When asked for the member's share, Jellyfin returns
+  the **owner's** ID. Both keep the owner's edit rights, entries and empty share list.
+  The member still gets 404 on reads and append. Only Jellyfin creates Public, and only
+  that separate playlist appears in the member's playlist search there.
+
+The paired fixture has no provider box sets or smart lists. Rust tests cover box set navigation.
+The [CLI-18 hand check](../specs/hand-checks.md) in Swiftfin and Infuse remains separate.
+
 ### Watch history
 
 [Watch history](../tools/jellyfin/watch_history.py) uses a separate pair of servers with the same
@@ -182,7 +234,7 @@ The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows belo
 | Finding | Regression cases and reason |
 | --- | --- |
 | I1 | [Access](../tools/jellyfin/expected/access.jsonl) uses an administrator and a separate member account. The token lists only its own profile. An administrator can write the member’s count of 17 and read it through the legacy route. Favorite, rating and played writes also check both roles and both profiles’ subsequent reads. The member cannot edit the owner’s history or settings. Removing library access hides the movie even from an administrator writing for that member. An app cannot delete the movie. [Browsing](../tools/jellyfin/expected/browse.jsonl) checks omitted paths and filename-only paths. [Pairing](../tools/jellyfin/expected/pairing.jsonl) checks a valid code before and after web approval. |
-| I2 | [Lists](../tools/jellyfin/expected/lists.jsonl) checks the collection’s library, manager edits and the owner’s private playlist, including entry IDs after a move. [Access](../tools/jellyfin/expected/access.jsonl) checks denied edits and reads with the second account after the share attempt. A 500 or a returned share record proves no access. |
+| B5, I2 | [Libraries and lists](#libraries-and-lists) covers the ancestor chain, library ownership, manager-only writes, duplicate entries and the second account’s reads and edits after a share attempt. |
 | I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) checks saved autoplay and display preferences separately from ignored audio defaults and exclusions. [Account](../tools/jellyfin/expected/account.jsonl) reads preferences after fresh sign-ins. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
 | D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. The [watch history cases](#watch-history) check both sides of the first-minute and 90% boundaries shared with Bosh’s own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
 | D3, U1 | [Media](../tools/jellyfin/expected/media.jsonl) checks exact positive sizes below the cap and a 10,000,000-byte response above it, plus the current zero-size behavior. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
