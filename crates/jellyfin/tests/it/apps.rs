@@ -1583,6 +1583,27 @@ async fn item_data_writes_only_the_fields_supplied() {
 }
 
 #[tokio::test]
+async fn an_administrator_cannot_save_settings_for_another_profile_of_the_same_account() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let admin = s.accounts.profile_by_id(Uuid::parse_str(&user).unwrap()).await.unwrap().unwrap();
+    let guest = s.accounts.add_moved_profile(Uuid::from_u128(42), admin.account, "Guest").await.unwrap();
+    let other = guest.id.simple();
+    let changes = json!({ "EnableNextEpisodeAutoPlay": false, "AudioLanguagePreference": "fre" });
+    for path in [
+        format!("/Users/{other}/Configuration"),
+        format!("/Users/Configuration?userId={other}"),
+        format!("/Users/{user}/Configuration?userId={other}"),
+    ] {
+        let answer = s.app(Method::POST, &path, Some(changes.clone()), &token).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    for profile in [admin, guest] {
+        assert_eq!(s.accounts.profile_by_id(profile.id).await.unwrap().unwrap(), profile);
+    }
+}
+
+#[tokio::test]
 async fn item_data_is_scoped_to_the_target_and_only_admins_can_choose_another() {
     let s = server().await;
     let (token, user) = s.sign_in().await;

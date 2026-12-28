@@ -44,7 +44,7 @@ class Probe:
         return response.data
 
     def identity(self, value):
-        for attr in ("user", "other", "alpha", "beta", "view", "collection", "playlist", "source"):
+        for attr in ("user", "other", "alpha", "beta", "view", "shorts", "collection", "playlist", "source"):
             if value and value == getattr(self.owner, attr, None):
                 return attr
         return self.folders.get(value, "unmapped")
@@ -94,6 +94,10 @@ class Probe:
             **pick(obj.get("Policy", {}), "IsAdministrator EnableContentDeletion"),
             **pick(config, "EnableNextEpisodeAutoPlay PlayDefaultAudioTrack"),
         }
+        if self.area == "account":
+            fields.update(pick(config, "AudioLanguagePreference SubtitleLanguagePreference SubtitleMode"))
+            if "OrderedViews" in config:
+                fields["OrderedViews"] = [self.identity(value) for value in config["OrderedViews"]]
         if "MyMediaExcludes" in config:
             fields["MyMediaExcludes"] = [self.identity(value) for value in config["MyMediaExcludes"]]
         return fields
@@ -201,8 +205,8 @@ class Probe:
             return [self.user(user) for user in obj]
         if n == 156:
             return {
-                **pick(obj, "SortBy SortOrder"),
-                "prefs": pick(obj["CustomPrefs"], "audit"),
+                **pick(obj, "Id Client SortBy SortOrder"),
+                "prefs": pick(obj["CustomPrefs"], "audit homesection0"),
                 "count": len(obj["CustomPrefs"]),
             }
         if n == 158:
@@ -259,6 +263,25 @@ WORDS = {
     "Ascending",
     "Descending",
     "value",
+    "audit",
+    "emby",
+    "usersettings",
+    # Jellyfin 12.4's fixed IDs for audit and usersettings.
+    "a1ffb02e-984d-04e7-b805-9fa1dfd1f045",
+    "3ce5b65d-e116-d731-65d1-efc4a30ec35c",
+    "client",
+    "home",
+    "member",
+    "resume",
+    "eng",
+    "fre",
+    "ger",
+    "spa",
+    "OriginalLanguage",
+    "Default",
+    "Smart",
+    "Always",
+    "OnlyForced",
 }
 
 

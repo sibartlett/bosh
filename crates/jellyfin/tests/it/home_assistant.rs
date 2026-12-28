@@ -452,13 +452,12 @@ async fn home_assistant_signs_in_follows_and_controls_a_session_and_browses() {
     let s = server().await;
     let (token, user, server_id) = s.sign_in("sam").await;
 
-    // `_get_user_id`: the config entry's id. Jellyfin answers its id for
-    // "usersettings", the same for every user on every server, so a second
-    // account or server is refused as already set up there too: Home
-    // Assistant's to fix. It's there, and a string.
+    // Home Assistant uses the preference id as its config entry's id.
+    // Keep Bosh's literal value stable for existing entries.
     let settings = format!("/DisplayPreferences/usersettings?userId={user}&client=emby");
     let settings = s.get(&token, &settings).await;
-    assert!(settings["Id"].as_str().is_some_and(|id| !id.is_empty()), "{settings}");
+    assert_eq!(settings["Id"], "usersettings");
+    assert_eq!(settings["Client"], "emby");
 
     // The web client, as a player, plays the movie; the coordinator polls
     // `/Sessions`, with no query.
@@ -656,7 +655,7 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
 
     let (theirs, alex, _) = s.sign_in("alex").await;
     let settings = s.get(&theirs, &format!("/DisplayPreferences/usersettings?userId={alex}&client=emby")).await;
-    assert!(settings["Id"].is_string());
+    assert_eq!(settings["Id"], "usersettings");
     let sessions = s.get(&theirs, "/Sessions").await;
     assert!(sessions.as_array().unwrap().iter().all(|s| s["Id"] != web.as_str()), "{sessions}");
     let paused = s.call(Some(&theirs), Method::POST, &format!("/Sessions/{web}/Playing/Pause"), None).await;
