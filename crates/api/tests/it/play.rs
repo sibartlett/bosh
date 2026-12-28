@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use axum::response::Response;
 use catalog::{NewLibrary, NewLocation, Probed};
-use context::{Context, ManualClock, SeededRandom};
+use context::{Clock, Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -228,6 +228,7 @@ async fn a_play_waiting_for_the_writer_names_its_device_unless_canceled() {
     assert_eq!(device().await, None);
 
     let held = s.db.write().await.unwrap();
+    let asked = context::unix_ms(s.clock.now());
     let (answer, ()) = tokio::join!(play(s.work), async {
         waiting().await;
         s.clock.advance(Duration::from_secs(2));
@@ -235,7 +236,7 @@ async fn a_play_waiting_for_the_writer_names_its_device_unless_canceled() {
     });
     assert_eq!(answer.status(), StatusCode::OK);
     let name = "Firefox on Windows";
-    assert_eq!(device().await, Some((name.into(), 1_795_000_000_000)), "seen when asked");
+    assert_eq!(device().await, Some((name.into(), asked)), "seen when asked");
     let decision = json(answer).await;
     let report = format!("/api/v1/playback/{}/report", decision["session"].as_str().unwrap());
     s.clock.advance(Duration::from_secs(2));
@@ -245,8 +246,9 @@ async fn a_play_waiting_for_the_writer_names_its_device_unless_canceled() {
     assert_eq!(recorded, name);
 
     // Even a failed request from the same browser refreshes its timestamp.
+    let again = context::unix_ms(s.clock.now());
     assert_eq!(play(Uuid::nil()).await.status(), StatusCode::NOT_FOUND);
-    assert_eq!(device().await, Some((name.into(), 1_795_000_004_000)));
+    assert_eq!(device().await, Some((name.into(), again)));
 }
 
 #[tokio::test]
