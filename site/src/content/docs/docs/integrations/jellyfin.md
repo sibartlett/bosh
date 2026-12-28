@@ -112,8 +112,10 @@ as it’s set there.
 If an app saves a new library order to the server, you’ll see that order
 in Bosh on the same profile. Libraries you hid in Bosh stay hidden.
 Changing the app’s Home sections leaves your Bosh Home rows alone.
-Bosh doesn’t save the app’s sort order for titles, so it may reset the
-next time you open the app.
+
+Some apps save your sort order for titles and other display settings
+on the server. Bosh remembers those choices for the next time you
+sign in to that app with the same profile.
 
 ### Library pictures
 

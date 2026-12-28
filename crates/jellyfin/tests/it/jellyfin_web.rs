@@ -1095,3 +1095,120 @@ async fn a_copy_opened_from_a_file_is_answered_whatever_origin_it_names() {
     }
     served.abort();
 }
+
+#[tokio::test]
+async fn display_preferences_replace_one_clients_view_across_sign_ins() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let cinema = films(&s, 1001, "Cinema").await;
+    s.catalog.set_profile_libraries(profile, None, &[cinema]).await.unwrap();
+    let path = format!("/DisplayPreferences/Movies+TV?userId={user}&Client=Player");
+    let defaults = s.get(&token, &path).await;
+    shapes::check("DisplayPreferencesDto", &defaults);
+    assert_eq!(defaults["Id"], "Movies+TV");
+    assert_eq!(defaults["Client"], "Player");
+    assert_eq!(defaults["SortBy"], "SortName");
+    assert_eq!(defaults["SortOrder"], "Ascending");
+    assert_eq!(defaults["CustomPrefs"], json!({}));
+
+    let prefs = json!({"homesection0":"resume", "name":"first", "Name":null});
+    let body = json!({"Id":"other", "Client":"other", "sortBy":"DateCreated", "sortorder":"descending",
+                      "customPrefs":prefs, "OrderedViews":[hex(cinema)], "MyMediaExcludes":[]});
+    assert_eq!(s.send(Method::POST, &path, Some(body), Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    let (token, _) = s.sign_in().await;
+    let saved = s.get(&token, "/DisplayPreferences/%4Dovies%2BTV?client=Player").await;
+    shapes::check("DisplayPreferencesDto", &saved);
+    assert_eq!(saved["Id"], defaults["Id"]);
+    assert_eq!(saved["Client"], defaults["Client"]);
+    assert_eq!(saved["SortBy"], "DateCreated");
+    assert_eq!(saved["SortOrder"], "Descending");
+    assert_eq!(saved["CustomPrefs"], prefs);
+    assert!(s.catalog.profile_libraries(profile).await.unwrap().iter().any(|l| l.library.id == cinema && l.hidden));
+    assert_eq!(s.get(&token, "/Users/Me").await["Configuration"]["OrderedViews"], json!([]));
+
+    for other in ["movies+tv?client=Player", "Movies+TV?client=player", "other?client=other"] {
+        let uri = format!("/DisplayPreferences/{other}");
+        assert_eq!(s.get(&token, &uri).await["CustomPrefs"], json!({}));
+        let change = json!({"CustomPrefs":{"name": other}});
+        assert_eq!(s.send(Method::POST, &uri, Some(change), Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    }
+    assert_eq!(s.get(&token, &path).await, saved);
+    let change = json!({"CustomPrefs":{"name":"second"}});
+    assert_eq!(s.send(Method::POST, &path, Some(change), Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    let mut replaced = defaults;
+    replaced["CustomPrefs"] = json!({"name":"second"});
+    assert_eq!(s.get(&token, &path).await, replaced);
+}
+
+#[tokio::test]
+async fn invalid_display_preferences_leave_the_whole_previous_set_intact() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let path = "/DisplayPreferences/usersettings";
+    let save = async |path: &str, body| s.send(Method::POST, path, Some(body), Some(&token)).await.status();
+    let original = json!({"SortBy":"DateCreated", "SortOrder":"Descending", "CustomPrefs":{"a":"saved"}});
+    assert_eq!(save(path, original).await, StatusCode::NO_CONTENT);
+    let saved = s.get(&token, &format!("{path}?client=emby")).await;
+    for bad in [
+        json!(null),
+        json!([]),
+        json!({"SortBy":false}),
+        json!({"SortBy":" "}),
+        json!({"SortBy":"a".repeat(129)}),
+        json!({"SortOrder":"sideways", "CustomPrefs":{"a":"lost"}}),
+        json!({"SortOrder":1}),
+        json!({"sortBy":"Name","SortBy":"SortName"}),
+        json!({"CustomPrefs":null}),
+        json!({"CustomPrefs":[]}),
+        json!({"CustomPrefs":{"a":{}}}),
+        json!({"CustomPrefs":{"": "x"}}),
+        json!({"CustomPrefs":{"a\n":"x"}}),
+        json!({"CustomPrefs":{"a".repeat(129):"x"}}),
+        json!({"CustomPrefs":{"a":"x".repeat(4097)}}),
+        json!({"CustomPrefs":(0..129).map(|n| (n.to_string(),"x")).collect::<std::collections::HashMap<_,_>>()}),
+        json!({"CustomPrefs":(0..8).map(|n| (n.to_string(),"x".repeat(4096))).collect::<std::collections::HashMap<_,_>>()}),
+        json!({"SortBy":"Name","Ignored":"x".repeat(256 * 1024)}),
+    ] {
+        assert_eq!(save(path, bad).await, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(s.send(Method::POST, path, None, Some(&token)).await.status(), StatusCode::BAD_REQUEST);
+    for suffix in [
+        "%00",
+        "%FF",
+        "?client=",
+        "?client=emby&Client=x",
+        "?client=emby%00",
+        &"x".repeat(65),
+        &format!("?client={}", "x".repeat(65)),
+    ] {
+        let bad = format!("{path}{suffix}");
+        assert_eq!(status(&s, &token, &bad).await, StatusCode::BAD_REQUEST);
+        assert_eq!(save(&bad, json!({})).await, StatusCode::BAD_REQUEST);
+    }
+    let bad = format!("{path}?userId={user}&UserId=invalid");
+    assert_eq!(save(&bad, json!({})).await, StatusCode::NOT_FOUND);
+    for method in [Method::GET, Method::POST] {
+        assert_eq!(s.send(method, path, Some(json!({})), None).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(s.get(&token, path).await, saved);
+}
+
+#[tokio::test]
+async fn display_preferences_limit_new_keys_but_allow_replacement_and_reset() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let path = |n| format!("/DisplayPreferences/{n}?client=app{n}");
+    let save = async |n, body| s.send(Method::POST, &path(n), Some(body), Some(&token)).await.status();
+    for n in 0..256 {
+        assert_eq!(save(n, json!({"SortBy":"DateCreated"})).await, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(save(256, json!({"SortBy":"Name"})).await, StatusCode::BAD_REQUEST);
+    assert_eq!(s.get(&token, &path(256)).await["SortBy"], "SortName");
+    assert_eq!(s.get(&token, &path(0)).await["SortBy"], "DateCreated");
+    assert_eq!(save(0, json!({"SortBy":"Name"})).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.get(&token, &path(0)).await["SortBy"], "Name");
+    assert_eq!(save(0, json!({})).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.get(&token, &path(0)).await["SortBy"], "SortName");
+    assert_eq!(save(256, json!({"SortBy":"Name"})).await, StatusCode::NO_CONTENT);
+}

@@ -89,6 +89,7 @@ afterEach(() => {
   stopTv();
   localStorage.removeItem("bosh-tv");
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   forgetShellShown();
@@ -754,9 +755,10 @@ test("a program's name has the direction it's written in, and what marks it is w
 });
 
 test("an episode's name written right to left follows the time, cut to what's seen of its cell once scrolling rests", async () => {
+  // A program on air shows the time left instead of its start time.
+  vi.setSystemTime(new Date(2026, 11, 24, 11));
   const [plain, episode] = ["The Third Hour", "השעה השלישית של הערב"];
   const body = rows(new URL("http://bosh/?limit=2"), 2);
-  // At noon, so that it's today whenever this runs.
   const start = new Date().setHours(12, 0, 0, 0);
   for (const [i, row] of body.rows.entries())
     row.programs = [{ ...row.programs[0]!, start, stop: start + HOUR, ...{ subtitle: [plain, episode][i] } }];

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jellyfin_preferences (profile_id, client, preference_id, settings)\n                 SELECT ?1, ?2, ?3, ?4\n                 WHERE EXISTS (SELECT 1 FROM jellyfin_preferences\n                               WHERE profile_id = ?1 AND client = ?2 AND preference_id = ?3)\n                    OR (SELECT COUNT(*) FROM jellyfin_preferences WHERE profile_id = ?1) < ?5\n                 ON CONFLICT (profile_id, client, preference_id) DO UPDATE SET settings = excluded.settings",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d6d0d70133df5e15d1055aaaa89348876bc8de9826732f750ce2e9226932cba7"
+}

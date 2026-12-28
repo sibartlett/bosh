@@ -653,9 +653,16 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
     let (_player, web) = playing(&s).await;
     sessions_playing(&s, &sams, &web).await;
 
+    let path = "/DisplayPreferences/usersettings?client=emby";
+    let prefs = json!({"Id":"different", "CustomPrefs":{"homesection0":"resume"}});
+    assert_eq!(s.call(Some(&sams), Method::POST, path, Some(prefs)).await.status(), StatusCode::NO_CONTENT);
+    let saved = s.get(&sams, path).await;
+    assert_eq!(saved["Id"], "usersettings");
+    assert_eq!(saved["CustomPrefs"]["homesection0"], "resume");
     let (theirs, alex, _) = s.sign_in("alex").await;
     let settings = s.get(&theirs, &format!("/DisplayPreferences/usersettings?userId={alex}&client=emby")).await;
     assert_eq!(settings["Id"], "usersettings");
+    assert_eq!(settings["CustomPrefs"], json!({}));
     let sessions = s.get(&theirs, "/Sessions").await;
     assert!(sessions.as_array().unwrap().iter().all(|s| s["Id"] != web.as_str()), "{sessions}");
     let paused = s.call(Some(&theirs), Method::POST, &format!("/Sessions/{web}/Playing/Pause"), None).await;
