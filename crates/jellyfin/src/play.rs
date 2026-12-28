@@ -66,7 +66,7 @@ const BEFORE_RESUMING_MS: i64 = 5_000;
 /// The most bytes `/Playback/BitrateTest` sends: Swiftfin's largest test.
 /// A size above is cut to it, which `Content-Length` says.
 const BITRATE_TEST_AT_MOST: u64 = 10_000_000;
-/// What it sends with no size asked, as Jellyfin does.
+/// Jellyfin's default request size, before it rounds up to a pooled buffer.
 const BITRATE_TEST_UNSAID: u64 = 102_400;
 /// The bytes it sends, again and again: made once, and not compressible,
 /// so a proxy that compresses doesn't make the line seem faster.
@@ -1780,7 +1780,8 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
 /// `/Playback/BitrateTest?size=`: `size` bytes (up to
 /// [`BITRATE_TEST_AT_MOST`]), which apps time to choose their bitrate.
 /// The same bytes, made once, are sent again and again.
-async fn bitrate_test(_caller: Caller, q: Q) -> Response {
+async fn bitrate_test(_caller: Caller, q: Q) -> JfResult<Response> {
+    let size = q.bitrate_test_size()?.unwrap_or(BITRATE_TEST_UNSAID).min(BITRATE_TEST_AT_MOST);
     static CHUNK: OnceLock<Bytes> = OnceLock::new();
     let chunk = CHUNK.get_or_init(|| {
         // xorshift: bytes no compression shrinks.
@@ -1795,8 +1796,6 @@ async fn bitrate_test(_caller: Caller, q: Q) -> Response {
             .collect();
         Bytes::from(bytes)
     });
-    let size =
-        q.number("size").map_or(BITRATE_TEST_UNSAID, |n| u64::try_from(n).unwrap_or(0)).min(BITRATE_TEST_AT_MOST);
     let chunk = chunk.clone();
     let whole = chunk.len() as u64;
     let body = futures_util::stream::unfold(size, move |left| {
@@ -1814,7 +1813,7 @@ async fn bitrate_test(_caller: Caller, q: Q) -> Response {
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    Ok(response)
 }
 
 #[cfg(test)]

@@ -551,6 +551,7 @@ impl Words {
                 for &field in *fields {
                     let key = match field {
                         "limit" => "jellyfin.invalidLimit",
+                        "size" => "jellyfin.invalidBitrateSize",
                         "isPlayed" => "jellyfin.invalidPlayed",
                         "itemId" => "jellyfin.invalidItemId",
                         "userDataDto" => "jellyfin.requiredItemData",

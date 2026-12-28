@@ -239,6 +239,15 @@ impl Q {
         )
     }
 
+    /// Jellyfin accepts up to 100 MB as input. Playback caps the response separately.
+    pub(crate) fn bitrate_test_size(&self) -> Result<Option<u64>, JfError> {
+        let Some(value) = self.first("size") else { return Ok(None) };
+        match value.trim().parse::<u64>() {
+            Ok(size @ 1..=100_000_000) => Ok(Some(size)),
+            _ => Err(JfError::Validation(&["size"])),
+        }
+    }
+
     pub(crate) fn check_limit(&self) -> Result<(), JfError> {
         if self.invalid_limit(false) { Err(JfError::Validation(&["limit"])) } else { Ok(()) }
     }
