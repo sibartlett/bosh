@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 from copy import copy
+from mmap import ACCESS_READ, mmap
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -168,8 +169,7 @@ def playback_info(p, c, label, body=None, query=""):
     return data
 
 
-def static_files(p, c, path):
-    actual = path.read_bytes()
+def static_files(p, c, actual):
     length = len(actual)
     for n in (88, 89, 94, 95):
         method, template = ROUTES[n]
@@ -191,9 +191,9 @@ def static_files(p, c, path):
                 ranges=safe(r.headers.get("Accept-Ranges")),
                 length=r.headers.get("Content-Length") == str(len(expected)),
                 range=r.headers.get("Content-Range") == content_range,
-                exact=r.body == (b"" if method == "HEAD" else expected),
+                exact=memoryview(r.body) == (b"" if method == "HEAD" else expected),
             )
-        r = c.request(method, url.replace(c.alpha, MISSING).split("&")[0])
+        r = c.request(method, template.format(id=MISSING, file="stream.mkv") + "?static=true")
         record(p, n, "absent", r)
 
 
@@ -372,7 +372,8 @@ def delivery(p, bosh):
             detail = scan(c, path)
             c.picture = first_picture(path)
             playback_info(p, c, "tracks")
-            static_files(p, c, path)
+            with path.open("rb") as file, mmap(file.fileno(), 0, access=ACCESS_READ) as actual:
+                static_files(p, c, actual)
             previews(p, c, detail)
             # Missing items also count against the profile's ten play requests per second.
             time.sleep(1)

@@ -105,7 +105,8 @@ fn ffprobe_profile(name: &str) -> String {
 
 /// The device's default when a playback request gives no bitrate.
 pub(crate) fn max_bitrate(profile: &Value) -> Option<i64> {
-    text(field(profile, "MaxStreamingBitrate"))?.trim().parse().ok()
+    let value = field(profile, "MaxStreamingBitrate")?;
+    value.as_i64().or_else(|| value.as_str()?.trim().parse().ok())
 }
 
 /// What the app asked for besides its profile.

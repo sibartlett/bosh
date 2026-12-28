@@ -1194,25 +1194,17 @@ async fn file(
     method: &Method,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
-        None | Some(Ranged::Whole) => None,
-        Some(Ranged::Part(part)) => Some(part),
-        Some(Ranged::Past) => {
-            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-            response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-            response.headers_mut().insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-            response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(0));
-            if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
-                response.headers_mut().insert(header::CONTENT_RANGE, value);
-            }
-            return Ok(response);
+    let range = headers.get(header::RANGE).map_or(Ranged::Whole, |v| range(v.as_bytes(), size));
+    let (status, read, length, content_range) = match range {
+        Ranged::Whole => (StatusCode::OK, None, size, None),
+        Ranged::Part(part) => {
+            let length = part.end - part.start;
+            let bytes = format!("bytes {}-{}/{size}", part.start, part.end - 1);
+            (StatusCode::PARTIAL_CONTENT, Some(part), length, Some(bytes))
         }
+        Ranged::Past => (StatusCode::RANGE_NOT_SATISFIABLE, None, 0, Some(format!("bytes */{size}"))),
     };
-    let (status, read, length) = match &range {
-        Some(part) => (StatusCode::PARTIAL_CONTENT, Some(part.clone()), part.end - part.start),
-        None => (StatusCode::OK, None, size),
-    };
-    let body = if method == Method::HEAD {
+    let body = if method == Method::HEAD || status == StatusCode::RANGE_NOT_SATISFIABLE {
         HttpBody::empty()
     } else {
         match source.read(path, read).await {
@@ -1231,8 +1223,8 @@ async fn file(
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-    if let Some(part) = range
-        && let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1))
+    if let Some(bytes) = content_range
+        && let Ok(value) = HeaderValue::from_str(&bytes)
     {
         headers.insert(header::CONTENT_RANGE, value);
     }
