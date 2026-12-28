@@ -46,6 +46,11 @@ use uuid::Uuid;
 pub use check::{Refusal, Refused};
 pub use store::StoreError;
 
+/// The local end of the connection, supplied by the listener alongside
+/// the peer's `ConnectInfo<SocketAddr>`. Forwarded headers never set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalAddress(pub SocketAddr);
+
 /// The address of a named proxy's client it gave no address for: in
 /// RFC 6666's discard-only prefix (`100::/64`), which is no network's, so it
 /// counts as away from home everywhere and has no place.

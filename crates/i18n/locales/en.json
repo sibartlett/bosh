@@ -536,6 +536,7 @@
     "validationErrors": "One or more validation errors occurred.",
     "itemNotFound": "Not Found",
     "invalidItemId": "Give a valid item ID.",
+    "invalidBitrateSize": "Give a whole number of bytes from 1 to 100000000.",
     "invalidLimit": "Give a whole number between -2147483648 and 2147483647.",
     "invalidPlayed": "Use true or false.",
     "invalidItemData": "Check the item’s watch history, favorite and rating. Use JSON booleans and ISO 8601 dates.",

@@ -1,5 +1,7 @@
 //! Request binding and item visibility on both forms of a Jellyfin route.
 
+use bytes::Buf;
+
 use super::*;
 
 async fn problem(response: Response, status: StatusCode, fields: &[&str]) -> Value {
@@ -20,6 +22,35 @@ async fn problem(response: Response, status: StatusCode, fields: &[&str]) -> Val
         }
     }
     body
+}
+
+#[tokio::test]
+async fn bitrate_tests_distinguish_an_omitted_size_from_an_invalid_one() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let test = async |query: &str| s.app(Method::GET, &format!("/Playback/BitrateTest{query}"), None, &token).await;
+    for query in [
+        "?size",
+        "?size=",
+        "?size=%20",
+        "?size=0",
+        "?size=-1",
+        "?size=1.5",
+        "?size=private",
+        "?size=100000001",
+        "?size=18446744073709551616",
+        "?size=0&size=1",
+    ] {
+        problem(test(query).await, StatusCode::BAD_REQUEST, &["size"]).await;
+    }
+    for (query, size) in [("", 102_400), ("?SiZe=100", 100), ("?size=%2B1&size=0", 1), ("?size=10000001", 10_000_000)] {
+        let response = test(query).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-length"], size.to_string());
+        assert_eq!(response.into_body().collect().await.unwrap().aggregate().remaining(), size);
+    }
+    let anonymous = s.send(Method::GET, "/Playback/BitrateTest?size=0", None, &[]).await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

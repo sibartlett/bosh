@@ -42,7 +42,7 @@ class Probe:
         if response is None:
             response = (actor or c).request(method, path, body, headers)
         observed = self.observe(n, response)
-        if response.status >= 400 and reason in ("B3", "B4", "B5"):
+        if response.status >= 400 and reason in ("B3", "B4", "B5", "D3"):
             observed.update(problem(response))
         self.results[key] = (self.area, f"{method} {template}", reason, observed)
         return response.data
@@ -139,11 +139,11 @@ class Probe:
                     mp4=r.body[4:8] == b"ftyp",
                 )
         elif n in (140, 141):
-            result["ping"] = (
-                r.data == "Jellyfin Server" if r.mime == "application/json" else r.body == b"Jellyfin Server"
-            )
+            result["ping"] = r.mime == "application/json" and r.body == b'"Jellyfin Server"'
+            result["utf8"] = headers.get("Content-Type") == f"{r.mime}; charset=utf-8"
         elif n in (144, 145):
             result["bytes"] = len(r.body)
+            result["utf8"] = headers.get("Content-Type") == f"{r.mime}; charset=utf-8"
         elif n == 137:
             result["playlist"] = r.body.startswith(b"#EXTM3U")
         else:
@@ -239,15 +239,42 @@ class Probe:
                 {"UserId": self.identity(i["UserId"]), **pick(i["Capabilities"], "SupportsMediaControl")} for i in obj
             ]
         if n in (138, 139):
-            return pick(obj, "Version StartupWizardCompleted")
+            fields = pick(obj, "Version StartupWizardCompleted HasPendingRestart IsShuttingDown "
+                               "SupportsLibraryMonitor CanSelfRestart CanLaunchWebBrowser HasUpdateAvailable")
+            fields.update(
+                product=obj.get("ProductName") == "Jellyfin Server",
+                named=bool(obj.get("ServerName")),
+                serverId=bool(re.fullmatch(r"[a-fA-F0-9]{32}", obj.get("Id", ""))),
+                address="LocalAddress" in obj,
+                paths=any(key.endswith("Path") for key in obj),
+                os=bool(obj.get("OperatingSystem")),
+            )
+            if n == 139:
+                receivers = obj.get("CastReceiverApplications", [])
+                fields.update(
+                    socketPort=obj.get("WebSocketPortNumber") == self.owner.port,
+                    receivers=len(receivers),
+                    stable={"Id": "F007D354", "Name": "Stable"} in receivers,
+                )
+            return fields
         if n == 142:
             return pick(obj, "IsLocal IsInNetwork")
         if n == 143:
-            return pick(obj, "CustomCss LoginDisclaimer")
+            return pick(obj, "CustomCss LoginDisclaimer SplashscreenEnabled")
         if n in (146, 147, 148, 150):
             if not isinstance(obj, list):
                 raise ValueError("expected list")
-            return {"count": len(obj)}
+            fields = {"count": len(obj)}
+            if n == 147:
+                fields["synthetic"] = any(row.get("name") == "Audit" for row in obj)
+            if n == 150:
+                codes = {row.get("TwoLetterISOLanguageName"): row for row in obj}
+                fields.update(
+                    twoLetter=sum(len(code) == 2 for code in codes if code),
+                    french=pick(codes.get("fr", {}), "ThreeLetterISOLanguageName ThreeLetterISOLanguageNames"),
+                    abkhazian=codes.get("ab", {}).get("ThreeLetterISOLanguageName") == "abk",
+                )
+            return fields
         if n == 149:
             return {"fields": len(obj), **pick(obj, "EnableFallbackFont")}
         if n in (152, 154):
@@ -284,7 +311,7 @@ def problem(response):
     }
     if "errors" in data:
         result["errors"] = {
-            field if field in ("limit", "isPlayed", "itemId", "$", "$.Key", "$.ItemId", "userDataDto") else "other":
+            field if field in ("limit", "size", "isPlayed", "itemId", "$", "$.Key", "$.ItemId", "userDataDto") else "other":
                 isinstance(messages, list) and bool(messages) and all(isinstance(m, str) and m.strip() for m in messages)
             for field, messages in data["errors"].items()
         }
@@ -392,6 +419,7 @@ WORDS = {
     "resume",
     "eng",
     "fre",
+    "fra",
     "ger",
     "spa",
     "OriginalLanguage",

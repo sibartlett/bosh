@@ -77,6 +77,45 @@ during a rename while Jellyfin refreshes it, so the rename check uses the name a
 reads. Media checks include MIME type, byte count, range headers and the MP4 signature. Check the exact
 field selection before relying on a result. Add new fields explicitly and keep unknown strings out of reports.
 
+### Server responses
+
+The [system cases](../tools/jellyfin/expected/system.jsonl) compare Jellyfin 12.4 with
+[Bosh’s app API](../specs/jellyfin.md#reaching-it). They check the following details.
+
+- **Ping and branding.** GET and POST return the quoted JSON string `"Jellyfin Server"`
+  and `application/json; charset=utf-8` with no Accept header, a wildcard, JSON, plain text,
+  XML or a preference for plain text over JSON (`b140`, `b141`). Both servers omit unset
+  branding strings, disable the splash screen and serve empty UTF-8 CSS on both paths.
+- **Endpoint.** On loopback both flags are true. A second server trusts only the loopback
+  proxy. It accepts synthetic client addresses through that listener. The same address
+  gives both flags again. Another loopback address or a LAN device gets only `IsInNetwork`.
+  A remote address gets neither, even with an extra loopback address on the left of the chain.
+  [Bosh’s proxy rules](../specs/remote.md#named-proxies) explain two differences. With no
+  client address from a trusted proxy, Bosh reports both false (`b142.x-no-client`).
+  An untrusted loopback peer sending forwarding headers stays local but counts as away
+  (`b142.x-untrusted`). Jellyfin reports both true in these two cases.
+- **Server info.** Both give a name, ID, version and product. The signed-in replies
+  advertise the port used and the stable Cast receiver. The test checks for host details
+  without recording addresses, names or paths. Bosh omits the local address and paths,
+  offers no self-restart and lists only the stable receiver. Jellyfin on this host also
+  offers a test receiver and self-restart. Addresses, paths and host capabilities can vary.
+- **Languages.** Bosh lists 183 two-letter languages, with the terminology code first
+  (`fra` before `fre`). The pinned list has 494 entries here. Its 185 distinct two-letter
+  codes include `bh` and `ze`, which Bosh’s catalog doesn’t map. Other entries include
+  regional variants and languages without a two-letter code. English display names can
+  differ. The probe checks counts, French code order and Abkhazian (`b150`).
+- **Capabilities.** Both report no fallback font. Bosh withholds other encoding settings
+  and doesn’t offer plugins, packages or SyncPlay. This installation of Jellyfin lists
+  six plugins and the one test package from a loopback manifest. Neither has a group.
+  The empty list doesn’t test joining or starting one.
+
+For [bitrate tests](../tools/jellyfin/expected/media.jsonl) (`b86`), compare both the byte
+count and Content-Length. Omission gives 102,400 bytes on Bosh and 131,072 on Jellyfin.
+A request for 100 gives 100 and 128. At 9,999,999, 10,000,000 and 10,000,001 bytes,
+Bosh sends the exact size up to its 10,000,000-byte cap. Jellyfin sends a 16,777,216-byte
+buffer for all three. Both use the first value for repeated sizes and return 400 with
+a `size` error for blank, zero, negative, fractional, nonnumeric and out-of-range values.
+
 ### Libraries and lists
 
 Compare the [initial browse](../tools/jellyfin/expected/browse.jsonl) with
@@ -295,7 +334,7 @@ The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows belo
 | B5, I2 | [Libraries and lists](#libraries-and-lists) covers the ancestor chain, library ownership, manager-only writes, duplicate entries and the second account’s reads and edits after a share attempt. |
 | I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) checks saved autoplay and display preferences separately from ignored audio defaults and exclusions. [Account](../tools/jellyfin/expected/account.jsonl) reads preferences after fresh sign-ins. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
 | D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. The [watch history cases](#watch-history) check both sides of the first-minute and 90% boundaries shared with Bosh’s own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
-| D3, U1 | [Media](../tools/jellyfin/expected/media.jsonl) checks exact positive sizes below the cap and a 10,000,000-byte response above it, plus the current zero-size behavior. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
+| D3, U1 | [Bitrate tests](#server-responses) check exact positive sizes, the response cap and validation errors. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
 
 [Decisions 345–349](https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811) retain D1.
 Decision 347 replaces the original I3 display preference result. Both servers keep the sort and custom

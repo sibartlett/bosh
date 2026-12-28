@@ -258,6 +258,56 @@ async fn bytes(response: Response) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn ping_and_branding_before_sign_in() {
+    let s = server().await;
+    for method in [Method::GET, Method::POST] {
+        for accept in [None, Some("*/*"), Some("application/json"), Some("text/plain"), Some("application/xml")] {
+            let header = accept.map(|value| ("accept", value));
+            let ping = s.send(method.clone(), "/System/Ping", None, header.as_slice()).await;
+            assert_eq!(ping.status(), StatusCode::OK);
+            assert_eq!(ping.headers()[header::CONTENT_TYPE], "application/json; charset=utf-8");
+            assert_eq!(bytes(ping).await, br#""Jellyfin Server""#);
+        }
+    }
+    let options = json(s.send(Method::GET, "/Branding/Configuration", None, &[]).await).await;
+    assert_eq!(options, json!({"SplashscreenEnabled": false}));
+    for uri in ["/Branding/Css", "/Branding/Css.css"] {
+        let css = s.send(Method::GET, uri, None, &[]).await;
+        assert_eq!(css.status(), StatusCode::OK);
+        assert_eq!(css.headers()[header::CONTENT_TYPE], "text/css; charset=utf-8");
+        assert!(bytes(css).await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn cultures_list_each_supported_language_with_its_codes_in_jellyfin_order() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let list = json(s.app(Method::GET, "/Localization/Cultures", None, &token).await).await;
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 183);
+    let mut seen = std::collections::HashSet::new();
+    for row in rows {
+        let code = row["TwoLetterISOLanguageName"].as_str().unwrap();
+        assert!(seen.insert(code));
+        assert_eq!(row["ThreeLetterISOLanguageName"], row["ThreeLetterISOLanguageNames"][0]);
+    }
+    let find = |code: &str| rows.iter().find(|row| row["TwoLetterISOLanguageName"] == code).unwrap();
+    assert_eq!(find("ab")["ThreeLetterISOLanguageNames"], json!(["abk"]));
+    assert_eq!(find("de")["ThreeLetterISOLanguageNames"], json!(["deu", "ger"]));
+
+    let change = json!({
+        "AudioLanguagePreference": find("ab")["ThreeLetterISOLanguageName"],
+        "SubtitleLanguagePreference": find("de")["ThreeLetterISOLanguageName"],
+    });
+    let saved = s.app(Method::POST, "/Users/Configuration", Some(change), &token).await;
+    assert_eq!(saved.status(), StatusCode::NO_CONTENT);
+    let me = json(s.app(Method::GET, "/Users/Me", None, &token).await).await;
+    assert_eq!(me["Configuration"]["AudioLanguagePreference"], "abk");
+    assert_eq!(me["Configuration"]["SubtitleLanguagePreference"], "ger");
+}
+
+#[tokio::test]
 async fn an_app_finds_the_server_and_signs_in_with_a_password() {
     let s = server().await;
     let public = s.send(Method::GET, "/System/Info/Public", None, &[]).await;
