@@ -11,6 +11,9 @@ Rows follow registration order. For write order, see the reproduction steps.
 IDs refer to the first movie and signed-in user unless the note names another resource. Image requests use
 Primary and index 0 where present. Subtitle start ticks are 0. B and J in the status columns mean Bosh and Jellyfin.
 
+The [local comparison](jellyfin-comparison.md) uses each row’s link label (such as `b0`) as its stable
+case number. Keep the labels when moving rows.
+
 ## Discovery and user data
 
 | Method and Bosh route | B | J | Request and observation | Jellyfin source |
