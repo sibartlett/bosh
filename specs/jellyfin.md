@@ -2078,8 +2078,8 @@ Players' addresses aren't given out.
 
 ## Home Assistant
 
-Home Assistant's own Jellyfin integration works with the server as it is,
-so people get it without installing anything:
+Home Assistant includes a Jellyfin integration. The [released client run](../docs/jellyfin-clients.md)
+checks setup and playback with Moonfin Web.
 
 - **What it gives**: a media player for each controllable session of the
   account (the web client's players, Jellyfin apps, casts), with play,
@@ -2122,7 +2122,11 @@ so people get it without installing anything:
   returns the literal `Id` `usersettings`. Jellyfin 12.4 returns a fixed
   UUID. Each stays the same across users, servers and restarts, so Home
   Assistant treats a second account or server with that ID as already
-  configured. The sign-in response gives the user ID separately.
+  configured. The sign-in response gives the user ID separately. In
+  Home Assistant Core 2026.12.3, after a second account was refused,
+  the first entry used the second user's identity and lost the original
+  player on both servers. Reloading the entry brought the player back.
+  [CLI-33](hand-checks.md#clients) checks this on a household installation.
 - **Tested in CI** (`crates/jellyfin/tests/it/home_assistant.rs`, the
   integration's calls replayed as `jellyfin-apiclient-python` 1.21.0
   makes them, headers and bodies included): signing in with a name and
@@ -2229,6 +2233,12 @@ The [local server comparison](../docs/jellyfin-comparison.md) exercises the regi
 Jellyfin 12.4, including app permissions, reads after writes and playback thresholds. The
 [follow-up audit](../docs/jellyfin-audit.md) separates measured differences from the checks
 that still need a device. Only a run with an app checks how that app uses the answers.
+
+The [local client results and commands](../docs/jellyfin-clients.md) cover Moonfin Web
+3.2.0 and Home Assistant Core 2026.12.3 against both servers. The browser plays
+the movie. The check observes the video as well as the integration's state.
+[CLI-31 to CLI-33](hand-checks.md#clients) still need the owner, including the
+native players, Infuse sync and recovery after a server outage.
 
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.
