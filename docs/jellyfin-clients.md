@@ -93,18 +93,23 @@ directory is needed.
 
 ## Inputs for JF15 and JF17
 
-| Actual poster request, JPEG | Bosh | Jellyfin |
-| --- | --- | --- |
-| Moonfin `maxHeight=280&quality=90` | 240×360, 21,566 bytes | 187×280, 8,920 bytes |
-| Moonfin `maxWidth=480&maxHeight=280&quality=90` | 240×360, 21,566 bytes | 187×280, 8,920 bytes |
-| Home Assistant `MaxWidth=500&format=jpg` | 600×900, 76,039 bytes | 500×750, 75,147 bytes |
+We repeated both released-client runs with the JF15 sizing fix on the same platform.
+Both reached `COMPLETE`, including playback, remote commands and sign-out. The
+second-account issue above reproduced on both servers. These are the decoded sizes
+and response body lengths for the same 640×960 JPEG at `/Items/{id}/Images/Primary`.
 
-These are decoded dimensions and response body sizes for `/Items/{id}/Images/Primary`.
-Both apps could load the poster. JF15 should check the height bound as well as width
-rounding. Each Moonfin response on Bosh carried over twice the bytes. Encoding and
-dimensions can both affect that difference.
-Browser request interception disables the HTTP cache, so repeat cache validation
-separately. No visual distortion or cache verdict follows from these numbers.
+| Actual poster request | Bosh before JF15 | Bosh with JF15 | Jellyfin |
+| --- | --- | --- | --- |
+| Moonfin `maxHeight=280&quality=90` | 240×360, 21,566 bytes | 187×280, 15,857 bytes | 187×280, 8,920 bytes |
+| Moonfin `maxWidth=480&maxHeight=280&quality=90` | 240×360, 21,566 bytes | 187×280, 15,857 bytes | 187×280, 8,920 bytes |
+| Home Assistant `MaxWidth=500&format=jpg` | 600×900, 76,039 bytes | 500×750, 59,599 bytes | 500×750, 75,147 bytes |
+
+Both clients loaded the poster before and after. The fix cuts the response by
+5,709 bytes per Moonfin request and 16,440 for Home Assistant on this fixture.
+Matching dimensions can still give different byte counts with different encoders.
+The runs don't establish visual quality. Browser interception disables the HTTP
+cache, so [separate requests](jellyfin-comparison.md#picture-bounds-and-caching)
+check revalidation, replacement and loss of access.
 
 On both servers Moonfin asked for `/Items` with limits of 30, 40 and 100 and no
 `StartIndex` in the observed requests. Home Assistant browses the movie folder via

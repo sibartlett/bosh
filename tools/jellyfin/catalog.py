@@ -13,12 +13,24 @@ from servers import MOVIES, Client, library, member, restrict, run, server
 from session_events import sign_in
 
 
-def artwork(p, c, poster):
+def make_poster(films, width=640, height=960, revision=0):
+    poster = films / "Audit Alpha (2025)-poster.jpg"
+    run("ffmpeg", "-nostdin", "-y", "-f", "lavfi", "-i", f"testsrc2=size={width}x{height}", "-frames:v", "1", poster)
+    # Each replacement needs a distinct modification time, past the scanner's settling period.
+    os.utime(poster, (1700000000 + 86400 * revision,) * 2)
+    return poster
+
+
+def upload_picture(c, poster):
     if c.bosh:
         upload = c.request("PUT", f"/api/v1/profiles/{c.profile}/picture", poster, {"Content-Type": "image/jpeg"})
     else:
         upload = c.request("POST", "/UserImage", base64.b64encode(poster), {"Content-Type": "image/jpeg"})
     check(upload.status in (200, 204), f"profile picture HTTP {upload.status}")
+
+
+def artwork(p, c, poster):
+    upload_picture(c, poster)
     for n, label, query in (
         (43, "poster", ""),
         (43, "bounded", "maxWidth=320"),
@@ -26,6 +38,9 @@ def artwork(p, c, poster):
         (45, "height", "maxHeight=360"),
         (46, "height", "maxHeight=360"),
         (43, "rounded", "maxWidth=200"),
+        (43, "moonfin", "maxHeight=280&quality=90"),
+        (43, "moonfin-box", "maxWidth=480&maxHeight=280&quality=90"),
+        (43, "home-assistant", "MaxWidth=500&format=jpg"),
         (43, "square", "width=240&height=240"),
         (161, "portrait", "userId=" + c.user + "&maxWidth=160"),
         (162, "portrait", "maxWidth=160"),
@@ -126,9 +141,7 @@ def catalog(parent, owner):
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         films = fixtures(root)
-        poster = films / "Audit Alpha (2025)-poster.jpg"
-        run("ffmpeg", "-nostdin", "-f", "lavfi", "-i", "testsrc2=size=640x960", "-frames:v", "1", poster)
-        os.utime(poster, (1700000000,) * 2)
+        poster = make_poster(films)
         with server(root / "server", owner.bosh) as c:
             c.login()
             library(c, films)

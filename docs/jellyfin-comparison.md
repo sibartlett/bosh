@@ -25,7 +25,7 @@ A successful run ends with `PASS both clean runs matched every expectation`. Eac
 with the same [checked-in expectations](../tools/jellyfin/expected/). The [follow-up audit](jellyfin-audit.md#coverage)
 separates the original 310 cases from the added controls on the same 132 paths.
 The table records [the audit in #1118](https://github.com/sibartlett/bosh/pull/1118).
-See [the NFO follow-up](#populated-items-and-pictures) for the later counts.
+See the [NFO](#populated-items-and-pictures) and [picture](#picture-bounds-and-caching) follow-ups for later counts.
 
 | Paired cases per run | Count | Different HTTP statuses | Same status, different fields |
 | --- | ---: | ---: | ---: |
@@ -113,15 +113,64 @@ on the same permission fields as the two actor queries.
 - With `IncludeItemTypes=Movie`, Filters2 lists **Undetermined (und)** only on Jellyfin, both
   with and without the NFO (`b1.x-nfo-movies`, `b1.x-movies`). Neither lists a language with
   just the library ID. No actual language tag was present.
-- FFmpeg creates a 640×960 JPEG test pattern. Both return it at full size and resize to 320×480
-  for `maxWidth=320`, or 240×360 for `maxHeight=360` on index 0. HEAD returns 200 without a
-  body on both forms. The GET checks use ffprobe on response bytes. For these untagged requests
-  only Bosh includes an ETag and private cache directive.
-- Bosh [rounds widths and keeps the aspect ratio](../specs/jellyfin.md#pictures).
-  `maxWidth=200` gives 240×360 versus 200×300. Asking for both dimensions at 240 gives
-  160×240 versus 240×240. The same JPEG uploaded as a profile picture with each server's
-  own API gives 160×240 versus 640×960 on both user image routes with `maxWidth=160`.
-  These checks don't compare visual quality or confirm how a particular app draws the picture.
+
+### Picture bounds and caching
+
+**JF15 (#1122).** The [paired catalog](../tools/jellyfin/expected/catalog.jsonl)
+replays both Moonfin requests and Home Assistant's request from
+[the released clients](jellyfin-clients.md#inputs-for-jf15-and-jf17). The three
+new cases bring each run to 1,397 cases, including 1,087 additional controls.
+There are 110 different statuses, 557 other differences at equal status and
+730 matching projections. The three new cases differ on caching.
+
+Run `python3 tools/jellyfin/pictures.py` from the root with the same prerequisites.
+Expect `PASS Bosh pictures` and `PASS Jellyfin pictures`. This separate check
+uses fresh servers and direct HTTP requests. It tests ten sizes and formats
+on each of three generated JPEGs at all four addresses, 120 decodes per server,
+outside the paired totals. FFprobe must read one frame. The fixture replaces
+Alpha's poster and the main profile's picture twice. It checks both
+`/Items/{id}/Images/Primary` and `/Items/{id}/Images/Primary/0`, and both
+`/UserImage?userId={id}` and `/Users/{id}/Images/Primary`.
+
+| Request | Portrait 640×960 | Landscape 960×640 | Square 640×640 |
+| --- | --- | --- | --- |
+| No size | 640×960 | 960×640 | 640×640 |
+| `width=200` | 200×300 | 200×133 | 200×200 |
+| `height=280` or either Moonfin limit | 187×280 | 420×280 | 280×280 |
+| `width=240&height=240` | 160×240 | 240×160 | 240×240 |
+| `MaxWidth=500&format=jpg` | 500×750 | 500×333 | 500×500 |
+| `maxWidth=239` | 239×359 | 239×159 | 239×239 |
+| `maxWidth=240&format=png` | 240×360 | 240×160 | 240×240 |
+| `maxWidth=241` | 241×362 | 241×161 | 241×241 |
+
+- The table gives Bosh's decoded sizes. The paired catalog also checks that
+  `maxWidth=200` gives a 200×300 poster on both servers. On both profile routes
+  `maxWidth=160` gives 160×240 on Bosh and 640×960 on Jellyfin.
+  Both servers send PNG for the PNG request
+  and JPEG for the rest. Jellyfin returns the original dimensions on both profile
+  routes. For items it stretches the two non-square sources to 240×240 and returns
+  239×358 for the portrait at width 239. Bosh fits the full frame without stretching
+  or cropping, bounds avatars to avoid sending the full picture, and rounds a
+  half pixel up as it does for its own cards. A one-pixel tie doesn't establish a
+  rendering fault. The [resize tests](../crates/metadata/src/resize/tests/sizes.rs)
+  cover all card boundaries, orientation, distinct heights at the same width,
+  cache reuse after restart and sizes left off disk.
+- Untagged pictures are private with `no-cache` and an ETag on Bosh, public
+  without an ETag on Jellyfin. With a current tag both use a year and
+  `immutable`, private on Bosh and public on Jellyfin. HEAD has the same type,
+  length, cache directive and ETag as GET with an empty body. Repeated GETs
+  return the same bytes. Matching `If-None-Match` gives 304 for GET and HEAD.
+  After replacement both change the tag, validator and bytes. With the old
+  tag and validator Bosh returns 200 with new bytes and `private, no-cache`.
+  Jellyfin returns 304 with the old validator.
+- Missing pictures give 404. A second account with the tagged item validator
+  gets 304 on both servers, then 404 on GET and HEAD after losing Movies.
+  With the profile validator but no tag it gets 404 on Bosh and 200 on Jellyfin.
+  A loader without a token revalidating a tagged profile picture gets 304 on
+  both, then 404 only on Bosh after sign-out. Keep [the access rules](../specs/jellyfin.md#pictures).
+  These are requests that reached the server. A device may keep a downloaded
+  copy. [CLI-19 and CLI-31 through CLI-33](../specs/hand-checks.md#clients)
+  cover real devices and app caches.
 
 ### Sign-in and library limits
 

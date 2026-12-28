@@ -185,6 +185,19 @@ defaults, ignored fields and denials. Keep the GET pairing alias, download and s
 artist lists and [limited server capabilities](jellyfin-comparison.md#server-responses). Neither an
 empty group list nor a synthetic package catalog establishes support for those features.
 
+### Picture bounds and private caching
+
+**JF15 ([#1122](https://github.com/sibartlett/bosh/issues/1122)).** Bosh rounded
+a requested width up to a card size, exceeding the height limit too. The
+[released clients](jellyfin-clients.md#inputs-for-jf15-and-jf17) now get the
+same 187×280 and 500×750 dimensions as Jellyfin. Neither client had failed to
+load the larger file. Keep [Bosh's bounds](../specs/jellyfin.md#pictures) on both
+profile routes and fit the whole picture when apps give both dimensions. Keep
+private caching and check access before responding to conditional requests.
+[The picture checks](jellyfin-comparison.md#picture-bounds-and-caching) cover
+both item routes, both profile routes and replacement. Apple TV performance and
+what a device retains after access ends still need CLI-19 and CLI-31 through CLI-33.
+
 ## U1. What still needs verification
 
 The comparison now exercises [episodes and restart](jellyfin-comparison.md#watch-history),
