@@ -1061,9 +1061,12 @@ page:
   added up whole: there's no size past which it says nothing.
 - With nothing to add up, nothing is said.
 
-It's worked out when the lists are asked for, never kept. For all of a
-profile's playlists at once, each title's length is read once, however many
-of them it's in. The listings of collections don't say it.
+It's worked out when the lists are asked for, never kept. For a profile's
+playlists, the server reads the manual entries together and evaluates each
+smart rule. It reads each title's length once per set of libraries and
+shares posters across the lists. Each list still chooses its first four
+distinct visible works in its own order, even when some have no poster.
+The listings of collections don't say how long they run.
 
 ### A collection's cover
 
