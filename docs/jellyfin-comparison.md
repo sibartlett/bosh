@@ -54,6 +54,46 @@ Each case counts at most once, with status taking precedence.
   [released clients](jellyfin-clients.md). Broad SDK and emulator checks belong to
   [#484](https://github.com/sibartlett/bosh/issues/484).
 
+## Running in CI
+
+The [Jellyfin comparison workflow](../.github/workflows/jellyfin-comparison.yml) runs on the
+public repository’s default branch on Wednesdays at 05:37 UTC. To start it by hand, choose
+**Actions → Jellyfin comparison → Run workflow** on `main`, or run
+`gh workflow run jellyfin-comparison.yml --ref main` from the repository root with write access.
+GitHub [requires the workflow on the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+before the first dispatch. Other branches and tags can’t start the comparison. It runs one at a time
+and lets the current run finish. Pull requests, pushes and releases don’t start it.
+
+The job uses a fresh [standard Ubuntu 24.04 ARM64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
+These [runner minutes are free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+It needs read access to the source, no project secrets, cache, uploaded artifacts or settings changes.
+Ask the owner before adding costs or changing settings.
+
+1. To reproduce the job on a clean Ubuntu 24.04 checkout, install the tools above and the
+   `procps`, `time` and `coreutils` packages. From the root run
+   `/usr/bin/time -f 'elapsed %es, peak RSS %M KiB, user %Us system %Ss' bash scripts/jellyfin-comparison.sh`.
+   The [script](../scripts/jellyfin-comparison.sh) runs the Python tests, route inventory and
+   both comparisons. It gives the build and comparisons 90 minutes, then a minute for the
+   servers to stop. The whole job has 110 minutes including installation. The job discards the
+   machine after each run.
+2. In **Test, check routes and compare twice**, check the versions, operation count, both sets
+   of counts and final pass. Record the commit, job duration, elapsed and CPU seconds, largest
+   individual process’s peak resident memory in KiB and change in free disk space in MiB.
+   The disk readings bracket the script, so they miss temporary media removed along the way.
+3. On failure, keep the failed run. Reproduce the failing stage at its commit with the local
+   commands here. The [public report](../tools/jellyfin/ci_report.py) omits raw test output,
+   exception details, response values and unknown names. For a mismatch, find the case in
+   the expectations and follow [Changing a case](#changing-a-case). For setup or timeout
+   failures, check the tools, pinned checkout and resources first. Record intermittent failures
+   even if a second run passes. Never attach raw logs, databases, media, credentials or request URLs.
+
+To move to another Jellyfin release, review its source and confirm the release tag’s full
+commit independently. Update the clone tag, `PIN` and advertised version checks in
+[servers.py](../tools/jellyfin/servers.py) together with the prerequisites and references here.
+Use a fresh checkout of the reference server. Review every changed case on both sides against
+the [intentional differences](#differences-to-preserve-or-revisit) and the [spec](../specs/jellyfin.md).
+Keep the old and new measurements with the review. Never accept a new baseline just to clear a failure.
+
 ## Changing a case
 
 1. Find its method and path in the [inventory](jellyfin-endpoints.md). The Markdown reference `b26`, for
@@ -441,7 +481,9 @@ from the capabilities in the response.
   deliver mono on the requested remux and conversion paths. An invalid `missing.ts` on a
   running playlist gets 404 versus 400, like a missing key. The first and middle valid
   segments still work.
-- **Subtitles.** By default Bosh selects none and calls the tracks `srt`. Jellyfin selects
+- **Subtitles.** The fixture delays silent audio by one AAC frame so the file starts at zero
+  even with FFmpeg 6. Otherwise both servers shift embedded cues by 23 ms.
+  By default Bosh selects none and calls the tracks `srt`. Jellyfin selects
   the external track, lists it first and calls them `subrip`. Explicit embedded and external
   selections return the expected WebVTT cues on both. Starting at five seconds either shifts
   the remaining cue to 1–4 seconds or preserves 6–9 when asked. Track 99 gets 404 versus 500.
@@ -453,7 +495,9 @@ from the capabilities in the response.
 
 The two players check what still plays after a DELETE and a stop report. The comparison tracks the
 original FFmpeg processes and segment files separately, since Jellyfin can serve the same playlist
-again. Bosh releases the worker and files before replying. Jellyfin deletes files after a delay.
+again. On Linux, it checks both the job’s disk folder and the managed transcoder’s folder in
+shared memory. A job can use both. Bosh releases the worker and files before replying.
+Jellyfin deletes files after a delay.
 The [media cases](../tools/jellyfin/expected/media.jsonl) also try the wrong device, a second sign-in
 and another profile with a real play session id. Jellyfin 12.4 stops the job in all three cases.
 Bosh keeps it running to protect the other player (decision 346). A matching cancellation
