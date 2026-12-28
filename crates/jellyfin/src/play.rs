@@ -647,7 +647,12 @@ pub(crate) async fn copy_named(
     }
     let access = jellyfin.limits_of(token).await?.access;
     let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(None) };
-    Ok(found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token.id, c.id), id)).map(|c| c.id))
+    Ok(source_copy(jellyfin, token.id, &found, id))
+}
+
+fn source_copy(jellyfin: &Jellyfin, token: Uuid, found: &catalog::WorkToPlay, id: &str) -> Option<Uuid> {
+    let id = hex(parse(id)?);
+    found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token, c.id), &id)).map(|c| c.id)
 }
 
 /// `/Items/{id}/PlaybackInfo`: the server's decision for the app's device
@@ -680,16 +685,29 @@ async fn playback_info(
         return Ok(answer);
     }
     crate::trickplay::opened(&jellyfin, &caller, work);
-    let number = |name: &str| body.number(name).or_else(|| q.number(name));
-    let flag = |name: &str| body.flag(name).or_else(|| q.flag(name));
-    let source = body.str("MediaSourceId").or(q.get("MediaSourceId"));
-    let copy = version_named(&jellyfin, &caller.token, item, source).await?;
+    // A retry can override the original body with query parameters.
+    let number = |name: &str| q.number(name).or_else(|| body.number(name));
+    let flag = |name: &str| q.flag(name).or_else(|| body.flag(name));
+    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
+    // Some apps send the title's own id for its first source. An unknown
+    // source must not start a different copy or replace the playing session.
+    let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
+    let copy = if let Some(id) = source.filter(|s| !s.trim().is_empty() && parse(s) != Some(work)) {
+        let Some(copy) = source_copy(&jellyfin, caller.token.id, &found, id) else {
+            return play_info_error(PlayError::NotPlayable(Vec::new()));
+        };
+        Some(copy)
+    } else {
+        item.copy
+    };
     // The token's play of the work going on, if one is: a track changed
     // as it plays.
     let playing = jellyfin.plays().playing(caller.token.id, work);
     let device_profile_body = body.get("DeviceProfile");
     let asked = profile::Asked {
-        max_bitrate: number("MaxStreamingBitrate").filter(|b| *b > 0),
+        max_bitrate: number("MaxStreamingBitrate")
+            .or_else(|| device_profile_body.and_then(profile::max_bitrate))
+            .filter(|b| *b > 0),
         max_width: number("MaxWidth").filter(|n| *n > 0),
         max_height: number("MaxHeight").filter(|n| *n > 0),
     };
@@ -705,8 +723,8 @@ async fn playback_info(
     } else {
         None
     };
+    let supports_transcoding = profile.as_ref().is_none_or(|p| p.hls.is_some());
     let profile = profile.unwrap_or_else(profile::as_they_are);
-    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     let audio = number("AudioStreamIndex").filter(|i| *i >= 0);
     // Only as a play starts: one asked for while the work plays is picked.
     let audio = if playing.is_none() { audio_asked(&jellyfin, &caller, &found, copy, audio).await } else { audio };
@@ -733,13 +751,17 @@ async fn playback_info(
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
+    source.supports_transcoding = supports_transcoding;
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;
         source.transcoding_url =
             Some(format!("/videos/{}/hls1/{}/{}{}", hex(work), play.key, play.entry, copies_off(no_copy)));
         source.transcoding_sub_protocol = "hls";
-        source.transcoding_container = Some("ts");
+        source.transcoding_container = played.output.as_ref().map(|out| match out.segments {
+            transcoder_api::SegmentFormat::Ts => "ts",
+            transcoder_api::SegmentFormat::Fmp4 => "mp4",
+        });
     }
     if let Some(audio) = played.audio {
         source.default_audio_stream_index = Some(audio);
@@ -1172,22 +1194,17 @@ async fn file(
     method: &Method,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
-        None | Some(Ranged::Whole) => None,
-        Some(Ranged::Part(part)) => Some(part),
-        Some(Ranged::Past) => {
-            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
-            if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
-                response.headers_mut().insert(header::CONTENT_RANGE, value);
-            }
-            return Ok(response);
+    let range = headers.get(header::RANGE).map_or(Ranged::Whole, |v| range(v.as_bytes(), size));
+    let (status, read, length, content_range) = match range {
+        Ranged::Whole => (StatusCode::OK, None, size, None),
+        Ranged::Part(part) => {
+            let length = part.end - part.start;
+            let bytes = format!("bytes {}-{}/{size}", part.start, part.end - 1);
+            (StatusCode::PARTIAL_CONTENT, Some(part), length, Some(bytes))
         }
+        Ranged::Past => (StatusCode::RANGE_NOT_SATISFIABLE, None, 0, Some(format!("bytes */{size}"))),
     };
-    let (status, read, length) = match &range {
-        Some(part) => (StatusCode::PARTIAL_CONTENT, Some(part.clone()), part.end - part.start),
-        None => (StatusCode::OK, None, size),
-    };
-    let body = if method == Method::HEAD {
+    let body = if method == Method::HEAD || status == StatusCode::RANGE_NOT_SATISFIABLE {
         HttpBody::empty()
     } else {
         match source.read(path, read).await {
@@ -1206,8 +1223,8 @@ async fn file(
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-    if let Some(part) = range
-        && let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1))
+    if let Some(bytes) = content_range
+        && let Ok(value) = HeaderValue::from_str(&bytes)
     {
         headers.insert(header::CONTENT_RANGE, value);
     }
@@ -1229,8 +1246,8 @@ enum Ranged {
 /// One range of bytes: `bytes=0-499`, `bytes=500-`, `bytes=-500`.
 fn range(value: &[u8], size: u64) -> Ranged {
     let Ok(value) = std::str::from_utf8(value) else { return Ranged::Whole };
-    let Some(spec) = value.trim().strip_prefix("bytes=") else { return Ranged::Whole };
-    if spec.contains(',') {
+    let Some((unit, spec)) = value.trim().split_once('=') else { return Ranged::Whole };
+    if !unit.eq_ignore_ascii_case("bytes") || spec.contains(',') {
         return Ranged::Whole;
     }
     let Some((first, last)) = spec.trim().split_once('-') else { return Ranged::Whole };
@@ -1443,7 +1460,10 @@ async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body
 
 /// `DELETE /Videos/ActiveEncodings`: apps send it when they stop; the
 /// session ends with the stop report.
-async fn stop_encodings(_caller: Caller) -> StatusCode {
+async fn stop_encodings(_caller: Caller, q: Q) -> StatusCode {
+    if ["DeviceId", "PlaySessionId"].iter().any(|name| q.get(name).is_none_or(|id| id.trim().is_empty())) {
+        return StatusCode::BAD_REQUEST;
+    }
     StatusCode::NO_CONTENT
 }
 
@@ -1551,7 +1571,7 @@ async fn subtitles_from(
     q: Q,
     method: Method,
 ) -> JfResult<Response> {
-    let from: i64 = ticks.parse().map_err(|_| JfError::NotFound)?;
+    let from = q.number("startPositionTicks").unwrap_or(ticks.parse().map_err(|_| JfError::NotFound)?);
     let asked = SubtitlesAsk { id: &id, source: &source, index: &index, file: &file, from, keep_times: keep_times(&q) };
     subtitle_file(&jellyfin, caller, &asked, &method).await
 }

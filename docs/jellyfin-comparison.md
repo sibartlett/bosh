@@ -44,7 +44,7 @@ the starting point. As fixes land, the expected fields and the number of differe
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
-  include episodes across restart, populated artwork, tiles and subtitles, a running transcode, real recordings
+  include episodes across restart, populated artwork, marker providers, worker cleanup, real recordings
   and guide data, remote delivery, socket messages and token revocation. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
@@ -75,6 +75,20 @@ entries across calls. A recent server-generated playback date becomes `now`. Pla
 during a rename while Jellyfin refreshes it, so the rename check uses the name and the subsequent entry
 reads. Media checks include MIME type, byte count, range headers and the MP4 signature. Check the exact
 field selection before relying on a result. Add new fields explicitly and keep unknown strings out of reports.
+
+### Playing a movie
+
+[Media delivery](../tools/jellyfin/delivery.py) uses separate servers so its playback sessions and scan
+can't change the other checks. It builds a ten-minute MKV with moving pictures, stereo and mono sound,
+embedded and external subtitles and named chapters. The comparison follows the returned HLS, subtitle
+and seek preview links without a sign-in header. It compares the first H.264 picture with the original
+to tell a remux from a conversion, probes a segment halfway through and checks the selected audio by
+channel count. Range checks compare the bytes with the local file.
+
+Bosh recognizes the intro and credits chapters. Stock Jellyfin has no marker provider in this fixture.
+The two players check what still plays after a DELETE and a stop report. A working playlist alone
+can't tell whether the original worker or its files survived. Measure those separately, since Jellyfin
+can start another conversion from the same address.
 
 ## Differences to preserve or revisit
 

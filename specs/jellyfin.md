@@ -958,6 +958,12 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
 `/Items/{id}/PlaybackInfo` is the server's playback decision
 ([playback.md](playback.md)):
 
+- On a movie or episode, a query parameter overrides the same option
+  in the POST body. An app can retry with a different track or turn off
+  direct play while sending its original body. A `MediaSourceId` the
+  sign-in can't match to a copy of the title returns `NoCompatibleStream`
+  with no sources and starts no play. The title's own id still means
+  no particular copy, as some apps send it for the first source.
 - The app's `DeviceProfile` becomes a device profile: `DirectPlayProfiles`
   as what it plays, its first HLS `TranscodingProfile` as what it takes
   converted, its codec profiles as limits (profiles, levels, bit depth,
@@ -980,7 +986,9 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   gets AC-3 5.1 for DTS 5.1, rather than stereo AAC
   ([playback.md](playback.md#how-a-copy-plays)). An app that sends
   no profile (players built on mpv or ExoPlayer) is taken to play files as
-  they are.
+  they are. An app with direct-play profiles alone gets
+  `SupportsTranscoding: false`. The device profile's `MaxStreamingBitrate`
+  applies unless the play request gives its own.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
   `AudioStreamIndex` and `SubtitleStreamIndex` apply. As a play of the
   work starts (the sign-in has none of it going on: none, or one the app
@@ -1002,9 +1010,18 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   `TranscodingUrl` to the session's HLS stream from the transcoder,
   `/videos/{id}/hls1/{key}/master.m3u8` (the key names the session, and
   opens it without a token), its multivariant playlist naming what it
-  carries. Jellyfin's own `/Videos/{id}/master.m3u8`, which starts a
+  carries. `TranscodingContainer` describes the actual segments, `ts`
+  for MPEG-TS and `mp4` for fragmented MP4. The original `Container`
+  stays a single name, such as `mp4`, even where Jellyfin lists all of
+  the probe's aliases. Jellyfin's own `/Videos/{id}/master.m3u8`, which starts a
   conversion from its query, isn't served: apps open the `TranscodingUrl`
   they're given.
+- `DELETE /Videos/ActiveEncodings` requires both `deviceId` and
+  `playSessionId` in the query. A missing or blank value gets 400.
+  Otherwise it answers 204, even on a retry or for an unknown job.
+  For now the conversion and its temporary files stay until the play
+  ends, for example on `POST /Sessions/Playing/Stopped`. Jellyfin stops
+  a matching conversion on DELETE. Other players keep playing.
 - HDR stays HDR where the profile shows the range, else is tone mapped;
   Dolby Vision is kept where the app lists `DOVI` profiles, else plays as
   its base layer or is converted, as Pley does.
@@ -1016,7 +1033,11 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
 - Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
   `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
   is, where the profile may download on the app's device
-  ([Downloads](#downloads)).
+  ([Downloads](#downloads)). GET and HEAD accept one byte range,
+  including open and suffix ranges. An unsatisfiable range gets 416
+  with `Content-Range: bytes */{size}`, the file's type, `Accept-Ranges: bytes`
+  and length zero. HEAD also works on downloads and both subtitle paths,
+  where Jellyfin allows only GET.
 - **Subtitles** are the session's ([playback.md](playback.md#subtitles)):
   the track `SubtitleStreamIndex` names (`-1`, none; left out, the
   server's choice, given back as `DefaultSubtitleStreamIndex`, so the
@@ -1036,7 +1057,8 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,
   which the media source's id opens without a token; `Stream.srt` and
   `Stream.ass` give them as SubRip and ASS, and a place other than `0`
-  (or `startPositionTicks`) gives them from there, as Jellyfin does: cues
+  (or `startPositionTicks`, which overrides the place in the path)
+  gives them from there, as Jellyfin does: cues
   over before it left out, the rest moved back by it unless
   `copyTimestamps=true`. While the transcoder reads a track out, the cues
   read so far come first and the rest follow in the same answer, as apps
@@ -1202,8 +1224,9 @@ apps choose from the widths an item lists, so one is enough.
   player that loads the playlist's images without headers is let in, and
   answers `404` for a width it doesn't make.
 - **`GET /Videos/{itemId}/Trickplay/{width}/{index}.jpg`**, with
-  `mediaSourceId`, answers sheet `index` (`image/jpeg`, cached for a day
-  by its address, which changes when the set is made again). It takes the
+  `mediaSourceId`, answers sheet `index` (`image/jpeg`). The player can
+  cache it privately and revalidate it with `If-None-Match`. The sheet's
+  tag changes when the set is made again. It takes the
   token as a header or `ApiKey` and `api_key`, as every route here does.
 - **A copy of several parts** has no `Trickplay` yet: its timeline is the
   parts' joined, and joining their sets isn't built, as the web player's
