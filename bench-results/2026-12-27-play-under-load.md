@@ -48,7 +48,7 @@ trials, first-frame p50 ranged from 92 to 165 ms before and 92 to 177 ms
 after. These are local measurements, not timing requirements.
 
 The [first candidate](2026-12-27-play-under-load-first.json) checked for
-known files once per batch. Its combined p95 was 216 ms for the writer
+known files across the whole batch. Its combined p95 was 216 ms for the writer
 wait, 221 ms for Play and 262 ms for the frame. Browse took 7.4 / 19.2 ms,
 peak memory reached 196 MiB, and the scan finished in 20.08 seconds.
 The final code checks each group so a known file in another group
@@ -119,8 +119,8 @@ Use the [playback setup](README.md#playback-to-first-frame) and
 [writer measurements](README.md#browsing-and-playback-during-a-scan)
 on a quiet machine. From the root of clean checkouts of `7efa7c66a`
 and `b89722590` (also `366a2f8fc` for the first candidate), use identical
-production web assets. Run the following
-in each, saving the standard output separately. The only changes to
+production web assets. Run the following in each checkout, saving
+standard output separately. The only changes to
 the runner are a larger library to keep the faster scan active throughout
 the window, and its workload name.
 
@@ -149,7 +149,7 @@ Writer intervals are in microseconds. Use the same nearest-rank rule
 for each set of transactions and pages. Each table entry is the median
 of the three trial values.
 
-Both runs used local storage on macOS 27.2.1, ARM64, ten available
+All three runs used local storage on macOS 27.2.1, ARM64, ten available
 processors, Rust 1.99.1, Bun 1.4.4, Node 22.23.1, Chromium 159.0.8154.6
 and FFmpeg 9.0.2. Runs were serialized away from builds. Trial order was
 fixed and the OS file cache could be warm. This measures direct starts
