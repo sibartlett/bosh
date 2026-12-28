@@ -728,6 +728,12 @@ the administrator turns it off.
   fetched after are made when first asked for, so copies made ahead never
   set off its cleaning themselves. After the server starts, the first waits for the
   cache to be counted (cleaning it, or waiting for a request's cleaning).
+- When a requested copy is missing and the server knows the picture's size,
+  it reads at most one original ahead per resize turn. A request canceled
+  while waiting to read skips that work. A resize that already has its turn
+  finishes and fills the cache. Requests for cached copies skip both waits.
+  The limit on reading ahead doesn't cover pictures already read to find
+  their dimensions.
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
