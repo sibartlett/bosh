@@ -7,9 +7,10 @@ mounted poster when the work, position and function that draws it
 stay the same. [PosterGrid](../web/src/PosterGrid.tsx) used to pass
 a new function every time the library rendered, including when a
 page started loading and when it arrived. The grid now keeps that
-function across renders until the cached viewer changes. The card
-reads the viewer from the query cache for requests and match badges.
-That read alone doesn't subscribe it to changes.
+function across renders until the cached viewer or TV mode changes.
+The card reads the viewer from the query cache for requests and match
+badges. Its menu checks TV mode to decide whether to show More.
+Neither read subscribes the card to changes.
 
 A refreshed work with the same ID gets its new details. A moved work
 gets its new position. The list still updates the accessible size
@@ -25,8 +26,8 @@ to how duplicate titles, scan updates and prepends are handled.
 
 ## Results
 
-Across 99 appends, median script time fell 12% on the phone and 39%
-on TV. Elapsed time fell 5% and 19% respectively. All three trials in
+Across 99 appends, median script time fell 10.7% on the phone and 39.5%
+on TV. Elapsed time fell 3.6% and 18.9% respectively. All three trials in
 each layout used less script and elapsed time than any baseline trial
 in that layout. TV keeps more cards mounted.
 
@@ -40,15 +41,15 @@ automation and waits. The three prepends include three 350 ms pauses.
 
 | Work | Phone before | Phone after | TV before | TV after |
 |---|---:|---:|---:|---:|
-| Appends, script | 2,716 | 2,403 | 7,461 | 4,551 |
-| Appends, renderer tasks | 5,006 | 4,689 | 15,353 | 12,442 |
-| Appends, elapsed | 5,329 | 5,064 | 15,601 | 12,621 |
-| Prepends, script | 394 | 373 | 358 | 352 |
-| Prepends, renderer tasks | 924 | 859 | 940 | 915 |
-| Prepends, elapsed | 1,962 | 1,897 | 1,920 | 1,908 |
-| Focus, script | 78 | 76 | 153 | 144 |
-| Focus, renderer tasks | 318 | 314 | 276 | 260 |
-| Focus, elapsed | 534 | 534 | 410 | 399 |
+| Appends, script | 2,716 | 2,425 | 7,461 | 4,512 |
+| Appends, renderer tasks | 5,006 | 4,716 | 15,353 | 12,269 |
+| Appends, elapsed | 5,329 | 5,138 | 15,601 | 12,657 |
+| Prepends, script | 394 | 379 | 358 | 352 |
+| Prepends, renderer tasks | 924 | 858 | 940 | 934 |
+| Prepends, elapsed | 1,962 | 1,903 | 1,920 | 1,916 |
+| Focus, script | 78 | 75 | 153 | 148 |
+| Focus, renderer tasks | 318 | 313 | 276 | 265 |
+| Focus, elapsed | 534 | 528 | 410 | 398 |
 
 ### Individual appends
 
@@ -61,16 +62,16 @@ tail samples. These are different depths in the same catalog.
 
 | Append | Phone before | Phone after | TV before | TV after |
 |---|---:|---:|---:|---:|
-| First nine, script | 31 / 46 | 27 / 38 | 77 / 126 | 49 / 64 |
-| First nine, elapsed | 62 / 91 | 56 / 83 | 160 / 233 | 140 / 170 |
-| Last 20, script | 28 / 32 | 25 / 27 | 72 / 99 | 44 / 49 |
-| Last 20, elapsed | 52 / 68 | 51 / 54 | 152 / 210 | 128 / 146 |
-| All, script | 27 / 34 | 24 / 28 | 73 / 102 | 45 / 55 |
-| All, elapsed | 51 / 70 | 51 / 62 | 153 / 210 | 127 / 156 |
+| First nine, script | 31 / 46 | 26 / 38 | 77 / 126 | 51 / 65 |
+| First nine, elapsed | 62 / 91 | 58 / 82 | 160 / 233 | 133 / 157 |
+| Last 20, script | 28 / 32 | 24 / 27 | 72 / 99 | 44 / 49 |
+| Last 20, elapsed | 52 / 68 | 50 / 54 | 152 / 210 | 123.5 / 152 |
+| All, script | 27 / 34 | 24 / 29 | 73 / 102 | 45 / 57 |
+| All, elapsed | 51 / 70 | 50 / 64 | 153 / 210 | 127 / 157 |
 
-Median elapsed time for a single append on the phone held at 51 ms.
-The script savings show up more clearly in the slower appends.
-Initial JavaScript went from 233,541 to 233,521 compressed bytes
+Median elapsed time for a single append on the phone fell just 1 ms.
+The drop was larger at p95, from 70 to 64 ms.
+Initial JavaScript went from 233,541 to 233,436 compressed bytes
 in both Node and Bun builds, within the 250,000-byte budget.
 
 ### Memory and Back
@@ -83,17 +84,18 @@ nearest-rank p95 in milliseconds.
 | Measure | Phone before | Phone after | TV before | TV after |
 |---|---:|---:|---:|---:|
 | Heap after jump, 100 titles | 6.39 | 6.38 | 6.72 | 6.70 |
-| Heap after appends, 10,000 titles | 10.62 | 10.44 | 11.32 | 10.94 |
-| Heap before visits, 10,300 titles | 11.49 | 11.45 | 12.12 | 12.06 |
-| Heap after 16 visits | 11.91 | 11.88 | 12.64 | 12.62 |
-| Heap after 64 visits | 12.19 | 12.19 | 12.90 | 12.89 |
-| Open | 67 / 85 | 67 / 77 | 50 / 61 | 52 / 64 |
-| Back | 66 / 86 | 67 / 82 | 106 / 124 | 106 / 118 |
+| Heap after appends, 10,000 titles | 10.62 | 10.46 | 11.32 | 10.94 |
+| Heap before visits, 10,300 titles | 11.49 | 11.40 | 12.12 | 12.05 |
+| Heap after 16 visits | 11.91 | 11.90 | 12.64 | 12.62 |
+| Heap after 64 visits | 12.19 | 12.22 | 12.90 | 12.89 |
+| Open | 67 / 85 | 67.5 / 82 | 50 / 61 | 50 / 65 |
+| Back | 66 / 86 | 66 / 81 | 106 / 124 | 106 / 125 |
 
 All returns restored focus and scroll position. Both builds held 20
 cells on the phone and 54 on TV at each visit checkpoint. Median Back
-rose 1 ms on the phone. TV open rose 2 ms at the median and 3 ms at
-p95. One session can't distinguish small timing changes from variation.
+held steady. TV p95 rose 4 ms for Open and 1 ms for Back. Phone Open
+rose 0.5 ms at the median. One session can't distinguish small timing
+changes from variation.
 Heap grew about 0.3 MiB from 16 to 64 visits across both layouts and
 builds. The readings exclude native and graphics memory and can't rule
 out a slow leak or show how memory changes across different grids.

@@ -5,15 +5,18 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { WorkSummary } from "./api";
 import * as browse from "./browse";
 import { PosterGrid } from "./PosterGrid";
+import { setTvMode, stopTv } from "./shell/tv";
 import { me, serve } from "./testing";
 
 afterEach(() => {
   cleanup();
+  stopTv();
+  localStorage.removeItem("bosh-tv");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-test("appending reuses a focused poster until its details or the viewer change", async () => {
+test("appending reuses a focused poster until its details, viewer or layout change", async () => {
   serve({
     "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { items: [{ id: "a" }] } }),
   });
@@ -44,4 +47,11 @@ test("appending reuses a focused poster until its details or the viewer change",
   rerender(grid([updated, next]));
   expect(await screen.findByRole("link", { name: "Alien 1979 · Not matched yet" })).toBe(link);
   expect(document.activeElement).toBe(link);
+
+  act(() => setTvMode(true));
+  rerender(grid([updated, next]));
+  expect(screen.queryByRole("button", { name: "More for Alien" })).toBeNull();
+  act(() => setTvMode(false));
+  rerender(grid([updated, next]));
+  expect(screen.getByRole("button", { name: "More for Alien" })).toBeTruthy();
 });
