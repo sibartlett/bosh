@@ -120,6 +120,8 @@ pub(crate) struct Play {
     /// started came late.
     number: u64,
     token: Uuid,
+    // A cast receiver uses the sender's token but names its own device.
+    device_id: String,
     profile: Uuid,
     work: Uuid,
     copy: Uuid,
@@ -213,8 +215,8 @@ impl Plays {
     }
 
     /// The play `id`, if it's the token's and for `work`.
-    fn named(&self, id: &str, token: Uuid, work: Option<Uuid>) -> Option<Play> {
-        self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w)).cloned()
+    fn named(&self, id: &str, token: Uuid, work: Option<Uuid>) -> Option<&Play> {
+        self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w))
     }
 
     /// The token's latest play of `work` (in `copy`, if named), of a direct
@@ -400,6 +402,7 @@ fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
 async fn start(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
+    device_id: Option<String>,
     effective: limits::Effective,
     request: PlayRequest,
     continues: Option<&Play>,
@@ -439,6 +442,7 @@ async fn start(
         // Given as it's remembered.
         number: 0,
         token: token.id,
+        device_id: device_id.unwrap_or_else(|| token.device_id.clone()),
         profile: token.profile,
         work,
         copy: played.copy,
@@ -744,7 +748,8 @@ async fn playback_info(
         client: playback::Client { path_home: caller.path_home, ..Default::default() },
         ..original()
     };
-    let (play, played) = match start(&jellyfin, &caller.token, caller.limits.clone(), request, None).await {
+    let device_id = crate::Client::of(&headers).device_id;
+    let (play, played) = match start(&jellyfin, &caller.token, device_id, caller.limits.clone(), request, None).await {
         Ok(started) => started,
         Err(err) => return play_info_error(err),
     };
@@ -998,13 +1003,13 @@ async fn direct_file(
     // None alive: the app plays on after a pause that ended its session
     // (the play it names goes on from where it was, under its id), or
     // never asked `PlaybackInfo`.
-    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)).cloned());
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
     let start_ms = named.as_ref().map(|play| play.position_ms);
     let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
-    let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
+    let (play, _) = match start(jellyfin, &token, None, effective, request, named.as_ref()).await {
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
         // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
@@ -1051,7 +1056,7 @@ async fn alive_stream(
     method: &Method,
     headers: &HeaderMap,
 ) -> Option<JfResult<Response>> {
-    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
+    let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)).cloned());
     let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, None, true));
     let play = alive.filter(|p| copy.is_none_or(|c| c == p.copy))?;
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
@@ -1299,7 +1304,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let token = &caller.token;
     let item = body.str("ItemId").and_then(|id| jellyfin.item_named(token.id, id));
     let work = item.map(|item| item.id);
-    let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work));
+    let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
@@ -1458,11 +1463,22 @@ async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body
     report(&jellyfin, &caller, &body, Reported::Ping).await
 }
 
-/// `DELETE /Videos/ActiveEncodings`: apps send it when they stop; the
-/// session ends with the stop report.
-async fn stop_encodings(_caller: Caller, q: Q) -> StatusCode {
-    if ["DeviceId", "PlaySessionId"].iter().any(|name| q.get(name).is_none_or(|id| id.trim().is_empty())) {
+/// Cancel the stream, keeping the play and its viewing for reports that
+/// follow. Never fall back to the device's latest play on a retry.
+async fn stop_encodings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, headers: HeaderMap) -> StatusCode {
+    let required = |name| q.get(name).filter(|id| !id.trim().is_empty());
+    let (Some(device), Some(id)) = (required("DeviceId"), required("PlaySessionId")) else {
         return StatusCode::BAD_REQUEST;
+    };
+    let session = jellyfin
+        .plays()
+        .named(id, caller.token.id, None)
+        .filter(|p| !p.direct && p.profile == caller.token.profile && p.device_id == device)
+        .map(|p| p.session);
+    if let Some(session) = session
+        && crate::Client::of(&headers).device_id.is_none_or(|said| said == device)
+    {
+        jellyfin.inner.playback.discard(caller.token.profile, session).await;
     }
     StatusCode::NO_CONTENT
 }
@@ -1831,6 +1847,7 @@ mod tests {
             id: id.into(),
             number: 0,
             token: Uuid::from_u128(token),
+            device_id: "player".into(),
             profile: Uuid::from_u128(9),
             work: Uuid::from_u128(work),
             copy: Uuid::from_u128(7),

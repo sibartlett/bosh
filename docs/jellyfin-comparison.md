@@ -1,7 +1,7 @@
 # Compare Bosh with Jellyfin 12.4
 
 From the repository root on macOS or Linux, with [Bosh’s build tools](../README.md#run-from-source),
-Git, Python 3.11 or later, the .NET 10 SDK, FFmpeg (including libx264 and AAC) and ffprobe on PATH, run
+Git, Python 3.11 or later, the .NET 10 SDK, `ps`, FFmpeg (including libx264 and AAC) and ffprobe on PATH, run
 
 ```sh
 python3 tools/jellyfin/compare.py
@@ -45,7 +45,7 @@ of differences change.
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
-  include episodes across restart, populated artwork, marker providers, worker cleanup, real recordings
+  include episodes across restart, populated artwork, marker providers, real recordings
   and guide data, remote delivery, socket messages and token revocation. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
@@ -87,9 +87,12 @@ to tell a remux from a conversion, probes a segment halfway through and checks t
 channel count. Range checks compare the bytes with the local file.
 
 Bosh recognizes the intro and credits chapters. Stock Jellyfin has no marker provider in this fixture.
-The two players check what still plays after a DELETE and a stop report. A working playlist alone
-can't tell whether the original worker or its files survived. Measure those separately, since Jellyfin
-can start another conversion from the same address.
+The two players check what still plays after a DELETE and a stop report. The comparison tracks the
+original FFmpeg processes and segment files separately, since Jellyfin can serve the same playlist
+again. Bosh releases the worker and files before replying. Jellyfin deletes files after a delay.
+The [media cases](../tools/jellyfin/expected/media.jsonl) also try the wrong device, a second sign-in
+and another profile with a real play session id. Jellyfin 12.4 stops the job in all three cases.
+Bosh keeps it running to protect the other player (decision 346).
 
 ## Differences to preserve or revisit
 
@@ -114,6 +117,6 @@ replaces the whole set without changing its own Home. The `x-order` and `x-neste
 servers. Only Bosh rejects the 4,097-byte value in `x-large`. Each read checks what survived. A member
 asking for the owner's preferences gets 404 on Bosh and 403 on Jellyfin.
 
-Cancellation, remote browsing and empty collection selection have approved changes pending. Their
-current results in [media](../tools/jellyfin/expected/media.jsonl), [sessions](../tools/jellyfin/expected/sessions.jsonl)
+Remote browsing and empty collection selection have approved changes pending. Their current results
+in [sessions](../tools/jellyfin/expected/sessions.jsonl)
 and [lists](../tools/jellyfin/expected/lists.jsonl) change with those batches. Keep the access checks.

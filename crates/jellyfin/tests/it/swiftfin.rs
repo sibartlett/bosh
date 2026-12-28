@@ -72,7 +72,7 @@ pub(crate) struct Server {
     pub(crate) db: db::Db,
     pub(crate) library: Uuid,
     pub(crate) bytes: Vec<u8>,
-    transcoder: transcoder::Fake,
+    pub(crate) transcoder: transcoder::Fake,
     pub(crate) catalog: catalog::Catalog,
     pub(crate) playback: playback::Playback,
     /// Pictures put in the blob store, by what they are.

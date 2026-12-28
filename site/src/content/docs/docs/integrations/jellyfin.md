@@ -176,7 +176,11 @@ sign-in, browsing, playback and progress, and from Moonfin for remote
 control. These tests check the server’s replies. They can’t confirm
 which features work on your device or version of the app.
 
-An app needs to report where you stopped for Bosh to resume there.
+If an app cancels a video conversion, Bosh stops that conversion
+right away. Other players keep going. Canceling alone doesn’t mark
+the video watched or change your resume point. The app needs to
+report where you stopped for Bosh to resume there.
+
 If progress only updates in one direction, try the same movie in
 the [Bosh web app](/docs/using-bosh/install-the-web-app/). Use Bosh
 in a browser for server settings. Jellyfin’s SyncPlay and metadata

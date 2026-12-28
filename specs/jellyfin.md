@@ -1071,9 +1071,18 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
 - `DELETE /Videos/ActiveEncodings` requires both `deviceId` and
   `playSessionId` in the query. A missing or blank value gets 400.
   Otherwise it answers 204, even on a retry or for an unknown job.
-  For now the conversion and its temporary files stay until the play
-  ends, for example on `POST /Sessions/Playing/Stopped`. Jellyfin stops
-  a matching conversion on DELETE. Other players keep playing.
+  Bosh ends only the HLS stream that the same sign-in and profile
+  opened for that device and play session. The device is the one named
+  in the app's header at `PlaybackInfo`, or the sign-in's device if
+  omitted. A cast receiver can use the sender's token with its own
+  device id. A device named in the DELETE header must match too.
+  Direct play and other players keep going.
+  The transcoder stops the workers and removes the stream's temporary
+  files right away. The old HLS stream returns 404. Cancellation saves
+  no position and marks nothing watched. A concurrent stop or a later
+  progress report still counts for that viewing ([Watch state](#watch-state)).
+  Jellyfin 12.4 matches by play session alone and can serve the playlist
+  again from the same address.
 - HDR stays HDR where the profile shows the range, else is tone mapped;
   Dolby Vision is kept where the app lists `DOVI` profiles, else plays as
   its base layer or is converted, as Pley does.
