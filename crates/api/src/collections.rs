@@ -895,11 +895,7 @@ pub(crate) async fn remove(
         return *response;
     }
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let library = match state.catalog.collection(id).await {
-        Ok(Some(found)) => found.library,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
+    let library = take!(library_of(&state, id).await);
     match state.catalog.remove_collection(id).await {
         Ok(true) => {
             crate::libraries::publish(&state, library);
@@ -1006,10 +1002,11 @@ pub(crate) async fn add_works(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
     };
+    let library = take!(library_of(&state, id).await);
     match state.catalog.add_to_collection(id, &request.works, None).await {
         Ok(Some(added)) => {
             if added > 0 {
-                publish_of(&state, id).await;
+                crate::libraries::publish(&state, library);
             }
             Json(Added { added }).into_response()
         }
@@ -1043,10 +1040,11 @@ pub(crate) async fn remove_work(
         return *response;
     }
     let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
+    let library = take!(library_of(&state, id).await);
     match state.catalog.remove_from_collection(id, &[work], None).await {
         Ok(Some(0) | None) => ApiError::not_found().into_response(),
         Ok(Some(_)) => {
-            publish_of(&state, id).await;
+            crate::libraries::publish(&state, library);
             StatusCode::NO_CONTENT.into_response()
         }
         Err(err) => failed(&err),
@@ -1110,10 +1108,11 @@ pub(crate) async fn move_work(
     let Some(to) = request.ok().and_then(|Json(request)| request.to()) else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
     };
+    let library = take!(library_of(&state, id).await);
     match state.catalog.move_in_collection(id, work, to).await {
         Ok(Some(moved)) => {
             if moved {
-                publish_of(&state, id).await;
+                crate::libraries::publish(&state, library);
             }
             StatusCode::NO_CONTENT.into_response()
         }
@@ -1312,12 +1311,13 @@ pub(crate) struct RowsRequest {
     collections: Vec<Uuid>,
 }
 
-/// Tells clients the library of collection `id` changed: its works did.
-async fn publish_of(state: &AppState, id: Uuid) {
+/// A collection stays in the same library. Resolve it before writing so
+/// publishing a committed change needs no further database read.
+async fn library_of(state: &AppState, id: Uuid) -> Result<Uuid, Box<Response>> {
     match state.catalog.collection(id).await {
-        Ok(Some(collection)) => crate::libraries::publish(state, collection.library),
-        Ok(None) => {}
-        Err(err) => tracing::warn!("a collection's change can't be told: {err}"),
+        Ok(Some(collection)) => Ok(collection.library),
+        Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(internal(&err))),
     }
 }
 
@@ -1713,11 +1713,7 @@ pub(crate) async fn choose_artwork(
     }
     let backdrop = sets.pop().flatten();
     let poster = sets.pop().flatten();
-    let library = match state.catalog.collection(id).await {
-        Ok(Some(collection)) => collection.library,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
+    let library = take!(library_of(&state, id).await);
     match state.catalog.set_collection_art(id, poster, backdrop).await {
         Ok(true) => {
             crate::libraries::publish(&state, library);

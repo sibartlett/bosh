@@ -748,7 +748,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`, and `files` (true) when an
   administrator added or removed a folder of its, forgot files or removed
-  the library, or a recording added its folder. When works change, as a
+  the library, or a recording added its folder. Adding, removing or moving
+  works in a collection also sends `library_changed` when the membership
+  or order changes. The server looks up the library before the write so a
+  failed read afterward can't lose the event. When works change, as a
   scan finds or loses them, a recording is added or deleted, matching finds them, an administrator matches
   one or marks it as the owner's own, they're refreshed in their library's
   language ([scanning.md](scanning.md#refreshing)) or their pictures are
