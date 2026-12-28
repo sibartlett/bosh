@@ -255,7 +255,7 @@ impl LibraryOrder {
                 };
                 counts[index] += 1;
             }
-            "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars().map(|c| c.to_string()).zip(counts).collect()
+            "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".bytes().map(|b| char::from(b).to_string()).zip(counts).collect()
         } else {
             let mut counts = BTreeMap::new();
             for row in rows {
