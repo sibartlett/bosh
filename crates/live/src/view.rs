@@ -4,6 +4,9 @@
 //! watched. Only shown channels in groups its limits let it see are ever
 //! read: hidden means not sent.
 
+use std::collections::HashMap;
+
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -212,7 +215,68 @@ pub(crate) fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
     (Some(format!("%{}%", catalog::alike(&escaped))), Some(q))
 }
 
+struct ChannelQuery<'a> {
+    profile: Uuid,
+    groups: Option<String>,
+    filter: &'a Filter,
+    like: Option<String>,
+    number: Option<String>,
+    since: i64,
+    week: i64,
+}
+
+// Keep the page, its count and a jump on the same filters and sort keys.
+// SQLx checks each complete statement after joining the two literals.
+macro_rules! channel_query {
+    ($view:ident, $select:literal $(, $arg:expr)*) => {
+        sqlx::query!(
+            r#"WITH visible AS (
+               SELECT c.*, CASE WHEN ?5 = 1 THEN
+                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)
+                        WHEN ?9 = 1 THEN
+                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?10)
+                        ELSE c.rank END AS priority
+               FROM live_channels c
+               WHERE c.shown = 1
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 AND (?3 IS NULL OR c.group_id = ?3)
+                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
+                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
+                 AND (?7 IS NULL OR c.search_name LIKE ?7 ESCAPE '\' OR c.number = ?8)
+                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))
+                 AND (?11 IS NULL OR c.id = ?11)
+            ) "# + $select,
+            $view.profile,
+            $view.groups,
+            $view.filter.group,
+            $view.filter.favorites,
+            $view.filter.recent,
+            $view.since,
+            $view.like,
+            $view.number,
+            $view.filter.watched_most,
+            $view.week,
+            $view.filter.channel
+            $(, $arg)*
+        )
+    };
+}
+
 impl Live {
+    fn channel_view<'a>(&self, seeing: &Seeing, filter: &'a Filter) -> ChannelQuery<'a> {
+        let (like, number) = search_of(filter.q.as_deref());
+        let since = self.now() - RECENT_FOR;
+        ChannelQuery {
+            profile: seeing.profile,
+            groups: seeing.groups_json(),
+            filter,
+            like,
+            number,
+            since,
+            week: since.div_euclid(DAY_MS),
+        }
+    }
+
     /// The groups `seeing` sees, in Group order.
     pub async fn groups_for(&self, seeing: &Seeing) -> Result<Groups, LiveError> {
         let rows = sqlx::query!(
@@ -251,71 +315,28 @@ impl Live {
     ) -> Result<ChannelPage, LiveError> {
         let offset = offset_of(cursor)?;
         let limit = i64::from(limit.clamp(1, PAGE_AT_MOST));
-        let groups = seeing.groups_json();
-        let (like, number) = search_of(filter.q.as_deref());
-        let since = self.now() - RECENT_FOR;
-        let (favorites, recent, most) = (filter.favorites, filter.recent, filter.watched_most);
-        let week = (self.now() - RECENT_FOR).div_euclid(DAY_MS);
-        let rows = sqlx::query!(
+        let view = self.channel_view(seeing, filter);
+        let rows = channel_query!(
+            view,
             r#"SELECT c.id AS "id: Uuid", c.name, c.region, c.twin, c.number, c.group_id AS "group_id: Uuid",
                       c.quality, c.logo_url IS NOT NULL AS "logo!: bool", c.logo_plate, c.offline,
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)
                           AS "favorite!: bool"
-               FROM live_channels c
-               WHERE c.shown = 1
-                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
-                 AND (?3 IS NULL OR c.group_id = ?3)
-                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
-                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
-                 AND (?7 IS NULL OR c.search_name LIKE ?7 ESCAPE '\' OR c.number = ?8)
-                 AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))
-                 AND (?13 IS NULL OR c.id = ?13)
-               ORDER BY CASE WHEN ?5 = 1 THEN
-                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)
-                        WHEN ?11 = 1 THEN
-                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?12)
-                        ELSE c.rank END, c.rank
-               LIMIT ?9 OFFSET ?10"#,
-            seeing.profile,
-            groups,
-            filter.group,
-            favorites,
-            recent,
-            since,
-            like,
-            number,
+               FROM visible c ORDER BY c.priority, c.rank LIMIT ?12 OFFSET ?13"#,
             limit,
-            offset,
-            most,
-            week,
-            filter.channel
+            offset
         )
         .fetch_all(self.0.db.read())
         .await?;
-        let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels c
-               WHERE c.shown = 1
-                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
-                 AND (?3 IS NULL OR c.group_id = ?3)
-                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
-                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
-                 AND (?7 IS NULL OR c.search_name LIKE ?7 ESCAPE '\' OR c.number = ?8)
-                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))
-                 AND (?11 IS NULL OR c.id = ?11)"#,
-            seeing.profile,
-            groups,
-            filter.group,
-            favorites,
-            recent,
-            since,
-            like,
-            number,
-            most,
-            week,
-            filter.channel
-        )
-        .fetch_one(self.0.db.read())
-        .await?;
+        // A player's first page by id already contains every match.
+        let total = if filter.channel.is_some() && offset == 0 {
+            i64::from(!rows.is_empty())
+        } else {
+            channel_query!(view, r#"SELECT COUNT(*) AS "total!: i64" FROM visible"#)
+                .fetch_one(self.0.db.read())
+                .await?
+                .total
+        };
         let items: Vec<ChannelView> = rows
             .into_iter()
             .map(|c| ChannelView {
@@ -340,23 +361,19 @@ impl Live {
     /// Where the channel numbered `number` is in the view: its place, for
     /// jumping to it.
     pub async fn place_of(&self, seeing: &Seeing, filter: &Filter, number: &str) -> Result<Option<i64>, LiveError> {
-        // Views are paged in order; a number's place is found by reading
-        // its ids in order, which is cheap next to sending them.
-        let mut cursor: Option<String> = None;
-        let mut at = 0i64;
-        loop {
-            let page = self.channels_for(seeing, filter, cursor.as_deref(), PAGE_AT_MOST).await?;
-            for channel in &page.items {
-                if channel.number.as_deref() == Some(number.trim()) {
-                    return Ok(Some(at));
-                }
-                at += 1;
-            }
-            match page.next {
-                Some(next) => cursor = Some(next),
-                None => return Ok(None),
-            }
-        }
+        let view = self.channel_view(seeing, filter);
+        // Match only after numbering the view. Two channels can have the same number.
+        let row = channel_query!(
+            view,
+            r#"SELECT place AS "place!: i64" FROM (
+                   SELECT number, ROW_NUMBER() OVER (ORDER BY priority, rank) - 1 AS place
+                   FROM visible ORDER BY priority, rank
+               ) WHERE number = ?12 LIMIT 1"#,
+            number.trim()
+        )
+        .fetch_optional(self.0.db.read())
+        .await?;
+        Ok(row.map(|r| r.place))
     }
 
     /// The channel after `channel` (`forward`) or before it in the order
@@ -408,49 +425,57 @@ impl Live {
             return Err(invalid("to", "liveTv.invalid.window"));
         }
         let page = self.channels_for(seeing, filter, cursor, limit.min(GUIDE_ROWS_AT_MOST)).await?;
-        let mut rows = Vec::with_capacity(page.items.len());
-        for channel in page.items {
-            let programs = self.programs_of(channel.id, from, to).await?;
-            rows.push(GuideRow { channel, programs });
+        let mut rows: Vec<_> =
+            page.items.into_iter().map(|channel| GuideRow { channel, programs: Vec::new() }).collect();
+        if !rows.is_empty() {
+            self.fill_programs(&mut rows, from, to).await?;
         }
         Ok(GuidePage { rows, next: page.next, total: page.total })
     }
 
-    async fn programs_of(&self, channel: Uuid, from: i64, to: i64) -> Result<Vec<ProgramView>, LiveError> {
-        let rows = sqlx::query!(
-            r#"SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.episode_id, p.work_id AS "work: Uuid"
-               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
-               WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3
-               ORDER BY p.start LIMIT 500"#,
-            channel,
+    async fn fill_programs(&self, rows: &mut [GuideRow], from: i64, to: i64) -> Result<(), LiveError> {
+        let ids = catalog::ids_json(rows.iter().map(|r| &r.channel.id));
+        let mut programs: HashMap<_, _> = rows.iter_mut().map(|r| (r.channel.id, &mut r.programs)).collect();
+        // The primary key orders starts within each guide channel. Stop before
+        // the 501st match, so even a crowded window reads at most 500 into Rust.
+        let mut stream = sqlx::query!(
+            r#"SELECT c.id AS "id: Uuid", p.start, p.stop, p.title, p.subtitle, p.description, p.categories,
+                      p.season, p.episode, p.year, p.new, p.live, p.rating, p.episode_id, p.work_id AS "work: Uuid"
+               FROM live_channels c CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
+               WHERE c.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.stop > ?2
+                 AND p.start < COALESCE((
+                     SELECT cut.start FROM live_programs cut
+                     WHERE cut.guide = c.guide AND cut.channel = c.guide_channel
+                       AND cut.stop > ?2 AND cut.start < ?3
+                     ORDER BY cut.start LIMIT 1 OFFSET 500
+                 ), ?3)
+               ORDER BY c.id, p.start"#,
+            ids,
             from,
             to
         )
-        .fetch_all(self.0.db.read())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|p| {
-                let categories: Vec<String> = serde_json::from_str(&p.categories).unwrap_or_default();
-                ProgramView {
-                    movie: crate::recordings::programs::is_movie(p.episode_id.as_deref(), &categories),
-                    start: p.start,
-                    stop: p.stop,
-                    title: p.title,
-                    subtitle: p.subtitle,
-                    description: p.description,
-                    categories,
-                    season: p.season,
-                    episode: p.episode,
-                    year: p.year,
-                    new: p.new != 0,
-                    live: p.live != 0,
-                    rating: p.rating,
-                    work: p.work,
-                }
-            })
-            .collect())
+        .fetch(self.0.db.read());
+        while let Some(p) = stream.try_next().await? {
+            let Some(row) = programs.get_mut(&p.id) else { continue };
+            let categories: Vec<String> = serde_json::from_str(&p.categories).unwrap_or_default();
+            row.push(ProgramView {
+                movie: crate::recordings::programs::is_movie(p.episode_id.as_deref(), &categories),
+                start: p.start,
+                stop: p.stop,
+                title: p.title,
+                subtitle: p.subtitle,
+                description: p.description,
+                categories,
+                season: p.season,
+                episode: p.episode,
+                year: p.year,
+                new: p.new != 0,
+                live: p.live != 0,
+                rating: p.rating,
+                work: p.work,
+            });
+        }
+        Ok(())
     }
 
     /// Where `seeing`'s guide and channel list open.

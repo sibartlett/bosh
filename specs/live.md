@@ -341,7 +341,9 @@ is paged.
   whole home and never by whom.
 - **Paged everywhere.** Clients never get a whole lineup:
   - The guide is asked for a window of rows (at most 100 channels) and a
-    window of time.
+    window of time (at most three days). Each row has the first 500
+    programs in start order that end after the window opens and start
+    before it closes. A channel with no such programs keeps its row.
   - The channel list is asked for by cursor (100 at a time).
   - Each answer says how many there are in all, so the client can draw a
     scroll of the full height and fill it as it's reached.
@@ -349,8 +351,9 @@ is paged.
     groups is a small answer.
   - Search finds channels by name, whatever its case
     ([catalog.md](catalog.md#names-alike): "türkiye" finds "TÜRKİYE"), or
-    by number on the server. A number gives
-    that channel's place in a view, for jumping to it. The guide also
+    by number on the server. A jump gives the zero-based place of the
+    first channel in the filtered view whose number matches exactly,
+    ignoring whitespace around the requested number. The guide also
     takes `channel=<id>` for that one channel's row, as the player reads
     it.
   - The administrators' lineup editor (`GET /live/lineup`) reads only
