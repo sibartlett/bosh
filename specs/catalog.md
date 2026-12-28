@@ -868,7 +868,8 @@ Kept per profile, on works, never on copies or files:
   times watched back to none. A work marked watched part way through
   keeps its place, held: its resume points from before the mark aren't
   offered and leave Continue Watching, and marking it unwatched brings
-  them back. A play after the mark is a rewatch, resumed as usual: the work
+  them back. A play after the mark is a rewatch,
+  resumed as usual: the work
   stays watched, its date and times unchanged until the rewatch is
   finished. A play
   that names no start begins at the start, not at a held place. Undo
@@ -888,8 +889,14 @@ Kept per profile, on works, never on copies or files:
   written (a mark or a play before the clock was put back) is put back to
   just before now, the places it held with it, and the places played
   after it to now, so they're still after it; one further ahead is left,
-  and logged, as the clock is more likely wrong. The server's own API and the Jellyfin-compatible API mark by
-  the same path.
+  and logged, as the clock is more likely wrong. The
+  [Jellyfin-compatible API](jellyfin.md#watch-state) clears every
+  edition's position on a played or unplayed mark. Its direct item
+  writes keep the exact count, date and position beside the native
+  values until another mark or playback changes them. Native history
+  uses whole milliseconds, dates between 1970 and now and counts
+  between zero and a million. The web client sees an integer
+  rating from 1 to 10, with the exact app rating kept until changed.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them, and its watch state by one rule ([below](#a-shows-watch-state)).
 - Removing a profile removes its data; it is never shared with a source

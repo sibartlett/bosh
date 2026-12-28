@@ -529,6 +529,9 @@
     "likeRequested": "More like what you requested"
   },
   "jellyfin": {
+    "invalidPlayedDate": "Give the date played in ISO 8601 format or as yyyyMMddHHmmss.",
+    "invalidUserId": "Give a valid user ID.",
+    "invalidItemData": "Check the item’s watch history, favorite and rating.",
     "unreadableQuery": "The query can't be read.",
     "tooManyParameters": "Too many or too long parameters.",
     "bodyTooLarge": "The body is too large.",

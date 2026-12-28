@@ -331,8 +331,8 @@ impl Traits {
         let catalog = &jellyfin.inner.catalog;
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
         let data = catalog.people_data(caller.token.profile, &ids).await?;
-        let listed = |w: &Listed| data.get(&w.id).is_some_and(|d| d.listed.is_some());
-        let rating = |w: &Listed| data.get(&w.id).and_then(|d| d.rating);
+        let listed = |w: &Listed| data.get(&w.id).is_some_and(PeopleData::is_favorite);
+        let rating = |w: &Listed| data.get(&w.id).and_then(PeopleData::exact_rating);
         let liked = |w: &Listed| rating(w).is_some_and(|r| r >= LIKED_FROM);
         if let Some(favorite) = self.favorite {
             works.retain(|w| listed(w) == favorite);
@@ -372,8 +372,8 @@ async fn show_counts_of(jellyfin: &Jellyfin, caller: &Caller, works: &[Listed]) 
 /// episode of it here.
 fn is_played(work: &Listed, data: &HashMap<Uuid, PeopleData>, counts: &HashMap<Uuid, ShowCounts>) -> bool {
     match work.kind.as_str() {
-        "show" => counts.get(&work.id).is_some_and(|c| c.here > 0 && c.watched >= c.here),
-        "season" => work.season.as_ref().is_some_and(|s| s.here > 0 && s.watched >= s.here),
+        "show" => counts.get(&work.id).is_some_and(|c| super::all_played(c.here, c.watched)),
+        "season" => work.season.as_ref().is_some_and(|s| super::all_played(s.here, s.watched)),
         _ => data.get(&work.id).is_some_and(|d| d.watched),
     }
 }

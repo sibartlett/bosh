@@ -715,8 +715,13 @@ impl Catalog {
 
 /// A profile's watch state on a work (catalog.md#peoples-data), as
 /// listings show it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct PeopleData {
+    /// Exact values supplied through item data, before fitting them to
+    /// native play history, ratings and My List.
+    pub item_play: Option<crate::ItemPlay>,
+    pub item_rating: Option<f64>,
+    pub item_favorite: bool,
     pub watched: bool,
     pub times_watched: i64,
     /// Milliseconds since 1970.
@@ -763,11 +768,20 @@ pub struct Resume {
 impl Catalog {
     /// `profile`'s watch state on each of `works` it has one for.
     pub async fn people_data(&self, profile: Uuid, works: &[Uuid]) -> Result<HashMap<Uuid, PeopleData>, CatalogError> {
-        let wanted = crate::ids_json(works);
         let mut read = self.db.read().begin().await?;
+        Self::read_people_data(&mut read, profile, works).await
+    }
+
+    pub(crate) async fn read_people_data(
+        read: &mut sqlx::SqliteConnection,
+        profile: Uuid,
+        works: &[Uuid],
+    ) -> Result<HashMap<Uuid, PeopleData>, CatalogError> {
+        let wanted = crate::ids_json(works);
         let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched,
-                      hidden AS "hidden!: bool", listed, rating
+                      hidden AS "hidden!: bool", listed, rating, item_rating, item_favorite AS "item_favorite!: bool",
+                      item_play_count AS "item_play_count?: i32", item_position_ticks, item_date_ticks
                FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
             profile,
             wanted
@@ -777,6 +791,13 @@ impl Catalog {
         .into_iter()
         .map(|row| {
             let data = PeopleData {
+                item_play: row.item_play_count.map(|count| crate::ItemPlay {
+                    count,
+                    date_ticks: row.item_date_ticks,
+                    position_ticks: row.item_position_ticks.unwrap_or_default(),
+                }),
+                item_rating: row.item_rating,
+                item_favorite: row.item_favorite,
                 watched: row.watched,
                 times_watched: row.times_watched,
                 last_watched: row.last_watched,

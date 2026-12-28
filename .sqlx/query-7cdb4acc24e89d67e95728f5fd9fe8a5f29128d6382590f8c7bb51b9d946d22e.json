@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO progress (profile_id, work_id, edition_key, position, copy_id, duration, rewatch, updated, seq)\n                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)\n                             ON CONFLICT (profile_id, work_id, edition_key) DO UPDATE SET position = excluded.position,\n                             copy_id = excluded.copy_id, duration = excluded.duration, rewatch = excluded.rewatch,\n                             updated = excluded.updated, seq = excluded.seq",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "7cdb4acc24e89d67e95728f5fd9fe8a5f29128d6382590f8c7bb51b9d946d22e"
+}

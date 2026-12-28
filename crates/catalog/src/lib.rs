@@ -24,6 +24,7 @@ mod filtered;
 mod follows;
 mod having;
 mod home_rows;
+mod item_data;
 mod kept_pictures;
 mod labels;
 pub mod language;
@@ -103,6 +104,7 @@ pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replac
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use having::{Having, PictureSize};
 pub use home_rows::{BecauseYouWatched, ComingEpisode};
+pub use item_data::{ItemPatch, ItemPlay, ItemUpdate};
 pub use kept_pictures::PICTURES_WAIT_MS;
 pub use labels::{FileChecked, LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};

@@ -338,3 +338,35 @@ async fn a_file_read_once_more_after_its_play_stopped_isnt_another_viewing() {
     app.says("/Stopped", Some(&play), late).await;
     assert_eq!(app.played().await, (1, 0));
 }
+
+#[tokio::test]
+async fn a_mark_answers_even_for_the_second_episode_of_a_double_file() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let fourth = work(&s.db, "episode", "The You You Are").await;
+    let mark = format!("/UserPlayedItems/{}?datePlayed=20240504093015", hex(fourth));
+    let answer = s.send(Method::POST, &mark, None, Some(&token)).await;
+    assert_eq!(answer.status(), axum::http::StatusCode::OK);
+    let data = s.get(&token, &format!("/UserItems/{}/UserData", hex(fourth))).await;
+    assert_eq!(data["PlayCount"], 1);
+    assert_eq!(data["LastPlayedDate"], "2024-05-04T09:30:15.0000000Z");
+}
+
+#[tokio::test]
+async fn a_direct_show_update_leaves_the_episodes_alone() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let show = work(&s.db, "show", "Severance").await;
+    let uri = format!("/UserItems/{}/UserData", hex(show));
+    let patch = json!({"Played":true,"PlayCount":7,"LastPlayedDate":"2020-05-06"});
+    let answer = s.send(Method::POST, &uri, Some(patch), Some(&token)).await;
+    let data = crate::swiftfin::json(answer).await;
+    assert_eq!(data["PlayCount"], 7);
+    assert_eq!(data["Played"], false);
+    assert_eq!(data["PlayedPercentage"], 0.0);
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let data = s.get(&token, &format!("/UserItems/{}/UserData", hex(first))).await;
+    assert_eq!(data["Played"], false);
+    assert_eq!(data["PlayCount"], 0);
+    assert!(data["LastPlayedDate"].is_null());
+}

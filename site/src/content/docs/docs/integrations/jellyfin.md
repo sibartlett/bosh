@@ -143,6 +143,17 @@ switch profiles and try again. Only end the app’s sign-in if it’s on
 the wrong profile. Then approve a fresh code or make an app password
 for the profile you want.
 
+### Sync watch history
+
+Sign your sync tool in to the profile you want to update. A tool
+signed in as an administrator can read and change watch history,
+favorites and ratings for other profiles too.
+
+Each time a tool marks a title played with a date, Bosh counts
+another play. To correct a date without adding a play, have the tool
+update only `LastPlayedDate` in `UserData`. Marking a title played or
+unplayed in an app clears its resume point.
+
 ## What works in each app
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for

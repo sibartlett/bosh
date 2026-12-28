@@ -570,7 +570,7 @@ async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
     let (token, user) = s.sign_in().await;
     s.clock.advance(Duration::from_secs(60));
 
-    // Played in the app: watched in the web client, its place held.
+    // Played in the app: watched in the web client, its place reset.
     let marked = s.app(Method::POST, &format!("/UserPlayedItems/{}", s.id()), None, &token).await;
     assert_eq!(marked.status(), StatusCode::OK);
     let marked = json(marked).await;
@@ -578,19 +578,20 @@ async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
     assert_eq!(marked["PlaybackPositionTicks"], 0, "not offered to resume");
     let work = json(s.web(Method::GET, &format!("/api/v1/works/{}", s.work), None).await).await;
     assert_eq!(work["watched"], true);
-    assert_eq!(work["held"]["position_ms"], 120_000);
+    assert!(work["held"].is_null());
     let resume = json(s.app(Method::GET, &format!("/Users/{user}/Items/Resume"), None, &token).await).await;
     assert_eq!(resume["TotalRecordCount"], 0, "off Continue Watching for both");
 
-    // Unwatched in the web client: unplayed in the app, with its place.
+    // Unwatched in the web client: unplayed in the app, with no place to restore.
     let body = json!({ "watched": false });
     let unmarked = s.web(Method::PUT, &format!("/api/v1/works/{}/watched", s.work), Some(body)).await;
     assert_eq!(unmarked.status(), StatusCode::OK);
     let opened = json(s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await).await;
     assert_eq!(opened["UserData"]["Played"], false);
-    assert_eq!(opened["UserData"]["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    assert_eq!(opened["UserData"]["PlaybackPositionTicks"], 0);
 
-    // Watched in the web client, unplayed in the app by the user's form.
+    // Even the place held by a web mark is reset by an app's DELETE.
+    s.play_on_the_web(120_000).await;
     let body = json!({ "watched": true });
     s.web(Method::PUT, &format!("/api/v1/works/{}/watched", s.work), Some(body)).await;
     let listed = json(s.app(Method::GET, "/Items?IsPlayed=true", None, &token).await).await;
@@ -600,6 +601,8 @@ async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
     let work = json(s.web(Method::GET, &format!("/api/v1/works/{}", s.work), None).await).await;
     assert_eq!(work["watched"], false);
 
+    assert!(work["resume"].is_null());
+    s.play_on_the_web(120_000).await;
     // Taken off Continue Watching in the web client: not resumable in the app either.
     let resumable = json(s.app(Method::GET, "/Items?Recursive=true&Filters=IsResumable", None, &token).await).await;
     assert_eq!(resumable["TotalRecordCount"], 1);
@@ -609,9 +612,9 @@ async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
     assert_eq!(resumable["TotalRecordCount"], 0);
 
     // Another user's form, or a work that isn't there, isn't found.
-    let other = format!("/Users/{}/PlayedItems/{}", "0".repeat(32), s.id());
+    let other = format!("/Users/{}/PlayedItems/{}", "f".repeat(32), s.id());
     assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
-    let other = format!("/UserPlayedItems/{}?userId={}", s.id(), "0".repeat(32));
+    let other = format!("/UserPlayedItems/{}?userId={}", s.id(), "f".repeat(32));
     assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
     let missing = format!("/UserPlayedItems/{}", "f".repeat(32));
     assert_eq!(s.app(Method::POST, &missing, None, &token).await.status(), StatusCode::NOT_FOUND);
@@ -1492,4 +1495,165 @@ async fn an_account_with_two_step_sign_in_is_sent_to_quick_connect() {
     assert!(said.contains("Quick Connect"), "{said}");
     let tokens: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(tokens, 0);
+}
+
+#[tokio::test]
+async fn only_dated_marks_count_again_across_both_routes() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let path = format!("/UserPlayedItems/{}?userId={user}", s.id());
+    let old = format!("/Users/{user}/PlayedItems/{}", s.id());
+    let read = format!("/UserItems/{}/UserData", s.id());
+    for (index, (date, expected)) in [
+        ("2024-05-01T14:00:00%2B02:00", "2024-05-01T12:00:00.0000000Z"),
+        ("2024-05-02T08:30:00.1234567", "2024-05-02T08:30:00.1234567Z"),
+        ("2024-05-03T09:45Z", "2024-05-03T09:45:00.0000000Z"),
+        ("2024-05-03%2010:00:00", "2024-05-03T10:00:00.0000000Z"),
+        ("20240504093015", "2024-05-04T09:30:15.0000000Z"),
+        ("2024-05-05", "2024-05-05T00:00:00.0000000Z"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let uri = format!("{path}&DatePlayed={date}");
+        let data = json(s.app(Method::POST, &uri, None, &token).await).await;
+        assert_eq!(data["LastPlayedDate"], expected, "{date}");
+        assert_eq!(data["PlayCount"], index + 1);
+        assert_eq!(json(s.app(Method::POST, &old, None, &token).await).await, data);
+        assert_eq!(json(s.app(Method::GET, &read, None, &token).await).await, data);
+    }
+    let future = format!("{old}?datePlayed=2999-01-01T00:00:00Z");
+    let data = json(s.app(Method::POST, &future, None, &token).await).await;
+    assert_eq!(data["LastPlayedDate"], "2999-01-01T00:00:00.0000000Z");
+    let data = json(s.app(Method::POST, &future, None, &token).await).await;
+    assert_eq!(data["PlayCount"], 8, "the same date counts again");
+    for bad in ["yesterday", "2024-02-30", "20241301000000", "2024050409301", "2024-05-03T24:31Z"] {
+        let uri = format!("{path}&datePlayed={bad}");
+        assert_eq!(s.app(Method::POST, &uri, None, &token).await.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(json(s.app(Method::GET, &read, None, &token).await).await, data);
+}
+
+#[tokio::test]
+async fn item_data_writes_only_the_fields_supplied() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let path = format!("/UserItems/{}/UserData?userId={user}", s.id());
+    let old = format!("/Users/{user}/Items/{}/UserData", s.id());
+    let mark = format!("/UserPlayedItems/{}", s.id());
+    let future = format!("{mark}?datePlayed=2999-01-01T00:00:00Z");
+    let offset = format!("{mark}?datePlayed=2024-01-01T01:00:00%2B01:00");
+    let date = "1969-12-31T23:59:59.9999999Z";
+    let later = "2999-01-01T00:00:00.0000000Z";
+    let utc = "2024-01-01T00:00:00.0000000Z";
+    // Run in order. Expected values from Jellyfin 12.4's SaveUserData,
+    // MarkPlayed and MarkUnplayed with one shared UserItemData.
+    let fields = json!({"played":true,"PlayCount":"12","playbackpositionticks":"1234567","Likes":false,"Rating":6.5});
+    let nulls = json!({"Played":null,"PlayCount":null,"PlaybackPositionTicks":null,"LastPlayedDate":null});
+    let negative = json!({"Played":true,"PlaybackPositionTicks":90000000,"PlayCount":-4});
+    let maximum = json!({"PlaybackPositionTicks":-1,"PlayCount":i32::MAX,"Rating":0});
+    for (method, uri, body, expected) in [
+        (Method::POST, &old, Some(json!({"LastPlayedDate":date})), json!([false, 0, 0, date, false, null, null])),
+        (Method::POST, &path, Some(fields), json!([true, 12, 1234567, date, false, 6.5, true])),
+        (Method::POST, &old, Some(nulls), json!([true, 12, 1234567, date, false, 6.5, true])),
+        (Method::POST, &old, Some(json!({"Played":false})), json!([false, 12, 1234567, date, false, 6.5, true])),
+        (Method::POST, &mark, None, json!([true, 12, 0, date, false, 6.5, true])),
+        (Method::DELETE, &mark, None, json!([false, 0, 0, null, false, 6.5, true])),
+        (Method::POST, &path, Some(negative), json!([true, -4, 90000000, null, false, 6.5, true])),
+        (Method::POST, &future, None, json!([true, 1, 0, later, false, 6.5, true])),
+        (Method::POST, &future, None, json!([true, 2, 0, later, false, 6.5, true])),
+        (Method::POST, &old, Some(maximum), json!([true, i32::MAX, -1, later, false, 0.0, false])),
+        (Method::POST, &offset, None, json!([true, 1, 0, utc, false, 0.0, false])),
+        (Method::DELETE, &mark, None, json!([false, 0, 0, null, false, 0.0, false])),
+    ] {
+        let data = json(s.app(method, uri, body, &token).await).await;
+        let got = json!([
+            data["Played"],
+            data["PlayCount"],
+            data["PlaybackPositionTicks"],
+            data["LastPlayedDate"],
+            data["IsFavorite"],
+            data["Rating"],
+            data["Likes"]
+        ]);
+        assert_eq!(got, expected, "{uri}");
+        let item = json(s.app(Method::GET, &format!("/Items/{}", s.id()), None, &token).await).await;
+        assert_eq!(item["UserData"], data);
+    }
+}
+
+#[tokio::test]
+async fn item_data_is_scoped_to_the_target_and_only_admins_can_choose_another() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let admin = s.accounts.profile_by_id(Uuid::parse_str(&user).unwrap()).await.unwrap().unwrap();
+    let guest = Uuid::from_u128(42);
+    s.accounts.add_moved_profile(guest, admin.account, "Guest").await.unwrap();
+    let write = format!("/UserItems/{}/UserData?userId={guest}", s.id());
+    let read = format!("/Users/{guest}/Items/{}/UserData", s.id());
+    let mark = format!("/Users/{guest}/PlayedItems/{}", s.id());
+    let body = json!({"PlayCount":7});
+    assert_eq!(s.app(Method::POST, &write, Some(body), &token).await.status(), StatusCode::OK);
+    assert_eq!(s.app(Method::POST, &mark, None, &token).await.status(), StatusCode::OK);
+    let data = json(s.app(Method::GET, &read, None, &token).await).await;
+    assert_eq!(data["PlayCount"], 7);
+    assert_eq!(data["Played"], true);
+    let own = format!("/UserItems/{}/UserData?userId={}", s.id(), Uuid::nil());
+    assert_eq!(json(s.app(Method::GET, &own, None, &token).await).await["PlayCount"], 0);
+    s.limit(&guest.to_string(), limits::Limits { libraries: Some(vec![]), ..Default::default() }).await;
+    assert_eq!(s.app(Method::DELETE, &mark, None, &token).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.app(Method::GET, &read, None, &token).await.status(), StatusCode::NOT_FOUND);
+    s.limit(&user, limits::Limits::default()).await;
+    assert_eq!(s.app(Method::GET, &read, None, &token).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.app(Method::POST, &write, Some(json!({"PlayCount":1})), &token).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.app(Method::DELETE, &mark, None, &token).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.catalog.people_data(guest, &[s.work]).await.unwrap()[&s.work].times_watched, 7);
+}
+
+#[tokio::test]
+async fn invalid_sync_fields_and_another_profile_are_refused_before_any_changes() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let uri = format!("/UserItems/{}/UserData", s.id());
+    let before = json(s.app(Method::GET, &uri, None, &token).await).await;
+    for body in [
+        json!({"IsFavorite": true, "LastPlayedDate": "never"}),
+        json!({"Played": true, "LastPlayedDate": 1}),
+        json!({"Rating": 8, "PlayCount": 2_147_483_648_i64}),
+        json!({"Played": "sometimes", "IsFavorite": true}),
+        json!({"Played": true, "PlaybackPositionTicks": "1.5"}),
+        json!({"Played": true, "PlaybackPositionTicks": "9223372036854775808"}),
+    ] {
+        assert_eq!(s.app(Method::POST, &uri, Some(body), &token).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let rating = format!("/UserItems/{}/Rating?likes=maybe", s.id());
+    assert_eq!(s.app(Method::POST, &rating, None, &token).await.status(), StatusCode::BAD_REQUEST);
+    let other = format!("{uri}?userId={}", "1".repeat(32));
+    let body = json!({"PlaybackPositionTicks": 120_000 * TICKS_PER_MS, "LastPlayedDate": "2024-05-01"});
+    assert_eq!(s.app(Method::POST, &other, Some(body), &token).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json(s.app(Method::GET, &uri, None, &token).await).await, before);
+}
+
+#[tokio::test]
+async fn direct_positions_skip_playback_thresholds_until_the_next_play() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (short, _) = two_versions(&s, &token).await;
+    let uri = format!("/UserItems/{short}/UserData");
+    for ticks in [1, DURATION_MS / 2 * TICKS_PER_MS, -1, 0, 120_000 * TICKS_PER_MS + 9] {
+        let data = json(s.app(Method::POST, &uri, Some(json!({"PlaybackPositionTicks":ticks})), &token).await).await;
+        assert_eq!(data["Played"], false);
+        assert_eq!(data["PlaybackPositionTicks"], ticks);
+        assert!(data["LastPlayedDate"].is_null());
+        assert_eq!(data["PlayCount"], 0);
+        if ticks == DURATION_MS / 2 * TICKS_PER_MS {
+            assert_eq!(data["PlayedPercentage"], 100.0);
+        }
+    }
+    let resume = json(s.app(Method::GET, "/UserItems/Resume", None, &token).await).await;
+    assert_eq!(resume["Items"][0]["UserData"]["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS + 9);
+    s.play_on_the_web(180_000).await;
+    let data = json(s.app(Method::GET, &uri, None, &token).await).await;
+    assert_eq!(data["PlaybackPositionTicks"], 180_000 * TICKS_PER_MS);
+    assert!(data["LastPlayedDate"].is_string());
 }

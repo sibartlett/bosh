@@ -255,7 +255,7 @@ pub(crate) async fn build(
                 // A show standing for its newest episodes counts them, as
                 // Jellyfin's Latest does.
                 item.child_count = Some(work.count.unwrap_or(counts.seasons));
-                item.user_data = Some(folder_data(&id, counts.here, counts.watched).with_own(data.get(&work.id)));
+                item.user_data = Some(episode_counts(&id, counts.here, counts.watched).with_own(data.get(&work.id)));
                 insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
                 insert(&mut item.image_tags, "Logo", pictures.logo(work.id));
                 insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
@@ -273,7 +273,7 @@ pub(crate) async fn build(
                 item.overview = season.summary.clone().or(item.overview);
                 item.premiere_date = premiere(season.date.as_deref());
                 item.child_count = Some(season.here);
-                item.user_data = Some(folder_data(&id, season.here, season.watched).with_own(data.get(&work.id)));
+                item.user_data = Some(episode_counts(&id, season.here, season.watched).with_own(data.get(&work.id)));
                 if season.here == 0 {
                     item.location_type = Some("Virtual");
                 }
@@ -392,9 +392,18 @@ fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Op
     }
 }
 
-/// A show's or season's watch state as apps read it: played once every
-/// episode here is, and how many are left.
-pub(crate) fn folder_data(id: &str, here: i64, watched: i64) -> UserData {
+/// Jellyfin reports an empty show or season as complete and gives a
+/// percentage even when every episode is unplayed.
+fn episode_counts(id: &str, here: i64, watched: i64) -> UserData {
+    let mut data = folder_data(id, here, watched);
+    data.played = super::all_played(here, watched);
+    if here > 0 {
+        data.played_percentage.get_or_insert(0.0);
+    }
+    data
+}
+
+fn folder_data(id: &str, here: i64, watched: i64) -> UserData {
     let watched = watched.clamp(0, here.max(0));
     UserData {
         playback_position_ticks: 0,
@@ -431,24 +440,25 @@ fn provider_ids(ids: &[(String, String)]) -> BTreeMap<&'static str, String> {
 pub(crate) fn user_data(id: &str, data: Option<&PeopleData>, duration: Option<i64>) -> UserData {
     let watched = data.is_some_and(|d| d.watched);
     let resume = data.and_then(|d| d.resume);
-    let position = resume.map(|r| r.position).unwrap_or(0);
     let length = resume.and_then(|r| r.duration).or(duration).filter(|d| *d > 0);
-    UserData {
-        playback_position_ticks: position * TICKS_PER_MS,
-        play_count: data.map(|d| d.times_watched).unwrap_or(0),
+    let mut result = UserData {
+        playback_position_ticks: 0,
+        play_count: 0,
         is_favorite: false,
         played: watched,
         key: id.to_owned(),
         item_id: id.to_owned(),
-        last_played_date: data.and_then(PeopleData::last_played).map(iso),
-        played_percentage: length
-            .filter(|_| position > 0)
-            .map(|d| (position as f64 / d as f64 * 100.0).clamp(0.0, 100.0)),
+        last_played_date: None,
+        played_percentage: None,
         unplayed_item_count: None,
         rating: None,
         likes: None,
     }
-    .with_own(data)
+    .with_own(data);
+    let ticks = result.playback_position_ticks;
+    result.played_percentage =
+        length.filter(|_| ticks > 0).map(|d| ticks as f64 / (d as f64 * TICKS_PER_MS as f64) * 100.0);
+    result
 }
 
 #[cfg(test)]
@@ -460,6 +470,9 @@ mod tests {
     #[test]
     fn the_watch_state_reads_as_apps_read_it() {
         let data = PeopleData {
+            item_play: None,
+            item_rating: None,
+            item_favorite: false,
             watched: false,
             times_watched: 0,
             last_watched: None,
