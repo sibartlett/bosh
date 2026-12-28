@@ -202,9 +202,9 @@ const LANGUAGES: &[Language] = &[
     ("Zulu", "zu", "zul", "zul"),
 ];
 
-/// The English names ISO 639-3 has for those of a group's languages files
-/// name that have no ISO 639-1 code: to filter by, never to choose.
-const OF_A_GROUP: &[(&str, &str)] = &[
+/// Names used only in filters. These tracks have no ISO 639-1 code to
+/// choose as a language preference.
+const FILTER_NAMES: &[(&str, &str)] = &[
     ("arz", "Egyptian Arabic"),
     ("ckb", "Central Kurdish"),
     ("cmn", "Mandarin Chinese"),
@@ -213,6 +213,7 @@ const OF_A_GROUP: &[(&str, &str)] = &[
     ("nan", "Min Nan Chinese"),
     ("pes", "Iranian Persian"),
     ("prs", "Dari"),
+    ("und", "Undetermined (und)"),
     ("wuu", "Wu Chinese"),
     ("yue", "Yue Chinese"),
 ];
@@ -220,8 +221,8 @@ const OF_A_GROUP: &[(&str, &str)] = &[
 /// The English name of a language, by any of its codes, in any case;
 /// `None` for one in neither list.
 pub(crate) fn name_of(code: &str) -> Option<&'static str> {
-    let of_a_group = || OF_A_GROUP.iter().find(|(own, _)| own.eq_ignore_ascii_case(code)).map(|(_, name)| *name);
-    listed(code).map(|(name, ..)| *name).or_else(of_a_group)
+    let filter_name = || FILTER_NAMES.iter().find(|(own, _)| own.eq_ignore_ascii_case(code)).map(|(_, name)| *name);
+    listed(code).map(|(name, ..)| *name).or_else(filter_name)
 }
 
 fn listed(code: &str) -> Option<&'static Language> {
@@ -291,6 +292,8 @@ mod tests {
         assert_eq!(name_of("FRA"), Some("French"));
         assert_eq!(name_of("de"), Some("German"));
         assert_eq!(name_of("xx"), None);
+        assert_eq!(name_of("und"), Some("Undetermined (und)"));
+        assert_eq!(tag_of("und"), None);
         for (name, one, b, t) in LANGUAGES {
             assert!(one.len() == 2 && b.len() == 3 && t.len() == 3, "{one}");
             for code in [one, b, t] {

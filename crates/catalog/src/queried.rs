@@ -924,7 +924,8 @@ season_watch AS MATERIALIZED (
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                                        -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's; and `yue`, `zh-yue`.
-                                       AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
+                                       AND (IFNULL(ft.language, '') = '' AND 'und' IN (SELECT value FROM json_each(?11))
+                                            OR lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                 IN (SELECT value FROM json_each(?11))
                                             OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
@@ -948,7 +949,8 @@ season_watch AS MATERIALIZED (
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                                        -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's; and `yue`, `zh-yue`.
-                                       AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
+                                       AND (IFNULL(ft.language, '') = '' AND 'und' IN (SELECT value FROM json_each(?11))
+                                            OR lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                 IN (SELECT value FROM json_each(?11))
                                             OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
@@ -1243,7 +1245,8 @@ season_watch AS MATERIALIZED (
     /// sees, each by name; an episode's genres and labels are its show's.
     /// The languages are their tracks' as their files tag them (`eng`), and
     /// their subtitle files' as their names give them (`en`), without a
-    /// region (`pt-BR` is `pt`, and `zh-yue` is `yue`).
+    /// region (`pt-BR` is `pt`, and `zh-yue` is `yue`). The probe drops `und`, so
+    /// an audio track without a language is listed and found by `und`.
     pub async fn query_filters(
         &self,
         access: &Access,
@@ -1379,8 +1382,9 @@ AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id
                UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
                UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
                -- Their tracks' and the files' beside them, as tagged.
-               UNION SELECT ft.kind, lower(ft.language) FROM held JOIN file_tracks ft ON ft.file_id = held.id
-               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language <> ''
+               UNION SELECT ft.kind, COALESCE(NULLIF(lower(ft.language), ''), 'und')
+               FROM held JOIN file_tracks ft ON ft.file_id = held.id
+               WHERE ft.kind = 'audio' OR (ft.kind = 'subtitle' AND ft.language <> '')
                UNION SELECT 'subtitle', lower(json_extract(b.value, '$.language'))
                FROM held JOIN files f ON f.id = held.id JOIN json_each(f.sidecars) b
                WHERE json_extract(b.value, '$.kind') = 'subtitle' AND json_extract(b.value, '$.language') <> ''
