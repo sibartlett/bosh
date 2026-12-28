@@ -25,6 +25,16 @@ export function addMovies(api, name, root) {
   return api("libraries", movieLibrary(name, root));
 }
 
+export function watchErrors(page, errors) {
+  page.on("requestfailed", (request) => {
+    if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push("network");
+  });
+  page.on("pageerror", () => errors.push("page"));
+  page.on("response", (r) => {
+    if (r.status() >= 400) errors.push(r.status());
+  });
+}
+
 export async function withServer(browser, folder, run) {
   let server, context;
   try {

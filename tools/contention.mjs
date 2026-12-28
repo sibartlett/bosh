@@ -8,16 +8,18 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "../site/node_modules/playwright-core/index.mjs";
-import { addMovies, movieLibrary, until, withServer } from "./benchmark-server.mjs";
+import { addMovies, movieLibrary, until, watchErrors, withServer } from "./benchmark-server.mjs";
 import { measure } from "./playback/trial.mjs";
 
 const trace = process.argv.includes("--writers");
-const files = 7800;
+const sustained = process.argv.includes("--sustained") ? await import("./sustained.mjs") : null;
+if (sustained && trace) throw Error("Run the sustained workload without writer probes");
+const files = sustained ? 15600 : 7800;
 const perLetter = 100;
 const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const duration = 14400;
+const duration = sustained ? 24000 : 14400;
 const browseEvery = 120;
-const sampleEvery = 300;
+const sampleEvery = sustained ? 1000 : 300;
 const players = 4;
 const playEvery = 525;
 const starts = 24;
@@ -28,7 +30,7 @@ function media(folder) {
   const scan = join(folder, "scan");
   mkdirSync(clips);
   mkdirSync(scan);
-  const direct = join(clips, "Direct.mp4");
+  const direct = join(sustained ? folder : clips, "Direct.mp4");
   execFileSync("ffmpeg", [
     "-v",
     "error",
@@ -60,6 +62,7 @@ function media(folder) {
     data.writeUInt32BE(i, data.length - 4);
     writeFileSync(path, data);
   }
+  if (sustained) sustained.movies(clips);
   // Settle the files before timing the request that starts the scan.
   return { clips, scan: movieLibrary("Scan", scan) };
 }
@@ -133,13 +136,7 @@ async function player(context, origin, work, errors) {
   });
   const page = await client.newPage();
   page.setDefaultTimeout(10000);
-  page.on("requestfailed", (request) => {
-    if (request.failure()?.errorText !== "net::ERR_ABORTED") errors.push("network");
-  });
-  page.on("pageerror", () => errors.push("page"));
-  page.on("response", (r) => {
-    if (r.status() >= 400) errors.push(r.status());
-  });
+  watchErrors(page, errors);
   await page.addInitScript(() => {
     window.stalls = 0;
     document.addEventListener(
@@ -174,17 +171,19 @@ function writers(stderr) {
 async function trial({ context, api, pid, origin, stderr }, db, { clips, scan }, mode, round) {
   assert.equal((await api("server")).commit, revision.slice(0, 9), "Rebuild the server at HEAD");
   const lib = await addMovies(api, "Clips", clips);
-  const work = await until(async () => {
+  const works = await until(async () => {
     const { items } = await api("libraries/" + lib.id + "/works");
-    if (!items.length) return;
-    const movie = await api("works/" + items[0].id);
-    if (movie.duration_ms) return movie;
+    if (items.length !== (sustained ? 2 : 1)) return;
+    const full = await Promise.all(items.map((item) => api("works/" + item.id)));
+    if (full.every((work) => work.duration_ms)) return Object.fromEntries(full.map((work) => [work.title, work]));
   });
+  const work = works.Direct;
+  const viewers = sustained ? await sustained.prepare(browser, api, origin, works) : [];
   seed(db);
   const errors = [];
   const clients = [];
   const play = mode === "playback" || mode === "combined";
-  if (play) {
+  if (play && !sustained) {
     for (let i = 0; i < players; i++) clients.push(await player(context, origin, work, errors));
   }
   await browse(api, 0, () => 0);
@@ -197,7 +196,8 @@ async function trial({ context, api, pid, origin, stderr }, db, { clips, scan },
   const writes = trace ? writers(stderr) : undefined;
   const start = performance.now();
   const now = () => Math.round((performance.now() - start) * 10) / 10;
-  const sample = () => ({ at: now(), ...usage(pid), files: progress.get().n });
+  const resources = sustained ? sustained.monitor(pid) : () => usage(pid);
+  const sample = () => ({ at: now(), ...resources(), files: progress.get().n });
   async function schedule(first, every, end, run, time = (t) => t) {
     for (let i = first; i < end; i += every) {
       const t = time(i);
@@ -212,11 +212,17 @@ async function trial({ context, api, pid, origin, stderr }, db, { clips, scan },
     for (const offset of [0, 13]) {
       tasks.push(
         schedule(0, browseEvery, duration, async (t) => {
-          reads.push({ t, ...(await browse(api, offset + t / browseEvery, now)) });
+          reads.push({
+            t,
+            offset: sustained ? offset : undefined,
+            ...(await browse(api, offset + t / browseEvery, now)),
+          });
         }),
       );
     }
   }
+  const playing = play ? viewers : [];
+  for (const viewer of playing) tasks.push(viewer.play(now, plays));
   // Vary the phase of Play against scan commits, identically for both builds.
   const playAt = (i) => i * playEvery + ((i * i * 37 + i * 17 + round * 83) % 251);
   for (const [worker, { page, open }] of clients.entries()) {
@@ -245,18 +251,22 @@ async function trial({ context, api, pid, origin, stderr }, db, { clips, scan },
   }
   tasks.push(schedule(sampleEvery, sampleEvery, duration + 1, () => samples.push(sample())));
   await Promise.all(tasks);
-  for (const { client } of clients) await client.close();
-  assert.deepEqual(errors, []);
   const last = samples.at(-1);
+  if (playing.length) await Promise.all(playing.map((v) => v.stop(db)));
+  for (const { client } of [...clients, ...viewers]) await client.close();
+  for (const viewer of viewers) assert.deepEqual(viewer.errors, []);
+  assert.deepEqual(errors, []);
   assert.ok(
     reads.every((r) => r.at + r.ms <= last.at) && plays.every((p) => p.end <= last.at),
     "Work ran past the sample window",
   );
   const metrics = summarize(last, samples, errors, reads, plays);
+  const drain = sustained && scanning ? [] : undefined;
   if (scanning) {
-    await checkScan(db, progress, samples, metrics, now, pid);
+    await checkScan(db, progress, samples, metrics, now, pid, drain, sample);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   }
+  const tail = sustained ? await sustained.after(sample, samples, metrics, plays) : undefined;
   if (writes) {
     assert.equal(writes.describe_device.length, plays.length);
     assert.equal(
@@ -270,7 +280,7 @@ async function trial({ context, api, pid, origin, stderr }, db, { clips, scan },
     }
   }
   console.error(mode, metrics);
-  return { mode, metrics, samples, reads, plays, writes };
+  return { mode, metrics, samples, reads, plays, writes, drain, tail };
 }
 
 function summarize(last, samples, errors, reads, plays) {
@@ -291,7 +301,7 @@ function summarize(last, samples, errors, reads, plays) {
   return metrics;
 }
 
-async function checkScan(db, progress, samples, metrics, now, pid) {
+async function checkScan(db, progress, samples, metrics, now, pid, drain, sample) {
   const last = samples.at(-1);
   const middle = samples[samples.length >> 1].files;
   assert.ok(middle > 0 && last.files > middle, `No sustained scan progress (halfway ${middle}, end ${last.files})`);
@@ -301,7 +311,10 @@ async function checkScan(db, progress, samples, metrics, now, pid) {
   const done = db.prepare(
     "SELECT scanned_at FROM locations JOIN libraries ON library_id=libraries.id WHERE name='Scan'",
   );
-  await until(() => done.get().scanned_at, 600);
+  await until(() => {
+    if (drain && (!drain.length || now() - drain.at(-1).at >= sampleEvery)) drain.push(sample());
+    return done.get().scanned_at;
+  }, 600);
   metrics.complete_ms = now();
   metrics.complete_cpu_ms = usage(pid).cpu_ms - samples[0].cpu_ms;
   const inventory = db
@@ -356,7 +369,9 @@ try {
       revision,
       system: type(),
       arch: machine(),
-      workload: `contention-v2-${trace ? "writers-" : ""}${availableParallelism()}`,
+      workload: sustained
+        ? `sustained-v1-${availableParallelism()}`
+        : `contention-v2-${trace ? "writers-" : ""}${availableParallelism()}`,
       browser: browser.version(),
       cases,
       events,
