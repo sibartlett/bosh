@@ -874,15 +874,15 @@ impl Catalog {
             works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
             moves.files.extend(&ids);
             // Only a known file can carry labels or a date from a former title.
-            if !before.is_empty() {
+            let mut former = files.iter().filter_map(|(id, _, _)| before.get_key_value(id)).peekable();
+            if former.peek().is_some() {
                 let titles: Vec<Uuid> = titles_of(&mut tx, first, library.id).await?.into_iter().map(|t| t.0).collect();
-                let had = |id: &Uuid| before.get(id).map_or(&[][..], Vec::as_slice);
-                for id in &ids {
-                    let stays = had(id).iter().map(|(work, _)| *work).filter(|work| titles.contains(work));
+                for (id, had) in former.clone() {
+                    let stays = had.iter().map(|(work, _)| *work).filter(|work| titles.contains(work));
                     moves.stay.extend(stays.map(|work| (*id, work)));
                 }
-                for (id, _, _) in &files {
-                    for ((from, added), to) in went(had(id), &titles) {
+                for (_, had) in former {
+                    for ((from, added), to) in went(had, &titles) {
                         if moves.alone(&mut tx, to).await? {
                             dates.push((to, added));
                         }
