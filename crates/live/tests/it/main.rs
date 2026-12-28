@@ -7,3 +7,4 @@ mod lineup;
 mod recordings;
 mod search;
 mod tuning;
+mod view;

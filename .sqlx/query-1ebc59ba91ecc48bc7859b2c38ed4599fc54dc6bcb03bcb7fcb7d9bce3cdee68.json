@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH visible AS (\n               SELECT c.*, CASE WHEN ?5 = 1 THEN\n                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)\n                        WHEN ?9 = 1 THEN\n                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?10)\n                        ELSE c.rank END AS priority\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))\n                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))\n                 AND (?7 IS NULL OR c.search_name LIKE ?7 ESCAPE '\\' OR c.number = ?8)\n                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))\n                 AND (?11 IS NULL OR c.id = ?11)\n            ) SELECT place AS \"place!: i64\" FROM (\n                   SELECT number, ROW_NUMBER() OVER (ORDER BY priority, rank) - 1 AS place\n                   FROM visible ORDER BY priority, rank\n               ) WHERE number = ?12 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "place!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1ebc59ba91ecc48bc7859b2c38ed4599fc54dc6bcb03bcb7fcb7d9bce3cdee68"
+}
