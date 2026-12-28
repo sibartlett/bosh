@@ -233,6 +233,23 @@ def display_preferences(p, c):
     for actor, query, key, value in cases[:-1]:
         p(156, "I3", f"x-check-{value}", query, actor=actor, id=key)
 
+    query = f"userId={c.user}&client=emby"
+    p(157, "I3", "x-replace", query, id="usersettings", body={
+        "SortBy": "SortName", "SortOrder": "Descending", "CustomPrefs": {"audit": "client"},
+    })
+    p(156, "I3", "x-replaced", query, id="usersettings")
+    for label, fields in (
+        ("order", {"SortOrder": "invalid"}),
+        ("nested", {"CustomPrefs": {"audit": {}}}),
+        ("large", {"CustomPrefs": {"audit": "x" * 4097}}),
+    ):
+        p(157, "I3", f"x-{label}", query, id="audit", body={"SortBy": "SortName", **fields})
+        p(156, "I3", f"x-after-{label}", query, id="audit")
+    p(156, "I1", "x-other-profile", query, id="usersettings", actor=c.member)
+    body = {"CustomPrefs": {"audit": "member"}}
+    p(157, "I1", "x-other-profile", query, id="usersettings", actor=c.member, body=body)
+    p(156, "I1", "x-own-profile", query, id="usersettings")
+
 
 def settings(p, c):
     c.member = member(c)
@@ -292,6 +309,7 @@ def configuration(p, c, config):
             config = p(158, "I3", label, response=c.login())["User"]["Configuration"]
         c.member.device = f"member-{n}"
         p(158, "I3", f"x-{n}-member", response=c.member.login())
+    p(156, "I3", "x-member-login", f"userId={c.other}&client=emby", actor=c.member, id="usersettings")
 
 
 def lists(p, c):
@@ -400,6 +418,8 @@ def pairing(p, c):
 def account(p, c):
     # Quick Connect approval can replace the device's token before the library setup.
     fresh = p(158, "I1", "x-fresh", response=c.login())
+    p(156, "I3", "x-login", f"userId={c.user}&client=emby", id="usersettings")
+    p(156, "I3", "x-login-original", f"userId={c.user}&client=audit", id="audit")
     with TemporaryDirectory() as folder:
         c.shorts = second_library(c, folder)
         configuration(p, c, fresh["User"]["Configuration"])

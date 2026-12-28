@@ -516,6 +516,67 @@ impl Accounts {
         Ok(())
     }
 
+    /// The app's display settings, separate even for two profiles of one account.
+    pub async fn jellyfin_preferences(
+        &self,
+        token: &TokenViewer,
+        client: &str,
+        id: &str,
+    ) -> Result<Option<String>, AccountsError> {
+        Ok(sqlx::query_scalar!(
+            "SELECT settings FROM jellyfin_preferences WHERE profile_id = ?1 AND client = ?2 AND preference_id = ?3",
+            token.profile,
+            client,
+            id
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?)
+    }
+
+    /// Replace one set as a whole. A reset frees its slot. At the profile's
+    /// limit, return false for a new key and leave every existing set intact.
+    pub async fn save_jellyfin_preferences(
+        &self,
+        token: &TokenViewer,
+        client: &str,
+        id: &str,
+        settings: Option<&str>,
+    ) -> Result<bool, AccountsError> {
+        const SETS_PER_PROFILE: i64 = 256;
+        let mut tx = self.write_for_jellyfin_token(token.id).await?.ok_or(AccountsError::NotFound)?;
+        let saved = if let Some(settings) = settings {
+            sqlx::query!(
+                "INSERT INTO jellyfin_preferences (profile_id, client, preference_id, settings)
+                 SELECT ?1, ?2, ?3, ?4
+                 WHERE EXISTS (SELECT 1 FROM jellyfin_preferences
+                               WHERE profile_id = ?1 AND client = ?2 AND preference_id = ?3)
+                    OR (SELECT COUNT(*) FROM jellyfin_preferences WHERE profile_id = ?1) < ?5
+                 ON CONFLICT (profile_id, client, preference_id) DO UPDATE SET settings = excluded.settings",
+                token.profile,
+                client,
+                id,
+                settings,
+                SETS_PER_PROFILE
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0
+        } else {
+            sqlx::query!(
+                "DELETE FROM jellyfin_preferences WHERE profile_id = ?1 AND client = ?2 AND preference_id = ?3",
+                token.profile,
+                client,
+                id
+            )
+            .execute(&mut *tx)
+            .await?;
+            true
+        };
+        tx.commit().await?;
+        Ok(saved)
+    }
+
     /// The ids of `profile`'s Jellyfin tokens still good (not idle 180
     /// days, the account not disabled nor holding for a password an
     /// administrator set): what its picture's tags were given to.

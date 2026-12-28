@@ -3,7 +3,7 @@
 //! which makes a Jellyfin token through the server's own checks; and the
 //! signed-in user, who is the token's profile (jellyfin.md#profiles-and-users).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::sync::{MutexGuard, PoisonError};
 
@@ -15,7 +15,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use catalog::{AudioSetting, SubtitlesShow, TracksWanted};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::client::{Body, Q};
 use crate::erased::{erased, get, post};
@@ -42,7 +42,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users", get(users))
         .route("/users/{id}", get(user))
         .route("/sessions/logout", post(logout))
-        .route("/displaypreferences/{id}", get(display_preferences).post(erased(accepted)))
+        .route("/displaypreferences/{id}", get(display_preferences).post(erased(save_display_preferences)))
         .merge(own_routes())
 }
 
@@ -965,46 +965,157 @@ async fn picture_of(
     Ok(asked.served_as(made, picture.content_type))
 }
 
-/// What apps tell the server of themselves and their layouts, which it
-/// doesn't keep yet.
-async fn accepted(_caller: Caller) -> StatusCode {
-    StatusCode::NO_CONTENT
+const INVALID_DISPLAY: JfError = JfError::BadRequest("jellyfin.invalidDisplayPreferences");
+
+/// Use the original path segment, since the router lowercases it. Never
+/// shorten a key or let a repeated or empty client select a different set.
+struct DisplayKey {
+    token: TokenViewer,
+    id: String,
+    client: String,
+}
+
+impl FromRequestParts<Jellyfin> for DisplayKey {
+    type Rejection = JfError;
+
+    async fn from_request_parts(parts: &mut Parts, jellyfin: &Jellyfin) -> JfResult<Self> {
+        let caller = Caller::from_request_parts(parts, jellyfin).await?;
+        let id = parts.extensions.get::<crate::AsAsked>().and_then(|asked| asked.part(1)).ok_or(INVALID_DISPLAY)?;
+        let pairs = axum::extract::Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
+            .map_err(|_| JfError::BadRequest("jellyfin.unreadableQuery"))?
+            .0;
+        if pairs.len() > 100 || pairs.iter().any(|(k, v)| k.len() + v.len() > 66_000) {
+            return Err(JfError::BadRequest("jellyfin.tooManyParameters"));
+        }
+        let mut client = None;
+        for (key, value) in pairs {
+            if key.eq_ignore_ascii_case("userId") {
+                crate::items::check_user(&caller, &value)?;
+            } else if key.eq_ignore_ascii_case("client") && client.replace(value).is_some() {
+                return Err(INVALID_DISPLAY);
+            }
+        }
+        let client = client.unwrap_or_else(|| "emby".to_owned());
+        // Both decoders replace malformed UTF-8 with the replacement character.
+        for key in [&id, &client] {
+            if key.trim().is_empty()
+                || key.chars().count() > 64
+                || key.contains('\u{fffd}')
+                || key.contains(char::is_control)
+            {
+                return Err(INVALID_DISPLAY);
+            }
+        }
+        Ok(Self { token: caller.token, id, client })
+    }
+}
+
+/// App data only. Even Home sections in CustomPrefs have no effect on
+/// Bosh's Home rows, library order or visibility.
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "PascalCase")]
+struct DisplaySettings {
+    sort_by: String,
+    sort_order: String,
+    custom_prefs: BTreeMap<String, Option<String>>,
+}
+
+impl Default for DisplaySettings {
+    fn default() -> Self {
+        Self { sort_by: "SortName".into(), sort_order: "Ascending".into(), custom_prefs: BTreeMap::new() }
+    }
+}
+
+impl DisplaySettings {
+    fn read(body: BTreeMap<String, serde_json::Value>) -> JfResult<Self> {
+        // Only DTO field names are case-insensitive. Preserve custom keys exactly.
+        let mut fields = serde_json::Map::new();
+        for (key, value) in body {
+            if let Some(name) = ["SortBy", "SortOrder", "CustomPrefs"].into_iter().find(|n| key.eq_ignore_ascii_case(n))
+                && fields.insert(name.to_owned(), value).is_some()
+            {
+                return Err(INVALID_DISPLAY);
+            }
+        }
+        let mut settings: Self = serde_json::from_value(fields.into()).map_err(|_| INVALID_DISPLAY)?;
+        let valid_name = |name: &str| !name.trim().is_empty() && name.len() <= 128 && !name.contains(char::is_control);
+        if !valid_name(&settings.sort_by)
+            || settings.custom_prefs.len() > 128
+            || settings
+                .custom_prefs
+                .iter()
+                .any(|(key, value)| !valid_name(key) || value.as_ref().is_some_and(|v| v.len() > 4096))
+        {
+            return Err(INVALID_DISPLAY);
+        }
+        settings.sort_order = ["Ascending", "Descending"]
+            .into_iter()
+            .find(|order| settings.sort_order.eq_ignore_ascii_case(order))
+            .ok_or(INVALID_DISPLAY)?
+            .to_owned();
+        Ok(settings)
+    }
+
+    fn into_storage(self) -> JfResult<Option<String>> {
+        if self == Self::default() {
+            return Ok(None);
+        }
+        let stored = serde_json::to_string(&self).map_err(|_| JfError::Internal)?;
+        if stored.len() > 32 * 1024 {
+            return Err(INVALID_DISPLAY);
+        }
+        Ok(Some(stored))
+    }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct DisplayPreferences {
     id: String,
-    sort_by: &'static str,
+    #[serde(flatten)]
+    settings: DisplaySettings,
     remember_indexing: bool,
     primary_image_height: i64,
     primary_image_width: i64,
-    custom_prefs: serde_json::Map<String, serde_json::Value>,
     scroll_direction: &'static str,
     show_backdrop: bool,
     remember_sorting: bool,
-    sort_order: &'static str,
     show_sidebar: bool,
     client: String,
 }
 
-/// Layout preferences: Jellyfin's defaults.
-async fn display_preferences(_caller: Caller, Path(id): Path<String>, q: Q) -> Json<DisplayPreferences> {
-    let printable = |text: &str| text.chars().filter(|c| !c.is_control()).take(64).collect::<String>();
-    Json(DisplayPreferences {
-        id: printable(&id),
-        sort_by: "SortName",
+async fn display_preferences(State(jellyfin): State<Jellyfin>, key: DisplayKey) -> JfResult<Json<DisplayPreferences>> {
+    let stored = jellyfin.inner.accounts.jellyfin_preferences(&key.token, &key.client, &key.id).await?;
+    let settings =
+        stored.as_deref().map(serde_json::from_str).transpose().map_err(|_| JfError::Internal)?.unwrap_or_default();
+    Ok(Json(DisplayPreferences {
+        id: key.id,
+        settings,
         remember_indexing: false,
         primary_image_height: 250,
         primary_image_width: 250,
-        custom_prefs: serde_json::Map::new(),
         scroll_direction: "Horizontal",
         show_backdrop: true,
         remember_sorting: false,
-        sort_order: "Ascending",
         show_sidebar: false,
-        client: printable(q.get("client").unwrap_or("emby")),
-    })
+        client: key.client,
+    }))
+}
+
+async fn save_display_preferences(
+    State(jellyfin): State<Jellyfin>,
+    key: DisplayKey,
+    body: Result<Json<BTreeMap<String, serde_json::Value>>, axum::extract::rejection::JsonRejection>,
+) -> JfResult<StatusCode> {
+    // A malformed body must never be taken as an empty object (a reset).
+    let stored = DisplaySettings::read(body.map_err(|_| INVALID_DISPLAY)?.0)?.into_storage()?;
+    let accounts = &jellyfin.inner.accounts;
+    match accounts.save_jellyfin_preferences(&key.token, &key.client, &key.id, stored.as_deref()).await {
+        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(false) => Err(JfError::BadRequest("jellyfin.tooManyDisplayPreferences")),
+        Err(AccountsError::NotFound) => Err(JfError::Unauthorized),
+        Err(err) => Err(err.into()),
+    }
 }
 
 #[cfg(test)]

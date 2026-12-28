@@ -30,7 +30,8 @@ size apps ask for ([Pictures](#pictures)). Seek previews are
 `/MediaSegments`; collections, playlists and box sets are served
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
-Infuse's startup probes are answered. Not yet: tool tokens and their
+Infuse's startup probes are answered. Apps can save
+[display preferences](#settings-apps-save) for each profile. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -357,13 +358,38 @@ sends every library as shown, even those the profile hides in Bosh. Changing
 the order keeps those libraries hidden on Home and in navigation. Libraries
 outside the profile's limits never appear in its order.
 
-`POST /DisplayPreferences/{id}` returns 204 and discards the sort and
-`CustomPrefs`, including jellyfin-web's Home sections. Bosh keeps its own
-[Home rows](catalog.md#home-and-rows). GET returns `SortName`, `Ascending`
-and an empty `CustomPrefs` even after a restart. The response identifies
-the requested preference and client, including [Home Assistant's
-`usersettings`](#home-assistant). Jellyfin 12.4 keeps the sort and custom
-values separately for each user, client and preference ID across restarts.
+`GET /DisplayPreferences/{id}?client=…` returns the sort and custom
+settings the app last saved for this profile, even after a new sign-in or
+a server restart. The token can only read or write its own profile. As
+for configuration, a different `userId` gives 404. The path and query
+choose the set, regardless of `Id` and `Client` in the body. Both names
+are case-sensitive. Bosh returns the literal ID, including [Home
+Assistant's `usersettings`](#home-assistant), and uses `emby` when the
+client is omitted.
+
+`POST` to the same address replaces the set and returns 204. A field left
+out takes its default, just as on the first GET. Sending `{}` resets the
+set and frees its place. The app can read back its Home sections in
+`CustomPrefs`. These settings never change Bosh's [Home rows](catalog.md#home-and-rows),
+library visibility or the order of titles in Bosh. Other display fields
+keep their defaults. Jellyfin 12.4 returns a UUID for the ID and adds six
+built-in preferences to the app's custom entries. Bosh returns only what
+the app saved.
+
+- `SortBy` defaults to `SortName`. The app's sort name can take up to 128
+  UTF-8 bytes. `SortOrder` takes `Ascending` (the default) or `Descending`,
+  in any case.
+- `CustomPrefs` defaults to an empty object. It holds up to 128 keys of up
+  to 128 UTF-8 bytes each. Each value is a string of up to 4,096 UTF-8
+  bytes or null. Keys keep their case.
+- A profile can keep 256 combinations of client and preference ID, each
+  with up to 32 KiB of compact JSON for the three fields together.
+  Updating an existing set still works at the limit. The client and ID
+  can each have up to 64 characters. Neither can contain the Unicode
+  replacement character, which could stand for malformed UTF-8. The client,
+  ID, sort name and custom keys must be nonblank and free of control characters.
+- An invalid key, repeated client, malformed JSON object, invalid field
+  or exceeded limit gives 400 and leaves the previous set intact.
 
 jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
 subtitles. It's told there is no fallback font; every other part of the

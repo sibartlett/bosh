@@ -208,9 +208,12 @@ class Probe:
         if n == 153:
             return [self.user(user) for user in obj]
         if n == 156:
+            prefs = pick(obj["CustomPrefs"], "audit homesection0")
+            if obj["CustomPrefs"].get("audit") == "x" * 4097:
+                prefs["audit"] = "4097 bytes"
             return {
                 **pick(obj, "Id Client SortBy SortOrder"),
-                "prefs": pick(obj["CustomPrefs"], "audit homesection0"),
+                "prefs": prefs,
                 "count": len(obj["CustomPrefs"]),
             }
         if n == 158:

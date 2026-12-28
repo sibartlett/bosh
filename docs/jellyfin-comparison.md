@@ -32,8 +32,9 @@ with the same [checked-in expectations](../tools/jellyfin/expected/). The initia
 | Additional controls, writes and reads | 163 | 25 |
 
 Setup and readiness checks are separate. A pass means the observed results match the recorded behavior.
-For example, both preference writes return 204, but the next GET still differs. The counts above describe
-the starting point. As fixes land, the expected fields and the number of differences change.
+For example, both servers save the sort, but the next GET still differs in the preference ID and built-in
+settings. The counts above describe the starting point. As fixes land, the expected fields and the number
+of differences change.
 
 - `MISMATCH` gives a case, server and changed fields. A missing case, a new case without expectations or
   a newly mounted method also fails the command. Use `python3 tools/jellyfin/compare.py --routes` to check
@@ -101,12 +102,18 @@ The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows belo
 | --- | --- |
 | I1 | [Access](../tools/jellyfin/expected/access.jsonl) uses an administrator and a separate member account. The token lists only its own profile. An administrator can write the member’s count of 17 and read it through the legacy route. Favorite, rating and played writes also check both roles and both profiles’ subsequent reads. The member cannot edit the owner’s history or settings. Removing library access hides the movie even from an administrator writing for that member. An app cannot delete the movie. [Browsing](../tools/jellyfin/expected/browse.jsonl) checks omitted paths and filename-only paths. [Pairing](../tools/jellyfin/expected/pairing.jsonl) checks a valid code before and after web approval. |
 | I2 | [Lists](../tools/jellyfin/expected/lists.jsonl) checks the collection’s library, manager edits and the owner’s private playlist, including entry IDs after a move. [Access](../tools/jellyfin/expected/access.jsonl) checks denied edits and reads with the second account after the share attempt. A 500 or a returned share record proves no access. |
-| I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) distinguishes saved autoplay from ignored audio defaults, exclusions and display preferences. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
+| I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) checks saved autoplay and display preferences separately from ignored audio defaults and exclusions. [Account](../tools/jellyfin/expected/account.jsonl) reads preferences after fresh sign-ins. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
 | D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. Bosh shares the first-minute and 90% rules with its own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
 | D3, U1 | [Media](../tools/jellyfin/expected/media.jsonl) checks exact positive sizes below the cap and a 10,000,000-byte response above it, plus the current zero-size behavior. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
 
 [Decisions 345–349](https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811) retain D1.
-Cancellation, saved display preferences, remote browsing and empty collection selection have approved
-changes pending. Their current results in [media](../tools/jellyfin/expected/media.jsonl),
-[settings](../tools/jellyfin/expected/settings.jsonl), [sessions](../tools/jellyfin/expected/sessions.jsonl)
+Decision 347 replaces the original I3 display preference result. Both servers keep the sort and custom
+values by user, client and ID. Bosh keeps the literal ID for Home Assistant and returns only the saved
+custom keys. In `b156.x-replaced`, Jellyfin keeps a Home section omitted from the next write. Bosh
+replaces the whole set without changing its own Home. The `x-order` and `x-nested` writes fail on both
+servers. Only Bosh rejects the 4,097-byte value in `x-large`. Each read checks what survived. A member
+asking for the owner's preferences gets 404 on Bosh and 403 on Jellyfin.
+
+Cancellation, remote browsing and empty collection selection have approved changes pending. Their
+current results in [media](../tools/jellyfin/expected/media.jsonl), [sessions](../tools/jellyfin/expected/sessions.jsonl)
 and [lists](../tools/jellyfin/expected/lists.jsonl) change with those batches. Keep the access checks.

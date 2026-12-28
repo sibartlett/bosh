@@ -531,6 +531,8 @@
   "jellyfin": {
     "invalidPlayedDate": "Give the date played in ISO 8601 format or as yyyyMMddHHmmss.",
     "invalidUserId": "Give a valid user ID.",
+    "invalidDisplayPreferences": "Check the display preferences and their size.",
+    "tooManyDisplayPreferences": "This profile has reached its limit of saved display preferences.",
     "invalidItemData": "Check the item’s watch history, favorite and rating.",
     "unreadableQuery": "The query can't be read.",
     "tooManyParameters": "Too many or too long parameters.",

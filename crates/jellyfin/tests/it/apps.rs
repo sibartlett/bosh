@@ -1604,6 +1604,43 @@ async fn an_administrator_cannot_save_settings_for_another_profile_of_the_same_a
 }
 
 #[tokio::test]
+async fn display_preferences_belong_to_one_profile_even_on_the_same_account() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let admin = s.accounts.profile_by_id(Uuid::parse_str(&user).unwrap()).await.unwrap().unwrap();
+    let guest = s.accounts.add_moved_profile(Uuid::from_u128(42), admin.account, "Guest").await.unwrap();
+    let switched = s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile": guest.id}))).await;
+    assert_eq!(switched.status(), StatusCode::OK);
+    let made = s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({"name": "Player"}))).await;
+    let password = json(made).await;
+    let login = json(s.home_assistant_signs_in(password["password"].as_str().unwrap()).await).await;
+    assert_eq!(login["User"]["Id"], guest.id.simple().to_string());
+    let theirs = login["AccessToken"].as_str().unwrap();
+    let path = "/DisplayPreferences/usersettings?client=emby";
+    let cases = [(token.as_str(), guest.id, "main"), (theirs, admin.id, "guest")];
+    for (actor, other, value) in cases {
+        let body = json!({"CustomPrefs": {"name": value}});
+        let wrong = format!("{path}&userId={other}");
+        assert_eq!(s.app(Method::GET, &wrong, None, actor).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(s.app(Method::POST, &wrong, Some(body.clone()), actor).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(json(s.app(Method::GET, path, None, actor).await).await["CustomPrefs"], json!({}));
+        assert_eq!(s.app(Method::POST, path, Some(body), actor).await.status(), StatusCode::NO_CONTENT);
+    }
+    for (actor, _, value) in cases {
+        assert_eq!(json(s.app(Method::GET, path, None, actor).await).await["CustomPrefs"]["name"], value);
+    }
+
+    s.db.close().await;
+    let db = db::Db::open(&s._dir.path().join("bosh.db")).await.unwrap();
+    let accounts = accounts::Accounts::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))), db);
+    for (actor, _, value) in cases {
+        let viewer = accounts.jellyfin_token(actor).await.unwrap().unwrap();
+        let saved = accounts.jellyfin_preferences(&viewer, "emby", "usersettings").await.unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&saved).unwrap()["CustomPrefs"]["name"], value);
+    }
+}
+
+#[tokio::test]
 async fn item_data_is_scoped_to_the_target_and_only_admins_can_choose_another() {
     let s = server().await;
     let (token, user) = s.sign_in().await;
