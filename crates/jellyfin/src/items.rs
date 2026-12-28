@@ -171,6 +171,14 @@ pub(crate) const DISLIKE: i64 = 2;
 pub(crate) const LIKED_FROM: i64 = 7;
 
 impl UserData {
+    pub(crate) fn position(&self) -> i64 {
+        self.playback_position_ticks / TICKS_PER_MS
+    }
+
+    pub(crate) fn played_at(&self, at: i64) -> bool {
+        self.last_played_date.as_deref() == Some(&crate::users::iso(at))
+    }
+
     /// Whether apps read it as played: a show or a season by its episodes.
     pub(crate) fn played(&self) -> bool {
         self.played
@@ -370,6 +378,14 @@ pub(crate) struct Person {
     kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     primary_image_tag: Option<String>,
+}
+
+/// A user id in the query, if given, must name the signed-in profile.
+pub(crate) fn asked_user(caller: &Caller, q: &Q) -> JfResult<()> {
+    if let Some(user) = q.get("userId") {
+        check_user(caller, user)?;
+    }
+    Ok(())
 }
 
 /// A user id in a path must be the token's profile's.

@@ -143,6 +143,13 @@ switch profiles and try again. Only end the app’s sign-in if it’s on
 the wrong profile. Then approve a fresh code or make an app password
 for the profile you want.
 
+### Sync watch history
+
+If you use a sync tool, sign it in to the profile you want to update.
+Bosh keeps the watch date and resume point the tool sends for a movie
+or episode. If an earlier sync used the wrong date, syncing the title
+again with the original date corrects it without counting another play.
+
 ## What works in each app
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for

@@ -776,12 +776,12 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     let uri = format!("/Items/Latest?parentId={}&isPlayed=false&groupItems=false", hex(s.library));
     assert_eq!(s.get(&token, &uri).await.as_array().unwrap().len(), 3, "two played left out");
 
-    // A season marked played marks its episodes here.
-    let marked = s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(season_1)), None, Some(&token)).await;
-    let marked = json(marked).await;
+    let uri = format!("/Users/{user}/PlayedItems/{}?datePlayed=2024-05-06", hex(season_1));
+    let marked = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
     assert_eq!((marked["Played"].as_bool(), marked["UnplayedItemCount"].as_i64()), (Some(true), Some(0)));
     let opened = s.get(&token, &format!("/Items/{}", hex(third))).await;
     assert_eq!(opened["UserData"]["Played"], true);
+    assert_eq!(opened["UserData"]["LastPlayedDate"], "2024-05-06T00:00:00.0000000Z");
     let fourth = work(&s.db, "episode", "The You You Are").await;
     assert!(watched(&s.db, fourth).await, "the second episode of the double file too");
     let unmarked = s.send(Method::DELETE, &format!("/UserPlayedItems/{}", hex(severance)), None, Some(&token)).await;

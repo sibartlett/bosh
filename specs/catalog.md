@@ -868,7 +868,11 @@ Kept per profile, on works, never on copies or files:
   times watched back to none. A work marked watched part way through
   keeps its place, held: its resume points from before the mark aren't
   offered and leave Continue Watching, and marking it unwatched brings
-  them back. A play after the mark is a rewatch, resumed as usual: the work
+  them back. When a [sync tool](jellyfin.md#watch-state) backdates
+  a mark, the server moves the places it holds back to that date in
+  the same write. Correcting an existing mark leaves a rewatch newer
+  than both dates in progress. A play after the mark is a rewatch,
+  resumed as usual: the work
   stays watched, its date and times unchanged until the rewatch is
   finished. A play
   that names no start begins at the start, not at a held place. Undo

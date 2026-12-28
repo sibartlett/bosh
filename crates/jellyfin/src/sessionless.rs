@@ -53,6 +53,34 @@ pub(crate) struct Last {
     pub(crate) named: bool,
 }
 
+/// A position in the version the app named, or the first one it can see.
+pub(crate) async fn position_in(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    work: Uuid,
+    copy: Option<Uuid>,
+    position: i64,
+) -> Result<Option<PlayedTo>, CatalogError> {
+    let catalog = &jellyfin.inner.catalog;
+    let Some(found) = catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(None) };
+    let copy = match copy {
+        Some(id) => found.copies.iter().find(|c| c.id == id),
+        None => found.copies.first(),
+    };
+    let Some(copy) = copy else { return Ok(None) };
+    Ok(Some(PlayedTo {
+        profile: caller.token.profile,
+        work,
+        copy: copy.id,
+        edition_key: copy.edition_key.clone(),
+        position,
+        duration: copy.duration,
+        // Past the credits marker counts as past 90 % does
+        // (playback.md#progress-and-markers).
+        credits: catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration),
+    }))
+}
+
 /// Writes where `caller` got to in `work`, by the catalog's rules, in its
 /// `last` play's viewing; with none, in the one that marked it watched not
 /// long ago. Whether it was written: the work may be gone.
@@ -64,25 +92,8 @@ pub(crate) async fn keep(
     position: i64,
     last: Option<Last>,
 ) -> Result<bool, CatalogError> {
-    let catalog = &jellyfin.inner.catalog;
-    let Some(found) = catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(false) };
-    let copy = match copy {
-        Some(id) => found.copies.iter().find(|c| c.id == id),
-        None => found.copies.first(),
-    };
-    let Some(copy) = copy else { return Ok(false) };
-    let (token, profile) = (caller.token.id, caller.token.profile);
-    let played = PlayedTo {
-        profile,
-        work,
-        copy: copy.id,
-        edition_key: copy.edition_key.clone(),
-        position,
-        duration: copy.duration,
-        // Past the credits marker counts as past 90 % does
-        // (playback.md#progress-and-markers).
-        credits: catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration),
-    };
+    let Some(played) = position_in(jellyfin, caller, work, copy, position).await? else { return Ok(false) };
+    let token = caller.token.id;
     let now = jellyfin.inner.context.now_ms();
     // In a task of its own: an app that hangs up meanwhile, waiting its turn
     // or being written, leaves neither the place nor its viewing half written.

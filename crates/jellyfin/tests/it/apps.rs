@@ -1493,3 +1493,132 @@ async fn an_account_with_two_step_sign_in_is_sent_to_quick_connect() {
     let tokens: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(tokens, 0);
 }
+
+#[tokio::test]
+async fn synced_marks_keep_the_date_across_both_routes_without_counting_another_play() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let path = format!("/UserPlayedItems/{}?userId={user}", s.id());
+    let old = format!("/Users/{user}/PlayedItems/{}", s.id());
+    let read = format!("/UserItems/{}/UserData", s.id());
+    for (date, expected) in [
+        ("2024-05-01T14:00:00%2B02:00", "2024-05-01T12:00:00.0000000Z"),
+        ("2024-05-02T08:30:00.1234567", "2024-05-02T08:30:00.1230000Z"),
+        ("2024-05-03T09:45Z", "2024-05-03T09:45:00.0000000Z"),
+        ("2024-05-03%2010:00:00", "2024-05-03T10:00:00.0000000Z"),
+        ("20240504093015", "2024-05-04T09:30:15.0000000Z"),
+        ("2024-05-05", "2024-05-05T00:00:00.0000000Z"),
+    ] {
+        let uri = format!("{path}&DatePlayed={date}");
+        let data = json(s.app(Method::POST, &uri, None, &token).await).await;
+        assert_eq!(data["LastPlayedDate"], expected, "{date}");
+        assert_eq!(data["PlayCount"], 1);
+        assert_eq!(json(s.app(Method::POST, &old, None, &token).await).await, data);
+        assert_eq!(json(s.app(Method::GET, &read, None, &token).await).await, data);
+    }
+    let future = format!("{old}?datePlayed=2999-01-01T00:00:00Z");
+    let data = json(s.app(Method::POST, &future, None, &token).await).await;
+    assert_eq!(data["LastPlayedDate"], context::time::rfc3339_ticks(1_795_000_000_000));
+    for bad in ["yesterday", "2024-02-30", "20241301000000", "2024050409301", "2024-05-03T24:31Z"] {
+        let uri = format!("{path}&datePlayed={bad}");
+        assert_eq!(s.app(Method::POST, &uri, None, &token).await.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(json(s.app(Method::GET, &read, None, &token).await).await, data);
+}
+
+#[tokio::test]
+async fn synced_user_data_keeps_the_place_and_date_and_holds_it_when_backdated() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let path = format!("/UserItems/{}/UserData?userId={user}", s.id());
+    let old = format!("/Users/{user}/Items/{}/UserData", s.id());
+    let date = "2024-05-06T11:22:33.4560000Z";
+    let body = json!({"played": false, "playbackpositionticks": "1200000000", "LastPlayedDate": date});
+    let data = json(s.app(Method::POST, &old, Some(body), &token).await).await;
+    assert_eq!(data["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    assert_eq!(data["LastPlayedDate"], date);
+    assert_eq!(data["PlayCount"], 0);
+    let resume = json(s.app(Method::GET, "/UserItems/Resume", None, &token).await).await;
+    assert_eq!(resume["Items"][0]["UserData"]["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    s.clock.advance(Duration::from_secs(60));
+    let same = json!({"PlaybackPositionTicks": 120_000 * TICKS_PER_MS});
+    assert_eq!(json(s.app(Method::POST, &path, Some(same), &token).await).await, data);
+    let body = json!({"Played": true, "LastPlayedDate": "2024-01-01", "PlaybackPositionTicks": 0});
+    let marked = json(s.app(Method::POST, &path, Some(body), &token).await).await;
+    assert_eq!(marked["LastPlayedDate"], "2024-01-01T00:00:00.0000000Z");
+    assert_eq!(marked["PlaybackPositionTicks"], 0);
+    assert_eq!(marked["PlayCount"], 1);
+    // When both are sent, the explicit watched mark takes precedence.
+    let body = json!({"Played": true, "LastPlayedDate": "2023-02-01", "PlaybackPositionTicks": 120_000 * TICKS_PER_MS});
+    let revised = json(s.app(Method::POST, &path, Some(body), &token).await).await;
+    assert_eq!(revised["LastPlayedDate"], "2023-02-01T00:00:00.0000000Z");
+    assert_eq!(revised["PlaybackPositionTicks"], 0);
+    let corrected = json!({"LastPlayedDate": "2023-01-01"});
+    let marked = json(s.app(Method::POST, &old, Some(corrected), &token).await).await;
+    assert_eq!(marked["LastPlayedDate"], "2023-01-01T00:00:00.0000000Z");
+    assert_eq!(marked["PlayCount"], 1);
+    let unmarked = s.app(Method::DELETE, &format!("/UserPlayedItems/{}", s.id()), None, &token).await;
+    assert_eq!(json(unmarked).await["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    for ticks in [0, 599_990_000, 600_000_000, 0, DURATION_MS * TICKS_PER_MS, DURATION_MS * TICKS_PER_MS] {
+        let body = json!({"PlaybackPositionTicks": ticks, "LastPlayedDate": date});
+        let data = json(s.app(Method::POST, &path, Some(body), &token).await).await;
+        assert_eq!(data["PlaybackPositionTicks"], if ticks == 600_000_000 { ticks } else { 0 });
+        assert_eq!(data["PlayCount"], i64::from(ticks == DURATION_MS * TICKS_PER_MS));
+    }
+}
+
+#[tokio::test]
+async fn invalid_sync_fields_and_another_profile_are_refused_before_any_changes() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let uri = format!("/UserItems/{}/UserData", s.id());
+    let before = json(s.app(Method::GET, &uri, None, &token).await).await;
+    for body in [
+        json!({"IsFavorite": true, "LastPlayedDate": "never"}),
+        json!({"Played": true, "LastPlayedDate": 1}),
+        json!({"Rating": 8, "PlaybackPositionTicks": -1}),
+        json!({"Played": true, "PlaybackPositionTicks": "1.5"}),
+        json!({"Played": true, "PlaybackPositionTicks": "9223372036854775808"}),
+    ] {
+        assert_eq!(s.app(Method::POST, &uri, Some(body), &token).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let other = format!("{uri}?userId={}", "1".repeat(32));
+    let body = json!({"PlaybackPositionTicks": 120_000 * TICKS_PER_MS, "LastPlayedDate": "2024-05-01"});
+    assert_eq!(s.app(Method::POST, &other, Some(body), &token).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json(s.app(Method::GET, &uri, None, &token).await).await, before);
+}
+
+#[tokio::test]
+async fn syncing_a_version_uses_its_duration_and_echoing_a_rewatch_keeps_its_place() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (short, _) = two_versions(&s, &token).await;
+    let uri = format!("/UserItems/{short}/UserData");
+    let body =
+        json!({"PlaybackPositionTicks": DURATION_MS / 2 * 9 / 10 * TICKS_PER_MS, "LastPlayedDate": "2024-01-01"});
+    let marked = json(s.app(Method::POST, &uri, Some(body), &token).await).await;
+    assert_eq!(marked["Played"], true);
+    assert_eq!(marked["LastPlayedDate"], "2024-01-01T00:00:00.0000000Z");
+
+    let body = json!({"PlaybackPositionTicks": 120_000 * TICKS_PER_MS, "LastPlayedDate": "2024-02-01"});
+    let mut data = json(s.app(Method::POST, &uri, Some(body), &token).await).await;
+    assert_eq!(data["Played"], true);
+    assert_eq!(data["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    assert_eq!(data["LastPlayedDate"], "2024-02-01T00:00:00.0000000Z");
+    // Even an old position past the credits (a dated mark) must
+    // leave the more recent rewatch in progress.
+    for ticks in [0, 1_000_000_000, DURATION_MS / 2 * TICKS_PER_MS] {
+        let older = json!({"PlaybackPositionTicks": ticks, "LastPlayedDate": "2023-11-01"});
+        assert_eq!(json(s.app(Method::POST, &uri, Some(older), &token).await).await, data);
+    }
+    data["IsFavorite"] = json!(true);
+    let echoed = json(s.app(Method::POST, &uri, Some(data.clone()), &token).await).await;
+    assert_eq!(echoed, data);
+
+    let body =
+        json!({"Played": false, "PlaybackPositionTicks": 180_000 * TICKS_PER_MS, "LastPlayedDate": "2023-12-01"});
+    let moved = json(s.app(Method::POST, &uri, Some(body), &token).await).await;
+    assert_eq!(moved["Played"], false);
+    assert_eq!(moved["PlaybackPositionTicks"], 180_000 * TICKS_PER_MS);
+    assert_eq!(moved["LastPlayedDate"], "2023-12-01T00:00:00.0000000Z");
+}

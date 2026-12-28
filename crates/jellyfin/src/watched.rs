@@ -2,7 +2,7 @@
 //! `/UserPlayedItems/{id}` and `/Users/{user}/PlayedItems/{id}`, by the
 //! catalog's one path for marks, so a mark here shows in the web client
 //! and the other way round. A work already so is left as it is, as the
-//! web client's marks are; `datePlayed` isn't taken. A show or a season
+//! web client's marks are, unless `datePlayed` corrects its date. A show or a season
 //! is marked as the web marks it, by the catalog's show and season marks,
 //! and a file of two episodes by marking both.
 
@@ -16,7 +16,7 @@ use catalog::{Mark, PeopleData};
 use crate::client::Q;
 use crate::erased::{erased, post};
 use crate::ids::hex;
-use crate::items::{UserData, check_user, folder_data, user_data};
+use crate::items::{UserData, asked_user, check_user, folder_data, user_data};
 use crate::shows;
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -26,16 +26,37 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users/{user}/playeditems/{id}", post(user_played).delete(erased(user_unplayed)))
 }
 
+/// Jellyfin also accepts a compact UTC timestamp. Some clients send
+/// the start of the calendar for an unknown date.
+pub(crate) fn played_date(text: &str) -> JfResult<Option<i64>> {
+    let text = text.trim();
+    let at = if text.len() == 14 && text.bytes().all(|b| b.is_ascii_digit()) {
+        jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", text)
+            .ok()
+            .and_then(|date| jiff::tz::TimeZone::UTC.to_timestamp(date).ok())
+            .map(|at| at.as_millisecond())
+    } else if text.len() == 10 {
+        context::time::day_number(text).map(|days| days * 86_400_000)
+    } else {
+        crate::live_tv::moment(text)
+    }
+    .ok_or(JfError::BadRequest("jellyfin.invalidPlayedDate"))?;
+    Ok((at > 0).then_some(at))
+}
+
+fn played_mark(q: &Q) -> JfResult<Mark> {
+    let at = q.get("datePlayed").map(played_date).transpose()?.flatten();
+    Ok(at.map_or(Mark::Watched, Mark::WatchedAt))
+}
+
 async fn played(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
     Path(id): Path<String>,
     q: Q,
 ) -> JfResult<Json<UserData>> {
-    if let Some(user) = q.get("userId") {
-        check_user(&caller, user)?;
-    }
-    mark(&jellyfin, &caller, &id, Mark::Watched).await
+    asked_user(&caller, &q)?;
+    mark(&jellyfin, &caller, &id, played_mark(&q)?).await
 }
 
 async fn unplayed(
@@ -44,9 +65,7 @@ async fn unplayed(
     Path(id): Path<String>,
     q: Q,
 ) -> JfResult<Json<UserData>> {
-    if let Some(user) = q.get("userId") {
-        check_user(&caller, user)?;
-    }
+    asked_user(&caller, &q)?;
     mark(&jellyfin, &caller, &id, Mark::Unwatched).await
 }
 
@@ -54,9 +73,10 @@ async fn user_played(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
     Path((user, id)): Path<(String, String)>,
+    q: Q,
 ) -> JfResult<Json<UserData>> {
     check_user(&caller, &user)?;
-    mark(&jellyfin, &caller, &id, Mark::Watched).await
+    mark(&jellyfin, &caller, &id, played_mark(&q)?).await
 }
 
 async fn user_unplayed(

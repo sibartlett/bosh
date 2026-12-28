@@ -13,7 +13,7 @@ with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
 client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
 and `/Users/{id}/PlayedItems/{id}`), by the catalog's same path as the
-web client's marks (`datePlayed` isn't taken). Shows, their seasons and
+web client's marks, with `datePlayed` for sync tools. Shows, their seasons and
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
 [sessions and remote control](#sessions-and-remote-control),
@@ -1456,7 +1456,21 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   rating (`Rating`, 1 to 10, below a half star none, else `Likes`) where
   they differ (a show's `Played` by its episodes), with keys
   in any case and numbers as text, as sync tools send them; `GET` reads
-  it. Not yet: `PlaybackPositionTicks`.
+  it. Apps can send `PlaybackPositionTicks` as a nonnegative whole
+  number or its text. The position applies to the version named or the
+  first copy the profile sees. As in playback, a place before the first
+  minute clears the resume point and one at 90% or the credits marks
+  the title watched. Sending `Played: true` takes precedence over a
+  position. Sending the same position again keeps its date unless
+  `LastPlayedDate` changes it. A position dated at or before the
+  last watch can't replace or clear a rewatch in progress.
+- To sync a watch date, send `datePlayed` on either played-item `POST`
+  or `LastPlayedDate` with the mark or position in `UserData`. A date
+  can correct an existing mark without counting another play. Bosh
+  accepts ISO 8601 dates and times (UTC unless an offset is given)
+  and `yyyyMMddHHmmss` in UTC. It keeps milliseconds, treats dates at
+  or before the Unix epoch as missing and limits future dates to now.
+  A malformed date or position gets 400 before anything changes.
 - `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating`
   (`likes=true` keeps 10, `false` 2; `DELETE` clears it) and their
   `/Users/{id}/…` forms.

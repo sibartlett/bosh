@@ -224,6 +224,13 @@ pub enum Kept {
     Gone,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Report {
+    Player,
+    Offline,
+    Sync { dated: bool },
+}
+
 impl Catalog {
     /// The pictures and audio tracks of `show`'s episodes' copies in the
     /// libraries `access` sees, of the episodes it sees, each different one
@@ -509,7 +516,7 @@ impl Catalog {
     /// hidden from Continue Watching.
     pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
         let now = self.context.now_ms();
-        Ok(self.keep_played(played, now, false).await?.unwrap_or(Kept::Gone))
+        Ok(self.keep_played(played, now, Report::Player).await?.unwrap_or(Kept::Gone))
     }
 
     /// Keeps where a profile got to while it played offline, at `at`
@@ -520,10 +527,19 @@ impl Catalog {
     /// when what's kept is newer, and nothing changed.
     pub async fn played_offline(&self, played: &PlayedTo, at: i64) -> Result<Option<Kept>, CatalogError> {
         let at = at.min(self.context.now_ms());
-        self.keep_played(played, at, true).await
+        self.keep_played(played, at, Report::Offline).await
     }
 
-    async fn keep_played(&self, played: &PlayedTo, now: i64, only_newer: bool) -> Result<Option<Kept>, CatalogError> {
+    /// A sync tool can correct the date of a resume point. Sending
+    /// the same place back without a date leaves its date alone.
+    pub async fn sync_position(&self, played: &PlayedTo, at: Option<i64>) -> Result<Kept, CatalogError> {
+        let now = self.context.now_ms();
+        let report = Report::Sync { dated: at.is_some() };
+        Ok(self.keep_played(played, at.unwrap_or(now).min(now), report).await?.unwrap_or(Kept::Gone))
+    }
+
+    async fn keep_played(&self, played: &PlayedTo, now: i64, report: Report) -> Result<Option<Kept>, CatalogError> {
+        let only_newer = report == Report::Offline;
         let watched = past_watched(played.position, played.duration, played.credits);
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)
@@ -533,7 +549,6 @@ impl Catalog {
         if !exists {
             return Ok(Some(Kept::Gone));
         }
-        let seq = crate::watched::next_seq(&mut tx, played.profile).await?;
         let (rewatch, was_hidden, last_watched) = sqlx::query!(
             r#"SELECT watched AS "w!: bool", hidden AS "h!: bool", last_watched FROM work_states
                WHERE profile_id = ?1 AND work_id = ?2"#,
@@ -554,15 +569,16 @@ impl Catalog {
         )
         .fetch_optional(&mut *tx)
         .await?;
-        // Offline: what was kept since wins (the rest of the write is
-        // dropped with the transaction).
+        // Offline: what was kept since wins.
         if only_newer
             && (before.as_ref().is_some_and(|row| row.updated >= now) || last_watched.is_some_and(|at| at >= now))
         {
             return Ok(None);
         }
         let offered_before = before.as_ref().is_some_and(|row| !held(row.updated));
-        let moved = before.as_ref().is_none_or(|row| row.position != played.position);
+        let moved = before.as_ref().is_none_or(|row| {
+            row.position != played.position || (matches!(report, Report::Sync { dated: true }) && row.updated != now)
+        });
         let kept = if watched {
             Kept::Watched
         } else if played.position < RESUME_AFTER_MS {
@@ -570,6 +586,16 @@ impl Catalog {
         } else {
             Kept::Resume
         };
+        // A sync from before the last watch can't replace or clear
+        // a later rewatch. A zero doesn't erase a held place either.
+        if matches!(report, Report::Sync { .. })
+            && (held(now)
+                || (kept == Kept::TooEarly && !offered_before)
+                || (kept == Kept::Resume && offered_before && !moved))
+        {
+            return Ok(Some(kept));
+        }
+        let seq = crate::watched::next_seq(&mut tx, played.profile).await?;
         let (marks, times) = match kept {
             Kept::Watched => (true, 1),
             _ => (false, 0),

@@ -529,6 +529,8 @@
     "likeRequested": "More like what you requested"
   },
   "jellyfin": {
+    "invalidPlayedDate": "Give the date played in ISO 8601 format or as yyyyMMddHHmmss.",
+    "invalidPlaybackPosition": "Give PlaybackPositionTicks as a nonnegative whole number.",
     "unreadableQuery": "The query can't be read.",
     "tooManyParameters": "Too many or too long parameters.",
     "bodyTooLarge": "The body is too large.",
