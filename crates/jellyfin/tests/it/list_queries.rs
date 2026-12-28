@@ -648,6 +648,12 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (titles("ImageTypes=Banner,Menu"), &[]),
         (episodes("ImageTypes=Primary"), &["Good News About Hell"]),
         (titles("Is4K=true"), &["Severance"]),
+        (episodes("MinWidth=3840"), &["Good News About Hell"]),
+        (episodes("MinHeight=2160"), &["Good News About Hell"]),
+        (episodes("MinWidth=3841"), &[]),
+        (episodes("MinHeight=2161"), &[]),
+        (titles("MinHeight=2160&MinWidth=3840"), &[]),
+        ("/Items?MinWidth=3840".into(), &["Good News About Hell"]),
         (titles("IsHd=true"), &["Bluey", "Severance"]),
         (titles("IsHd=false"), &[]),
         (titles("IsHd=false&Is4K=true"), &["Severance"]),
@@ -740,14 +746,24 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
     assert_eq!(names(answer["Items"].as_array().unwrap()), ["Severance"]);
     assert_eq!(answer["TotalRecordCount"], 2);
 
-    // A show isn't found by an episode the profile doesn't see.
+    // An episode's rating finds its season and show, but only when the
+    // profile sees the episode.
+    run(&s.db, "UPDATE works SET content_rating = NULL WHERE root_id = ?1", severance).await;
+    run(&s.db, "UPDATE works SET content_rating = 'PG' WHERE id = ?1", first).await;
+    let parents = ids(&[severance, season(&s.db, severance, 1).await]);
+    let rated = |on| format!("/Items?Ids={parents}&HasOfficialRating={on}");
+    finds(&s, &token, &[(rated(true), &["Severance", "Season 1"]), (rated(false), &[])]).await;
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
     limit(&s, &user, hiding("Gore")).await;
     finds(
         &s,
         &token,
         &[
+            (rated(true), &[]),
+            (rated(false), &["Severance", "Season 1"]),
             (titles("Is4K=true"), &[]),
+            (episodes("MinWidth=3840"), &[]),
+            (episodes("MinHeight=2160"), &[]),
             (titles("IsHd=true"), &["Bluey", "Severance"]),
             (titles("HasSubtitles=true"), &[]),
             (titles("HasSubtitles=false"), all),
@@ -793,4 +809,126 @@ async fn a_playlist_refused_a_name_keeps_its_entries() {
     is("Ours", &[]).await;
     limit(&s, &user, limits::Limits::default()).await;
     is("Ours", &["Severance"]).await;
+}
+
+#[tokio::test]
+async fn movie_filters_match_the_catalog_before_counting_and_paging() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2025), (91, "Beta", 2026)]).await;
+    for sql in [
+        "UPDATE works SET summary = 'Plot', content_rating = 'PG', refresh_locked = 1 WHERE id = ?1",
+        "INSERT INTO work_ids VALUES ('imdb','movie','tt1234567',?1), ('tmdb','movie','12345',?1)",
+        "INSERT INTO credits (work_id, person_id, role, position, source)
+         SELECT ?1, id, 'cast', 0, 'local' FROM people WHERE name = 'Adam Scott'",
+        "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Private'), (?1, 'genre', 'Mystery')",
+    ] {
+        run(&s.db, sql, movies[1]).await;
+    }
+    for path in ["/Items".to_owned(), format!("/Users/{user}/Items")] {
+        let movies = |q: &str| format!("{path}?Recursive=true&IncludeItemTypes=Movie&Limit=1&{q}");
+        for key in ["HasOverview", "HasTmdbId", "HasImdbId", "HasOfficialRating", "IsLocked"] {
+            finds(
+                &s,
+                &token,
+                &[(movies(&format!("{key}=true")), &["Beta"]), (movies(&format!("{key}=false")), &["Alpha"])],
+            )
+            .await;
+        }
+        finds(
+            &s,
+            &token,
+            &[
+                (movies("Person=Adam%20Scott"), &["Beta"]),
+                (movies("Person=Adam"), &[]),
+                (movies("Person=adam%20scott"), &[]),
+                (movies("Person=Unknown"), &[]),
+                (movies("HasImdbId=true&HasOverview=false"), &[]),
+                (movies("LocationTypes=Virtual"), &[]),
+                (movies("LocationTypes=FileSystem,Virtual"), &[]),
+                (movies("LocationTypes=FileSystem&IsLocked=true"), &["Beta"]),
+            ],
+        )
+        .await;
+    }
+    let show = hex(work(&s.db, "show", "Severance").await);
+    let missing = format!("/Items?ParentId={show}&Recursive=true&IncludeItemTypes=Episode&IsMissing=true");
+    finds(
+        &s,
+        &token,
+        &[
+            (format!("{missing}&LocationTypes=Virtual"), &["The Grim Barbarity", "Hello, Ms. Cobel"]),
+            (format!("{missing}&LocationTypes=FileSystem"), &[]),
+        ],
+    )
+    .await;
+
+    let parent = format!("ParentId={}&IncludeItemTypes=Movie", hex(s.library));
+    for q in ["", "?IncludeItemTypes=Movie", "?MediaTypes=Video"] {
+        let legacy = s.get(&token, &format!("/Items/Filters{q}")).await;
+        assert_eq!(legacy, json!({"Genres":[],"Tags":[],"OfficialRatings":[],"Years":[]}));
+    }
+    let legacy = format!("/Items/Filters?{parent}");
+    assert_eq!(s.get(&token, &legacy).await["Years"], json!([2025, 2026]));
+    for q in ["IncludeItemTypes=Movie", &parent] {
+        let filters = s.get(&token, &format!("/Items/Filters2?{q}")).await;
+        assert_eq!(names(filters["Genres"].as_array().unwrap()), ["Mystery"]);
+        assert_eq!(filters["Tags"], json!(["Private"]));
+    }
+    let root = s.get(&token, "/Items/Filters2").await;
+    assert_eq!(root["AudioLanguages"], json!([]));
+    assert_eq!(root["SubtitleLanguages"], json!([]));
+    assert!(names(root["Genres"].as_array().unwrap()).contains(&"Mystery"));
+
+    limit(&s, &user, hiding("Private")).await;
+    assert_eq!(s.get(&token, &legacy).await["Years"], json!([2025]));
+    let filters = s.get(&token, &format!("/Items/Filters2?{parent}")).await;
+    assert_eq!(filters["Genres"], json!([]));
+    assert_eq!(filters["Tags"], json!([]));
+    for q in ["IsLocked=true", "Person=Adam%20Scott", "HasOverview=true", "HasTmdbId=true"] {
+        finds(&s, &token, &[(format!("/Users/{user}/Items?{parent}&{q}"), &[])]).await;
+    }
+    limit(&s, &user, limits::Limits { libraries: Some(vec![]), ..limits::Limits::default() }).await;
+    assert_eq!(s.get(&token, &legacy).await["Years"], json!([]));
+    for q in ["IncludeItemTypes=Movie", &parent] {
+        let filters = s.get(&token, &format!("/Items/Filters2?{q}")).await;
+        assert_eq!(filters["Genres"], json!([]));
+        assert_eq!(filters["Tags"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn list_options_omit_fields_and_count_the_requested_page_only_on_items() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2025), (91, "Beta", 2026)]).await;
+    crate::swiftfin::choose(&s.db, &s.blobs, movies[0], "poster", crate::swiftfin::jpeg(80, 120), 8123).await;
+    for path in ["/Items".to_owned(), format!("/Users/{user}/Items")] {
+        let uri = format!("{path}?Recursive=true&IncludeItemTypes=Movie&Limit=1");
+        let page = s.get(&token, &uri).await;
+        assert_eq!(page["TotalRecordCount"], 2);
+        assert!(page["Items"][0]["ImageTags"]["Primary"].is_string());
+        assert!(page["Items"][0]["UserData"].is_object());
+        let disabled = format!("{uri}&EnableUserData=false&EnableImages=false&EnableTotalRecordCount=false");
+        for (start, total) in [(0, 1), (1, 1), (2, 0)] {
+            let page = s.get(&token, &format!("{disabled}&StartIndex={start}")).await;
+            assert_eq!(page["StartIndex"], start);
+            assert_eq!(page["TotalRecordCount"], total);
+            assert_eq!(page["Items"].as_array().unwrap().len(), total);
+            for row in page["Items"].as_array().unwrap() {
+                for key in ["ImageTags", "BackdropImageTags", "PrimaryImageAspectRatio", "UserData"] {
+                    assert!(row.get(key).is_none(), "{key}");
+                }
+            }
+        }
+        let page = s.get(&token, &format!("{disabled}&ImageTypes=Primary")).await;
+        assert_eq!(page["Items"][0]["Name"], "Alpha");
+        assert_eq!(page["TotalRecordCount"], 1);
+    }
+    let show = hex(work(&s.db, "show", "Severance").await);
+    let uri = format!("/Shows/{show}/Episodes?Season=1&Limit=1&EnableUserData=false&EnableTotalRecordCount=false");
+    let page = s.get(&token, &uri).await;
+    assert_eq!(page["TotalRecordCount"], 3);
+    assert_eq!(page["Items"].as_array().unwrap().len(), 1);
+    assert!(page["Items"][0].get("UserData").is_none());
 }

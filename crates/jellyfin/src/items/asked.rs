@@ -33,6 +33,13 @@ const WORKS_ONLY: &[&str] = &[
     "MinPremiereDate",
     "MaxPremiereDate",
     "HasSubtitles",
+    "MinWidth",
+    "MinHeight",
+    "HasOverview",
+    "HasImdbId",
+    "HasTmdbId",
+    "HasOfficialRating",
+    "IsLocked",
     "HasTrailer",
     "IsHd",
     "Is4K",
@@ -134,12 +141,14 @@ pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
 
 /// Whether a filter keeps what a show's episodes can be and a show can't,
 /// so that both are looked through: `Filters=IsNotFolder`, begun but not
-/// finished (`IsResumable`), and of a season by its number
-/// (`ParentIndexNumber`).
+/// finished (`IsResumable`), of a season by its number (`ParentIndexNumber`),
+/// or with video of a minimum width or height.
 pub(crate) fn asks_episodes(q: &Q) -> bool {
     of_folders(q) == Some(false)
         || Traits::of(q).resumable
-        || q.get("ParentIndexNumber").is_some_and(|v| !v.trim().is_empty())
+        || ["ParentIndexNumber", "MinWidth", "MinHeight"]
+            .iter()
+            .any(|key| q.get(key).is_some_and(|v| !v.trim().is_empty()))
 }
 
 /// Whether `Filters` asks for what holds other items (`IsFolder`), or for
@@ -161,6 +170,13 @@ pub(super) fn gathered_kinds<'a>(q: &Q, kinds: &'a [&'static str]) -> &'a [&'sta
     }
 }
 
+/// Jellyfin 12 tests only virtual versus nonvirtual, even for a mixed
+/// list. All four location types together impose no condition.
+pub(crate) fn virtual_location(q: &Q) -> Option<bool> {
+    let types = q.list("LocationTypes");
+    (1..4).contains(&types.len()).then(|| types.iter().any(|t| t.eq_ignore_ascii_case("Virtual")))
+}
+
 /// Whether `/Items` with no `ParentId` looks for titles in every library,
 /// rather than list the libraries (jellyfin.md#browsing): with `Recursive`,
 /// or, as in Jellyfin 12 (`InternalItemsQuery.HasFilters`), with a filter.
@@ -180,6 +196,7 @@ fn filters(q: &Q) -> bool {
         || of_folders(q).is_some()
         || !q.list("ExcludeItemTypes").is_empty()
         || q.flag("IsMissing").is_some()
+        || virtual_location(q).is_some()
 }
 
 /// Whether `q` has a filter of [`filters`] on more than what kind of item
@@ -215,6 +232,7 @@ pub(crate) fn of_works_only(q: &Q) -> bool {
         || !q.list("AudioLanguages").is_empty()
         || !subtitle_languages(q).is_empty()
         || q.flag("IsMissing") == Some(true)
+        || virtual_location(q) == Some(true)
         || !wants_media(q, "Video")
 }
 

@@ -745,6 +745,7 @@ async fn lists_keep_the_media_asked_for() {
     assert_eq!(counts(&s.get(&token, &far).await), (0, 2, 5_000_000_000));
     // The filters of an older route, which takes it too.
     let years = async |asked: &str| s.get(&token, &format!("/Items/Filters?{asked}")).await["Years"].clone();
+    assert_eq!(years("").await, json!([]));
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Video")).await, json!([2001, 2005]));
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Audio")).await, json!([]));
 }
@@ -973,6 +974,8 @@ async fn a_filter_with_no_parent_searches_every_library() {
         ("Filters=IsFolder".into(), &["Bluey", "Severance"]),
         // Something no title here has.
         ("HasTrailer=true".into(), &[]),
+        ("LocationTypes=Virtual".into(), &[]),
+        ("HasTmdbId=true&MinWidth=9999".into(), &[]),
         // Its first value empty.
         ("Genres=&Genres=Animation".into(), &["Bluey"]),
     ];
@@ -993,9 +996,6 @@ async fn a_filter_with_no_parent_searches_every_library() {
         "IsHidden=false&MaxOfficialRating=PG",
         "SearchTerm=&Filters=&IsFavorite=&Genres=&PersonIds=",
         "SearchTerm=%20",
-        // Filters that aren't applied here don't list everything.
-        "LocationTypes=Virtual",
-        "HasTmdbId=true&MinWidth=1920",
     ] {
         for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
             let listed = s.items(&token, &uri).await;
@@ -1032,6 +1032,7 @@ async fn every_library_is_listed_whatever_page_is_asked_for() {
         ("Limit=1", 0),
         ("Limit=0", 0),
         ("StartIndex=1&Limit=1", 1),
+        ("EnableTotalRecordCount=false&Limit=1&StartIndex=1", 1),
         ("StartIndex=50", 50),
         ("Recursive=false&StartIndex=2&Limit=2", 2),
         ("MediaTypes=nonsense&Limit=1", 0),

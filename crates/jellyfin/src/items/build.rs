@@ -47,7 +47,7 @@ pub(crate) struct Folder<'a> {
 impl Folder<'_> {
     pub(crate) fn item(self, jellyfin: &Jellyfin) -> Item {
         let id = hex(self.id);
-        let mut image_tags = BTreeMap::new();
+        let mut image_tags = Some(BTreeMap::new());
         let primary = self.poster_tag.or_else(|| self.poster.map(|p| tag(&p.hash)));
         insert(&mut image_tags, "Primary", primary);
         let primary_image_aspect_ratio = self.poster.and_then(|p| aspect(Some(p)));
@@ -71,7 +71,7 @@ impl Folder<'_> {
             user_data,
             image_tags,
             primary_image_aspect_ratio,
-            ..Item::default()
+            ..Item::with_images()
         }
     }
 }
@@ -102,6 +102,8 @@ pub(crate) struct Fields {
     studios: bool,
     people: bool,
     taglines: bool,
+    omit_user_data: bool,
+    omit_images: bool,
 }
 
 impl Fields {
@@ -115,12 +117,22 @@ impl Fields {
             studios: has("Studios"),
             people: has("People"),
             taglines: has("Taglines"),
+            omit_user_data: q.flag("EnableUserData") == Some(false),
+            omit_images: q.flag("EnableImages") == Some(false),
         }
     }
 
     /// Every field, as an item opened by its id has.
     pub(crate) fn all() -> Self {
-        Self { sources: true, trickplay: true, genres: true, studios: true, people: true, taglines: true }
+        Self {
+            sources: true,
+            trickplay: true,
+            genres: true,
+            studios: true,
+            people: true,
+            taglines: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -181,16 +193,19 @@ pub(crate) async fn build(
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let mut with_shows = ids.clone();
-    for show in works.iter().filter_map(Listed::show) {
-        if !with_shows.contains(&show) {
-            with_shows.push(show);
-        }
-    }
     let facts = catalog.work_facts(&ids).await?;
     let details = catalog.work_details(&ids).await?;
-    let pictures = Pictures::of(jellyfin, &with_shows).await?;
-    let data = catalog.people_data(caller.token.profile, &ids).await?;
+    let pictures = if fields.omit_images {
+        Pictures::default()
+    } else {
+        let mut with_shows = ids.clone();
+        with_shows.extend(works.iter().filter_map(Listed::show));
+        with_shows.sort_unstable();
+        with_shows.dedup();
+        Pictures::of(jellyfin, &with_shows).await?
+    };
+    let data =
+        if fields.omit_user_data { HashMap::new() } else { catalog.people_data(caller.token.profile, &ids).await? };
     let durations = catalog.durations(access, &ids).await?;
     let arrivals = catalog.arrivals(access, &ids, None).await?;
     let deletable = crate::recordings::deletable(jellyfin, caller, &ids).await?;
@@ -222,8 +237,13 @@ pub(crate) async fn build(
             can_delete: deletable.contains(&work.id),
             official_rating: facts.and_then(|f| f.content_rating.clone()),
             community_rating: details.get(&work.id).and_then(|d| d.audience_rating),
-            ..Item::default()
+            ..if fields.omit_images { Item::default() } else { Item::with_images() }
         };
+        if !fields.omit_images && work.kind != "episode" {
+            insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
+            item.backdrop_image_tags = Some(pictures.backdrop(work.id).into_iter().collect());
+            item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
+        }
         let detail = details.get(&work.id);
         if fields.genres {
             let genres = facts.map(|f| f.genres.clone()).unwrap_or_default();
@@ -255,12 +275,10 @@ pub(crate) async fn build(
                 // A show standing for its newest episodes counts them, as
                 // Jellyfin's Latest does.
                 item.child_count = Some(work.count.unwrap_or(counts.seasons));
-                item.user_data = Some(episode_counts(&id, counts.here, counts.watched).with_own(data.get(&work.id)));
-                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
+                item.user_data = (!fields.omit_user_data)
+                    .then(|| episode_counts(&id, counts.here, counts.watched).with_own(data.get(&work.id)));
                 insert(&mut item.image_tags, "Logo", pictures.logo(work.id));
                 insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
-                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
-                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
             }
             "season" => {
                 let Some(season) = &work.season else { continue };
@@ -273,14 +291,12 @@ pub(crate) async fn build(
                 item.overview = season.summary.clone().or(item.overview);
                 item.premiere_date = premiere(season.date.as_deref());
                 item.child_count = Some(season.here);
-                item.user_data = Some(episode_counts(&id, season.here, season.watched).with_own(data.get(&work.id)));
+                item.user_data = (!fields.omit_user_data)
+                    .then(|| episode_counts(&id, season.here, season.watched).with_own(data.get(&work.id)));
                 if season.here == 0 {
                     item.location_type = Some("Virtual");
                 }
-                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
                 insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
-                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
-                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
                 pictures.of_show(&mut item, season.show);
             }
             "episode" => {
@@ -299,7 +315,7 @@ pub(crate) async fn build(
                 item.season_name = Some(row.season_title.clone());
                 item.premiere_date = premiere(row.date.as_deref());
                 item.run_time_ticks = duration.or(row.runtime).map(|d| d * TICKS_PER_MS);
-                item.user_data = Some(user_data(&id, data.get(&work.id), duration));
+                item.user_data = (!fields.omit_user_data).then(|| user_data(&id, data.get(&work.id), duration));
                 if episode.here() {
                     item.video_type = Some("VideoFile");
                 } else {
@@ -322,10 +338,7 @@ pub(crate) async fn build(
                 item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
                 item.run_time_ticks = duration.map(|d| d * TICKS_PER_MS);
                 item.video_type = Some("VideoFile");
-                item.user_data = Some(user_data(&id, data.get(&work.id), duration));
-                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
-                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
-                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
+                item.user_data = (!fields.omit_user_data).then(|| user_data(&id, data.get(&work.id), duration));
                 if with_sources || work.version.is_some() {
                     sources(jellyfin, caller, &work, fields, &mut tracks, &ids, &mut item).await?;
                 }
@@ -365,7 +378,7 @@ pub(crate) fn person_item(jellyfin: &Jellyfin, person: &PersonDetail) -> Item {
         kind: "Person",
         media_type: "Unknown",
         location_type: Some("FileSystem"),
-        ..Item::default()
+        ..Item::with_images()
     };
     insert(&mut item.image_tags, "Primary", person.photo.as_ref().map(|p| tag(&p.hash)));
     item.primary_image_aspect_ratio = aspect(person.photo.as_ref());
@@ -382,12 +395,12 @@ pub(crate) fn name_item(jellyfin: &Jellyfin, kind: &str, name: &str) -> Item {
         kind: if kind == "genre" { "Genre" } else { "Studio" },
         media_type: "Unknown",
         location_type: Some("FileSystem"),
-        ..Item::default()
+        ..Item::with_images()
     }
 }
 
-fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Option<String>) {
-    if let Some(tag) = tag {
+fn insert(tags: &mut Option<BTreeMap<&'static str, String>>, kind: &'static str, tag: Option<String>) {
+    if let (Some(tags), Some(tag)) = (tags, tag) {
         tags.insert(kind, tag);
     }
 }

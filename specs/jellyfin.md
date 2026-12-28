@@ -473,7 +473,10 @@ same limits as the server's own API: an episode is seen where its show is.
   sends the season's id in the path too), `Season`, `IsMissing`,
   `StartItemId`, `AdjacentTo`, `StartIndex` and `Limit`. Seasons come by
   number, specials first, as Jellyfin orders them; a show's episodes
-  come in its run's order, specials after.
+  come in its run's order, specials after. The episode list omits
+  `UserData` with `EnableUserData=false`. Even with
+  `EnableTotalRecordCount=false`, its total counts every matching episode
+  before paging.
 - **Missing and to-air episodes** and seasons with nothing here are
   listed only with `IsMissing=true`, with `LocationType` `Virtual`, as
   Jellyfin does with missing episodes not shown; named by `Ids`, or
@@ -596,7 +599,7 @@ finds none.
   too) or any of the filters below make it a search of every library, as if `Recursive` were asked, as
   in Jellyfin 12 (Jellyfin 10.11 searches only with `Recursive` or `Ids`).
   `MaxOfficialRating` by itself doesn't, as in Jellyfin. Nor does a filter
-  that isn't applied here (`LocationTypes`), as it would list everything, or
+  that isn't applied here (`PersonTypes`), or
   what says only how a list is shown (`Fields`, `SortBy`, `Limit`,
   `EnableImageTypes`): an app's home still has its libraries.
 - **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
@@ -612,13 +615,16 @@ finds none.
   of movies or shows out of `/Genres` and `/Studios`, where
   `IncludeItemTypes` isn't given. A program is `Program`, `LiveTvProgram` or
   `TvProgram` in either, and a channel `TvChannel` or `LiveTvChannel`.
-- **`StartIndex`** is answered as asked, past the end too.
+- **`StartIndex`** is answered as asked, past the end too. On recursive
+  movie pages, `EnableTotalRecordCount=false` makes `TotalRecordCount` the
+  number of items on this page, zero past the end. Both `/Items` and
+  `/Users/{userId}/Items` honor these options.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
   the profile sees; a show's, any episode's; for `SubtitleLanguages`, also a
-  subtitle file beside it), `PersonIds` (credited in
-  it), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
+  subtitle file beside it), `PersonIds` and `Person` (the exact credited
+  name, case included), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
   sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`, and
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
@@ -653,7 +659,18 @@ finds none.
   is neither), `ParentIndexNumber` (episodes, also with no item types),
   `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
   show's or a season's episodes' that the profile sees; set false,
-  `SubtitleLanguages` isn't read).
+  `SubtitleLanguages` isn't read). `MinWidth` and `MinHeight` include the
+  dimensions asked for. Each looks across the visible files of a movie or
+  episode. A show or season doesn't take its episodes' dimensions.
+  `HasOverview`, `HasTmdbId`, `HasImdbId` and `HasOfficialRating` test for
+  the item's own summary, provider ids and rating text. A show or season
+  also matches a rating on an episode the profile sees. `IsLocked` tests
+  its metadata refresh lock (`lockdata` in an NFO file). A name or id has
+  to be in the catalog. Bosh doesn't import cast from a movie's NFO file
+  or the rating from an episode's NFO file.
+  `LocationTypes` narrows the list to virtual items if it includes `Virtual`,
+  otherwise to nonvirtual ones, as in Jellyfin 12. All four types together
+  leave the list unchanged. This doesn't turn on missing episodes.
 - **A channel or a program named by `Ids` or listed by its type** is kept by what
   its item says: `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by
   the guide's flags, `Genres`, `Years` and `OfficialRatings` by the guide's
@@ -697,10 +714,8 @@ finds none.
   strictest one. Empty values, and flags set to
   what every title here is (`IsPlaceHolder=false`, `HasTrailer=false`,
   `ExcludeLocationTypes=Virtual`), change nothing. These filters are still
-  ignored: `LocationTypes`, `Person`, `PersonTypes`, `HasOverview`,
-  `HasImdbId`, `HasTmdbId`, `HasTvdbId`, `HasOfficialRating`, `IndexNumber`,
-  `MinDateLastSaved`, `MinDateLastSavedForUser`, `IsLocked`, `MinWidth`,
-  `MaxWidth`, `MinHeight` and `MaxHeight`.
+  ignored: `PersonTypes`, `HasTvdbId`, `IndexNumber`, `MinDateLastSaved`,
+  `MinDateLastSavedForUser`, `MaxWidth` and `MaxHeight`.
 - **Tags are labels**, for the profiles that see them (administrators,
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
@@ -720,16 +735,16 @@ finds none.
   collection, a box set or a playlist, in the list's own order.
   A show's or a season's `DateCreated`, and its place by it, go by the
   newest episode the profile sees; with none it sees, it has no date.
-  Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
-  only the episodes the profile sees, in a library, a box set or by
-  `Ids` alike; `DatePlayed` takes when progress was last saved too, and a
-  film's or an episode's `LastPlayedDate` is that same date.
+  `PlayCount` and `DatePlayed` sort by the count and `LastPlayedDate` the
+  app reads, before paging. A direct write keeps its full count and 100 ns
+  precision even without `Played`. An absent date comes first ascending,
+  last descending. Without a direct write the date includes the latest
+  resume point. Shows and seasons without their own play data sort by the
+  episodes the profile sees. `IsPlayed` always uses those episodes.
   `ParentIndexNumber`, `IndexNumber` and `AiredEpisodeOrder` are one sort
   here, a season's number then an episode's, in the direction of the first
   asked. Specials come first, as Jellyfin has those without
   `AirsBeforeSeasonNumber` and the like.
-  Jellyfin sorts a season by its own play count and date, which Bosh
-  doesn't keep.
   `Random` is a shuffle kept for the token and what it asks: a page past
   the first follows the same order, whatever else the app shuffles
   meanwhile, so paging doesn't repeat titles, nor does asking again with
@@ -738,14 +753,21 @@ finds none.
   titles left out or newly kept don't move the rest; and `ExcludeItemIds`
   leaves out only what comes after `StartIndex`, so an app that pages by
   both neither repeats nor skips a title.
-- **`/Items/Filters2`** and **`/Items/Filters`**: the genres, tags (as
-  above), years, age ratings and audio and subtitle languages of what the
-  profile sees within the `ParentId` (a library, or every one) and
-  `IncludeItemTypes`. Languages are named in English, each once, whichever
-  codes and regions its tracks and files are tagged with.
+- **`/Items/Filters`** lists genres, tags, years and age ratings for a
+  library named by `ParentId`. Without it the lists are empty.
+  **`/Items/Filters2`** lists genres and tags across libraries when no
+  parent is given. With `IncludeItemTypes` it also lists audio and subtitle
+  languages, named in English, each once across codes and regions.
+  Both routes list only what the profile sees in the requested libraries
+  and item types. Bosh doesn't read tags from NFO files or list an
+  undetermined language for an untagged track, where Jellyfin can list
+  `Undetermined (und)`.
 - **Fields**: `Genres` and `GenreItems`, `Studios`, `People` (with their
   ids, roles and photos' tags), `Taglines`, `OfficialRating` and
-  `CommunityRating`, as `Fields` asks; an item opened by id has them all.
+  `CommunityRating`, as `Fields` asks. An item opened by id has them all.
+  On lists of titles, `EnableUserData=false` omits `UserData` and
+  `EnableImages=false` omits image tags, including empty maps and arrays.
+  Neither option changes filtering or sorting.
 - **Genres and studios**: `/Genres` and `/Studios` list those of what the
   profile sees within the `ParentId` (a library, or every one) and
   `IncludeItemTypes` or `ExcludeItemTypes`, by name, each once whatever its case, narrowed by
