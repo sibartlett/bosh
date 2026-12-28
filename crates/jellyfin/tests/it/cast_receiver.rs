@@ -6,6 +6,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use axum::response::Response;
@@ -375,4 +377,116 @@ async fn stopping_an_encoding_requires_both_ids_in_the_query() {
         let uri = format!("{path}?DeviceId=d&playSessionId=missing");
         assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
     }
+}
+
+fn cancel(device: &str, info: &Value) -> String {
+    assert!(info["ErrorCode"].is_null(), "PlaybackInfo failed: {}", info["ErrorCode"]);
+    let play = info["PlaySessionId"].as_str().unwrap();
+    format!("/Videos/ActiveEncodings?deviceId={device}&playSessionId={play}")
+}
+
+#[tokio::test]
+async fn only_the_player_that_asked_for_the_stream_can_cancel_it() {
+    let s = server().await;
+    // Both players convert video at once, even on a host whose default allows only one.
+    s.playback.change_settings(|settings| settings.video_conversions = Some(2)).await.unwrap();
+    let (token, _) = s.sign_in().await;
+    // Another sign-in on the same device and profile.
+    let (other, _) = s.sign_in().await;
+    let item = hex(work(&s.db, "episode", "Good News About Hell").await);
+    let path = format!("/Items/{item}/PlaybackInfo");
+    let ask = json!({
+        "DeviceProfile": profile(), "AllowVideoStreamCopy": false, "StartTimeTicks": 600_000 * TICKS_PER_MS
+    });
+    let first = json(s.send(Method::POST, &path, Some(ask.clone()), Some(&token)).await).await;
+    let second = json(s.send(Method::POST, &path, Some(ask.clone()), Some(&other)).await).await;
+    let get = async |info: &Value| {
+        let url = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
+        s.send(Method::GET, url, None, None).await.status()
+    };
+    let delete = async |who: &str, uri: &str| {
+        assert_eq!(s.send(Method::DELETE, uri, None, Some(who)).await.status(), StatusCode::NO_CONTENT);
+    };
+    let end = cancel("atv-1", &first);
+    delete(&other, &end).await;
+    delete(&token, &cancel("wrong", &first)).await;
+    delete(&token, &cancel("atv-1", &second)).await;
+    assert_eq!(s.playback.sessions(), 2);
+    assert_eq!(get(&first).await, StatusCode::OK);
+    assert_eq!(get(&second).await, StatusCode::OK);
+    let running = s.transcoder.running.lock().unwrap().clone();
+    assert_eq!(running.len(), 2);
+
+    delete(&token, &end).await;
+    assert_eq!(*s.transcoder.running.lock().unwrap(), running[1..]);
+    assert_eq!(s.playback.sessions(), 1);
+    assert_eq!(get(&first).await, StatusCode::NOT_FOUND);
+    assert_eq!(get(&second).await, StatusCode::OK);
+    s.playback.tick().await;
+    let data = async || s.get(&token, &format!("/UserItems/{item}/UserData")).await;
+    let canceled = data().await;
+    assert_eq!(canceled["PlayCount"], 0);
+    assert_eq!(canceled["PlaybackPositionTicks"], 0);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM history").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(rows, 0);
+
+    // A retry and a late report still name the first play, even after a replacement.
+    let next = json(s.send(Method::POST, &path, Some(ask), Some(&token)).await).await;
+    delete(&token, &end).await;
+    let report =
+        json!({"ItemId": item, "PlaySessionId": first["PlaySessionId"], "PositionTicks": 120_000 * TICKS_PER_MS});
+    s.send(Method::POST, "/Sessions/Playing/Progress", Some(report), Some(&token)).await;
+    assert_eq!(data().await["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+    assert_eq!(get(&next).await, StatusCode::OK);
+    assert_eq!(get(&second).await, StatusCode::OK);
+
+    // Hold the stop between ending the session and saving the position.
+    // A DELETE in that window must leave the pending write intact.
+    let start = json!({"ItemId": item, "PlaySessionId": next["PlaySessionId"]});
+    s.send(Method::POST, "/Sessions/Playing", Some(start.clone()), Some(&token)).await;
+    let mut stop = start;
+    stop["PositionTicks"] = json!(240_000 * TICKS_PER_MS);
+    let mut changes = s.playback.changes();
+    let writing = s.db.write().await.unwrap();
+    let during_stop = async {
+        assert!(matches!(changes.recv().await.unwrap(), playback::LiveChange::Ended { .. }));
+        delete(&token, &cancel("atv-1", &next)).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while *s.transcoder.running.lock().unwrap() != running[1..] {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the worker stops while the database is busy");
+        drop(writing);
+    };
+    let (_, stopped) =
+        tokio::join!(during_stop, s.send(Method::POST, "/Sessions/Playing/Stopped", Some(stop), Some(&token)));
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+    assert_eq!(data().await["PlaybackPositionTicks"], 240_000 * TICKS_PER_MS);
+    assert_eq!(*s.transcoder.running.lock().unwrap(), running[1..]);
+    assert_eq!(get(&second).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_receiver_cancels_its_own_stream_and_leaves_direct_play_alone() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let item = hex(work(&s.db, "episode", "Good News About Hell").await);
+    let path = format!("/Items/{item}/PlaybackInfo");
+    let receiver = format!(r#"{RECEIVER}, Token="{token}""#);
+    let signed_in = [("authorization", receiver.as_str())];
+    let info = json(s.page(Method::POST, &path, &signed_in, Some(json!({"DeviceProfile": profile()}))).await).await;
+    let end = cancel("TGl2aW5nIFJvb20gVFY", &info);
+    for uri in [cancel("atv-1", &info), end.clone()] {
+        assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(s.transcoder.running.lock().unwrap().len(), 1);
+    }
+    assert_eq!(s.page(Method::DELETE, &end, &signed_in, None).await.status(), StatusCode::NO_CONTENT);
+    assert!(s.transcoder.running.lock().unwrap().is_empty());
+    let direct = s.get(&token, &path).await;
+    assert_eq!(direct["MediaSources"][0]["SupportsDirectPlay"], true);
+    let before = s.playback.live()[0].id;
+    s.send(Method::DELETE, &cancel("atv-1", &direct), None, Some(&token)).await;
+    assert_eq!(s.playback.live()[0].id, before);
 }

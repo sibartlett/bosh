@@ -19,23 +19,27 @@ pub(super) struct Ended {
 }
 
 impl Playback {
-    /// Ends a session nothing played in, writing nothing: one started for
-    /// what the player can't take after all (a stream for a file).
+    /// Ends a session without saving a position, for a rejected stream
+    /// or a canceled encoding. A stop that won the race owns its write.
     pub async fn discard(&self, profile: Uuid, id: Uuid) {
         let ended = {
             let now = self.now();
             let mut state = self.state();
-            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile) else { return };
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile && s.ended.is_none())
+            else {
+                return;
+            };
             session.dirty = false;
             end(&mut state, id, now)
         };
-        if ended.is_some() {
-            let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
-        }
+        let Some(ended) = ended else { return };
+        let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
         // In a task of its own, as `finish`: a caller gone meanwhile
         // doesn't leave the jobs running.
-        if let Some((transcoder, jobs)) = ended.and_then(|e| e.jobs) {
-            tokio::spawn(async move { end_jobs(&transcoder, &jobs).await });
+        if let Some((transcoder, jobs)) = ended.jobs
+            && let Err(err) = tokio::spawn(async move { end_jobs(&transcoder, &jobs).await }).await
+        {
+            tracing::warn!("discarding a session failed: {err}");
         }
     }
 
@@ -45,10 +49,14 @@ impl Playback {
         let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
         let this = self.clone();
         let done = tokio::spawn(async move {
-            this.write_now(ended.id).await;
-            if let Some((transcoder, jobs)) = ended.jobs {
-                end_jobs(&transcoder, &jobs).await;
-            }
+            // A stop can win the race with cancellation. Release its
+            // workers even while the position waits for a database write.
+            let cleanup = async {
+                if let Some((transcoder, jobs)) = ended.jobs {
+                    end_jobs(&transcoder, &jobs).await;
+                }
+            };
+            tokio::join!(this.write_now(ended.id), cleanup);
         });
         if let Err(err) = done.await {
             tracing::warn!("ending a session failed: {err}");

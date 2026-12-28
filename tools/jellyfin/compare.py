@@ -15,7 +15,7 @@ EXPECTED = HERE / "expected"
 UNTESTED = (
     "U1 episodes and restart",
     "populated artwork",
-    "marker providers and worker cleanup",
+    "marker providers",
     "tuner, guide and recordings",
     "socket frames and remote delivery",
     "password revocation",

@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from copy import copy
 from mmap import ACCESS_READ, mmap
 from pathlib import Path
@@ -12,13 +13,15 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode, urljoin, urlsplit
 
 from probe import ROUTES, pick, safe
-from servers import MISSING, MOVIES, FixtureError, run, scan_idle, server, wait
+from servers import MISSING, MOVIES, FixtureError, member, run, scan_idle, server, wait
+
+
+MOVIE = Path("Movies") / "Test Feature (2026).mkv"
 
 
 def movie(root):
-    folder = root / "Movies"
-    folder.mkdir()
-    path = folder / "Test Feature (2026).mkv"
+    path = root / MOVIE
+    path.parent.mkdir()
     inside = root / "inside.srt"
     outside = path.with_suffix(".eng.srt")
     cues = "1\n00:00:01,000 --> 00:00:03,000\nFirst\n\n2\n00:00:06,000 --> 00:00:09,000\nSecond\n"
@@ -90,6 +93,8 @@ def scan(c, path):
     c.login()
     if c.bosh:
         wait("transcoder", lambda: c.setup("GET", "/api/v1/playback/settings").get("transcoder"))
+        # The cancellation check needs two workers even when the CPU count would allow only one.
+        c.setup("PATCH", "/api/v1/playback/settings", {"video_conversions": 2})
         c.setup(
             "POST", "/api/v1/libraries", {"name": "Movies", "kind": "movies", "locations": [{"root": str(path.parent)}]}
         )
@@ -136,7 +141,7 @@ def record(p, n, label, response, **fields):
     key = f"b{n}.x-{label}"
     if key in p.results:
         raise ValueError("duplicate case")
-    finding = "D2" if n in (78, 79, 81) else "I3" if n in (91, 93, 95) else "U1"
+    finding = "D2" if n in (17, 78, 79, 80, 81) else "I3" if n in (91, 93, 95) else "U1"
     p.results[key] = (p.area, " ".join(ROUTES[n]), finding, {"status": response.status, **fields})
 
 
@@ -335,32 +340,112 @@ def stop(p, c, label, report):
     record(p, 81, label, c.request("POST", "/Sessions/Playing/Stopped", report))
 
 
+def workers(root):
+    # Only this fixture's FFmpeg processes. Never put command lines or paths in the report.
+    movie_path = str(root / MOVIE)
+    return {
+        line.split()[0]
+        for line in run("ps", "-axww", "-o", "pid=,args=").splitlines()
+        if movie_path in line and "ffmpeg" in line
+    }
+
+
+def outputs(root, bosh):
+    # Bosh uses one directory per job. Jellyfin prefixes each segment with the playlist's stem.
+    if bosh:
+        return {f.parent for f in (root / "server/transcode/jobs").glob("*/*.ts")}
+    return {f.parent / f.stem[:32] for f in (root / "server/cache/transcodes").glob("*.ts")}
+
+
+def resources(root, bosh):
+    return workers(root), outputs(root, bosh)
+
+
+def released(root, bosh, job):
+    pids, paths = job
+
+    def gone():
+        files = any(path.exists() if bosh else any(path.parent.glob(path.name + "*")) for path in paths)
+        return not files and pids.isdisjoint(workers(root))
+
+    # Jellyfin delays deleting the partial files. Bosh waits for the transcoder before replying.
+    return gone() if bosh else wait("Jellyfin worker and partial files", gone)
+
+
 def jobs(p, c, root, body):
-    # Two players on separate sign-ins. Verify the second stream after both the DELETE and the stop.
     other = copy(c)
     other.device = "second-player"
     other.login()
     other.source = other.setup("GET", "/Items/" + c.alpha)["MediaSources"][0]["Id"]
+    stranger = member(c)
     forced = body | {"EnableDirectPlay": False, "AllowVideoStreamCopy": False, "AllowAudioStreamCopy": False}
     first, _, master = hls(p, c, root, "forced", forced)
+    one = resources(root, c.bosh)
     second, urls, _ = hls(p, other, root, "second", forced | {"MediaSourceId": other.source})
+    both = resources(root, c.bosh)
+    if not all(len(a) == 1 and len(pair) == 2 and a < pair for a, pair in zip(one, both)):
+        raise FixtureError("expected two live workers with distinct segment files")
+    two = tuple(pair - a for a, pair in zip(one, both))
+
+    def cancel(client, query):
+        return client.request("DELETE", "/Videos/ActiveEncodings?" + query)
+
     session = first["PlaySessionId"]
+    match = f"deviceId={c.device}&playSessionId={session}"
     for label, query in [
         ("no-device", "playSessionId=" + session),
         ("no-session", "deviceId=" + c.device),
         ("blank", "deviceId=%20&playSessionId=" + session),
         ("unrelated", f"deviceId={c.device}&playSessionId={MISSING}"),
-        ("matching", f"deviceId={c.device}&playSessionId={session}"),
-        ("retry", f"deviceId={c.device}&playSessionId={session}"),
     ]:
-        record(p, 78, label, c.request("DELETE", "/Videos/ActiveEncodings?" + query))
+        record(p, 78, label, cancel(c, query), bothLive=resources(root, c.bosh) == both)
+    before = c.setup("GET", f"/UserItems/{c.alpha}/UserData")
+    deleted = cancel(c, match)
+    # Check the second worker before waiting for Jellyfin's delayed cleanup. It can finish in that time.
+    second_live = all(group <= current for group, current in zip(two, resources(root, c.bosh)))
+    record(p, 78, "matching", deleted, released=released(root, c.bosh, one), secondLive=second_live)
+    retry = cancel(c, match)
+    after = c.setup("GET", f"/UserItems/{c.alpha}/UserData")
+    fields = "Played PlayCount PlaybackPositionTicks"
+    record(p, 78, "retry", retry, unchanged=pick(before, fields) == pick(after, fields))
     record(p, 87, "first-after-delete", player_get(c, master))
     record(p, 87, "after-delete", player_get(other, urls[len(urls) // 2 + 1]))
     stop(p, c, "first", first)
     stop(p, c, "retry", first)
     record(p, 87, "first-after-stop", player_get(c, master))
     record(p, 87, "after-stop", player_get(other, urls[len(urls) // 2 + 2]))
-    stop(p, other, "second", second)
+
+    # Race a stop against cancellation, then send another report for that play.
+    query = f"deviceId={other.device}&playSessionId={second['PlaySessionId']}"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(cancel, other, query)
+        stop(p, other, "second", second)
+        record(p, 78, "concurrent", pending.result(), released=released(root, c.bosh, two))
+    late = second | {"PositionTicks": 1200000000}
+    record(p, 80, "late", other.request("POST", "/Sessions/Playing/Progress", late))
+    data = other.request("GET", f"/UserItems/{c.alpha}/UserData")
+    record(p, 17, "late", data, **pick(data.data, fields))
+
+    # Jellyfin matches by play session alone, so give each mismatch a fresh live job.
+    for label, client, device in [
+        ("wrong-device", c, other.device),
+        ("wrong-player", other, c.device),
+        ("wrong-profile", stranger, c.device),
+    ]:
+        info = playback_info(p, c, label, forced)
+        url = info["MediaSources"][0]["TranscodingUrl"]
+        variant = links(url, player_get(c, url))[0]
+        segment = links(variant, player_get(c, variant))[0]
+        if player_get(c, segment).status != 200:
+            raise FixtureError("no segment before cancellation")
+        job = resources(root, c.bosh)
+        if any(len(group) != 1 for group in job):
+            raise FixtureError("expected one live worker with segment files")
+        session = info["PlaySessionId"]
+        deleted = cancel(client, f"deviceId={device}&playSessionId={session}")
+        alive = resources(root, True) == job if c.bosh else not released(root, False, job)
+        record(p, 78, label, deleted, stillLive=alive)
+        stop(p, c, label, first | {"PlaySessionId": session})
 
 
 def delivery(p, bosh):
