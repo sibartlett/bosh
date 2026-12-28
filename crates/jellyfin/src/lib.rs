@@ -77,8 +77,7 @@ pub const PRODUCT: &str = "Jellyfin Server";
 const SERVER_NAME: &str = "Bosh";
 /// Request bodies' limit: sign-ins, reports and device profiles are small.
 const BODY_LIMIT: usize = 256 * 1024;
-/// How many library changes a socket may fall behind on: past that, it
-/// misses them, as apps read the libraries again anyway.
+/// A socket further behind reads the counted changes to its libraries.
 const LIBRARY_CHANGES_KEPT: usize = 64;
 
 /// The first segments of the paths only Jellyfin's API has, lowercase:
@@ -175,10 +174,7 @@ struct Inner {
     /// Held while what an app can do is written with its sign-in, so the
     /// writes go one at a time, each of what memory holds then.
     capabilities_written: tokio::sync::Mutex<()>,
-    /// Libraries whose titles changed ([`Jellyfin::library_changed`]), and
-    /// whether to tell only what the catalog counted
-    /// ([`Jellyfin::library_may_have_changed`]).
-    library_changes: tokio::sync::broadcast::Sender<(uuid::Uuid, bool)>,
+    library_changes: tokio::sync::broadcast::Sender<socket::LibraryChange>,
     /// How often a socket checks its sign-in: set by
     /// [`Jellyfin::with_session_check`].
     session_check: OnceLock<Duration>,
@@ -284,14 +280,33 @@ impl Jellyfin {
     /// Tells apps whose profile may see `library` that its titles changed
     /// (`LibraryChanged`): after a scan, matching or a refresh.
     pub fn library_changed(&self, library: uuid::Uuid) {
-        let _ = self.inner.library_changes.send((library, false));
+        let _ = self.inner.library_changes.send(socket::LibraryChange::Refresh(library));
     }
 
     /// Tells apps whose profile may see `library` what changed in it, if
     /// the catalog counted a change there (a collection of it changed in
     /// the web client); nothing when none was (its rows moved).
     pub fn library_may_have_changed(&self, library: uuid::Uuid) {
-        let _ = self.inner.library_changes.send((library, true));
+        let _ = self.inner.library_changes.send(socket::LibraryChange::Counted(library));
+    }
+
+    /// Tells Jellyfin apps what changed in each library the web client's
+    /// events say may have (its collections changed, or only its rows moved),
+    /// as `LibraryChanged`, when the catalog counted a change there.
+    pub async fn tell_library_changes(self, mut changes: tokio::sync::broadcast::Receiver<uuid::Uuid>) {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            match changes.recv().await {
+                Ok(library) => self.library_may_have_changed(library),
+                Err(RecvError::Lagged(_)) => {
+                    // A single read from each socket's counters covers the
+                    // retained tail too. Subscribe first to keep later writes.
+                    changes = changes.resubscribe();
+                    let _ = self.inner.library_changes.send(socket::LibraryChange::CatchUp);
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
     }
 
     /// The server is stopping: sockets close.
@@ -941,6 +956,22 @@ mod tests {
         let jellyfin = Jellyfin::new(context, accounts, catalog, playback, None, seer, &[5; 32], language)
             .with_downloads(downloads);
         (dir, db, jellyfin, token)
+    }
+
+    /// A second overflow at the socket could mask the first. Check what the
+    /// forwarder alone sends before the sockets start reading.
+    #[tokio::test]
+    async fn forwarder_lag_gives_sockets_one_catch_up() {
+        let (_dir, _db, jellyfin, _) = signed_in().await;
+        let (hub, changes) = tokio::sync::broadcast::channel(256);
+        let mut socket = jellyfin.inner.library_changes.subscribe();
+        for n in 0..257 {
+            hub.send(uuid::Uuid::from_u128(n)).unwrap();
+        }
+        drop(hub);
+        jellyfin.tell_library_changes(changes).await;
+        assert_eq!(socket.len(), 1);
+        assert!(matches!(socket.try_recv(), Ok(socket::LibraryChange::CatchUp)));
     }
 
     async fn recorded(jellyfin: &Jellyfin, token: &TokenViewer) -> bool {

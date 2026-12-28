@@ -5,6 +5,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod recovery;
+
 use crate::discovery::run;
 use crate::shapes;
 
@@ -41,6 +43,7 @@ struct Server {
     _media: tempfile::TempDir,
     clock: Arc<ManualClock>,
     router: Router,
+    hub: api::Hub,
     address: SocketAddr,
     jellyfin: jellyfin::Jellyfin,
     accounts: accounts::Accounts,
@@ -195,6 +198,7 @@ async fn server_with(check: Duration, answer_within: Option<Duration>, films: &[
         _media: media,
         clock,
         router: api.router(),
+        hub: api.hub().clone(),
         address,
         jellyfin,
         accounts,
