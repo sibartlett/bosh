@@ -45,8 +45,8 @@ of differences change.
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
-  include populated artwork, marker providers, real recordings
-  and guide data, remote delivery, socket messages and token revocation. Empty responses and invalid requests
+  include populated artwork, marker providers, hardware tuners and recording in real apps,
+  remote delivery, socket messages and token revocation. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
 ## Changing a case
@@ -133,6 +133,44 @@ again. Bosh releases the worker and files before replying. Jellyfin deletes file
 The [media cases](../tools/jellyfin/expected/media.jsonl) also try the wrong device, a second sign-in
 and another profile with a real play session id. Jellyfin 12.4 stops the job in all three cases.
 Bosh keeps it running to protect the other player (decision 346).
+
+### Live TV and recordings
+
+[Live TV](../tools/jellyfin/expected/live.jsonl) starts with no tuner. Bosh reports
+`IsEnabled: false` until the profile can see a channel. Jellyfin says true even with none.
+Both give generic timer defaults with no program or a blank ID (`b104` and `b104.x-blank`).
+Both reject an all-zero program ID for defaults with 400 (`b104.x-nil`).
+A missing single timer returns JSON null and a missing series timer returns 404 (`b105`, `b110`).
+Bosh keeps explicit 400 or 404 replies for bad or unknown program IDs, empty creates,
+updates to missing timers and unknown stream tokens where Jellyfin returns 500.
+
+The [tuner fixture](../tools/jellyfin/live.py) starts separate disposable servers. A loopback
+M3U playlist and XMLTV guide supply one channel, a movie on now and two episodes with a repeat
+of the first. Both servers enable Live TV. The checks read the channel, guide window, programs
+by GET and POST, recommendations and individual items. They open the channel with its playback
+token, then close it with the returned stream ID and wait for the tuner connection to end.
+Bosh clears `RequiresOpening` on the open source. Jellyfin leaves it set.
+
+- **Defaults and permissions.** For a known airing Bosh offers all episodes on any channel.
+  Jellyfin selects that channel. It sets `RecordNewOnly` and `SkipEpisodesInLibrary` to false
+  for a repeat and true for the other airings. Only Jellyfin marks the repeat with `IsRepeat`.
+  A viewer without recording rights can read Jellyfin's defaults, timers and recordings.
+  [Bosh hides them](../specs/jellyfin.md#recordings-and-timers-as-built). Both refuse the viewer's
+  creates, edits, cancellations and recording deletion.
+- **Schedule.** The owner creates a single timer, adds a minute after it, then cancels it.
+  Bosh still shows the canceled timer by ID. Jellyfin returns null. A series rule for all
+  episodes on that channel gets a minute before each and keeps two. Both schedule the two
+  episodes once. Jellyfin also lists the repeat as canceled. Removing the rule clears the schedule.
+- **Recording.** Both record the end of the movie from the generated H.264 and AAC feed.
+  The comparison checks the finished list and detail, reads the tracks, requests the static
+  stream and decodes three video frames from the response with FFmpeg. It deletes the recording
+  and checks the list and detail again. Sound output, continuous viewing and playback on
+  a device remain untested.
+
+For the next audit, keep hardware tuners and provider behavior with
+[#487](https://github.com/sibartlett/bosh/issues/487) and real Jellyfin clients with
+[#486](https://github.com/sibartlett/bosh/issues/486). The fixture doesn't cover connection
+conflicts, remote control, offline playback or the [CLI-8 and CLI-9 hand checks](../specs/hand-checks.md).
 
 ## Differences to preserve or revisit
 

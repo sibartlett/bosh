@@ -21,7 +21,7 @@ test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
 `/Items`' filters and sorts, the filter lists, people, similar titles,
 item details, empty theme results, request validation and changing the
-password ([Browsing](#browsing)). Live TV is built, with recordings and timers
+password ([Browsing](#browsing)). Live TV is built, with recordings, timers and generic timer defaults
 ([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
 `TranscodingUrl` ([Playing](#playing)). Favorites are My List and likes
@@ -1451,7 +1451,8 @@ an administrator everyone's.
   apps show record buttons. `/LiveTv/Info` has no field for recording, so
   it says only whether the profile has Live TV. A profile that doesn't
   record reads empty lists (timers, series timers, recordings), its
-  programs carry no timers, and every change answers `403`.
+  programs carry no timers, and every change answers `403`. It gets
+  `403` for timer defaults and `404` for a timer or series timer by id.
 - **Timers** are recordings on the schedule; a timer's id is its
   recording's, which stays the same when a conflict moves it to another
   airing. `/LiveTv/Timers` lists what's scheduled and what records now,
@@ -1460,7 +1461,10 @@ an administrator everyone's.
   `IsActive` (recording now) and `IsScheduled` (still to record, conflicts
   too); a channel's or a series timer's are read on their own, so the
   most counts only theirs. `/LiveTv/Timers/{id}` answers whatever its recording became,
-  so an app sees a timer moved or missed rather than an error.
+  so an app sees a timer moved, canceled or missed. For a caller who
+  can record, a missing single timer or one outside the caller's schedule
+  returns `200` with JSON `null`. A missing series timer and changes to a
+  missing timer of either kind return `404`.
 - **Status** is the recording's state: `New` (scheduled), `ConflictedOk`
   (moved to another airing by a conflict, still recording),
   `ConflictedNotOk` (in conflict, won't record), `InProgress`, `Completed`,
@@ -1500,9 +1504,18 @@ an administrator everyone's.
   number from −2 (lowest) to 2 (highest), 0 normal; `KeepUntil:
   UntilWatched` keeps each until watched, else `KeepUpTo` keeps the latest
   *n* (0 for all). `RecordAnyTime`, `SkipEpisodesInLibrary`, every day and
-  `Daily` are always so. `/LiveTv/Timers/Defaults` answers the program
-  with the server's defaults: no padding, normal priority, every episode
-  on any channel, kept until deleted.
+  `Daily` are always so.
+- **Defaults.** With no airing, even without a tuner, `GET
+  /LiveTv/Timers/Defaults` returns Jellyfin's starting settings for a
+  series. `RecordNewOnly` is true and `RecordAnyChannel` is false. The
+  channel id is all zeros, both dates are the start of year 1 in UTC
+  and there is no program id or name. An empty `ProgramId` counts as
+  absent. With a visible program (or its channel and start), the reply
+  includes the airing and keeps Bosh's defaults of every episode on any
+  channel. Both forms have no padding, normal priority and keep recordings
+  until deleted. Without a channel and start to fall back on, an unknown
+  program returns `404` and a malformed or all-zero id returns `400`.
+  Creating a timer still needs an airing the profile can record.
 - **Changing one.** `POST /LiveTv/Timers/{id}` changes a one-program
   timer's padding, priority and keeping. A series' episode has its series
   timer's, and one whose rule is gone has ended: sent back unchanged

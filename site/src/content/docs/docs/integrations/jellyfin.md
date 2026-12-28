@@ -135,6 +135,16 @@ Searching in an app can find your collections, box sets, playlists and
 Live TV channels as well as movies and shows. Each app chooses which of
 these it shows in its results.
 
+### Record live TV
+
+If your app supports recording, choose a program in its guide. An app
+can ask Bosh for recording settings before you pick a program. Nothing
+goes on the schedule until you choose what to record.
+
+In Bosh, check **Live TV → Recordings → Coming up** on the same profile.
+If the app has no recording controls, [check your profile’s recording
+permission and schedule the program in Bosh](/docs/using-bosh/live-tv/#record-a-program-or-series).
+
 ## Check playback progress
 
 Use the same Bosh profile in your browser and the app. Choosing a

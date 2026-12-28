@@ -15,6 +15,7 @@ class Probe:
         self.results = {}
         self.entries = {}
         self.folders = {}
+        self.live_ids = {}
         self.current = ""
 
     def __call__(self, n, reason, label="", query="", *, actor=None, body=None, response=None, headers=None, **values):
@@ -168,6 +169,21 @@ class Probe:
             return {**pick(obj, "IsEnabled"), "services": len(obj["Services"])}
         if n == 67:
             return {"window": iso(obj["StartDate"]) and iso(obj["EndDate"]) and obj["StartDate"] < obj["EndDate"]}
+        if n in (68, 69, 70, 71, 72, 73, 102, 105, 108, 110, 113, 117):
+            def entry(item):
+                fields = pick(item, "Name Type IsMovie IsSeries IsRepeat Status PrePaddingSeconds PostPaddingSeconds "
+                                    "KeepUpTo RecordAnyChannel RecordNewOnly CanDelete")
+                for key in ("Id", "ChannelId", "ProgramId", "SeriesTimerId"):
+                    if key in item:
+                        fields[key] = self.live_ids.get(item[key], "unmapped") if item[key] else None
+                return fields
+
+            if "Items" not in obj:
+                return entry(obj)
+            return {**pick(obj, "TotalRecordCount StartIndex"), "Items": [entry(item) for item in obj["Items"]]}
+        if n == 74:
+            source = obj["MediaSource"]
+            return {**pick(source, "RequiresOpening RequiresClosing"), "live": bool(source.get("LiveStreamId"))}
         if n in (84, 85):
             return [
                 {
@@ -185,7 +201,22 @@ class Probe:
                 "secret": bool(obj.get("Secret")),
             }
         if n == 104:
-            return pick(obj, "RecordAnyTime RecordAnyChannel KeepUpTo PrePaddingSeconds PostPaddingSeconds")
+            fields = pick(obj, "RecordAnyTime RecordAnyChannel RecordNewOnly SkipEpisodesInLibrary KeepUpTo "
+                               "PrePaddingSeconds PostPaddingSeconds Priority KeepUntil DayPattern")
+            fields["days"] = obj.get("Days") == [
+                "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+            ]
+            if "ProgramId" in obj:
+                fields["program"] = self.live_ids.get(obj["ProgramId"], "unmapped")
+                fields["channel"] = self.live_ids.get(obj.get("ChannelId"), "unmapped")
+                fields["name"] = safe(obj.get("Name"))
+            else:
+                fields["generic"] = (
+                    obj.get("ChannelId") == "0" * 32
+                    and obj.get("StartDate") == obj.get("EndDate") == "0001-01-01T00:00:00.0000000Z"
+                    and not any(key in obj for key in ("Name", "ChannelName", "Overview"))
+                )
+            return fields
         if n == 119:
             return [
                 {"UserId": self.identity(i["UserId"]), **pick(i["Capabilities"], "SupportsMediaControl")} for i in obj
@@ -278,6 +309,19 @@ WORDS = {
     "websocket",
     "GET",
     "POST",
+    "Audit TV",
+    "Audit Series",
+    "Audit Movie",
+    "TvChannel",
+    "Program",
+    "SeriesTimer",
+    "Timer",
+    "New",
+    "Cancelled",
+    "InProgress",
+    "Completed",
+    "UntilDeleted",
+    "Daily",
     "Audit Alpha",
     "Audit Beta",
     "Movies",

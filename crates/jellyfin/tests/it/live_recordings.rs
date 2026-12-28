@@ -443,6 +443,48 @@ fn id(value: &Value) -> String {
 }
 
 #[tokio::test]
+async fn generic_defaults_and_absent_timers_are_reads_only() {
+    let s = server().await;
+    let (token, _) = s.sign_in(WEB).await;
+    let defaults = s.get(WEB, &token, "/LiveTv/Timers/Defaults").await;
+    shapes::check("SeriesTimerInfoDto", &defaults);
+    assert_eq!(s.get(WEB, &token, "/LiveTv/Timers/Defaults?ProgramId=").await, defaults);
+    assert_eq!(defaults["ChannelId"], Uuid::nil().simple().to_string());
+    assert_eq!(defaults["StartDate"], "0001-01-01T00:00:00.0000000Z");
+    assert_eq!(defaults["EndDate"], defaults["StartDate"]);
+    assert_eq!(defaults["RecordAnyChannel"], false);
+    assert_eq!(defaults["RecordNewOnly"], true);
+    for key in ["Name", "ChannelName", "Id", "ProgramId"] {
+        assert!(defaults.get(key).is_none(), "{key}");
+    }
+
+    let missing = "ffffffffffffffffffffffffffffffff";
+    let uri = format!("/LiveTv/Timers/{missing}");
+    let response = s.send(WEB, &token, Method::GET, &uri, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "application/json");
+    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "null");
+    for (method, path) in [
+        (Method::GET, format!("/LiveTv/SeriesTimers/{missing}")),
+        (Method::GET, format!("/LiveTv/Timers/Defaults?ProgramId={missing}")),
+        (Method::POST, uri.clone()),
+        (Method::DELETE, uri),
+    ] {
+        assert_eq!(s.status(WEB, &token, method, &path, Some(json!({}))).await, StatusCode::NOT_FOUND);
+    }
+    for query in ["ProgramId=bad", "ProgramId=00000000000000000000000000000000", "ChannelId=bad", "StartDate=bad"] {
+        let uri = format!("/LiveTv/Timers/Defaults?{query}");
+        assert_eq!(s.status(WEB, &token, Method::GET, &uri, None).await, StatusCode::BAD_REQUEST);
+    }
+    for path in ["/LiveTv/Timers", "/LiveTv/SeriesTimers"] {
+        for body in [json!({}), json!({"ProgramId": Uuid::nil()})] {
+            assert_eq!(s.status(WEB, &token, Method::POST, path, Some(body)).await, StatusCode::BAD_REQUEST);
+        }
+    }
+    assert!(s.timers(WEB, &token, "").await.is_empty());
+}
+
+#[tokio::test]
 async fn jellyfin_web_records_a_program_and_a_series_and_cancels_them() {
     let s = server().await;
     let (token, user) = s.sign_in(WEB).await;
@@ -457,6 +499,10 @@ async fn jellyfin_web_records_a_program_and_a_series_and_cancels_them() {
     assert_eq!(defaults["PrePaddingSeconds"], 0);
     assert_eq!(defaults["ChannelId"], bbc.simple().to_string());
     assert_eq!(defaults["Name"], "EastEnders");
+    assert_eq!(defaults["RecordAnyChannel"], true);
+    assert_eq!(defaults["RecordNewOnly"], false);
+    let by_start = format!("/LiveTv/Timers/Defaults?ChannelId={bbc}&StartDate=2027-01-15T08:10:00Z");
+    assert_eq!(s.get(WEB, &token, &by_start).await, defaults);
 
     // One program, with a minute's padding before; asked twice, as a
     // double tap does, it's made once.
@@ -804,7 +850,7 @@ async fn each_profile_sees_its_own_and_one_that_doesnt_record_sees_none() {
     assert!(s.timers(SWIFTFIN, &token, "").await.is_empty());
     assert!(s.program(&token, &user, bbc, "EastEnders", 10).await.get("TimerId").is_none());
     let kims_uri = format!("/LiveTv/Timers/{}", kims.simple());
-    assert_eq!(s.status(SWIFTFIN, &token, Method::GET, &kims_uri, None).await, StatusCode::NOT_FOUND);
+    assert_eq!(s.get(SWIFTFIN, &token, &kims_uri).await, Value::Null);
     assert_eq!(s.status(SWIFTFIN, &token, Method::DELETE, &kims_uri, None).await, StatusCode::NOT_FOUND);
     // and records it too, apart.
     assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
@@ -822,12 +868,15 @@ async fn each_profile_sees_its_own_and_one_that_doesnt_record_sees_none() {
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.is_empty());
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings", "BaseItemDto").await.is_empty());
     assert!(s.program(&token, &user, bbc, "EastEnders", 10).await.get("TimerId").is_none());
+    let mine_uri = format!("/LiveTv/Timers/{}", id(&mine[0]));
+    assert_eq!(s.status(SWIFTFIN, &token, Method::GET, &mine_uri, None).await, StatusCode::NOT_FOUND);
     let body = json!({ "ProgramId": id(&episode) });
     for (method, uri) in [
+        (Method::GET, "/LiveTv/Timers/Defaults".to_owned()),
         (Method::POST, "/LiveTv/Timers".to_owned()),
         (Method::POST, "/LiveTv/SeriesTimers".to_owned()),
         (Method::GET, format!("/LiveTv/Timers/Defaults?programId={}", id(&episode))),
-        (Method::DELETE, format!("/LiveTv/Timers/{}", id(&mine[0]))),
+        (Method::DELETE, mine_uri),
     ] {
         assert_eq!(s.status(SWIFTFIN, &token, method, &uri, Some(body.clone())).await, StatusCode::FORBIDDEN, "{uri}");
     }
