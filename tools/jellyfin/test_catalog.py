@@ -51,12 +51,19 @@ class Catalog(unittest.TestCase):
         self.assertEqual(path_kind("/Audit Show S01E01.mp4"), "filename")
         self.assertEqual(path_kind("/private/Audit Show S01E01.mp4"), "full")
         image = SimpleNamespace(body=b"private", headers={"ETag": "private-tag", "Cache-Control": "private"})
-        stream = {"codec_name": "mjpeg", "width": 320, "height": 480, "tags": {"name": "private"}}
+        stream = {"codec_name": "mjpeg", "nb_read_frames": "1", "width": 320, "height": 480, "tags": {"name": "private"}}
         with patch("probe.subprocess.check_output", return_value=json.dumps({"streams": [stream]})) as read:
             self.assertEqual(picture(image), dict(empty=False, etag=True, private=True, width=320, height=480, jpeg=True))
             image.body = b""
             self.assertTrue(picture(image)["empty"])
             read.assert_called_once()
+
+    def test_readable_header_without_a_decoded_frame_fails(self):
+        image = SimpleNamespace(body=b"truncated", headers={})
+        stream = {"codec_name": "mjpeg", "width": 640, "height": 960}
+        with patch("probe.subprocess.check_output", return_value=json.dumps({"streams": [stream]})):
+            with self.assertRaisesRegex(ValueError, "decoded picture"):
+                picture(image)
 
     def test_imported_fields_and_filter_results_are_distinct(self):
         for i in (3, 4):
@@ -76,7 +83,11 @@ class Catalog(unittest.TestCase):
                     self.assertEqual([item["Id"] for item in page["Items"]], ["alpha"])
 
     def test_artwork_is_present_and_resized_on_both_servers(self):
-        for key, width, height in (("b43.x-poster", 640, 960), ("b43.x-bounded", 320, 480), ("b45.x-height", 240, 360)):
+        for key, width, height in (
+            ("b43.x-poster", 640, 960), ("b43.x-bounded", 320, 480), ("b45.x-height", 240, 360),
+            ("b43.x-rounded", 200, 300), ("b43.x-moonfin", 187, 280), ("b43.x-moonfin-box", 187, 280),
+            ("b43.x-home-assistant", 500, 750),
+        ):
             for side in self.rows[key][3:]:
                 self.assertEqual((side["status"], side["type"], side["width"], side["height"]),
                                  (200, "image/jpeg", width, height))

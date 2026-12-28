@@ -815,11 +815,12 @@ Against the Synology unless the results say otherwise.
 - Set up: the Synology with `cache/pictures/` emptied; Swiftfin on the
   Apple TV.
 - Do: open Swiftfin's home and a large library, timing the first screen.
-  Ask twice for a poster with `maxWidth=300`, the second time with its
-  `ETag`.
-- Pass: posters fill within a few seconds; the picture is no wider than
-  asked, and the second answer is `304`. Note the time and the cache's
-  size.
+  Use a generated 640×960 poster with marks at the edges. Ask twice
+  with `maxWidth=300`, the second time with its `ETag` in `If-None-Match`.
+  Repeat with `maxHeight=280` on index 0 and compare the decoded sizes.
+- Pass: posters fill within a few seconds. Expect 300×450 and 187×280
+  with all four edges intact, private caching and `304` on each repeat.
+  Record the time and the cache's size.
 - Covers: [jellyfin.md: pictures](jellyfin.md#pictures).
 
 **CLI-20 · Live TV falls back to 1080p**
@@ -1028,6 +1029,11 @@ Against the Synology unless the results say otherwise.
   that pairing is off. Turn it on and approve each app from Account →
   Quick Connect as the second profile. Check the library and resume point
   against that profile. Sign in with a password separately.
+- Use a 640×960 test poster and a non-square profile picture. Check
+  the library and profile picker for distortion. For Moonfin's 280-high
+  request expect 187×280, with or without the 480-wide limit. Replace
+  both pictures, refresh and check for the new pictures with caching on.
+  Record any stale result separately from the server response.
 - Open the web device menu as the same profile. Check each app's name,
   version and icon, then the playing title, position and tracks. Send
   a partly watched film to the app. On the player itself check resume,
@@ -1056,7 +1062,9 @@ Against the Synology unless the results say otherwise.
 - Sync, then add one movie, change a poster and remove another movie
   on the test server. Refresh and check titles, artwork and collection
   contents against the web client. Record picture dimensions requested,
-  pagination offsets and the first stale result, if any.
+  decoded sizes, pagination offsets and the first stale result, if any.
+  Check a portrait, landscape and square source for missing edges or
+  stretching in the response and in the app separately.
 - Run CLI-1, CLI-2, CLI-16, CLI-18 and CLI-26. Check playback, seeking
   and resume in both directions. Record preview and marker requests
   separately from any features Infuse supplies itself.
@@ -1072,6 +1080,8 @@ Against the Synology unless the results say otherwise.
   a fresh instance with a Bosh app password for the player's profile.
   Check the player and sensor as playback starts. Browse to a movie and
   play it from the media browser. Check title, poster, position and state.
+  For a 640×960 poster requested with `MaxWidth=500&format=jpg`, expect
+  a 500×750 JPEG. Keep tokens and picture URLs out of the results.
 - Pause and play from Home Assistant. Watch the player and the following
   poll. Restart the test server, reconnect the player and repeat. Expect
   commands to work again and no duplicate active player.

@@ -311,11 +311,13 @@ def picture(response):
     }
     if response.body:
         streams = json.loads(subprocess.check_output(
-            ["ffprobe", "-f", "image2pipe",
-             "-show_entries", "stream=codec_name,width,height", "-of", "json", "pipe:0"],
+            ["ffprobe", "-f", "image2pipe", "-count_frames",
+             "-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "json", "pipe:0"],
             input=response.body, stderr=subprocess.DEVNULL,
         ))["streams"]
         stream, = streams
+        if stream.get("nb_read_frames") != "1":
+            raise ValueError("expected one decoded picture")
         fields.update(width=stream["width"], height=stream["height"], jpeg=stream["codec_name"] == "mjpeg")
     return fields
 

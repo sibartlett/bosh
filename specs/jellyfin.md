@@ -943,17 +943,21 @@ for, resized by the server ([practices.md](practices.md#rust),
 `metadata::resize`), as Jellyfin's apps ask for them a screen's worth at
 a time and full-size pictures are slow on an Apple TV.
 
-- **Sizes are bounds**: `maxWidth`, `maxHeight`, `width` and `height`
-  each bound the picture; `fillWidth` and `fillHeight` make it large
-  enough to cover that box, within the bounds. Its shape is always kept
-  (Jellyfin would stretch to a `width` and `height` given together) and
-  it's never made larger. Asked for no size, or one it's already within,
-  it's served as it's stored.
-- **A few widths**: the width worked out is rounded up to one of 160, 240,
-  320, 400, 480, 600, 720, 900, 1080, 1280, 1600, 1920, 2560 and 3840 (each
-  at most a quarter wider than the one before), `quality` to 60, 75 or 90
-  (90 when none is asked for), and `blur` to 5, 10, 20 or 40 pixels, so a
-  picture has few variants however apps ask.
+- **Sizes are bounds.** Bosh fits the whole picture within every positive
+  `maxWidth`, `maxHeight`, `width` and `height`. It rounds both sides to
+  the nearest pixel from the same scale, at least one pixel each. A
+  640×960 poster at `maxHeight=280` comes back at 187×280, even with
+  `maxWidth=480`. With `width=240&height=240` it comes back at 160×240.
+  Bosh keeps the shape even where Jellyfin would stretch the picture,
+  and bounds profile pictures too. It never enlarges a picture. With
+  no size or blur requested, or when it already fits and needs no blur,
+  the server sends the stored file, whatever format the app asks for.
+- **Filling a box.** `fillWidth` and `fillHeight` ask for enough to cover
+  that box, within the bounds above. With no bounds, Bosh rounds the
+  width up as it does for its own client, to 160, 240, 320, 400, 480,
+  600, 720, 900, 1080, 1280, 1600, 1920, 2560 or 3840, or the original
+  width. JPEG `quality` rounds to 60, 75 or 90 (90 by default) and
+  `blur` to 5, 10, 20 or 40 pixels.
 - **Formats**: a JPEG, or a PNG for a picture with see-through parts (a
   logo); `format=png` or `format=jpg` asks for one (a see-through picture
   as a JPEG is laid on black). WebP isn't written: only its lossless form
@@ -967,19 +971,21 @@ a time and full-size pictures are slow on an Apple TV.
   `tag`, a picture is `Cache-Control: private, max-age=31536000,
   immutable` (a changed picture has a new tag); without it, or with an
   old one, `private, no-cache`, checked each time. Its `ETag` names the
-  picture and what was asked of it; `If-None-Match` with it is answered
-  `304` without reading the picture. One gone from the blob store, or
-  damaged there, is `404` and fetched again, as the API's are
+  picture and what was asked of it, including whether the size is a
+  strict bound. GET and HEAD check access before answering a matching
+  `If-None-Match` with `304`. Replacing a picture changes its tag and
+  validator. A cached file already on a device may outlive access.
+  A missing or damaged blob returns `404` and Bosh fetches it again
   ([catalog.md](catalog.md#artwork)). A picture with no tag of its own (a
   channel's logo) is kept a day.
 - **Bounded work**: at most two pictures are resized at once, on the
   processor pool. A picture's size is read from its header first, not
   behind the pool's work, so a copy already made doesn't wait for other
-  pictures' resizes. A copy asked for by width alone (`maxWidth`, `width`,
-  `fillWidth`) is found without it. For the rest, the size is kept on the
-  disk beside the picture's copies once one has been asked for so. After
-  the server starts, a copy already made is served without reading the
-  picture itself. A size on the disk that's damaged, or isn't that
+  pictures' resizes. Bosh finds a cached copy asked for by width alone
+  (`maxWidth`, `width`, `fillWidth`) without reading the header. For other
+  cached sizes it keeps the original dimensions on disk beside the copies.
+  After a restart it can serve these copies without reading the picture
+  itself. A size on the disk that's damaged, or isn't that
   picture's, is read from the picture again. A picture
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
   never decoded; one that can't be decoded, or whose decoder fails on it,
@@ -996,10 +1002,13 @@ a time and full-size pictures are slow on an Apple TV.
   cap): a picture is made smaller as it's stored and turned as its EXIF
   says after, so it's never turned at full size. Pictures not in the
   blob store (a profile's, a channel's logo) are hashed two at a time.
-  What's made is kept in `cache/pictures/` ([ops.md](ops.md#clean-up)),
-  shared with the server's own API (`?width=` on its picture addresses),
-  and a poster's or still's card widths are made there as it's fetched
-  ([catalog.md](catalog.md#artwork)).
+  Bosh shares [the 1 GiB cache](ops.md#clean-up) with its own API.
+  For strict bounds it keeps copies at the widths above plus 200, 280,
+  300, 360 and 500. When rounding the width alone would change the
+  height, that height must be in the same set instead and both sides
+  identify the copy. Other sizes are made on request without keeping a
+  file for each possible size. A poster's or still's card widths are
+  made as it's fetched ([catalog.md](catalog.md#artwork)).
 - **By name**: `/Persons/{name}/Images/Primary` (and `/Primary/0`) is the
   photo of someone credited in something the profile sees, by their name
   exactly as Bosh gives it. Of several people with the name, it's the one
