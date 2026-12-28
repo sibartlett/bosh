@@ -305,12 +305,12 @@ pub(crate) fn composed(shape: CoverShape, works: &[Uuid], posters: &HashMap<Uuid
 }
 
 /// The works a playlist's cover is made from: the first [`COVER_WORKS`] of
-/// its `entries`, each once.
-pub fn first_works(entries: &[PlaylistEntry]) -> Vec<Uuid> {
+/// its `works`, each once.
+pub fn first_works(works: impl IntoIterator<Item = Uuid>) -> Vec<Uuid> {
     let mut firsts = Vec::with_capacity(COVER_WORKS);
-    for entry in entries {
-        if !firsts.contains(&entry.work) {
-            firsts.push(entry.work);
+    for work in works {
+        if !firsts.contains(&work) {
+            firsts.push(work);
         }
         if firsts.len() == COVER_WORKS {
             break;
@@ -660,7 +660,7 @@ impl Catalog {
         playlists: &[(Uuid, Vec<PlaylistEntry>)],
     ) -> Result<HashMap<Uuid, ComposedCover>, CatalogError> {
         let firsts: Vec<(Uuid, Vec<Uuid>)> =
-            playlists.iter().map(|(id, entries)| (*id, first_works(entries))).collect();
+            playlists.iter().map(|(id, entries)| (*id, first_works(entries.iter().map(|entry| entry.work)))).collect();
         let works: Vec<Uuid> = firsts.iter().flat_map(|(_, works)| works).copied().collect();
         if works.is_empty() {
             return Ok(HashMap::new());

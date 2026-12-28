@@ -732,6 +732,90 @@ async fn playlists_are_their_profiles_own() {
     assert_eq!(s.ok("sam", Method::GET, "/api/v1/playlists", None).await["items"], json!([]));
 }
 
+/// Each list chooses its own first four distinct visible works. Two episodes
+/// can contribute the same poster, and a missing poster leaves a gap.
+#[tokio::test]
+async fn playlists_share_posters_but_keep_their_own_order_and_counts() {
+    let s = server().await;
+    let tv = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "TV".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/tv".into() }],
+        })
+        .await
+        .unwrap();
+    let mut episodes = Vec::new();
+    for number in 1..=2 {
+        let file = FileFacts {
+            path: format!("/Severance/S01E0{number}.mkv"),
+            size: number,
+            modified: None,
+            version: None,
+            fingerprint: None,
+        };
+        let part = vec![NewPart { file, position: 0 }];
+        episodes.push(s.catalog.add_copy(tv.locations[0].id, part, &severance(number)).await.unwrap());
+    }
+    let (heat, alien, arrival) = (s.work("Heat").await, s.work("Alien").await, s.work("Arrival").await);
+    let show: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET min_age = CASE title WHEN 'Heat' THEN 17 ELSE 0 END, runtime = 60000")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO artwork(id, work_id, kind, source, blob, chosen)
+                 SELECT id, id, 'poster', 'provider', 'blob:' || printf('%064x',seq), 1
+                 FROM works WHERE kind = 'show' OR title IN ('Heat', 'Alien')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let uri = "/api/v1/playlists";
+    for (who, list) in [
+        ("sam", json!({"title":"Private", "works":[heat]})),
+        ("kid", json!({"title":"Repeat", "works":[heat,alien,alien,episodes[0],episodes[1],arrival]})),
+        ("kid", json!({"title":"Gap", "works":[arrival,heat,episodes[0],episodes[1],alien]})),
+        ("kid", json!({"title":"Hidden", "works":[heat]})),
+        ("kid", json!({"title":"Films", "rule":{"version":1,"kind":"movie","match":{"all":[]},"sort":{"by":"title"}}})),
+    ] {
+        assert_eq!(s.send(who, Method::POST, uri, Some(list)).await.status(), StatusCode::CREATED);
+    }
+    for limited in [false, true] {
+        if limited {
+            let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+            s.ok("sam", Method::PUT, &limits, Some(json!({"age":{"how":"age","age":12}}))).await;
+        }
+        let listed = s.ok("kid", Method::GET, uri, None).await;
+        assert_eq!(Server::titles(&listed), ["Films", "Gap", "Hidden", "Repeat"]);
+        let rows = listed["items"].as_array().unwrap();
+        for row in rows {
+            let detail = format!("{uri}/{}", row["id"].as_str().unwrap());
+            assert_eq!(row, &s.ok("kid", Method::GET, &detail, None).await);
+        }
+        let expected = if limited {
+            [(2, vec![alien]), (4, vec![show, show, alien]), (0, vec![]), (5, vec![alien, show, show])]
+        } else {
+            [(3, vec![alien, heat]), (5, vec![heat, show, show]), (1, vec![heat]), (6, vec![heat, alien, show, show])]
+        };
+        for (row, (count, posters)) in rows.iter().zip(expected) {
+            assert_eq!(row["count"], count);
+            assert_eq!(row["runtime_minutes"].as_i64(), (count > 0).then_some(count));
+            let covers = row["covers"].as_array().unwrap();
+            assert_eq!(covers.len(), posters.len());
+            for (cover, poster) in covers.iter().zip(posters) {
+                assert!(cover["address"].as_str().unwrap().contains(&poster.to_string()));
+            }
+        }
+    }
+}
+
 /// A list that a smart collection or playlist is made from is refused as it's
 /// made smart, in words that name what the asker may see: another person's
 /// playlist is private, so it's only said to be there.

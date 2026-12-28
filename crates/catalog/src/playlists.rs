@@ -7,13 +7,15 @@
 //! the list and its count. A whole show is one entry, which plays from
 //! the person's next episode.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use futures_util::TryStreamExt;
 
 use uuid::Uuid;
 
 use crate::collections::{FOUND_AGAIN_AT_MOST, Tx};
 use crate::naming::names_lists;
-use crate::rules::{RulePlace, RuleScope, SmartRule};
+use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
@@ -467,6 +469,103 @@ impl Catalog {
         Ok(Some(()))
     }
 
+    /// All of a profile's playlists by title, each with the works it sees,
+    /// in order and with repeats, for counts, running times and covers.
+    pub async fn playlists_with_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+    ) -> Result<Vec<(Playlist, Vec<Uuid>)>, CatalogError> {
+        let playlists = self.playlists(profile).await?;
+        let manual: Vec<_> = playlists.iter().filter(|p| p.rule.is_none()).map(|p| p.id).collect();
+        let mut works = self.manual_playlist_works(access, &manual).await?;
+        let mut lists = Vec::with_capacity(playlists.len());
+        for playlist in playlists {
+            let ids = if let Some(rule) = &playlist.rule {
+                let found = self.smart_playlist_works(access, profile, rule).await?;
+                found.items.into_iter().map(|work| work.id).collect()
+            } else {
+                works.remove(&playlist.id).unwrap_or_default()
+            };
+            lists.push((playlist, ids));
+        }
+        Ok(lists)
+    }
+
+    async fn smart_playlist_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+    ) -> Result<RuleFound, CatalogError> {
+        self.evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32).await
+    }
+
+    async fn manual_playlist_works(
+        &self,
+        access: &Access,
+        playlists: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+        let mut found = HashMap::new();
+        if playlists.is_empty() {
+            return Ok(found);
+        }
+        let ids = crate::ids_json(playlists);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // Check access once per distinct work. Return one row per playlist
+        // so even a long list crosses the SQLite worker boundary just once.
+        let mut rows = sqlx::query!(
+            r#"WITH lists AS MATERIALIZED (SELECT unhex(value) AS id FROM json_each(?1)),
+               visible AS MATERIALIZED (
+               SELECT w.id FROM works w
+               WHERE w.id IN (SELECT work_id FROM playlist_entries WHERE playlist_id IN (SELECT id FROM lists))
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR (NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))
+    AND (w.kind <> 'episode'
+      OR NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                     AND (c.part_of IS NOT NULL OR EXISTS (SELECT 1 FROM copies y WHERE y.part_of = c.id)))
+      OR (SELECT IFNULL(MIN(h.seen) OR MAX(h.seen AND h.here), 1) FROM (
+          SELECT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id = y.work_id
+    WHERE (y.id = c.part_of OR y.part_of = IFNULL(c.part_of, c.id))
+      AND EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS seen,
+            (SELECT CASE WHEN json_extract(?3, '$[0].libraries') IS NULL OR IFNULL(MIN(l.library_id IN (
+                  SELECT unhex(value) FROM json_each(?3, '$[0].libraries'))), 1)
+                THEN IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1) END
+             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+             WHERE p.copy_id = c.id) AS here
+          FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL))))
+               )
+               SELECT e.playlist_id AS "playlist!: Uuid",
+                      json_group_array(hex(e.work_id) ORDER BY e.position, e.id) AS "works!: String"
+               FROM playlist_entries e
+               WHERE e.playlist_id IN (SELECT id FROM lists) AND e.work_id IN (SELECT id FROM visible)
+               GROUP BY e.playlist_id"#,
+            ids,
+            libraries,
+            rules
+        )
+        .fetch(self.db.read());
+        while let Some(row) = rows.try_next().await? {
+            found.insert(row.playlist, serde_json::from_str(&row.works).map_err(sqlx::Error::decode)?);
+        }
+        Ok(found)
+    }
+
     /// The entries of `playlist` that `access` sees, in its order: a smart
     /// one's works as its rule finds them for its profile.
     pub async fn playlist_entries(
@@ -475,9 +574,7 @@ impl Catalog {
         playlist: &Playlist,
     ) -> Result<Vec<PlaylistEntry>, CatalogError> {
         if let Some(rule) = &playlist.rule {
-            let found = self
-                .evaluate_rule(access, playlist.profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
-                .await?;
+            let found = self.smart_playlist_works(access, playlist.profile, rule).await?;
             return Ok(found.items.into_iter().map(|w| PlaylistEntry { id: w.id, work: w.id }).collect());
         }
         let (libraries, rules) = (access.libraries_json(), access.rules_json());

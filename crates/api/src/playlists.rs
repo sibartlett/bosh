@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Playlist, PlaylistEntry, PlaylistPlace, SmartRule};
+use catalog::{Access, CatalogError, Playlist, PlaylistPlace, SmartRule};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -102,8 +102,12 @@ pub(crate) struct EntriesQuery {
 /// One playlist by itself, with how long it runs.
 async fn whole(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
-    let minutes = state.catalog.run_time(access, looks_in(&playlist), &works_of(&entries)).await?;
-    info(state, access, playlist, &entries, minutes).await
+    let works: Vec<_> = entries.into_iter().map(|entry| entry.work).collect();
+    let minutes = state.catalog.run_time(access, looks_in(&playlist), &works).await?;
+    let firsts = catalog::first_works(works.iter().copied());
+    let covers =
+        in_order(state, playlist.profile, access, &firsts).await?.into_iter().filter_map(|c| c.poster).collect();
+    Ok(info(playlist, works.len(), minutes, covers))
 }
 
 /// The libraries a smart one's rule looks in; `None` for everywhere.
@@ -111,33 +115,44 @@ fn looks_in(playlist: &Playlist) -> Option<Vec<Uuid>> {
     playlist.rule.as_ref().and_then(|rule| catalog::RuleScope::Everywhere.libraries(rule))
 }
 
-fn works_of(entries: &[PlaylistEntry]) -> Vec<Uuid> {
-    entries.iter().map(|entry| entry.work).collect()
-}
-
-async fn info(
+/// Only the posters are needed here. As on a work card, an episode
+/// uses its show's picture when the profile can see that show.
+async fn posters(
     state: &AppState,
     access: &Access,
-    playlist: Playlist,
-    entries: &[PlaylistEntry],
-    runtime_minutes: Option<i64>,
-) -> Result<PlaylistInfo, CatalogError> {
-    let firsts = catalog::first_works(entries);
-    let covers =
-        in_order(state, playlist.profile, access, &firsts).await?.into_iter().filter_map(|c| c.poster).collect();
+    works: &[Uuid],
+) -> Result<HashMap<Uuid, PictureInfo>, CatalogError> {
+    let seen = state.catalog.sees_all(access, works).await?;
+    if seen.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let works: Vec<_> = seen.into_iter().collect();
+    let places = state.catalog.episode_places(access, &works).await?;
+    let pictured = |id: &Uuid| places.get(id).map_or(*id, |place| place.show);
+    let pictures = state.catalog.chosen_pictures(&works.iter().map(pictured).collect::<Vec<_>>(), "poster").await?;
+    Ok(works
+        .into_iter()
+        .filter_map(|id| {
+            let work = pictured(&id);
+            Some((id, PictureInfo::new(work, pictures.get(&work)?.clone())))
+        })
+        .collect())
+}
+
+fn info(playlist: Playlist, count: usize, runtime_minutes: Option<i64>, covers: Vec<PictureInfo>) -> PlaylistInfo {
     let smart = playlist.smart();
-    Ok(PlaylistInfo {
+    PlaylistInfo {
         id: playlist.id,
         title: playlist.title,
         smart,
         rule: playlist.rule.as_ref().map(SmartRule::to_json),
         rule_unreadable: playlist.unreadable,
-        count: entries.len(),
+        count,
         runtime_minutes,
         covers,
         created: playlist.created,
         updated: playlist.updated,
-    })
+    }
 }
 
 /// The signed-in profile's playlists, by name.
@@ -155,25 +170,33 @@ async fn info(
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let answer = async {
-        let (mut items, mut holds) = (Vec::new(), Vec::new());
-        // Titles are often in several, so how long each runs is asked once
-        // for all the lists that look in the same libraries.
+        let lists = state.catalog.playlists_with_works(&access, viewer.profile).await?;
+        let mut holds = Vec::with_capacity(lists.len());
+        let mut firsts = HashSet::new();
+        // A poster is shared across all lists. A running time is shared
+        // only by lists that look in the same libraries.
         let mut asked: HashMap<Option<Vec<Uuid>>, HashSet<Uuid>> = HashMap::new();
-        for playlist in state.catalog.playlists(viewer.profile).await? {
-            let entries = state.catalog.playlist_entries(&access, &playlist).await?;
-            let (libraries, works) = (looks_in(&playlist), works_of(&entries));
+        for (playlist, works) in lists {
+            let libraries = looks_in(&playlist);
             asked.entry(libraries.clone()).or_default().extend(&works);
-            holds.push((libraries, works));
-            items.push(info(&state, &access, playlist, &entries, None).await?);
+            let cover = catalog::first_works(works.iter().copied());
+            firsts.extend(cover.iter().copied());
+            holds.push((playlist, libraries, works, cover));
         }
+        let pictures = posters(&state, &access, &firsts.into_iter().collect::<Vec<_>>()).await?;
         let mut run_times = HashMap::new();
         for (libraries, works) in asked {
             let works: Vec<Uuid> = works.into_iter().collect();
             run_times.insert(libraries.clone(), state.catalog.run_times(&access, libraries, &works).await?);
         }
-        for (item, (libraries, works)) in items.iter_mut().zip(holds) {
-            item.runtime_minutes = run_times.get(&libraries).and_then(|times| times.minutes(&works));
-        }
+        let items = holds
+            .into_iter()
+            .map(|(playlist, libraries, works, cover)| {
+                let minutes = run_times.get(&libraries).and_then(|times| times.minutes(&works));
+                let covers = cover.iter().filter_map(|id| pictures.get(id).cloned()).collect();
+                info(playlist, works.len(), minutes, covers)
+            })
+            .collect();
         Ok::<_, CatalogError>(PlaylistList { items })
     };
     match answer.await {
