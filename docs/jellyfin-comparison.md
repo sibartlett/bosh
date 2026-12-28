@@ -1,7 +1,7 @@
 # Compare Bosh with Jellyfin 12.4
 
 From the repository root on macOS or Linux, with [Bosh’s build tools](../README.md#run-from-source),
-Git, Python 3.11 or later, the .NET 10 SDK, `ps`, FFmpeg (including libx264 and AAC) and ffprobe on PATH, run
+Git, Bun, Python 3.11 or later, the .NET 10 SDK, `ps`, FFmpeg (including libx264 and AAC) and ffprobe on PATH, run
 
 ```sh
 python3 tools/jellyfin/compare.py
@@ -46,7 +46,7 @@ of differences change.
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
   include populated artwork, marker providers, hardware tuners and recording in real apps,
-  remote delivery, socket messages and token revocation. Empty responses and invalid requests
+  remote browsing in Bosh and event catch-up after read failures. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
 ## Changing a case
@@ -143,8 +143,8 @@ reports progress, pings, stops twice, sends late progress at 120 seconds and sto
 Live sessions get more than a second between start and progress so Bosh can record the seek.
 The separate `retry` trials repeat start and progress too. Both servers keep the count on repeated
 stops. Repeating start makes Jellyfin count twice even with the same ID. Bosh counts once at the end.
-A ping without an ID returns 204 on Bosh and 400 on Jellyfin ([#1099](https://github.com/sibartlett/bosh/issues/1099)).
-Neither changes history.
+In all 12 bare trials both servers reject the ping with 400. Both return 204 with the playback
+ID. Neither ping changes the history or Resume result from the preceding progress report.
 
 | Stop time | Bosh | Jellyfin 12.4 |
 | --- | --- | --- |
@@ -168,6 +168,45 @@ leaves its own imported fields alone. After both episodes have been watched, pla
 partway puts it in Resume. Jellyfin can include its series and season too. Bosh lists playable titles.
 After finishing episode 1 again, Bosh offers episode 2 by default, as in the web client. Jellyfin
 requires `EnableRewatching=true`. With the flag set explicitly, both servers agree.
+
+### Sessions and remote control
+
+The [connected players](../tools/jellyfin/session_events.py) use fresh servers so changing the
+password leaves the other fixtures alone. Run `python3 tools/jellyfin/compare.py --show sessions`
+to check the [results](../tools/jellyfin/expected/sessions.jsonl). The original `b136` checks
+an HTTP upgrade. The 43 additional cases use a remote, two players on its profile (screen and
+second) and a third on a separate member account. Bun opens the sockets with a sign-in header.
+A keep-alive reply on each connection separates one command's frames from the next.
+
+- **Lists and subscriptions.** The second player reports capabilities by query and the screen
+  by JSON. Both take messages. Only the screen reports volume control and remote browsing.
+  Bosh leaves browsing off the list of supported commands. After `SessionsStart`, the screen's
+  capability update triggers a list. The member sees only its own session on both servers.
+  Bosh restricts even the administrator to the same account. Jellyfin shows the administrator
+  the member as well. After `SessionsStop`, the players see no more lists during playback.
+  Marking Alpha as a favorite sends `UserDataChanged` to both players on the remote's profile.
+- **Playback.** A blank or body-only play ID gets 400. An unknown ID and the current ID get
+  204. The screen stays paused on Alpha at four seconds. Only the screen gets PlayNow at nine
+  seconds, Pause, Seek to four seconds, Unpause, volume 35 and the four-second message.
+  Requests from the member to stop, message or browse on the screen deliver nothing (404 on
+  Bosh, 403 on Jellyfin).
+- **Viewing.** Omitting the item ID, name or type, leaving the name blank or giving an invalid
+  type gets 400. A complete request for an absent session gets 404. For the screen both return
+  204, but only Jellyfin sends `DisplayContent` with Alpha's ID, name and type (`b127.x-complete`).
+  [JF7a](https://github.com/sibartlett/bosh/issues/1099) covers delivery and both profiles'
+  access to the item. Bosh refuses `System/GoHome` and adding or removing a session user with
+  400. Jellyfin sends GoHome and accepts both user requests.
+- **Sign-ins.** The screen reconnects with the same session ID and receives Stop. It signs out.
+  Changing the password from the remote revokes the second player's token. Each affected
+  session disappears, the socket closes (4401 on Bosh, 1000 on Jellyfin), and the old token
+  fails on `/Users/Me` (401) and a fresh socket upgrade (401 on Bosh, 403 on Jellyfin).
+
+Delivery here means a socket received the command. [#486](https://github.com/sibartlett/bosh/issues/486)
+still needs the Moonfin and Swiftfin device menu, playback, queue, cross-app controls, messages,
+reconnect, sign-out and second-account checks. See also [CLI-13](../specs/hand-checks.md) for
+stopping a real player from Activity. The fixture doesn't force a watch-state read to fail at
+every token check or a failed library read after a scan. The repeated retries and changes
+missed during catch-up remain open in #486.
 
 ### Playing a movie
 

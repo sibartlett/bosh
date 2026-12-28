@@ -17,6 +17,9 @@ class WatchHistory(unittest.TestCase):
                 for n in (79, 80, 82, 81):
                     key = f"b{n}.x-{prefix}-{ms}"
                     for bosh, side in ((True, self.rows[key][3]), (False, self.rows[key][4])):
+                        if n == 82:
+                            progress = self.rows[f"b80.x-{prefix}-{ms}"][3 if bosh else 4]
+                            self.assertEqual(side, progress | {"status": 400 if prefix == "bare" else 204}, key)
                         at = 0 if n == 79 else ms
                         watched = at >= 540000 if bosh else at > 540000
                         resume = not watched and at >= (60000 if bosh else 30000)

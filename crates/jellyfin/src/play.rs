@@ -1455,11 +1455,13 @@ async fn stopped(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -
 }
 
 /// `/Sessions/Playing/Ping?PlaySessionId=`: the player is still there.
-async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
-    let mut body = body;
-    if let (Some(id), Some(object)) = (q.get("PlaySessionId"), body.0.as_object_mut()) {
-        object.insert("PlaySessionId".into(), id.into());
-    }
+/// Read the body to keep the request limit, but only the query names the play.
+async fn ping(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, _body: Body) -> JfResult<StatusCode> {
+    let Some(id) = q.get("PlaySessionId").filter(|id| !id.trim().is_empty()) else {
+        return Ok(StatusCode::BAD_REQUEST);
+    };
+    // A stale ping must never fall back to another play named by a body.
+    let body = Body(serde_json::json!({ "PlaySessionId": id }));
     report(&jellyfin, &caller, &body, Reported::Ping).await
 }
 

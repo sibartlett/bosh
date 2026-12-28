@@ -15,7 +15,8 @@ client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
 and `/Users/{id}/PlayedItems/{id}`), with `datePlayed` for sync tools. Shows, their seasons and
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
-[sessions and remote control](#sessions-and-remote-control),
+[sessions and remote control](#sessions-and-remote-control) with validation of playback pings and
+remote browsing requests (browse delivery is pending),
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
@@ -1578,6 +1579,11 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
   place and the watched state, and show as sessions in the web client.
+  `POST /Sessions/Playing/Ping` requires a nonblank `playSessionId` in the
+  query. A missing or blank ID returns 400, even with an ID in the body.
+  A ping keeps the named play alive at its last position and pause state.
+  An unknown ID or one from another sign-in returns the same 204 and changes
+  nothing. The server ignores the body.
   As in the web client, starting alone adds no play. Bosh keeps a
   position from 60 seconds inclusive and counts a viewing once at
   90% or the [credits marker](playback.md#progress-and-markers), whichever comes first. Jellyfin
@@ -1754,6 +1760,14 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   Jellyfin app that lists `DisplayMessage`; the server's own players and
   cast devices don't show messages. Sessions of other accounts are never
   listed or reachable.
+- **Remote browsing.** `POST /Sessions/{id}/Viewing` requires a nonblank
+  `itemId`, `itemName` and a Jellyfin item type name in `itemType`. Invalid
+  input returns 400. As for messages, a missing target or one in another
+  account returns 404 and another profile's target returns 403. A 204
+  acknowledges the request. Bosh sends no `DisplayContent` command yet.
+  [Decision 348](https://github.com/sibartlett/bosh/issues/1099) requires
+  both profiles to see the item before delivery. System commands and adding
+  or removing users on a session still return 400.
 - **Queues** ([playback.md](playback.md#the-queue)): on a session whose
   queue the server holds (the web client's players, casts); other
   `PlayCommand`s (`PlayInstantMix`) answer `400`:

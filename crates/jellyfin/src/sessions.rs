@@ -4,9 +4,7 @@
 //!
 //! **What an app can do** is what it last said in
 //! `/Sessions/Capabilities` (`SupportsMediaControl`, `SupportedCommands`,
-//! `PlayableMediaTypes`), kept in memory for its sign-in, as Jellyfin keeps
-//! it for its session: a restart forgets it, and the app says it again as
-//! it connects.
+//! `PlayableMediaTypes`), kept with its sign-in across restarts.
 //!
 //! **An app as a target**: one that takes media control, while its
 //! `/socket` is open, is registered in [`targets`] as a player of its
@@ -47,6 +45,7 @@ use crate::items::{TICKS_PER_MS, tag};
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
 mod moving;
+mod viewing;
 use moving::following;
 
 /// Apps whose capabilities are kept at most; past that, those of apps
@@ -76,7 +75,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/sessions/{id}/command", post(general_command_route))
         .route("/sessions/{id}/command/{command}", post(named_command))
         .route("/sessions/{id}/message", post(message))
-        .route("/sessions/{id}/viewing", post(accepted))
+        .route("/sessions/{id}/viewing", post(viewing::viewing))
         .route("/sessions/{id}/system/{command}", post(not_supported))
         .route("/sessions/{id}/user/{user}", post(not_supported).delete(erased(not_supported)))
 }
@@ -1259,8 +1258,10 @@ async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabil
     StatusCode::NO_CONTENT
 }
 
-async fn accepted(_caller: Caller) -> StatusCode {
-    StatusCode::NO_CONTENT
+fn check_control(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<()> {
+    let who = Who { account: caller.token.account, profile: caller.token.profile };
+    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
+    listed.reachable.then_some(()).ok_or(JfError::Forbidden)
 }
 
 async fn not_supported(_caller: Caller) -> JfError {
@@ -2286,11 +2287,7 @@ fn show(
     text: &str,
     timeout_ms: Option<i64>,
 ) -> JfResult<StatusCode> {
-    let who = Who { account: caller.token.account, profile: caller.token.profile };
-    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
-    if !listed.reachable {
-        return Err(JfError::Forbidden);
-    }
+    check_control(jellyfin, caller, id)?;
     let target = jellyfin.apps().by_target(id).filter(|t| t.takes_messages());
     let target = target.ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
     let clean = |text: &str, most: usize| -> String {
