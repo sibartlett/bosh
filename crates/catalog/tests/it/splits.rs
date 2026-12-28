@@ -649,6 +649,34 @@ async fn a_new_episode_joins_the_show_in_its_folder_in_any_case() {
     }
 }
 
+/// A different name, but the same bytes as a film already on the server.
+#[tokio::test]
+async fn a_new_copy_joins_by_fingerprint_with_its_own_edition_and_change_number() {
+    let f = fixture().await;
+    let heat = f.add("Heat.mkv", film("Heat", 1995, None)).await;
+    let file = GroupFile::New(FileFacts { path: "Other.mkv".into(), ..facts("Heat.mkv") });
+    let group = Group {
+        parts: vec![GroupPart { file, position: 0 }],
+        guess: Guess { edition: Some("Final Cut".into()), ..film("Other", 2001, None) },
+        stack: false,
+        also: Vec::new(),
+    };
+    f.catalog.regroup(LIBRARY, &[group], &[], &mut Moves::default()).await.unwrap();
+    let (copy, work) = f.copy("Other.mkv").await;
+    assert_eq!(work, heat);
+    assert_ne!(copy, f.copy("Heat.mkv").await.0);
+    let row: (String, String, i64, i64) = sqlx::query_as(
+        "SELECT c.edition, c.edition_key, c.seq, f.change_seq FROM copies c
+         JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id WHERE c.id = ?1",
+    )
+    .bind(copy)
+    .fetch_one(f.db.read())
+    .await
+    .unwrap();
+    assert_eq!((row.0.as_str(), row.1), ("Final Cut", catalog::edition_key(Some("Final Cut"))));
+    assert_eq!(row.2, row.3);
+}
+
 /// A new film joins the one of its title and year, in any case; never one of
 /// another year or none, nor a show or an episode of the same title.
 #[tokio::test]

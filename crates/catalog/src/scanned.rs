@@ -692,13 +692,22 @@ impl Catalog {
             let only_left = candidates.iter().all(|c| c.left);
             let kept =
                 kept.or_else(|| candidates.iter().find(|c| c.left && only_left).map(|c| (c.id, c.work, c.by_owner)));
+            let mut inserted = false;
             let (copy, work, by_owner) = match kept {
                 Some(kept) => kept,
                 None => {
-                    let fingerprint = sqlx::query!("SELECT fingerprint, size FROM files WHERE id = ?1", first)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let print = fingerprint.fingerprint.as_deref().map(|f| (f, fingerprint.size));
+                    // Use the facts just inserted. A known file keeps its
+                    // stored fingerprint even when its path changes.
+                    let stored;
+                    let print = match group.parts.first().map(|p| &p.file) {
+                        Some(GroupFile::New(facts)) => facts.fingerprint.as_deref().map(|f| (f, facts.size)),
+                        _ => {
+                            stored = sqlx::query!("SELECT fingerprint, size FROM files WHERE id = ?1", first)
+                                .fetch_one(&mut *tx)
+                                .await?;
+                            stored.fingerprint.as_deref().map(|f| (f, stored.size))
+                        }
+                    };
                     let work = self.work_for(&mut tx, &library, &group.guess, print, Some(first), seq, now).await?;
                     works.push(work);
                     let mut chosen = None;
@@ -735,6 +744,7 @@ impl Catalog {
                                 now,
                             )
                             .await?;
+                            inserted = true;
                             (copy, work, false)
                         }
                     }
@@ -743,7 +753,8 @@ impl Catalog {
             taken.insert(copy);
             works.push(work);
             works.extend(candidates.iter().map(|c| c.work));
-            if !by_owner {
+            // insert_copy already wrote the edition, key and sequence number.
+            if !inserted && !by_owner {
                 let key = edition_key(group.guess.edition.as_deref());
                 let old =
                     sqlx::query_scalar!("SELECT edition_key FROM copies WHERE id = ?1 AND NOT edition_by_owner", copy)
@@ -762,7 +773,9 @@ impl Catalog {
                     crate::editions::rekey_copy(&mut tx, copy, work, &old, &key).await?;
                 }
             }
-            sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
+            if !inserted {
+                sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
+            }
 
             // Its files leave other copies the scanner keeps, and the
             // copies following those (a double episode's others) go with
@@ -789,13 +802,17 @@ impl Catalog {
                 .await?;
             }
             // Every part set aside, below 0, then put where it goes.
-            let parts = sqlx::query!(
-                r#"SELECT p.file_id AS "file!: Uuid", p.position, f.missing_since IS NOT NULL AS "missing!: bool"
+            let parts = if inserted {
+                Vec::new()
+            } else {
+                sqlx::query!(
+                    r#"SELECT p.file_id AS "file!: Uuid", p.position, f.missing_since IS NOT NULL AS "missing!: bool"
                    FROM copy_parts p JOIN files f ON f.id = p.file_id WHERE p.copy_id = ?1 ORDER BY p.position"#,
-                copy
-            )
-            .fetch_all(&mut *tx)
-            .await?;
+                    copy
+                )
+                .fetch_all(&mut *tx)
+                .await?
+            };
             for (n, part) in parts.iter().enumerate() {
                 let aside = -1 - i64::try_from(n).unwrap_or(0);
                 sqlx::query!(
@@ -855,19 +872,23 @@ impl Catalog {
             }
             // A double episode's other episodes have copies of their own.
             works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
-            let titles: Vec<Uuid> = titles_of(&mut tx, first, library.id).await?.into_iter().map(|t| t.0).collect();
-            let had = |id: &Uuid| before.get(id).map_or(&[][..], Vec::as_slice);
             moves.files.extend(&ids);
-            for id in &ids {
-                let stays = had(id).iter().map(|(work, _)| *work).filter(|work| titles.contains(work));
-                moves.stay.extend(stays.map(|work| (*id, work)));
-            }
-            for (id, _, _) in &files {
-                for ((from, added), to) in went(had(id), &titles) {
-                    if moves.alone(&mut tx, to).await? {
-                        dates.push((to, added));
+            // Only a known file can carry labels or a date from a former title.
+            if ids.iter().any(|id| before.contains_key(id)) {
+                let titles: Vec<Uuid> = titles_of(&mut tx, first, library.id).await?.into_iter().map(|t| t.0).collect();
+                for id in &ids {
+                    let Some(had) = before.get(id) else { continue };
+                    let stays = had.iter().map(|(work, _)| *work).filter(|work| titles.contains(work));
+                    moves.stay.extend(stays.map(|work| (*id, work)));
+                }
+                for (id, _, _) in &files {
+                    let Some(had) = before.get(id) else { continue };
+                    for ((from, added), to) in went(had, &titles) {
+                        if moves.alone(&mut tx, to).await? {
+                            dates.push((to, added));
+                        }
+                        labels_follow(&mut tx, from, to, moves, seq).await?;
                     }
-                    labels_follow(&mut tx, from, to, moves, seq).await?;
                 }
             }
             // A work found or made for the name is in its library now, so
