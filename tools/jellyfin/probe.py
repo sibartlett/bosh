@@ -40,7 +40,10 @@ class Probe:
             path += "?" + query
         if response is None:
             response = (actor or c).request(method, path, body, headers)
-        self.results[key] = (self.area, f"{method} {template}", reason, self.observe(n, response))
+        observed = self.observe(n, response)
+        if response.status >= 400 and reason in ("B3", "B4", "B5"):
+            observed.update(problem(response))
+        self.results[key] = (self.area, f"{method} {template}", reason, observed)
         return response.data
 
     def identity(self, value):
@@ -155,7 +158,8 @@ class Probe:
             return self.item(obj)
         if n == 39 and not isinstance(obj, list):
             return {
-                k: self.page(obj[k])
+                k: self.page(obj[k]) | {"owner": "empty" if obj[k].get("OwnerId") == "0" * 32
+                                        else self.identity(obj[k].get("OwnerId"))}
                 for k in ("ThemeVideosResult", "ThemeSongsResult", "SoundtrackSongsResult")
                 if k in obj
             }
@@ -221,6 +225,27 @@ class Probe:
         if isinstance(obj, list):
             return [self.item(i) for i in obj]
         return self.page(obj)
+
+
+def problem(response):
+    """Keep binding fields and the presence of messages, never their text or request identifiers."""
+    result = {"type": safe(response.mime)}
+    if not isinstance(response.data, dict):
+        return result | {"message": bool(response.body.strip())}
+    data = response.data
+    section = {400: "1", 404: "5"}.get(response.status)
+    result["problem"] = {
+        "status": data.get("status") == response.status,
+        "title": data.get("title") == {400: "One or more validation errors occurred.", 404: "Not Found"}.get(response.status),
+        "type": data.get("type") == f"https://tools.ietf.org/html/rfc9110#section-15.5.{section}",
+    }
+    if "errors" in data:
+        result["errors"] = {
+            field if field in ("limit", "isPlayed", "itemId", "$", "$.Key", "$.ItemId", "userDataDto") else "other":
+                isinstance(messages, list) and bool(messages) and all(isinstance(m, str) and m.strip() for m in messages)
+            for field, messages in data["errors"].items()
+        }
+    return result
 
 
 # Never include arbitrary strings or keys from a response, even on failures.
