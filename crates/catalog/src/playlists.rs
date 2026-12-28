@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::collections::{FOUND_AGAIN_AT_MOST, Tx};
 use crate::naming::names_lists;
-use crate::rules::{RulePlace, RuleScope, SmartRule};
+use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
@@ -481,14 +481,24 @@ impl Catalog {
         let mut works = self.manual_playlist_works(access, &manual).await?;
         let mut lists = Vec::with_capacity(playlists.len());
         for playlist in playlists {
-            let ids = if playlist.rule.is_some() {
-                self.playlist_entries(access, &playlist).await?.into_iter().map(|e| e.work).collect()
+            let ids = if let Some(rule) = &playlist.rule {
+                let found = self.smart_playlist_works(access, profile, rule).await?;
+                found.items.into_iter().map(|work| work.id).collect()
             } else {
                 works.remove(&playlist.id).unwrap_or_default()
             };
             lists.push((playlist, ids));
         }
         Ok(lists)
+    }
+
+    async fn smart_playlist_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+    ) -> Result<RuleFound, CatalogError> {
+        self.evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32).await
     }
 
     async fn manual_playlist_works(
@@ -564,9 +574,7 @@ impl Catalog {
         playlist: &Playlist,
     ) -> Result<Vec<PlaylistEntry>, CatalogError> {
         if let Some(rule) = &playlist.rule {
-            let found = self
-                .evaluate_rule(access, playlist.profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
-                .await?;
+            let found = self.smart_playlist_works(access, playlist.profile, rule).await?;
             return Ok(found.items.into_iter().map(|w| PlaylistEntry { id: w.id, work: w.id }).collect());
         }
         let (libraries, rules) = (access.libraries_json(), access.rules_json());

@@ -80,5 +80,7 @@ lists have 100 samples and groups have 25. The p95 is the nearest rank.
 CPU is user plus system time from `wait4` divided by the number of requests,
 including warm-up and amortizing process startup, response checks and
 shutdown. Peak RSS is for that process, including the router and database
-connections. Neither includes fixture creation. Small differences can
-come from scheduling and memory allocation.
+connections. On Linux, the peak from `wait4` can also include the parent’s
+memory before the test binary starts. The macOS results here exclude
+fixture creation. Small differences can come from scheduling and memory
+allocation.

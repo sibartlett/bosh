@@ -102,7 +102,7 @@ pub(crate) struct EntriesQuery {
 /// One playlist by itself, with how long it runs.
 async fn whole(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
-    let works: Vec<_> = entries.iter().map(|entry| entry.work).collect();
+    let works: Vec<_> = entries.into_iter().map(|entry| entry.work).collect();
     let minutes = state.catalog.run_time(access, looks_in(&playlist), &works).await?;
     let firsts = catalog::first_works(works.iter().copied());
     let covers =
@@ -122,10 +122,10 @@ async fn posters(
     access: &Access,
     works: &[Uuid],
 ) -> Result<HashMap<Uuid, PictureInfo>, CatalogError> {
-    if works.is_empty() {
+    let seen = state.catalog.sees_all(access, works).await?;
+    if seen.is_empty() {
         return Ok(HashMap::new());
     }
-    let seen = state.catalog.sees_all(access, works).await?;
     let works: Vec<_> = seen.into_iter().collect();
     let places = state.catalog.episode_places(access, &works).await?;
     let pictured = |id: &Uuid| places.get(id).map_or(*id, |place| place.show);
