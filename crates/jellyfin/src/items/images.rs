@@ -16,6 +16,7 @@ use crate::ids::{hex, parse};
 use crate::{AsAsked, Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// The pictures of a work and of the show it's of, by kind, as tags.
+#[derive(Default)]
 pub(super) struct Pictures {
     pub(super) posters: HashMap<Uuid, catalog::Picture>,
     backdrops: HashMap<Uuid, catalog::Picture>,

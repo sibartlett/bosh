@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use catalog::{EpisodesOf, Library, PeopleData, SortKey, WorkSummary, WorksSort};
+use catalog::{EpisodesOf, Library, SortKey, WorkSummary, WorksSort};
 use live::NameBounds;
 use serde::Serialize;
 use uuid::Uuid;
@@ -391,6 +391,9 @@ async fn gathered(
         let missing = q.flag("IsMissing") == Some(true);
         works.retain(|w| shows::is_virtual(w) == missing);
     }
+    if let Some(virtual_only) = super::virtual_location(q) {
+        works.retain(|w| shows::is_virtual(w) == virtual_only);
+    }
     let mut near = HashMap::new();
     if let Some(term) = search_term(q) {
         near = browse::keep_found(jellyfin, caller, &term, within, &mut works).await?;
@@ -510,7 +513,7 @@ async fn keys_of(
     }
     let ids: Vec<Uuid> = rest.iter().map(|w| w.id).collect();
     let catalog = &jellyfin.inner.catalog;
-    let watching = matches!(sort.0, WorksSort::TimesWatched | WorksSort::LastPlayed | WorksSort::Watched);
+    let watching = matches!(sort.0, WorksSort::ItemPlayCount | WorksSort::ItemDatePlayed | WorksSort::Watched);
     let data = if watching { catalog.people_data(caller.token.profile, &ids).await? } else { HashMap::new() };
     let rated = sort.0 == WorksSort::AudienceRating;
     let details = if rated { catalog.work_details(&ids).await? } else { HashMap::new() };
@@ -523,8 +526,8 @@ async fn keys_of(
         let key = match sort.0 {
             WorksSort::Released => work.year.map_or(SortKey::Null, |y| SortKey::Text(y.to_string())),
             WorksSort::Runtime => number(work.episode.as_ref().and_then(|e| e.row.runtime)),
-            WorksSort::TimesWatched => SortKey::Int(own.map_or(0, |d| d.times_watched)),
-            WorksSort::LastPlayed => number(own.and_then(PeopleData::last_played)),
+            WorksSort::ItemPlayCount => SortKey::Int(own.map_or(0, |d| i64::from(d.play().count))),
+            WorksSort::ItemDatePlayed => number(own.and_then(|d| d.play().date_ticks)),
             WorksSort::Watched => SortKey::Int(own.is_some_and(|d| d.watched).into()),
             WorksSort::AudienceRating => {
                 details.get(&work.id).and_then(|d| d.audience_rating).map_or(SortKey::Null, SortKey::real)

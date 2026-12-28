@@ -814,6 +814,14 @@ impl<'a> Asks<'a> {
             statuses: _,
             sizes: _,
             subtitles: _,
+            min_width: _,
+            min_height: _,
+            overview: _,
+            tmdb: _,
+            imdb: _,
+            official_rating: _,
+            locked: _,
+            person: _,
         }) = browse::having_of(q)
         else {
             return Ok(None);

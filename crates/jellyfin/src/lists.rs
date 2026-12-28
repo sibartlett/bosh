@@ -230,7 +230,7 @@ fn box_set_item(jellyfin: &Jellyfin, collection: &Collection, look: &CollectionL
         created: Some(collection.created),
     }
     .item(jellyfin);
-    item.backdrop_image_tags = look.backdrop.iter().map(|b| cover_tag(jellyfin, collection.id, b)).collect();
+    item.backdrop_image_tags = Some(look.backdrop.iter().map(|b| cover_tag(jellyfin, collection.id, b)).collect());
     item
 }
 
@@ -295,7 +295,7 @@ fn tmdb_box_set_item(jellyfin: &Jellyfin, view: &BoxSetView) -> Item {
         created: Some(view.set.created),
     }
     .item(jellyfin);
-    item.backdrop_image_tags = view.backdrop.iter().map(|b| cover_tag(jellyfin, view.set.id, b)).collect();
+    item.backdrop_image_tags = Some(view.backdrop.iter().map(|b| cover_tag(jellyfin, view.set.id, b)).collect());
     item
 }
 

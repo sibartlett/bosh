@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use axum::http::Method;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::list_queries::{films, finds, ids, made};
@@ -467,4 +468,65 @@ async fn tracks_are_found_by_any_code_of_their_language() {
     finds(&s, &token, &[(of("Series", "SubtitleLanguages=yue"), &[])]).await;
     let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
     assert_eq!(names(filters["SubtitleLanguages"].as_array().unwrap()), ["English"]);
+}
+
+#[tokio::test]
+async fn item_sorts_page_by_the_play_count_and_date_apps_read() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2001), (91, "Beta", 2001)]).await;
+    let reversed = ids(&[movies[1], movies[0]]);
+    let set = async |id, patch| {
+        let uri = format!("/UserItems/{}/UserData", hex(id));
+        let answer = s.send(Method::POST, &uri, Some(patch), Some(&token)).await;
+        assert_eq!(answer.status(), axum::http::StatusCode::OK);
+    };
+    // Even when the native mark has a date, a client can have written
+    // Played without one. A null date precedes even a pre-epoch one.
+    set(movies[0], json!({"PlayCount": 0, "LastPlayedDate": "1969-12-31T23:59:59Z"})).await;
+    set(movies[1], json!({"PlayCount": -1, "Played": true})).await;
+    for key in ["DatePlayed", "PlayCount"] {
+        let uri = format!("/Items?Recursive=true&IncludeItemTypes=Movie&SortBy={key}");
+        let rows = s.items(&token, &uri).await;
+        assert_eq!(names(&rows), ["Beta", "Alpha"]);
+        assert_eq!(rows[0]["UserData"]["PlayCount"], -1);
+        assert!(rows[0]["UserData"]["LastPlayedDate"].is_null());
+        assert_eq!(names(&s.items(&token, &format!("{uri}&SortOrder=Descending")).await), ["Alpha", "Beta"]);
+    }
+    set(movies[1], json!({"Played": false})).await;
+    for (alpha, beta, later, earlier) in [
+        (4, 2, "2025-01-01T00:00:00Z", "2024-01-01T00:00:00Z"),
+        (1_000_002, 1_000_001, "2025-01-01T00:00:00.0000002Z", "2025-01-01T00:00:00.0000001Z"),
+        (2, 2, "1969-12-31T23:59:59.9999999Z", "1969-12-31T23:59:59.9999999Z"),
+    ] {
+        set(movies[0], json!({"PlayCount": alpha, "LastPlayedDate": later})).await;
+        set(movies[1], json!({"PlayCount": beta, "LastPlayedDate": earlier})).await;
+        for key in ["DatePlayed", "PlayCount"] {
+            for order in ["Ascending", "Descending"] {
+                let expected =
+                    if order == "Ascending" && alpha != beta { ["Beta", "Alpha"] } else { ["Alpha", "Beta"] };
+                let sort = format!("SortBy={key}&SortOrder={order}");
+                for path in ["/Items".to_owned(), format!("/Users/{user}/Items")] {
+                    let uri = format!("{path}?Recursive=true&IncludeItemTypes=Movie&{sort}");
+                    let all = s.items(&token, &uri).await;
+                    assert_eq!(names(&all), expected, "{uri}");
+                    for (index, row) in all.iter().enumerate() {
+                        assert_eq!(row["UserData"]["Played"], false);
+                        assert_eq!(row["UserData"]["PlayCount"], if expected[index] == "Alpha" { alpha } else { beta });
+                        let page =
+                            s.get(&token, &format!("{uri}&Limit=1&StartIndex={index}&EnableUserData=false")).await;
+                        assert_eq!(page["TotalRecordCount"], 2);
+                        assert_eq!(page["Items"][0]["Name"], expected[index]);
+                        assert!(page["Items"][0].get("UserData").is_none());
+                    }
+                }
+                let uri = format!("/Items?Ids={reversed}&{sort}");
+                assert_eq!(names(&s.items(&token, &uri).await), expected);
+            }
+        }
+    }
+    // A native mark with no imported date sorts after a pre-epoch date.
+    run(&s.db, "UPDATE work_states SET watched = 1, last_watched = 1000 WHERE work_id = ?1", movies[0]).await;
+    let uri = "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=PlayCount,DatePlayed";
+    assert_eq!(names(&s.items(&token, uri).await), ["Beta", "Alpha"]);
 }

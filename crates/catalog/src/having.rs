@@ -51,6 +51,17 @@ pub struct Having {
     /// Whether a copy has subtitles, in its file or beside it: a show or a
     /// season, whether any episode has.
     pub subtitles: Option<bool>,
+    /// Minimum dimensions of the item itself, each across its visible files.
+    pub min_width: Option<i64>,
+    pub min_height: Option<i64>,
+    pub overview: Option<bool>,
+    pub tmdb: Option<bool>,
+    pub imdb: Option<bool>,
+    /// A rating on the title itself or on one of its visible episodes.
+    pub official_rating: Option<bool>,
+    pub locked: Option<bool>,
+    /// Exact credited name.
+    pub person: Option<String>,
 }
 
 impl Catalog {
@@ -78,19 +89,21 @@ impl Catalog {
                -- The movies and episodes whose files are each one's: read only where files are asked about.
                titles AS (
                  SELECT a.id AS work, a.id AS title FROM asked a CROSS JOIN works t ON t.id = a.id
-                 WHERE t.kind IN ('movie', 'episode') AND (?16 IS NOT NULL OR ?17 IS NOT NULL)
+                 WHERE t.kind IN ('movie', 'episode') AND (?16 IS NOT NULL OR ?17 IS NOT NULL OR ?18 IS NOT NULL OR ?19 IS NOT NULL)
                  UNION ALL
                  SELECT a.id, e.id FROM asked a CROSS JOIN works t ON t.id = a.id AND t.kind = 'show'
                  CROSS JOIN works e ON e.root_id = t.id AND e.kind = 'episode'
-                 WHERE ?16 IS NOT NULL OR ?17 IS NOT NULL
+                 WHERE ?16 IS NOT NULL OR ?17 IS NOT NULL OR ?23 IS NOT NULL
                  UNION ALL
                  SELECT a.id, e.id FROM asked a CROSS JOIN works t ON t.id = a.id AND t.kind = 'season'
                  CROSS JOIN works e ON e.parent_id = t.id AND e.kind = 'episode'
-                 WHERE ?16 IS NOT NULL OR ?17 IS NOT NULL),
+                 WHERE ?16 IS NOT NULL OR ?17 IS NOT NULL OR ?23 IS NOT NULL),
                filed AS MATERIALIZED (
                  SELECT x.work, x.title,
                         MAX(CASE WHEN f.width >= 3800 OR f.height >= 2100 THEN 2 WHEN f.width >= 1200 THEN 1
                                  WHEN f.width > 0 THEN 0 END) AS size,
+                        MAX(f.width) AS width, MAX(f.height) AS height,
+                        NULLIF(w.content_rating, '') IS NOT NULL AS rated,
                         MAX(?17 IS NOT NULL AND (
                             EXISTS (SELECT 1 FROM file_tracks k WHERE k.file_id = f.id AND k.kind = 'subtitle')
                             OR EXISTS (SELECT 1 FROM json_each(f.sidecars) b
@@ -158,7 +171,18 @@ impl Catalog {
                               ELSE p.kind IN (SELECT value FROM json_each(?15)) END))
                  AND (?16 IS NULL OR EXISTS (SELECT 1 FROM filed h WHERE h.work = w.id
                                              AND h.size IN (SELECT value FROM json_each(?16))))
-                 AND (?17 IS NULL OR EXISTS (SELECT 1 FROM filed h WHERE h.work = w.id AND h.subtitles) = ?17)"#,
+                 AND (?17 IS NULL OR EXISTS (SELECT 1 FROM filed h WHERE h.work = w.id AND h.subtitles) = ?17)
+                 AND ((?18 IS NULL AND ?19 IS NULL) OR EXISTS (
+                   SELECT 1 FROM filed h WHERE h.work = w.id AND h.title = w.id
+                     AND (?18 IS NULL OR h.width >= ?18) AND (?19 IS NULL OR h.height >= ?19)))
+                 AND (?20 IS NULL OR (NULLIF(w.summary, '') IS NOT NULL) = ?20)
+                 AND (?21 IS NULL OR EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = 'tmdb') = ?21)
+                 AND (?22 IS NULL OR EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id AND i.provider = 'imdb') = ?22)
+                 AND (?23 IS NULL OR (NULLIF(w.content_rating, '') IS NOT NULL OR EXISTS (
+                   SELECT 1 FROM filed h WHERE h.work = w.id AND h.rated)) = ?23)
+                 AND (?24 IS NULL OR w.refresh_locked = ?24)
+                 AND (?25 IS NULL OR EXISTS (SELECT 1 FROM credits c JOIN people p ON p.id = c.person_id
+                                              WHERE c.work_id = w.id AND p.name = ?25))"#,
             works,
             libraries,
             rules,
@@ -175,7 +199,15 @@ impl Catalog {
             statuses,
             pictures,
             sizes,
-            having.subtitles
+            having.subtitles,
+            having.min_width,
+            having.min_height,
+            having.overview,
+            having.tmdb,
+            having.imdb,
+            having.official_rating,
+            having.locked,
+            having.person
         )
         .fetch_all(self.db.read())
         .await?

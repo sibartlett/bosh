@@ -76,9 +76,9 @@ fn view(jellyfin: &Jellyfin, library: &Library, cover: Option<&Cover>) -> Item {
         media_type: "Unknown",
         location_type: Some("FileSystem"),
         play_access: Some("Full"),
-        image_tags: cover.map(|cover| ("Primary", cover_tag(jellyfin, library.id, cover))).into_iter().collect(),
+        image_tags: Some(cover.map(|cover| ("Primary", cover_tag(jellyfin, library.id, cover))).into_iter().collect()),
         primary_image_aspect_ratio: aspect(shape.as_ref()),
-        ..Item::default()
+        ..Item::with_images()
     }
 }
 
@@ -159,7 +159,7 @@ pub(super) async fn live_view(jellyfin: &Jellyfin) -> Item {
         media_type: "Unknown",
         location_type: Some("Virtual"),
         play_access: Some("Full"),
-        ..Item::default()
+        ..Item::with_images()
     }
 }
 

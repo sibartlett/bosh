@@ -144,7 +144,11 @@ class Probe:
         if obj is None or isinstance(obj, bool):
             return obj
         if n in (0, 1):
-            return pick(obj, "Years Genres Tags OfficialRatings AudioLanguages SubtitleLanguages")
+            fields = pick(obj, "Years Genres Tags OfficialRatings")
+            for key in ("AudioLanguages", "SubtitleLanguages"):
+                if key in obj:
+                    fields[key] = [pick(track, "Name Value") for track in obj[key]]
+            return fields
         if n in (*range(8, 20), 165, 166, 167, 168):
             return self.state(obj)
         if n in (28, 30):
@@ -255,6 +259,8 @@ WORDS = {
     "Audio",
     "h264",
     "aac",
+    "Undetermined (und)",
+    "und",
     "mp4",
     "mov,mp4,m4a,3gp,3g2,mj2",
     "12.4.0",

@@ -91,6 +91,15 @@ const LISTING: &[&str] = &[
     "IsHd",
     "Is4K",
     "HasSubtitles",
+    "MinWidth",
+    "MinHeight",
+    "HasOverview",
+    "HasTmdbId",
+    "HasImdbId",
+    "HasOfficialRating",
+    "IsLocked",
+    "Person",
+    "LocationTypes",
     "IsKids",
     "IsNews",
     "IsSports",
@@ -225,8 +234,8 @@ fn sort_named(name: &str) -> Option<(WorksSort, bool)> {
         "communityrating" => WorksSort::AudienceRating,
         "criticrating" => WorksSort::CriticRating,
         "runtime" => WorksSort::Runtime,
-        "playcount" => WorksSort::TimesWatched,
-        "dateplayed" | "seriesdateplayed" => WorksSort::LastPlayed,
+        "playcount" => WorksSort::ItemPlayCount,
+        "dateplayed" | "seriesdateplayed" => WorksSort::ItemDatePlayed,
         // Not played first, as a boolean sorts; `IsUnplayed`, played first.
         "isplayed" => WorksSort::Watched,
         "isunplayed" => return Some((WorksSort::Watched, true)),
@@ -360,6 +369,14 @@ pub(crate) fn having_of(q: &Q) -> Option<Having> {
         pictures,
         sizes: sizes.into_iter().filter(|(name, on, _)| q.flag(name) == Some(*on)).map(|(.., size)| size).collect(),
         subtitles: q.flag("HasSubtitles"),
+        min_width: asked(q, "MinWidth", |v| v.parse().ok())?,
+        min_height: asked(q, "MinHeight", |v| v.parse().ok())?,
+        overview: q.flag("HasOverview"),
+        tmdb: q.flag("HasTmdbId"),
+        imdb: q.flag("HasImdbId"),
+        official_rating: q.flag("HasOfficialRating"),
+        locked: q.flag("IsLocked"),
+        person: q.get("Person").filter(|v| !v.trim().is_empty()).map(str::to_owned),
     })
 }
 
@@ -402,6 +419,7 @@ pub(crate) fn asks_held(q: &Q) -> bool {
     !sorts_of(q).is_empty()
         || items::filters_titles(q)
         || q.flag("IsMissing") == Some(true)
+        || items::virtual_location(q) == Some(true)
         || having_of(q).is_none_or(|having| having != Having::default())
 }
 
@@ -416,6 +434,7 @@ pub(crate) fn asks_of_titles(q: &Q) -> bool {
         || traits.played == Some(true)
         || items::of_folders(q) == Some(false)
         || items::query_only(q)
+        || items::virtual_location(q) == Some(true)
         || !q.list("Years").is_empty()
         || ["IsMovie", "IsSeries", "IsMissing"].iter().any(on)
         || having_of(q).is_none_or(|having| {
@@ -424,6 +443,11 @@ pub(crate) fn asks_of_titles(q: &Q) -> bool {
                 rated: is(having.rated),
                 to_come: is(having.to_come),
                 subtitles: is(having.subtitles),
+                overview: is(having.overview),
+                tmdb: is(having.tmdb),
+                imdb: is(having.imdb),
+                official_rating: is(having.official_rating),
+                locked: is(having.locked),
                 pictures: Vec::new(),
                 ..having
             };
@@ -590,7 +614,8 @@ async fn works_query(
     parent: Option<&Parent>,
 ) -> JfResult<Option<WorksQuery>> {
     let kinds = kept_kinds(q, kinds);
-    if kinds.is_empty() {
+    // The catalog query returns only works present in a library.
+    if kinds.is_empty() || items::virtual_location(q) == Some(true) {
         return Ok(None);
     }
     let ids = |name: &str| -> Vec<Uuid> { q.list(name).iter().filter_map(|id| parse(id)).collect() };
@@ -907,18 +932,17 @@ async fn asked_of(
     if let Some(user) = q.get("UserId") {
         check_user(caller, user)?;
     }
-    let libraries = items::libraries(jellyfin, caller).await?;
     let library = match q.get("ParentId") {
         Some(parent) => {
             let parent = parse(parent).ok_or(JfError::NotFound)?;
-            match libraries.iter().find(|l| l.id == parent) {
+            match items::libraries(jellyfin, caller).await?.into_iter().find(|l| l.id == parent) {
                 Some(library) => Some(library),
                 None => return Ok(None),
             }
         }
         None => None,
     };
-    let kinds = filter_kinds(kinds, library);
+    let kinds = filter_kinds(kinds, library.as_ref());
     Ok((!kinds.is_empty()).then(|| (kinds, library.map(|l| l.id))))
 }
 
@@ -929,10 +953,16 @@ async fn query_filters(
     caller: &Caller,
     q: &Q,
     kinds: Option<Vec<&'static str>>,
+    legacy: bool,
 ) -> JfResult<catalog::QueryFilters> {
     let Some((kinds, library)) = asked_of(jellyfin, caller, q, kinds).await? else {
         return Ok(catalog::QueryFilters::default());
     };
+    // Jellyfin's legacy query uses the root folder as an ancestor.
+    // No library items have that ancestor. Filters2 has no such restriction.
+    if legacy && library.is_none() {
+        return Ok(catalog::QueryFilters::default());
+    }
     let scope = library.map(|l| vec![l]);
     let mut filters = jellyfin.inner.catalog.query_filters(&caller.limits.access, &kinds, scope.as_deref()).await?;
     if !sees_labels(jellyfin, caller).await? {
@@ -973,12 +1003,14 @@ fn languages(codes: &[String]) -> Vec<NameValue> {
 /// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
 /// sees them) and audio and subtitle languages there are to filter by.
 async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
-    let filters = query_filters(&jellyfin, &caller, &q, items::kinds(&q)).await?;
+    let kinds = items::kinds(&q);
+    let streams = kinds.is_some();
+    let filters = query_filters(&jellyfin, &caller, &q, kinds, false).await?;
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
         tags: filters.labels,
-        audio_languages: languages(&filters.audio_languages),
-        subtitle_languages: languages(&filters.subtitle_languages),
+        audio_languages: if streams { languages(&filters.audio_languages) } else { Vec::new() },
+        subtitle_languages: if streams { languages(&filters.subtitle_languages) } else { Vec::new() },
     }))
 }
 
@@ -994,7 +1026,7 @@ struct QueryFiltersLegacy {
 /// `/Items/Filters`: the genres, labels, age ratings and years there are
 /// to filter by.
 async fn filters_legacy(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersLegacy>> {
-    let filters = query_filters(&jellyfin, &caller, &q, items::kinds_of_media(&q)).await?;
+    let filters = query_filters(&jellyfin, &caller, &q, items::kinds_of_media(&q), true).await?;
     Ok(Json(QueryFiltersLegacy {
         genres: filters.genres,
         tags: filters.labels,
@@ -1167,8 +1199,8 @@ mod tests {
         assert_eq!(sorts("CommunityRating", "Descending"), [(WorksSort::AudienceRating, true)]);
         assert_eq!(sorts("Random", "Ascending"), [(WorksSort::Random, false)]);
         assert_eq!(sorts("Runtime,SortName", "Ascending"), [(WorksSort::Runtime, false), (WorksSort::Name, false)]);
-        assert_eq!(sorts("PlayCount", "Descending"), [(WorksSort::TimesWatched, true)]);
-        assert_eq!(sorts("DatePlayed", "Descending"), [(WorksSort::LastPlayed, true)]);
+        assert_eq!(sorts("PlayCount", "Descending"), [(WorksSort::ItemPlayCount, true)]);
+        assert_eq!(sorts("DatePlayed", "Descending"), [(WorksSort::ItemDatePlayed, true)]);
         assert_eq!(sorts("IsUnplayed", "Ascending"), [(WorksSort::Watched, true)]);
         assert_eq!(sorts("SortName", "Ascending"), [(WorksSort::Name, false)]);
         // Skipped, each other keeping its own order.

@@ -44,7 +44,7 @@ use asked::wants;
 pub(crate) use asked::{
     LIMIT_AT_MOST, LISTED_KINDS, Traits, asks_episodes, channel_bounds, excluded, filters_titles, kinds,
     kinds_of_media, listed_kinds, live_kind, name_bounds, of_folders, of_works_only, offset_and_limit, page_limit,
-    paged, query_only, search_term, start_index, subtitle_languages, wants_media,
+    paged, query_only, search_term, start_index, subtitle_languages, virtual_location, wants_media,
 };
 pub(crate) use build::{Fields, Folder, build, item_user_data, name_item, person_item, user_data};
 use gather::WALK_AT_MOST;
@@ -267,8 +267,10 @@ pub(crate) struct Item {
     child_count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     user_data: Option<UserData>,
-    image_tags: BTreeMap<&'static str, String>,
-    pub(crate) backdrop_image_tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_tags: Option<BTreeMap<&'static str, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) backdrop_image_tags: Option<Vec<String>>,
     /// A season's or an episode's show's pictures, by its id.
     #[serde(skip_serializing_if = "Option::is_none")]
     series_primary_image_tag: Option<String>,
@@ -306,11 +308,16 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    /// An empty map and array are distinct from disabled images.
+    fn with_images() -> Self {
+        Self { image_tags: Some(BTreeMap::new()), backdrop_image_tags: Some(Vec::new()), ..Self::default() }
+    }
+
     /// Whether it has a picture of one of the catalog's `kinds`.
     pub(crate) fn has_picture(&self, kinds: &[String]) -> bool {
         kinds.iter().any(|kind| match kind.as_str() {
-            "poster" => self.image_tags.contains_key("Primary"),
-            "backdrop" => !self.backdrop_image_tags.is_empty(),
+            "poster" => self.image_tags.as_ref().is_some_and(|tags| tags.contains_key("Primary")),
+            "backdrop" => self.backdrop_image_tags.as_ref().is_some_and(|tags| !tags.is_empty()),
             _ => false,
         })
     }
@@ -408,10 +415,15 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(answer) = crate::lists::items(&jellyfin, &caller, &q).await? {
         return Ok(answer);
     }
-    if let Some(found) = crate::mixed::search(&jellyfin, &caller, &q).await? {
-        return Ok(Json(found).into_response());
+    let mut page = match crate::mixed::search(&jellyfin, &caller, &q).await? {
+        Some(found) => found,
+        None => found(&jellyfin, &caller, &q).await?,
+    };
+    // Mixed searches still need full counts to allocate the page.
+    if q.flag("EnableTotalRecordCount") == Some(false) {
+        page.total_record_count = page.items.len();
     }
-    Ok(Json(found(&jellyfin, &caller, &q).await?).into_response())
+    Ok(Json(page).into_response())
 }
 
 async fn user_items(

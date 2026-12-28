@@ -37,6 +37,9 @@ def browse(p, c):
             p(n, reason, "v-" + option, MOVIES + "&" + option)
     for option in (
         "EnableImages=false",
+        "MinWidth=192",
+        "MinHeight=128",
+        "LocationTypes=FileSystem",
         "MinWidth=9999",
         "MinHeight=9999",
         "HasOverview=true",
@@ -47,7 +50,15 @@ def browse(p, c):
         "Person=Unknown",
         "IsLocked=true",
     ):
-        p(26, "B2", "x-" + option, MOVIES + "&" + option)
+        for n in (26, 27):
+            p(n, "B2", "x-" + option, MOVIES + "&" + option)
+    for n in (0, 1):
+        p(n, "B2", "x-library", "ParentId=" + c.view)
+        p(n, "B2", "x-movies", "IncludeItemTypes=Movie")
+        p(n, "B2", "x-no-series", f"ParentId={c.view}&IncludeItemTypes=Series")
+    for n in (26, 27):
+        p(n, "B2", "x-past", MOVIES + "&EnableTotalRecordCount=false&Limit=1&StartIndex=2")
+        p(n, "B2", "x-root", "EnableTotalRecordCount=false&Limit=1&StartIndex=1")
 
 
 def query_variants(p, c):
@@ -110,6 +121,19 @@ def sorting(p, c):
             q = f"{MOVIES}&SortBy={key}&SortOrder={order}"
             p(26, "B1", f"x-{key}-{order}", q)
             p(26, "B1", f"x-{key}-{order}-first", q + "&Limit=1")
+            p(27, "B1", f"x-{key}-{order}-next", q + "&Limit=1&StartIndex=1&EnableUserData=false")
+    for label, writes in (
+        ("large", (("alpha", 1000002, 2023), ("beta", 1000001, 2024))),
+        ("tie", (("alpha", 2, 2024), ("beta", 2, 2024))),
+    ):
+        for name, count, year in writes:
+            body = {"PlayCount": count, "LastPlayedDate": f"{year}-01-01T00:00:00Z"}
+            p(16, "B1", f"x-{label}-{name}", id=getattr(c, name), body=body)
+        for key in ("PlayCount", "DatePlayed"):
+            for order in ("Ascending", "Descending"):
+                p(26, "B1", f"x-{label}-{key}-{order}", f"{MOVIES}&SortBy={key}&SortOrder={order}&Limit=1")
+    # Keep the following playback cases independent of these extra writes.
+    p(16, "B1", "x-restore", body={"PlayCount": 4, "LastPlayedDate": "2025-01-01T00:00:00Z"})
 
 
 def live(p, c):

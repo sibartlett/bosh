@@ -56,6 +56,10 @@ pub enum WorksSort {
     /// When the profile last watched or played it (a show or a season, any
     /// episode).
     LastPlayed,
+    /// The count or date (100 ns ticks) an app reads, including direct
+    /// imports. Without an import, folders sort by their visible episodes.
+    ItemPlayCount,
+    ItemDatePlayed,
     /// Watched first, ascending: those not watched (a show or a season,
     /// until every episode here is).
     Watched,
@@ -98,6 +102,8 @@ impl WorksSort {
             Self::Runtime => "runtime",
             Self::TimesWatched => "times",
             Self::LastPlayed => "played_at",
+            Self::ItemPlayCount => "item_count",
+            Self::ItemDatePlayed => "item_date",
             Self::Watched => "watched",
             Self::AgeRating => "age",
             Self::RatingAge => "rating_age",
@@ -467,7 +473,7 @@ impl Catalog {
                  UNION ALL SELECT key + 1, json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?34)),
 watched_by AS MATERIALIZED (
                  -- A row when any of them is by watching.
-                 SELECT 1 FROM sorts WHERE sort IN ('times', 'played_at', 'watched') AND ?18 IS NOT NULL LIMIT 1),
+                 SELECT 1 FROM sorts WHERE sort IN ('times', 'played_at', 'item_count', 'item_date', 'watched') AND ?18 IS NOT NULL LIMIT 1),
 watch_shows AS (
                  -- The shows a watch sort reads, in the libraries asked for.
                  SELECT sh.id FROM watched_by CROSS JOIN works sh
@@ -740,6 +746,23 @@ season_watch AS MATERIALIZED (
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
                        -- others, their own.
+                       -- An import overrides both native fields, even when its date is absent.
+                       -- Keep the native keys below in milliseconds for smart rules and cursors.
+                       WHEN 'item_count' THEN COALESCE(
+                         (SELECT COALESCE(st.item_play_count, st.times_watched) FROM work_states st
+                          WHERE st.profile_id = +?18 AND st.work_id = w.id
+                            AND (w.kind NOT IN ('show', 'season') OR st.item_play_count IS NOT NULL)),
+                         ws.times_watched, sw.times_watched, 0)
+                       WHEN 'item_date' THEN (
+                         SELECT CASE WHEN st.item_play_count IS NOT NULL THEN st.item_date_ticks
+                           WHEN w.kind = 'show' THEN NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0) * 10000
+                           WHEN w.kind = 'season' THEN sw.played_at * 10000
+                           WHEN st.watched AND st.last_watched IS NULL THEN NULL
+                           ELSE (SELECT MAX(at) FROM (
+                             SELECT st.last_watched AS at UNION ALL
+                             SELECT MAX(pr.updated) FROM progress pr WHERE pr.profile_id = +?18 AND pr.work_id = w.id
+                           )) * 10000 END
+                         FROM (SELECT 1) LEFT JOIN work_states st ON st.profile_id = +?18 AND st.work_id = w.id)
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
                          THEN IFNULL(ws.times_watched, 0)
                          WHEN w.kind = 'season' THEN IFNULL(sw.times_watched, 0)
