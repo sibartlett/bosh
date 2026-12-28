@@ -10,11 +10,10 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::asked::{gathered_kinds, is_folder, searches, wants};
-use super::libraries::as_views;
+use super::libraries::root;
 use super::{
     Fields, Item, LIMIT_AT_MOST, LISTED_KINDS, QueryResult, Traits, build, excluded, kinds_of_media, libraries,
-    libraries_in_order, listed_kinds, live_kind, name_bounds, of_folders, page_limit, paged, query_only, search_term,
-    start_index,
+    listed_kinds, live_kind, name_bounds, of_folders, page_limit, paged, query_only, search_term, start_index,
 };
 use crate::browse;
 use crate::client::Q;
@@ -254,7 +253,6 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     let kinds = kinds_of_media(q);
     let kinds = kinds.as_deref();
     let recursive = q.flag("Recursive") == Some(true);
-    let libraries = libraries(jellyfin, caller).await?;
     let mut works: Vec<Listed> = Vec::new();
     let mut ids: Vec<Uuid> = Vec::new();
     let mut live = HashMap::new();
@@ -288,7 +286,7 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
-        if let Some(library) = libraries.iter().find(|l| l.id == parent) {
+        if let Some(library) = libraries(jellyfin, caller).await?.iter().find(|l| l.id == parent) {
             // Item types search it, as in Jellyfin 12, unless `Recursive`
             // says not to.
             let recursive = q.flag("Recursive").unwrap_or_else(|| !q.list("IncludeItemTypes").is_empty());
@@ -317,15 +315,13 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         if browse::answers(q, &asked) {
             return browse::query(jellyfin, caller, q, asked, None, None).await;
         }
-        for library in &libraries {
+        for library in &libraries(jellyfin, caller).await? {
             library_works(jellyfin, caller, library, gathered_kinds(q, &asked), true, &mut works).await?;
         }
         let mut seen = HashSet::new();
         works.retain(|w| seen.insert(w.id));
     } else {
-        let libraries = libraries_in_order(jellyfin, caller.token.profile, &caller.limits.access).await?;
-        let libraries: Vec<&Library> = libraries.iter().map(|l| &l.library).collect();
-        let views = as_views(jellyfin, &libraries).await;
+        let views = root(jellyfin, caller).await?;
         let items: Vec<Listing> = views.into_iter().map(Listing::work).collect();
         // Every one, whatever `StartIndex` and `Limit` ask, as Jellyfin
         // answers: only its API document says they page this.

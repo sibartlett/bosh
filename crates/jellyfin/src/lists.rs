@@ -30,7 +30,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use catalog::{
     Access, ArtChoice, BOX_SET_LISTED_FROM, BoxSetPart, BoxSetView, CatalogError, Collection, CollectionLook,
-    ComposedCover, Cover, NewCollection, Playlist, WorksSort,
+    ComposedCover, Cover, Library, NewCollection, Playlist, WorksSort,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -112,9 +112,9 @@ async fn shown(
 
 /// Whether the caller sees any collection, as [`box_sets`] lists them:
 /// without their covers.
-async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
+async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller, visible: &[&Library]) -> JfResult<bool> {
     let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
-    for seen in crate::items::libraries(jellyfin, caller).await? {
+    for seen in visible {
         let mut collections = catalog.library_collections(seen.id).await?;
         collections.retain(|c| c.builtin.is_none());
         // An administrator sees every one: nothing need be counted.
@@ -505,9 +505,9 @@ async fn playlists_view(jellyfin: &Jellyfin) -> Item {
 
 /// The Collections, Box sets and Playlists views, each where it has
 /// something.
-pub(crate) async fn views(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
+pub(crate) async fn views(jellyfin: &Jellyfin, caller: &Caller, visible: &[&Library]) -> JfResult<Vec<Item>> {
     let mut views = Vec::new();
-    if any_box_set(jellyfin, caller).await? {
+    if any_box_set(jellyfin, caller, visible).await? {
         views.push(collections_view(jellyfin).await);
     }
     if !tmdb_box_sets(jellyfin, caller, None).await?.is_empty() {
@@ -857,8 +857,10 @@ async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: 
     let catalog = &jellyfin.inner.catalog;
     let works = ids_of(&q, "ids");
     let libraries = crate::items::libraries(&jellyfin, &caller).await?;
-    let library = match q.get("parentId").and_then(parse).filter(|p| libraries.iter().any(|l| l.id == *p)) {
-        Some(library) => library,
+    let library = match q.get("parentId") {
+        Some(parent) => parse(parent)
+            .filter(|p| libraries.iter().any(|l| l.id == *p))
+            .ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?,
         None => {
             let first = works.first().ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?;
             catalog

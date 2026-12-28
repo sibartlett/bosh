@@ -29,6 +29,7 @@ the profile's rating ([Watch state](#watch-state)). Pictures come at the
 size apps ask for ([Pictures](#pictures)). Seek previews are
 `Trickplay` ([Trickplay](#trickplay)), and intro and credits markers
 `/MediaSegments`; collections, playlists and box sets are served
+with their folders at the root and in ancestor lists
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
@@ -625,20 +626,23 @@ Bosh leaves out submitted values and server diagnostics.
 
 Infuse checks `GET /UserViews/GroupingOptions` (also
 `/Users/{id}/GroupingOptions`) while opening its home screen. It gets the
-profile's movie and show libraries by name and ID. Its library mode checks
+profile's movie and show libraries by name and ID. List views never
+appear as grouping options. Its library mode checks
 `/Plugins` and `/Packages`, which return empty lists, and
 `/Library/VirtualFolders`, which returns `403` to signed-in apps.
 
 Tools that offer a choice of libraries (LatestArr) read
-`GET /Library/MediaFolders`. Jellyfin lists every library there to its
-administrators; a token here is one profile's, so it lists the libraries
-that profile may open, as `/UserViews` does, as `CollectionFolder`s
-sorted by name, with no folders on disk. Libraries a profile hides from
-its Home are listed too, here and in `/UserViews`, so `isHidden=true`
-finds none.
+`GET /Library/MediaFolders`. Jellyfin reserves that route for administrators.
+Bosh lists the libraries the signed-in profile can open, plus its visible
+Collections, Box sets and Playlists folders, all sorted by name. It leaves
+out disk paths. Libraries a profile hides from Home are still listed here
+and in `/UserViews`, so `isHidden=true` finds none.
 
-- **With no `ParentId`** and no `Recursive`, `/Items` lists every library
-  the profile sees, whatever `StartIndex` and `Limit` ask. Jellyfin's API
+- **With no `ParentId`** and no `Recursive`, `/Items` lists the profile's
+  libraries in its order, then the same list folders as `/UserViews`.
+  Only `/UserViews` adds Live TV. Both leave out the empty Playlists folder
+  Jellyfin includes at the root. The root returns every folder regardless
+  of `StartIndex` and `Limit`. Jellyfin's API
   document says they page it, but Jellyfin itself doesn't. `Ids`,
   `IncludeItemTypes`, `ExcludeItemTypes`, `MediaTypes`, `IsMissing` (`false`
   too) or any of the filters below make it a search of every library, as if `Recursive` were asked, as
@@ -826,9 +830,12 @@ finds none.
   and show, or a season's show, then the library: the first in the
   profile's order that holds it (its show, for an episode with no file).
   `/Items/{id}/Collections` gives the collections put together by hand and
-  the box set a title is in, as the profile sees them. The ancestor list
-  ends at the library, without Jellyfin's extra user root folder. A view
-  has no ancestors. Collections are empty for anything but a visible title.
+  the box set a title is in, as the profile sees them. Adding a title to a
+  list leaves its ancestors alone. For a collection, box set or playlist
+  the profile can open, `Ancestors` gives the view named by its `ParentId`.
+  A view has no ancestors. Bosh stops at the last folder the app can open,
+  omitting Jellyfin's `UserRootFolder` and `AggregateFolder`. Collections
+  are empty for anything but a visible title.
 - **People**: `/Persons?searchTerm=` finds the people credited in works
   the profile sees; a person opens as a `Person` item, with their photo,
   and `PersonIds` lists their films and shows. A person in nothing the
@@ -1844,10 +1851,18 @@ apps look on 7359 alone.
 As Pley does it:
 
 - Playlists are their owner profile's alone; making one public or shared
-  answers `400`. Entries have their own ids; smart playlists aren't
-  edited.
-- Collections are a library's, made and changed only with a `manage`
-  token.
+  answers `400`. Each occurrence of a title has its own `PlaylistItemId`.
+  Moving or removing it affects just that entry, even when the same title
+  appears twice. The next read shows the new order. Other profiles get
+  `404` on reads and edits. Apps can't change a smart playlist's entries.
+- Collections belong to a library. Only a manager can create one, add
+  titles or remove them. A nonempty `parentId` must name a movie or show
+  library the profile can see. An invalid parent gets `400` even with initial
+  titles, and the read-only Box sets view gets `403`. Without a parent,
+  Bosh uses the first title's library. Without either it returns `400`,
+  even with a single library. The [approved change](https://github.com/sibartlett/bosh/issues/1101)
+  for a single eligible library is pending. Every title added must belong
+  to the chosen library. A manual collection keeps insertion order by default.
 - Built: a **Collections** view (`CollectionFolder`, `CollectionType`
   `boxsets`) holding each collection the profile sees as a `BoxSet`, its
   built-in ones (Recently Added and the rest) apart, and a **Playlists**
