@@ -4,7 +4,8 @@ Status: **draft**. Expect changes. Built so far, in `crates/jellyfin`: the
 first slice, for [the early resume check](#the-early-resume-check), served
 in front of the server's own API on its port. Signing in with a password
 (Jellyfin tokens, kept by accounts, hashed, ended by signing out or after
-180 days unused), system info, the movie libraries as views and their
+180 days unused), [system info, ping and branding](#reaching-it),
+the movie libraries as views and their
 movies (listed, sorted, filtered by played, searched by name), a movie
 opened with its media source and streams, resume rows, and artwork from
 the blob store. `PlaybackInfo` as the server's decision for the app's
@@ -100,6 +101,16 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   default-src 'none'; frame-ancestors 'none'; sandbox`,
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
   `X-Robots-Tag: noindex, nofollow`.
+- **Before sign-in**, `GET /System/Info/Public` gives the server's name,
+  ID, product, version and setup status. Bosh leaves the operating system
+  blank and omits the local address. A signed-in app gets the socket port
+  and stable Cast receiver from `GET /System/Info`. It gets no host paths,
+  architecture or restart control.
+- **GET and POST `/System/Ping`** return the JSON string `"Jellyfin Server"`
+  with `application/json; charset=utf-8`, even when an app asks for plain text.
+- **Branding** is public. `/Branding/Configuration` gives only
+  `SplashscreenEnabled: false`. Both `/Branding/Css` and `/Branding/Css.css`
+  return an empty UTF-8 style sheet.
 
 ### Other origins
 
@@ -910,8 +921,12 @@ and in `/UserViews`, so `isHidden=true` finds none.
   `RemoteTrailers`.
   `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's
   programs and recordings leave that kind out).
-- **`/Localization/Cultures`**: the languages with a two-letter code,
-  named in English, with their three-letter codes.
+- **`/Localization/Cultures`** lists the catalog's 183 languages with a
+  current two-letter code, named in English. The primary three-letter
+  code is the ISO 639-2 terminology code. The list of codes gives it
+  first, then the bibliographic code if different (`fra`, `fre`). Apps can
+  [set either](#settings-apps-save). The list has no separate regional
+  choices or languages with only a three-letter code.
 
 ## Pictures
 
@@ -1164,9 +1179,13 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   profile is taken to show every format from the file, and WebVTT beside
   it.
 - **`/Playback/BitrateTest?size=`**, which Swiftfin times before each play
-  with its bitrate on Auto, sends that many bytes (102,400 unasked, as
-  Jellyfin does, and at most 10 MB, its largest test, which
-  `Content-Length` says), with a token.
+  with its bitrate on Auto, needs a token. Omit `size` for 102,400 bytes.
+  The first value must be a whole number from 1 to 100,000,000. A blank,
+  invalid or out-of-range value gives 400 with an error for `size`.
+  Bosh sends exactly the requested number of bytes up to 10,000,000
+  and reports that length in `Content-Length`. Jellyfin 12.4 sends the
+  whole buffer it rents, 131,072 bytes by default and 128 for `size=100`
+  in the [comparison](../docs/jellyfin-comparison.md#server-responses).
 - **`/MediaSegments/{itemId}`** gives a work's intro and credits markers
   ([playback.md](playback.md#progress-and-markers)) as Jellyfin's
   `MediaSegmentDto`s in a `QueryResult`: `Id` (the same while the marker
@@ -1189,6 +1208,11 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   apps choose their own bitrate, and the server converts to what they ask.
   For that choice, `/System/Endpoint` reports `IsInNetwork` for the current
   request using [Automatic's home network](playback.md#automatic).
+  Independently, `IsLocal` says whether the [client address](remote.md#named-proxies)
+  matches the IP address the connection arrived at, treating IPv4-mapped
+  addresses as IPv4. A missing address gives false. A different device on
+  the home network gets `IsLocal: false` and `IsInNetwork: true`.
+  Neither flag grants access.
 - **Copies of several parts** (a movie on `cd1` and `cd2`) are one media
   source of the whole runtime, never `SupportsDirectPlay` or
   `SupportsDirectStream`: `PlaybackInfo` gives a `TranscodingUrl` to the

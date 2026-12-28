@@ -187,7 +187,7 @@ def wait(label, check):
 
 
 @contextmanager
-def server(folder, bosh, *, restart=None):
+def server(folder, bosh, *, restart=None, proxy=False):
     with socket.socket() as sock:
         sock.bind((LOCAL, 0))
         port = sock.getsockname()[1]
@@ -202,13 +202,18 @@ def server(folder, bosh, *, restart=None):
             "--discovery-port",
             "0",
         ]
+        if proxy:
+            args.extend(["--trusted-proxies", LOCAL])
     else:
         config = folder / "config"
         config.mkdir(exist_ok=restart is not None)
+        # Only the loopback listener can supply a synthetic remote address.
+        proxies = f"<KnownProxies><string>{LOCAL}</string></KnownProxies>" if proxy else ""
         (config / "network.xml").write_text(f"""<NetworkConfiguration>
 <InternalHttpPort>{port}</InternalHttpPort><PublicHttpPort>{port}</PublicHttpPort>
 <LocalNetworkAddresses><string>{LOCAL}</string></LocalNetworkAddresses>
-<EnableIPv6>false</EnableIPv6><EnableRemoteAccess>false</EnableRemoteAccess>
+<EnableIPv6>false</EnableIPv6>{proxies}
+<EnableRemoteAccess>{str(proxy).lower()}</EnableRemoteAccess>
 <AutoDiscovery>false</AutoDiscovery></NetworkConfiguration>""")
         args = [
             "dotnet",

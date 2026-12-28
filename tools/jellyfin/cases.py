@@ -1,5 +1,6 @@
 """b numbers are stable references to docs/jellyfin-endpoints.md. Additional inputs start with v or x."""
 
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from delivery import delivery
@@ -7,7 +8,7 @@ from list_cases import (
     collection_contents, collection_libraries, empty_library, navigation, owned, playlist_access, playlist_edits, refresh,
 )
 from live import configured
-from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
+from servers import LOCAL, MISSING, MOVIES, member, packages, restrict, scan_idle, server, wait
 from session_events import session_events
 from watch_history import watch_history
 
@@ -190,6 +191,17 @@ def live(p, c):
     configured(p, c.bosh)
 
 
+def bitrate(p):
+    p(86, "D3")
+    for size in (0, 100, 9999999, 10000000, 10000001):
+        p(86, "D3", ("v-" if size in (0, 100) else "x-") + str(size), f"size={size}")
+    for label, value in (
+        ("blank", ""), ("negative", "-1"), ("text", "bad"), ("fraction", "1.5"),
+        ("range", "100000001"), ("overflow", "2147483648"), ("first", "1&size=0"),
+    ):
+        p(86, "D3", "x-" + label, "size=" + value)
+
+
 def media(p, c):
     # Keep the primary PlaybackInfo and its later play reports close together.
     delivery(p, c.bosh)
@@ -200,9 +212,7 @@ def media(p, c):
     p(83, "U1")
     for n in (84, 85):
         p(n, "U1", query="userId=" + c.user, body={} if n == 85 else None)
-    p(86, "D3")
-    for size in (0, 100, 9999999, 10000001):
-        p(86, "D3", ("v-" if size <= 100 else "x-") + str(size), f"size={size}")
+    bitrate(p)
     p(87, "U1", file="0.ts")
     for n in (88, 89, 94, 95):
         p(n, "I3" if n == 95 else "U1", query="static=true", file="stream.mp4", headers={"Range": "bytes=0-15"})
@@ -248,6 +258,21 @@ def system(p, c):
     p(158, "I1", response=c.auth)
     for n in range(138, 147):
         p(n, "B6" if n <= 142 else "I3")
+    for n in (140, 141):
+        for label, accept in (
+            ("any", "*/*"), ("json", "application/json"), ("plain", "text/plain"),
+            ("xml", "application/xml"), ("weighted", "text/plain, application/json;q=0.2"),
+        ):
+            p(n, "B6", "x-" + label, headers={"Accept": accept})
+    p(142, "B6", "x-untrusted", headers={"X-Forwarded-For": "203.0.113.9"})
+    with TemporaryDirectory() as tmp, server(Path(tmp).resolve() / "proxy", c.bosh, proxy=True) as proxy:
+        proxy.login()
+        p(142, "B6", "x-no-client", actor=proxy)
+        for label, ip in (
+            ("same", LOCAL), ("loopback", "127.0.0.2"), ("lan", "192.168.1.5"),
+            ("remote", "203.0.113.9"), ("chain", f"{LOCAL}, 203.0.113.9"),
+        ):
+            p(142, "B6", "x-" + label, actor=proxy, headers={"X-Forwarded-For": ip})
     with packages(c):
         p(147, "I3")
     for n in range(148, 155):

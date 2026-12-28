@@ -156,12 +156,28 @@ class Projection(unittest.TestCase):
             run("cargo", "build")
             self.assertNotIn("BOSH_TMDB_KEY", build.call_args.kwargs["env"])
 
+    def test_system_info_checks_host_fields_without_recording_them(self):
+        probe = Probe(SimpleNamespace(port=12345))
+        info = {
+            "ServerName": "private", "Id": "f" * 32, "LocalAddress": "private", "ProgramDataPath": "private",
+            "OperatingSystem": "private", "WebSocketPortNumber": 12345, "CastReceiverApplications": [{"Id": "private"}],
+        }
+        result = probe.payload(139, info)
+        for field in ("named", "serverId", "address", "paths", "os", "socketPort"):
+            self.assertTrue(result[field])
+        for value in ("private", "f" * 32, "12345"):
+            self.assertNotIn(value, json.dumps(result))
+
     def test_ping_requires_the_advertised_encoding(self):
         probe = Probe(None)
         response = SimpleNamespace(status=200, headers={}, mime="text/plain", body=b'"Jellyfin Server"')
         self.assertFalse(probe.observe(140, response)["ping"])
-        response.body = b"Jellyfin Server"
+        response.mime = "application/json"
+        response.headers["Content-Type"] = "application/json; charset=utf-8"
         self.assertTrue(probe.observe(140, response)["ping"])
+        self.assertTrue(probe.observe(141, response)["utf8"])
+        response.body = b"Jellyfin Server"
+        self.assertFalse(probe.observe(141, response)["ping"])
 
     def test_missing_fixture_is_not_an_empty_pass(self):
         with (
