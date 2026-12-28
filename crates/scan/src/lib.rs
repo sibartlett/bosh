@@ -1068,7 +1068,7 @@ impl Scanner {
             for (path, change) in &nfos.changed {
                 let Some(file) = change.file.or_else(|| ids.get(path).copied()) else { continue };
                 let (nfo, fields) = match &change.now {
-                    Some(read) => (Some(&read.sidecar), read.fields.as_ref()),
+                    Some(read) => (Some(&read.sidecar), read.fields.as_deref()),
                     None => (None, None),
                 };
                 // Those written before one fails are told of too.
@@ -1716,7 +1716,7 @@ struct ReadNfo {
     sidecar: NfoSidecar,
     /// What it says beyond ids; `None` for one that's no movie's, or only a
     /// link.
-    fields: Option<LocalFields>,
+    fields: Option<Arc<LocalFields>>,
 }
 
 /// A file whose NFO came, changed or went.
@@ -1810,7 +1810,7 @@ impl Nfos {
     /// What the NFO read for the file at `path` says beyond ids, if one was
     /// read this scan.
     fn fields(&self, path: &str) -> Option<&LocalFields> {
-        self.changed.get(path)?.now.as_ref()?.fields.as_ref()
+        self.changed.get(path)?.now.as_ref()?.fields.as_deref()
     }
 
     /// Whether `k`'s NFO changed what grouping takes of it.
@@ -1838,8 +1838,12 @@ fn one_movie_folders(kind: Kind, listing: &Listing, max_year: i32) -> HashSet<&s
     folders.into_iter().filter(|(_, paths)| names::one_movie(paths, max_year)).map(|(folder, _)| folder).collect()
 }
 
+// Earlier scans skipped movie cast, public tags and episode ratings.
+const NFO_READER: i64 = 1;
+
 fn same_nfo(had: &NfoSidecar, entry: &Entry) -> bool {
-    had.path == entry.path.as_str()
+    (!had.said || had.reader >= NFO_READER)
+        && had.path == entry.path.as_str()
         && had.size == size_of(entry)
         && had.modified == entry.modified
         && had.version == entry.version
@@ -1849,6 +1853,7 @@ fn same_nfo(had: &NfoSidecar, entry: &Entry) -> bool {
 /// that isn't a movie's, says nothing.
 async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceError> {
     let mut sidecar = NfoSidecar {
+        reader: NFO_READER,
         path: entry.path.as_str().to_owned(),
         size: size_of(entry),
         modified: entry.modified,
@@ -1892,26 +1897,28 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
     if movie.kind == nfo::NfoKind::Link {
         return Ok(ReadNfo { sidecar, fields: None });
     }
-    let mut content_ratings: Vec<(Option<String>, String)> =
-        fields.content_ratings.iter().map(|r| (r.country.clone(), r.rating.clone())).collect();
-    if content_ratings.is_empty()
-        && let Some(rating) = &fields.content_rating
-    {
-        content_ratings.push((None, rating.clone()));
-    }
-    let local = LocalFields {
+    Ok(local_nfo(sidecar, fields, kind))
+}
+
+fn local_nfo(sidecar: NfoSidecar, fields: nfo::NfoFields, kind: Kind) -> ReadNfo {
+    let mut local = LocalFields {
         title: fields.title,
         original_title: fields.original_title,
         summary: fields.summary,
-        tagline: fields.tagline,
         date: fields.release_date,
         year: fields.year,
-        content_ratings,
-        genres: fields.genres,
-        studios: fields.studio.into_iter().collect(),
-        locked: movie.locked,
+        content_ratings: fields.content_ratings.into_iter().map(|r| (r.country, r.rating)).collect(),
+        locked: sidecar.locked,
+        ..LocalFields::default()
     };
-    Ok(ReadNfo { sidecar, fields: Some(local) })
+    if kind == Kind::Movies {
+        local.tagline = fields.tagline;
+        local.genres = fields.genres;
+        local.cast = fields.cast;
+        local.tags = fields.tags;
+        local.studios = fields.studio.into_iter().collect();
+    }
+    ReadNfo { sidecar, fields: Some(Arc::new(local)) }
 }
 
 /// The titles and years files' names give, as [`catalog::NameOf`] asks:
@@ -1956,18 +1963,5 @@ fn episode_nfo(mut sidecar: NfoSidecar, bytes: &[u8]) -> ReadNfo {
         return ReadNfo { sidecar, fields: None };
     };
     sidecar.locked = episode.locked;
-    let fields = episode.fields;
-    let local = LocalFields {
-        title: fields.title,
-        original_title: fields.original_title,
-        summary: fields.summary,
-        tagline: None,
-        date: fields.release_date,
-        year: fields.year,
-        content_ratings: Vec::new(),
-        genres: Vec::new(),
-        studios: Vec::new(),
-        locked: episode.locked,
-    };
-    ReadNfo { sidecar, fields: Some(local) }
+    local_nfo(sidecar, episode.fields, Kind::Shows)
 }

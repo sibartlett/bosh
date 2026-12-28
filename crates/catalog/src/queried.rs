@@ -222,6 +222,8 @@ pub struct WorksQuery {
     pub studios: Vec<Vec<String>>,
     pub genres: Vec<Vec<String>>,
     pub labels: Vec<String>,
+    /// Public sidecar tags. A query matches any requested tag or label.
+    pub tags: Vec<String>,
     pub years: Vec<i64>,
     /// Age ratings as written (`PG-13`): an episode's own, else its show's.
     pub ratings: Vec<String>,
@@ -305,6 +307,8 @@ pub struct QueriedPage {
 pub struct QueryFilters {
     pub genres: Vec<String>,
     pub labels: Vec<String>,
+    /// Public sidecar tags. A query matches any requested tag or label.
+    pub tags: Vec<String>,
     pub years: Vec<i64>,
     pub ratings: Vec<String>,
     pub audio_languages: Vec<String>,
@@ -404,6 +408,7 @@ impl Catalog {
         let studios = list_json(&query.studios);
         let genres = list_json(&query.genres);
         let labels = list_json(&query.labels);
+        let tags = list_json(&query.tags);
         let years = list_json(&query.years);
         let ratings = list_json(&query.ratings);
         let audio = list_json(&query.audio_languages);
@@ -895,8 +900,10 @@ season_watch AS MATERIALIZED (
                      AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) g WHERE NOT EXISTS (
                           SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.root_id) AND t.kind = 'genre'
                           AND t.value IN (SELECT value FROM json_each(g.value)))))
-                     AND (?8 IS NULL OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
-                                                AND t.kind = 'label' AND t.value IN (SELECT value FROM json_each(?8))))
+                     AND ((?8 IS NULL AND ?42 IS NULL) OR EXISTS (
+                          SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
+                          AND ((t.kind = 'label' AND t.value IN (SELECT value FROM json_each(?8)))
+                            OR (t.kind = 'tag' AND t.value IN (SELECT value FROM json_each(?42))))))
                      AND (?9 IS NULL OR w.year IN (SELECT value FROM json_each(?9)))
                      AND (?10 IS NULL OR COALESCE(w.content_rating, (SELECT s.content_rating FROM works s
                                                                      WHERE s.id = w.root_id))
@@ -1204,7 +1211,8 @@ season_watch AS MATERIALIZED (
                 onwards,
                 as_many,
                 copies_in,
-                arrived
+                arrived,
+                tags
             )
             .fetch_all(self.db.read())
         };
@@ -1230,7 +1238,7 @@ season_watch AS MATERIALIZED (
         Ok(QueriedPage { items, total })
     }
 
-    /// The genres, labels, years, age ratings and languages of the works of
+    /// The genres, tags, labels, years, age ratings and languages of the works of
     /// `kinds` in `libraries` (every one seen for `None`) that `access`
     /// sees, each by name; an episode's genres and labels are its show's.
     /// The languages are their tracks' as their files tag them (`eng`), and
@@ -1367,7 +1375,7 @@ AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id
           FROM copies c WHERE c.work_id = w.id) h WHERE h.here IS NOT NULL)))))
                )
                SELECT DISTINCT t.kind AS "what!: String", t.value AS "value!: String" FROM found
-               JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')
+               JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label', 'tag')
                UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
                UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
                -- Their tracks' and the files' beside them, as tagged.
@@ -1389,6 +1397,7 @@ AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id
             match row.what.as_str() {
                 "genre" => filters.genres.push(row.value),
                 "label" => filters.labels.push(row.value),
+                "tag" => filters.tags.push(row.value),
                 "year" => filters.years.extend(row.value.parse::<i64>().ok()),
                 "rating" => filters.ratings.push(row.value),
                 "audio" => filters.audio_languages.push(crate::language::regionless(&row.value)),
@@ -1396,8 +1405,8 @@ AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id
                 _ => {}
             }
         }
-        // The same genre or label written in two cases is one.
-        for list in [&mut filters.genres, &mut filters.labels] {
+        // The same genre, tag or label written in two cases is one.
+        for list in [&mut filters.genres, &mut filters.labels, &mut filters.tags] {
             let mut seen = std::collections::HashSet::new();
             list.retain(|v| seen.insert(crate::alike(v)));
         }
@@ -1410,7 +1419,7 @@ AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM copies y CROSS JOIN works w ON w.id
         Ok(filters)
     }
 
-    /// The names of `kind` (`genre`, `studio`) on works `access` sees, each
+    /// The names of `kind` (`genre`, `studio`, `tag`) on works `access` sees, each
     /// once, by name.
     pub async fn tag_names(&self, access: &Access, kind: &str) -> Result<Vec<String>, CatalogError> {
         self.tag_names_of(access, kind, None, None).await

@@ -612,13 +612,13 @@ fn folded(name: &str) -> String {
 /// providers (the owner's stay), each person found by `provider`'s id for
 /// them or added. A person's name follows their credits until their own
 /// details are fetched, which name them from then on.
-pub(crate) async fn write_credits(
+pub(crate) async fn write_credits<'a>(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,
     provider: &str,
     language: &str,
-    credits: &[NewCredit],
+    credits: impl Iterator<Item = &'a NewCredit>,
     seq: i64,
 ) -> Result<(), CatalogError> {
     sqlx::query!("DELETE FROM credits WHERE work_id = ?1 AND source = 'provider'", work).execute(&mut **tx).await?;
@@ -681,6 +681,63 @@ pub(crate) async fn write_credits(
             credit.role,
             character,
             credit.order
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// An NFO names actors without proving a provider identity. Reuse only a
+/// local person with that exact name, never a provider's namesake or photo.
+pub(crate) async fn write_cast(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+    cast: &[(String, String)],
+    seq: i64,
+) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "DELETE FROM credits WHERE work_id = ?1 AND role = 'cast' AND source IN ('local', 'provider', 'embedded')",
+        work
+    )
+    .execute(&mut **tx)
+    .await?;
+    for (position, (name, character)) in cast.iter().enumerate() {
+        let found = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM people WHERE sort_name = ?1 AND name = ?1
+               AND json_extract(field_sources, '$.name') = 'local' LIMIT 1"#,
+            name
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let person = match found {
+            Some(id) => id,
+            None => {
+                let id = context.new_id();
+                let folded = folded(name);
+                sqlx::query!(
+                    "INSERT INTO people (id, name, sort_name, language, seq, folded, field_sources)
+                     SELECT ?1, ?2, ?2, language, ?3, ?4, json_object('name', 'local') FROM works WHERE id = ?5",
+                    id,
+                    name,
+                    seq,
+                    folded,
+                    work
+                )
+                .execute(&mut **tx)
+                .await?;
+                id
+            }
+        };
+        let position = i64::try_from(position).unwrap_or(i64::MAX);
+        sqlx::query!(
+            "INSERT INTO credits (work_id, person_id, role, character, position, source)
+             VALUES (?1, ?2, 'cast', ?3, ?4, 'local') ON CONFLICT DO NOTHING",
+            work,
+            person,
+            character,
+            position
         )
         .execute(&mut **tx)
         .await?;

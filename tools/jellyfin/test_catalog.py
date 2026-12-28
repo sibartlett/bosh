@@ -64,12 +64,16 @@ class Catalog(unittest.TestCase):
             for key in ("plot", "imdb", "tmdb"):
                 self.assertTrue(movie[key], key)
             self.assertEqual(movie["OfficialRating"], "PG")
-            self.assertIs(movie["actor"], i == 4)
-            self.assertEqual(movie.get("Tags", []), ["Sample"] if i == 4 else [])
-            self.assertEqual(self.rows["b28.x-episode"][i].get("OfficialRating"), "PG" if i == 4 else None)
+            self.assertTrue(movie["actor"])
+            self.assertEqual(movie["Tags"], ["Sample"])
+            self.assertEqual(self.rows["b28.x-episode"][i]["OfficialRating"], "PG")
+            for key in ("b0.x-nfo", "b1.x-nfo", "b1.x-nfo-movies"):
+                self.assertEqual(self.rows[key][i]["body"]["Tags"], ["Sample"])
             for route in ("b26", "b27"):
-                page = self.rows[route + ".x-actor"][i]["body"]
-                self.assertEqual([item["Id"] for item in page["Items"]], ["alpha"] if movie["actor"] else [])
+                for query in (".x-actor", ".x-tag"):
+                    page = self.rows[route + query][i]["body"]
+                    self.assertEqual(page["TotalRecordCount"], 1)
+                    self.assertEqual([item["Id"] for item in page["Items"]], ["alpha"])
 
     def test_artwork_is_present_and_resized_on_both_servers(self):
         for key, width, height in (("b43.x-poster", 640, 960), ("b43.x-bounded", 320, 480), ("b45.x-height", 240, 360)):

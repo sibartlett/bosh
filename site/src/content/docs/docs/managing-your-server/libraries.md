@@ -25,6 +25,21 @@ If a file is missing, [check the scan results](/docs/troubleshooting/missing-med
 If the whole folder is **Offline**, reconnect the drive and choose **Check again**.
 If you deleted files and their titles still show, [forget the files](/docs/troubleshooting/missing-media/#when-a-title-says-it-cant-play).
 
+## Use details saved beside a video
+
+If you have an NFO file with details about a video, give it the same
+name as the video and put it in the same folder. For example, put
+`Alpha (2025).nfo` beside `Alpha (2025).mp4`. After the scan, open
+the movie to check the cast.
+
+Bosh reads the movie’s actors and their roles. Anyone who can see the
+movie in a Jellyfin app can also see its tags. Use
+[labels and viewing limits](/docs/managing-your-household/viewing-limits/)
+to control who can watch it.
+
+An episode’s NFO file can give it an age rating. Jellyfin apps can
+filter by that rating. Bosh uses the show’s rating for viewing limits.
+
 ## Connect to TMDB
 
 [Connect The Movie Database (TMDB)](/docs/integrations/tmdb/) to look

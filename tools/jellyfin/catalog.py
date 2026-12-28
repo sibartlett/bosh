@@ -49,6 +49,7 @@ def metadata(p, c, shows):
     )
     for n in (26, 27):
         p(n, "B2", "x-actor", MOVIES + "&Person=Sample%20Actor")
+        p(n, "B2", "x-tag", MOVIES + "&Tags=Sample")
     first = episodes(c, shows)
     p.folders[first["SeasonId"]] = "season"
     p.folders[first["Id"]] = "first"

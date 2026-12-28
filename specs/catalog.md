@@ -21,7 +21,8 @@ from its parts, and why a file couldn't be probed; and what fetching
 artwork writes: the chosen picture of each kind as `blob:<sha256>` with
 its width and height, the tries of one that couldn't be fetched, and a
 blob gone from the data folder fetched again; and pictures beside files,
-chosen as a work's `local` artwork over providers'. Of
+chosen as a work's `local` artwork over providers'. A movie's NFO can
+supply its cast and public tags, and an episode's its age rating. Of
 [people](#people): a movie's cast (at most 50, in order) and crew
 (directors, writers, producers and composers, at most 30) from its
 provider, kept as people unique by their provider's id, replaced on each
@@ -785,7 +786,13 @@ the administrator turns it off.
 - A **credit** links a person to a work: role (`cast`, `director`,
   `writer`, `author`, `narrator`, `host`, `composer`, …), character for
   cast, and order, with where it came from. A refresh replaces the
-  provider's credits whole, and leaves others.
+  provider's credits whole, and leaves others. A movie's NFO cast
+  takes precedence over provider cast, leaving crew and the owner's
+  credits in place. Once the NFO stops supplying cast, the next
+  provider refresh can supply it again.
+- An actor from an NFO shares a person with other local credits under
+  the exact same name. A name alone never links that person to a
+  provider record or imports a photo.
 - People are matched by their provider's id, so the same person credited
   in two works is one person. Their photo is fetched into the blob store
   after works' pictures, with the same tries; their biography, dates and

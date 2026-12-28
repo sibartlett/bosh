@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 /// The clock's time; files are older unless a test says otherwise.
 const NOW: u64 = 1_795_000_000;
-const OLD: u64 = 1_700_000_000;
+pub(crate) const OLD: u64 = 1_700_000_000;
 
 pub(crate) struct Setup {
     pub(crate) _dir: tempfile::TempDir,
@@ -31,7 +31,7 @@ pub(crate) struct Setup {
     pub(crate) location: Uuid,
 }
 
-async fn setup() -> Setup {
+pub(crate) async fn setup() -> Setup {
     setup_on(Arc::new(sources_local::Local)).await
 }
 
@@ -1272,7 +1272,7 @@ async fn discs_renamed_within_their_stack_keep_it_as_others_leave() {
 
 impl Setup {
     /// Writes `text` at `path`, made at `made`.
-    fn text(&self, path: &str, text: &str, made: u64) {
+    pub(crate) fn text(&self, path: &str, text: &str, made: u64) {
         let full = self.media.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(&full, text).unwrap();

@@ -130,6 +130,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("Status", "string", None),
             ("Studios", "array", None),
             ("Taglines", "array", None),
+            ("Tags", "array", None),
             ("TimerId", "string", None),
             ("Trickplay", "object", None),
             ("Type", "string", Some("BaseItemKind")),
