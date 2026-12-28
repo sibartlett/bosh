@@ -108,3 +108,35 @@ fn a_second_card_must_fit_beside_the_first_output() {
     assert_eq!(size(limit).unwrap(), (480, 720));
     assert!(matches!(size(limit + 1), Err(RenderError::TooLarge)));
 }
+
+#[tokio::test]
+async fn canceled_requests_leave_unread_posters_and_free_their_turns() {
+    use futures_util::FutureExt;
+
+    // Without a disk cache the only waits are for a read or resize turn.
+    let resizer = Resizer::uncached();
+    let poster = jpeg_of(640, 960);
+    let hash = hash_of(&poster);
+    resizer.remember(&hash, Size { width: 640, height: 960, written: false });
+    let held = resizer.inner.permits.acquire_many(2).await.unwrap();
+    let reads = AtomicUsize::new(0);
+    let load = || async {
+        reads.fetch_add(1, Ordering::Relaxed);
+        Ok(Some(poster.clone()))
+    };
+    let widths = [ask(160), ask(240), ask(480)];
+    let mut waiting = widths.iter().map(|width| Box::pin(resizer.made(&hash, width, load()))).collect::<Vec<_>>();
+    for request in &mut waiting {
+        assert!(request.now_or_never().is_none());
+    }
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+    drop(waiting);
+    drop(held);
+    assert_eq!(resizer.inner.reading.available_permits(), 2);
+    assert_eq!(resizer.inner.permits.available_permits(), 2);
+    assert!(resizer.made(&hash, &ask(480), unread()).await.is_err());
+    assert_eq!(resizer.made(&hash, &ask(480), async { Ok(None) }).await.unwrap(), None);
+    let made = resizer.made(&hash, &ask(480), load()).await.unwrap().unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 3);
+    assert_eq!(picture::read(&made.bytes), Some((Format::Jpeg, 480, 720)));
+}

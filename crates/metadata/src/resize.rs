@@ -324,6 +324,8 @@ struct Inner {
     /// as tests do.
     cpu: Option<CpuPool>,
     permits: Arc<Semaphore>,
+    /// Originals read ahead of a resize turn when the size is known.
+    reading: Semaphore,
     /// Hashing pictures: those not in the blob store, and the store's own
     /// as they're read and checked.
     hashing: Arc<Semaphore>,
@@ -422,6 +424,7 @@ impl Resizer {
                 cache,
                 cpu,
                 permits: Arc::new(Semaphore::new(at_once)),
+                reading: Semaphore::new(at_once),
                 hashing: Arc::new(Semaphore::new(HASHED_AT_ONCE)),
                 ahead: Arc::new(Semaphore::new(1)),
                 waiting: Arc::new(Semaphore::new(PREPARED_AT_MOST)),
@@ -527,23 +530,23 @@ impl Resizer {
         if let Some(made) = self.kept(&name).await {
             return Ok(Some(made));
         }
+        // Read one original ahead per resize turn, so a page of misses
+        // doesn't hold a page of originals. Some are already in memory,
+        // e.g. when we had to read the header to find the size.
+        let reading = if source.bytes.is_none() {
+            Some(self.inner.reading.acquire().await.map_err(io::Error::other)?)
+        } else {
+            None
+        };
         let Some(bytes) = source.get().await? else { return Ok(None) };
-        // Made and kept by a task of its own, holding its turn to the end:
-        // a request given up on doesn't free its turn while the picture is
-        // still being made, and what it made is kept for the next.
+        // Wait in the request so cancellation drops both the queued read
+        // and its place in line. Once started, finish and keep the copy.
+        let turn = self.inner.permits.clone().acquire_owned().await.map_err(io::Error::other)?;
+        drop(reading);
         let resizer = self.clone();
         let (task_name, task_hash) = (name.clone(), hash.to_owned());
-        // Given up on while still waiting its turn (the request, and so
-        // `_waiting`, dropped), it's never made; once its turn comes, it's
-        // made and kept.
-        let (_waiting, given_up) = tokio::sync::oneshot::channel::<()>();
         let work = async move {
             let _making = making;
-            let turn = tokio::select! {
-                biased;
-                turn = resizer.inner.permits.clone().acquire_owned() => turn.map_err(io::Error::other)?,
-                _ = given_up => return Err(io::Error::other("given up on")),
-            };
             let made = resizer
                 .run(move || {
                     let _turn = turn;
