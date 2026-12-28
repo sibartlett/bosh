@@ -44,3 +44,50 @@ async fn preparing_large_cards() {
     let decodes = DECODES.load(Ordering::Relaxed) - before;
     println!("16 cold pairs: {decodes} decodes, {bytes} bytes, {elapsed:?}");
 }
+
+/// A page of cache misses with sizes remembered from the scan. Use the same
+/// pixels with a different JPEG comment for each work so every result can
+/// be checked against one reference resize.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "measure a burst of requests in a release build"]
+async fn delivering_posters() {
+    let dir = tempfile::tempdir().unwrap();
+    let context = Context::system();
+    let resizer = Resizer::new(context.clone(), dir.path().join("pictures"), CpuPool::new(2));
+    let blobs = crate::Blobs::new(dir.path().join("blobs")).with_resizer(resizer.clone());
+    let (width, height) = (1000, 1500);
+    let mut poster = Vec::new();
+    {
+        let mut seed = 1_u32;
+        let pixels = RgbImage::from_fn(width, height, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let [_, r, g, b] = seed.to_le_bytes();
+            image::Rgb([r, g, b])
+        });
+        JpegEncoder::new_with_quality(&mut poster, 90).encode_image(&pixels).unwrap();
+    }
+    let ask = Ask { max_width: Some(480), ..Ask::default() };
+    let reference = Resizer::uncached().bytes(poster.clone(), &ask).await.unwrap();
+    assert_eq!(picture::read(&reference.bytes), Some((Format::Jpeg, 480, 720)));
+    poster.splice(2..2, [0xff, 0xfe, 0, 3, 0]);
+    let mut hashes = Vec::new();
+    for i in 0..48 {
+        poster[6] = i;
+        let hash = blobs.put(poster.clone()).await.unwrap();
+        resizer.remember(&hash, Size { width, height, written: false });
+        hashes.push(hash);
+    }
+    let before = DECODES.load(Ordering::Relaxed);
+    let start = context.clock().elapsed();
+    let mut times = futures_util::future::join_all(hashes.iter().map(|hash| async {
+        let made = blobs.made(hash, &ask).await.unwrap().unwrap();
+        let elapsed = context.clock().elapsed() - start;
+        assert_eq!(made.bytes, reference.bytes);
+        elapsed.as_micros()
+    }))
+    .await;
+    times.sort_unstable();
+    let decodes = DECODES.load(Ordering::Relaxed) - before;
+    assert_eq!(decodes, 48);
+    println!("{} bytes per source, {} per card, {decodes} decodes, us {times:?}", poster.len(), reference.bytes.len());
+}
