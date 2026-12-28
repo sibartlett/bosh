@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from delivery import delivery
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
+from watch_history import watch_history
 
 
 def browse(p, c):
@@ -467,6 +468,7 @@ AREAS = [
     media,
     history,
     playback,
+    watch_history,
     sorting,
     settings,
     lists,

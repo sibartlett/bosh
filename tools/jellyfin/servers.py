@@ -184,11 +184,11 @@ def wait(label, check):
 
 
 @contextmanager
-def server(folder, bosh):
+def server(folder, bosh, *, restart=None):
     with socket.socket() as sock:
         sock.bind((LOCAL, 0))
         port = sock.getsockname()[1]
-    folder.mkdir()
+    folder.mkdir(exist_ok=restart is not None)
     if bosh:
         args = [
             ROOT / "target/debug/bosh",
@@ -201,7 +201,7 @@ def server(folder, bosh):
         ]
     else:
         config = folder / "config"
-        config.mkdir()
+        config.mkdir(exist_ok=restart is not None)
         (config / "network.xml").write_text(f"""<NetworkConfiguration>
 <InternalHttpPort>{port}</InternalHttpPort><PublicHttpPort>{port}</PublicHttpPort>
 <LocalNetworkAddresses><string>{LOCAL}</string></LocalNetworkAddresses>
@@ -245,7 +245,10 @@ def server(folder, bosh):
             return response.status == 200 and response.data and response.data.get("Version") == "12.4.0"
 
         wait("Bosh 12.4" if bosh else "Jellyfin 12.4", ready)
-        if bosh:
+        if restart is not None:
+            client.password = restart.password
+            client.user = restart.user
+        elif bosh:
             code = wait("setup code", lambda: re.search(r"/setup\?code=([A-Z0-9-]+)", log.read_text()))
             me = client.setup(
                 "POST", "/api/v1/auth/setup", {"name": client.name, "password": client.password, "code": code[1]}

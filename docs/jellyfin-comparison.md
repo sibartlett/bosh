@@ -45,7 +45,7 @@ of differences change.
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
   codes, tokens and file paths stay out of the report.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
-  include episodes across restart, populated artwork, marker providers, real recordings
+  include populated artwork, marker providers, real recordings
   and guide data, remote delivery, socket messages and token revocation. Empty responses and invalid requests
   cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
@@ -77,6 +77,46 @@ during a rename while Jellyfin refreshes it, so the rename check uses the name a
 reads. Media checks include MIME type, byte count, range headers and the MP4 signature. Check the exact
 field selection before relying on a result. Add new fields explicitly and keep unknown strings out of reports.
 
+### Watch history
+
+[Watch history](../tools/jellyfin/watch_history.py) uses a separate pair of servers with the same
+movies and a season of two episodes. Run `python3 tools/jellyfin/compare.py --show watch_history`
+to see the [paired results](../tools/jellyfin/expected/watch_history.jsonl). Each report includes a
+fresh read of the item's `UserData` and a membership check in `/UserItems/Resume`. Generated dates
+within three minutes read as `now`. Explicit dates keep all seven fractional digits.
+
+For the 600-second movie, `bare` omits the play session ID and `named` uses the ID from a new
+PlaybackInfo request. Labels give milliseconds. Each trial clears the movie, starts at zero,
+reports progress, pings, stops twice, sends late progress at 120 seconds and stops again.
+Live sessions get more than a second between start and progress so Bosh can record the seek.
+The separate `retry` trials repeat start and progress too. Both servers keep the count on repeated
+stops. Repeating start makes Jellyfin count twice even with the same ID. Bosh counts once at the end.
+A ping without an ID returns 204 on Bosh and 400 on Jellyfin ([#1099](https://github.com/sibartlett/bosh/issues/1099)).
+Neither changes history.
+
+| Stop time | Bosh | Jellyfin 12.4 |
+| --- | --- | --- |
+| 29.999 s | No position, count 0 | No position, count 1 |
+| 30 through 59.999 s, including 45 s | No position, count 0 | Resume, count 1 |
+| 60 through 539.999 s, including 120 s | Resume, count 0 | Resume, count 1 |
+| 540 s | Played, count 1 | Resume, count 1 |
+| 540.001 and 545 s | Played, count 1 | Played, count 1 |
+
+The series check imports count 7 and `Played=true` on the series alone. Both servers still show
+it as unplayed. After marking episode 1, both offer episode 2 next. Two dated series marks and
+two dated season marks take the episode counts from 1 and 0 to 5 and 4 on both episode lists
+(`/Items` and `/Shows/{id}/Episodes`). Bosh's direct reads agree throughout. Jellyfin's direct
+reads stay at 1 and 0, even after a series clear leaves both lists at 0 and 0. After a fresh process
+starts on each database, every read shows both episodes cleared. The earlier disagreement was
+temporary. A separate movie import survives the same restart with count 9, date
+`2021-02-03T04:05:06.1234567Z` and position 450,000,001 ticks.
+
+The remaining writes check each kind of item separately. A folder mark affects its episodes and
+leaves its own imported fields alone. After both episodes have been watched, playing the first one
+partway puts it in Resume. Jellyfin can include its series and season too. Bosh lists playable titles.
+After finishing episode 1 again, Bosh offers episode 2 by default, as in the web client. Jellyfin
+requires `EnableRewatching=true`. With the flag set explicitly, both servers agree.
+
 ### Playing a movie
 
 [Media delivery](../tools/jellyfin/delivery.py) uses separate servers so its playback sessions and scan
@@ -106,7 +146,7 @@ The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows belo
 | I1 | [Access](../tools/jellyfin/expected/access.jsonl) uses an administrator and a separate member account. The token lists only its own profile. An administrator can write the member’s count of 17 and read it through the legacy route. Favorite, rating and played writes also check both roles and both profiles’ subsequent reads. The member cannot edit the owner’s history or settings. Removing library access hides the movie even from an administrator writing for that member. An app cannot delete the movie. [Browsing](../tools/jellyfin/expected/browse.jsonl) checks omitted paths and filename-only paths. [Pairing](../tools/jellyfin/expected/pairing.jsonl) checks a valid code before and after web approval. |
 | I2 | [Lists](../tools/jellyfin/expected/lists.jsonl) checks the collection’s library, manager edits and the owner’s private playlist, including entry IDs after a move. [Access](../tools/jellyfin/expected/access.jsonl) checks denied edits and reads with the second account after the share attempt. A 500 or a returned share record proves no access. |
 | I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) checks saved autoplay and display preferences separately from ignored audio defaults and exclusions. [Account](../tools/jellyfin/expected/account.jsonl) reads preferences after fresh sign-ins. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
-| D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. Bosh shares the first-minute and 90% rules with its own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
+| D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. The [watch history cases](#watch-history) check both sides of the first-minute and 90% boundaries shared with Bosh’s own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
 | D3, U1 | [Media](../tools/jellyfin/expected/media.jsonl) checks exact positive sizes below the cap and a 10,000,000-byte response above it, plus the current zero-size behavior. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
 
 [Decisions 345–349](https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811) retain D1.

@@ -370,3 +370,34 @@ async fn a_direct_show_update_leaves_the_episodes_alone() {
     assert_eq!(data["PlayCount"], 0);
     assert!(data["LastPlayedDate"].is_null());
 }
+
+#[tokio::test]
+async fn apps_and_native_history_agree_at_both_playback_boundaries() {
+    for named in [false, true] {
+        let s = server().await;
+        let app = app(&s).await;
+        let profile = uuid::Uuid::parse_str(&app.user).unwrap();
+        let play = if named { Some(app.asks(0).await) } else { None };
+        let id = play.as_deref();
+        app.says("", id, 0).await;
+        // This episode lasts 25 minutes. At 22:30 it has reached 90%.
+        for (path, ms, count, position) in [
+            ("/Progress", 59_999, 0, None),
+            ("/Progress", 60_000, 0, Some(60_000)),
+            ("/Progress", 1_349_999, 0, Some(1_349_999)),
+            ("/Stopped", 1_350_000, 1, None),
+            ("/Stopped", 1_350_000, 1, None),
+            ("/Progress", 120_000, 1, Some(120_000)),
+            ("/Stopped", 1_350_000, 1, None),
+        ] {
+            app.says(path, id, ms).await;
+            s.playback.tick().await;
+            let data = s.catalog.people_data(profile, &[app.work]).await.unwrap();
+            let native = &data[&app.work];
+            assert_eq!(native.watched, count != 0);
+            assert_eq!(native.times_watched, count);
+            assert_eq!(native.resume.map(|r| r.position), position);
+            assert_eq!(app.played().await, (count, position.unwrap_or(0)));
+        }
+    }
+}
