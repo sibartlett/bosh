@@ -159,6 +159,7 @@ async fn a_receiver_plays_an_episode_from_another_origin() {
 
     // Its stream, by its addresses alone: the player asks the playlists
     // and the segment without a token, and a part of one with a range.
+    assert_eq!(source["TranscodingContainer"], "ts");
     let master = source["TranscodingUrl"].as_str().unwrap();
     let at = &master[..=master.rfind('/').unwrap()];
     let list = text(s.page(Method::GET, master, &[], None).await).await;
@@ -173,6 +174,10 @@ async fn a_receiver_plays_an_episode_from_another_origin() {
     let streams = source["MediaStreams"].as_array().unwrap();
     let subtitles = streams.iter().find(|stream| stream["Index"] == 2).unwrap()["DeliveryUrl"].as_str().unwrap();
     assert!(text(s.page(Method::GET, subtitles, &[], None).await).await.starts_with("WEBVTT"));
+
+    let shifted = format!("{subtitles}?startPositionTicks=15000000");
+    let text = text(s.page(Method::GET, &shifted, &[], None).await).await;
+    assert!(!text.contains("Hello") && text.contains("00:00:00.500") && text.contains("Goodbye"), "{text}");
 
     // It reports as it plays, keeps the stream alive while paused, stops,
     // and ends its stream.
@@ -234,12 +239,19 @@ async fn files_pictures_and_refusals_are_read_from_another_origin() {
     let info = json(info).await;
     let (source, play) = (info["MediaSources"][0]["Id"].as_str().unwrap(), info["PlaySessionId"].as_str().unwrap());
     let file = format!("/Videos/{}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}", hex(first));
-    let part = s.page(Method::GET, &file, &[("range", "bytes=0-99")], None).await;
+    let part = s.page(Method::GET, &file, &[("range", "Bytes=0-99")], None).await;
     assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(part.headers()["content-range"], "bytes 0-99/10000");
     assert_eq!(bytes(part).await, s.bytes[..100]);
-    let past = s.page(Method::GET, &file, &[("range", "bytes=20000-")], None).await;
-    assert_eq!(past.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    for method in [Method::GET, Method::HEAD] {
+        let past = s.page(method, &file, &[("range", "bytes=20000-")], None).await;
+        assert_eq!(past.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(past.headers()["content-range"], "bytes */10000");
+        assert_eq!(past.headers()["content-length"], "0");
+        assert_eq!(past.headers()["accept-ranges"], "bytes");
+        assert_eq!(past.headers()["content-type"], "video/mp4");
+        assert!(bytes(past).await.is_empty());
+    }
     assert_eq!(s.page(Method::HEAD, &file, &[], None).await.status(), StatusCode::OK);
 
     let item = json(s.page(Method::GET, &format!("/Users/{user}/Items/{}", hex(first)), &emby, None).await).await;
@@ -310,5 +322,57 @@ async fn the_servers_own_api_and_signing_in_stay_closed_to_other_origins() {
         closed_to_others(uri, asked.headers());
         let bearer = [("authorization", "Bearer x")];
         closed_to_others(uri, s.answer(Method::GET, uri, &bearer, Body::empty()).await.headers());
+    }
+}
+
+#[tokio::test]
+async fn a_retry_can_override_the_source_tracks_and_delivery_in_the_body() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let item = hex(work(&s.db, "episode", "Good News About Hell").await);
+    let path = format!("/Items/{item}/PlaybackInfo");
+    let source = s.get(&token, &path).await["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+    let direct = json!({"DirectPlayProfiles": [{"Type": "Video", "Container": "mp4"}]});
+    let body = json!({"DeviceProfile": direct, "MediaSourceId": source});
+    let answer = json(s.send(Method::POST, &path, Some(body), Some(&token)).await).await;
+    assert_eq!(answer["MediaSources"][0]["SupportsDirectPlay"], true);
+    assert_eq!(answer["MediaSources"][0]["SupportsTranscoding"], false);
+
+    let mut device = profile();
+    device["DirectPlayProfiles"] = direct["DirectPlayProfiles"].clone();
+    device["TranscodingProfiles"][0]["Container"] = json!("mp4");
+    let body = json!({
+        "DeviceProfile": device, "MediaSourceId": "f".repeat(32),
+        "SubtitleStreamIndex": -1, "EnableDirectPlay": true
+    });
+    let retry = format!("{path}?MediaSourceId={source}&SubtitleStreamIndex=2&EnableDirectPlay=false");
+    let answer = json(s.send(Method::POST, &retry, Some(body.clone()), Some(&token)).await).await;
+    let selected = &answer["MediaSources"][0];
+    assert_eq!(selected["Id"], source);
+    assert_eq!(selected["DefaultSubtitleStreamIndex"], 2);
+    assert_eq!(selected["SupportsDirectPlay"], false);
+    assert_eq!(selected["TranscodingContainer"], "mp4");
+    let master = selected["TranscodingUrl"].as_str().unwrap();
+
+    let missing = json(s.send(Method::POST, &path, Some(body), Some(&token)).await).await;
+    assert_eq!(missing["ErrorCode"], "NoCompatibleStream");
+    assert_eq!(missing["MediaSources"], json!([]));
+    assert!(missing.get("PlaySessionId").is_none());
+    assert_eq!(s.send(Method::GET, master, None, None).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn stopping_an_encoding_requires_both_ids_in_the_query() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let path = "/Videos/ActiveEncodings";
+    assert_eq!(s.send(Method::DELETE, path, None, None).await.status(), StatusCode::UNAUTHORIZED);
+    for query in ["", "deviceId=d", "playSessionId=p", "DeviceId=&PlaySessionId=p", "DeviceId=d&PlaySessionId=%20"] {
+        let uri = format!("{path}?{query}");
+        assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::BAD_REQUEST);
+    }
+    for _ in 0..2 {
+        let uri = format!("{path}?DeviceId=d&playSessionId=missing");
+        assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
     }
 }

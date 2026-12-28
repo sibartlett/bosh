@@ -103,6 +103,11 @@ fn ffprobe_profile(name: &str) -> String {
     PROFILES.iter().find(|p| squeezed(p) == wanted).map_or_else(|| name.trim().to_owned(), |p| (*p).to_owned())
 }
 
+/// The device's default when a playback request gives no bitrate.
+pub(crate) fn max_bitrate(profile: &Value) -> Option<i64> {
+    text(field(profile, "MaxStreamingBitrate"))?.trim().parse().ok()
+}
+
 /// What the app asked for besides its profile.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Asked {
@@ -359,14 +364,15 @@ mod tests {
             ],
             "SubtitleProfiles": [ { "Format": "srt", "Method": "Embed" }, { "Format": "vtt", "Method": "External" } ]
         });
-        let asked = Asked { max_bitrate: Some(120_000_000), ..Asked::default() };
+        assert_eq!(max_bitrate(&profile), Some(120_000_000));
+        let asked = Asked { max_bitrate: Some(90_000_000), ..Asked::default() };
         let out = device_profile(Some(&profile), asked).unwrap();
         assert_eq!(out.containers, ["mp4", "m4v", "mov"]);
         assert_eq!(out.audio_decode, ["aac", "ac3", "eac3"]);
         let h264 = out.video.iter().find(|v| v.codec == "h264").unwrap();
         assert_eq!(h264.profiles, ["High", "Main", "Baseline", "Constrained Baseline"]);
         assert_eq!(h264.max_level, Some(52));
-        assert_eq!(h264.max_bitrate, Some(120_000_000));
+        assert_eq!(h264.max_bitrate, Some(90_000_000));
         let hevc = out.video.iter().find(|v| v.codec == "hevc").unwrap();
         assert_eq!(hevc.max_bit_depth, Some(10));
         assert_eq!(out.hdr, [Hdr::Hdr10], "Dolby Vision only as its HDR10 base layer");
