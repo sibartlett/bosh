@@ -401,8 +401,7 @@ pub(crate) fn page_limit(q: &Q) -> usize {
     q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LIMIT_AT_MOST).min(LIMIT_AT_MOST)
 }
 
-/// The `StartIndex` asked for, which answers give back as asked, past the
-/// end too.
+/// How many items to skip. A negative `StartIndex` skips none.
 pub(crate) fn start_index(q: &Q) -> usize {
     usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0)
 }

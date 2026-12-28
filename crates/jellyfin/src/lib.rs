@@ -565,7 +565,7 @@ impl Words {
                 let mut errors = json!({});
                 for &field in *fields {
                     let key = match field {
-                        "limit" => "jellyfin.invalidLimit",
+                        "limit" | "startIndex" => "jellyfin.invalidLimit",
                         "size" => "jellyfin.invalidBitrateSize",
                         "isPlayed" => "jellyfin.invalidPlayed",
                         "itemId" => "jellyfin.invalidItemId",

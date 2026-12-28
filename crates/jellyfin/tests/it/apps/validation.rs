@@ -82,6 +82,12 @@ async fn only_list_parameters_bound_by_the_route_are_checked() {
         problem(get(&format!("{route}?LiMiT=private")).await, StatusCode::BAD_REQUEST, &["limit"]).await;
         assert_eq!(get(&format!("{route}?limit=1&Unknown=private")).await.status(), StatusCode::OK, "{route}");
     }
+    for route in ["/Items", &old, "/Artists", "/Artists/AlbumArtists"] {
+        for start in ["private", "-2147483649", "2147483648"] {
+            let uri = format!("{route}?IncludeItemTypes=Movie&StartIndex={start}");
+            problem(get(&uri).await, StatusCode::BAD_REQUEST, &["startIndex"]).await;
+        }
+    }
     for route in ["/Items", &old, "/Items/Latest", &format!("{old}/Latest")] {
         problem(get(&format!("{route}?Recursive=true&IsPlayed=maybe")).await, StatusCode::BAD_REQUEST, &["isPlayed"])
             .await;

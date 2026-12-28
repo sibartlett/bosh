@@ -1135,7 +1135,7 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    Ok(Json(QueryResult::all(Vec::new())))
+    Ok(Json(QueryResult::new(Vec::new(), 0, items::reported_start(&q)?)))
 }
 
 /// The genres or studios (`kind`) of the works of `IncludeItemTypes`, or of
