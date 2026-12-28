@@ -1,4 +1,6 @@
-import type { WorkSummary } from "./api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import type { Me, WorkSummary } from "./api";
 import { PosterCard, POSTER_ROW } from "./browse";
 import { VirtualList } from "./ui/VirtualList";
 
@@ -12,6 +14,17 @@ export function PosterGrid(props: {
   waiting?: boolean;
 }) {
   const { works, place, keep, waiting } = props;
+  // Keep the renderer stable across page loads so VirtualList can reuse
+  // unchanged cells. PosterCard reads the viewer without subscribing to it.
+  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const draw = useCallback(
+    (work: WorkSummary) => (
+      <li>
+        <PosterCard work={work} />
+      </li>
+    ),
+    [me],
+  );
   return (
     <VirtualList
       className="poster-grid"
@@ -25,11 +38,7 @@ export function PosterGrid(props: {
       estimate={POSTER_ROW}
       place={place}
     >
-      {(work) => (
-        <li>
-          <PosterCard work={work} />
-        </li>
-      )}
+      {draw}
     </VirtualList>
   );
 }
