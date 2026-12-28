@@ -99,6 +99,7 @@ pub(crate) struct Fields {
     pub(crate) sources: bool,
     pub(crate) trickplay: bool,
     genres: bool,
+    tags: bool,
     studios: bool,
     people: bool,
     taglines: bool,
@@ -114,6 +115,7 @@ impl Fields {
             sources: has("MediaSources"),
             trickplay: has("Trickplay"),
             genres: has("Genres"),
+            tags: has("Tags"),
             studios: has("Studios"),
             people: has("People"),
             taglines: has("Taglines"),
@@ -128,6 +130,7 @@ impl Fields {
             sources: true,
             trickplay: true,
             genres: true,
+            tags: true,
             studios: true,
             people: true,
             taglines: true,
@@ -258,6 +261,9 @@ pub(crate) async fn build(
             item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
         }
         let detail = details.get(&work.id);
+        if fields.tags {
+            item.tags = Some(facts.map(|f| f.tags.clone()).unwrap_or_default());
+        }
         if fields.genres {
             let genres = facts.map(|f| f.genres.clone()).unwrap_or_default();
             item.genre_items = Some(genres.iter().map(|g| NameId::new(jellyfin, "genre", g)).collect());

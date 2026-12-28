@@ -3,6 +3,7 @@
 
 mod drives;
 mod failing;
+mod nfo;
 mod scan;
 mod shows;
 mod watch;

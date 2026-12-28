@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM credits WHERE work_id = ?1 AND role = 'cast' AND source = 'local'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e586a352cd81e669b9b1bc6439ab8dd8a060dd4ea6baa8712c5f0d318610ffc4"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO people (id, name, sort_name, language, seq, folded, field_sources)\n                     SELECT ?1, ?2, ?2, language, ?3, ?4, json_object('name', 'local') FROM works WHERE id = ?5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "123cdbc95f0c4bd1db8ebe2aeb471c5d53ae3b53b26953e879d13f665a383f95"
+}

@@ -745,3 +745,65 @@ async fn a_name_alone_never_joins_a_title_in_another_library() {
     assert_ne!(f.work("Other Heat.mkv").await, heat);
     assert_ne!(f.above(f.work("Other Andor.mkv").await).await.0, andor);
 }
+
+#[tokio::test]
+async fn a_movies_nfo_replaces_provider_cast_but_keeps_crew_owner_credits_and_labels() {
+    let f = fixture().await;
+    let work = f.add("Alpha.mkv", film("Alpha", 2025, None)).await;
+    let file = f.file("Alpha.mkv").await;
+    f.label(work, &["Private"]).await;
+    let credit = |name: &str, role: &str| catalog::NewCredit {
+        person: name.into(),
+        name: name.into(),
+        role: role.into(),
+        character: None,
+        order: 0,
+        photo_url: None,
+    };
+    let refresh = async |director: &str, rematch| {
+        let found = Metadata {
+            title: "Alpha".into(),
+            ids: vec![("tmdb".into(), "12345".into())],
+            credits: vec![credit("Actor", "cast"), credit(director, "director"), credit("Manual", "cast")],
+            ..Metadata::default()
+        };
+        let rev = f.catalog.work_revision(work).await.unwrap().unwrap();
+        assert_eq!(f.catalog.write_metadata(work, rev, "tmdb", &found, rematch).await.unwrap(), Written::Matched);
+    };
+    refresh("Director", true).await;
+    let provider = f.catalog.credits(work).await.unwrap()[0].person;
+    f.sql("UPDATE credits SET source = 'owner' WHERE person_id IN (SELECT id FROM people WHERE name = 'Manual')").await;
+    let sidecar = NfoSidecar { path: "Alpha.nfo".into(), ..NfoSidecar::default() };
+    let put = async |locked| {
+        let fields = catalog::LocalFields {
+            cast: vec![("Actor".into(), "Lead".into())],
+            tags: vec!["Sample".into()],
+            locked,
+            ..catalog::LocalFields::default()
+        };
+        let sidecar = NfoSidecar { locked, ..sidecar.clone() };
+        f.catalog.set_nfo(file, Some(&sidecar), Some(&fields), &named, &mut Moves::default()).await.unwrap();
+    };
+    put(true).await;
+    refresh("Blocked", false).await;
+    let credits = f.catalog.credits(work).await.unwrap();
+    assert_eq!(credits.len(), 3);
+    assert_eq!(credits[0].character, "Lead");
+    assert_ne!(credits[0].person, provider, "a name alone cannot identify the provider's actor");
+    assert_eq!(credits[1].name, "Manual");
+    assert_eq!(credits[2].name, "Director");
+    put(false).await;
+    refresh("New director", false).await;
+    let updated = f.catalog.credits(work).await.unwrap();
+    assert_eq!(&updated[..2], &credits[..2]);
+    assert_eq!(updated[2].name, "New director");
+    assert_eq!(f.catalog.work_facts(&[work]).await.unwrap()[&work].tags, ["Sample"]);
+    f.catalog.set_nfo(file, None, None, &named, &mut Moves::default()).await.unwrap();
+    assert!(f.catalog.work_facts(&[work]).await.unwrap()[&work].tags.is_empty());
+    assert_eq!(f.labels(work).await, ["Private"]);
+    refresh("New director", false).await;
+    let restored = f.catalog.credits(work).await.unwrap();
+    assert_eq!(restored.len(), 3);
+    assert_eq!(restored[0].person, provider);
+    assert_eq!(restored[1].name, "Manual");
+}

@@ -22,6 +22,7 @@
 //! entities are read and no DTD is, and `<thumb>` and `<fanart>` addresses
 //! are never read, let alone fetched.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use quick_xml::escape::resolve_predefined_entity;
@@ -36,6 +37,8 @@ const MAX_SHORT: usize = 500;
 /// The most characters of a summary.
 const MAX_SUMMARY: usize = 20_000;
 const MAX_GENRES: usize = 50;
+const MAX_CAST: usize = 50;
+const MAX_TAGS: usize = 50;
 /// The most entries of a file: a multi-episode file holds one an episode.
 const MAX_ENTRIES: usize = 100;
 /// The most text gathered for one element, in bytes: a summary's worth, in
@@ -93,6 +96,9 @@ pub struct NfoFields {
     /// region's to be taken ([`NfoFields::rating_in`]).
     pub content_ratings: Vec<NfoRating>,
     pub genres: Vec<String>,
+    pub tags: Vec<String>,
+    /// Actor name and character, in billing order.
+    pub cast: Vec<(String, String)>,
     pub studio: Option<String>,
     /// From 0 to 10.
     pub rating: Option<f64>,
@@ -374,6 +380,11 @@ struct Entry {
     mpaa: Option<String>,
     certification: Option<String>,
     genres: Vec<String>,
+    tags: Vec<String>,
+    seen_tags: HashSet<String>,
+    cast: Vec<(String, String)>,
+    actor: Option<String>,
+    role: Option<String>,
     studio: Option<String>,
     /// `<ratings>`' entries: the value on 0–10, and whether it's the default.
     ratings: Vec<(f64, bool)>,
@@ -408,6 +419,20 @@ impl Entry {
     /// An element below the root closed, with its text.
     fn close(&mut self, path: &[String], text: &str) {
         match path {
+            [actor, field] if actor == "actor" => match field.as_str() {
+                "name" if self.actor.is_none() => self.actor = short(text),
+                "role" if self.role.is_none() => self.role = short(text),
+                _ => {}
+            },
+            [name] if name == "actor" => {
+                let role = self.role.take().unwrap_or_default();
+                if let Some(name) = self.actor.take()
+                    && self.cast.len() < MAX_CAST
+                    && !self.cast.iter().any(|(n, r)| n == &name && r == &role)
+                {
+                    self.cast.push((name, role));
+                }
+            }
             [name] => self.field(name, text),
             [ratings, rating, value] if ratings == "ratings" && rating == "rating" && value == "value" => {
                 if let Some(entry) = self.rating_entry.as_mut() {
@@ -457,6 +482,13 @@ impl Entry {
             "id" => first(&mut self.id),
             "musicbrainzartistid" => first(&mut self.musicbrainz_artist),
             "musicbrainzreleasegroupid" => first(&mut self.musicbrainz_release_group),
+            "tag" if self.tags.len() < MAX_TAGS => {
+                if let Some(tag) = short(text)
+                    && self.seen_tags.insert(catalog::alike(&tag))
+                {
+                    self.tags.push(tag);
+                }
+            }
             "genre" if self.genres.len() < MAX_GENRES => self.genres.push(text.to_owned()),
             "uniqueid" => match self.unique_type.take().as_deref() {
                 Some("tmdb" | "themoviedb") => fill(&mut self.typed.tmdb, positive(text)),
@@ -556,6 +588,8 @@ impl Entry {
             content_rating,
             content_ratings,
             genres: genres(&self.genres),
+            tags: self.tags,
+            cast: self.cast,
             studio: self.studio.as_deref().and_then(|studio| studio.split('/').find_map(short)),
             rating,
             edition: self.edition.as_deref().and_then(short),
@@ -1119,6 +1153,23 @@ https://www.themoviedb.org/tv/1"#;
         let mut entries = parse(bytes);
         assert_eq!(entries.len(), 1, "{entries:?}");
         entries.remove(0)
+    }
+
+    #[test]
+    fn actors_and_tags_keep_their_order_and_ignore_empty_or_repeated_values() {
+        let movie = one("<movie><tag> Sample </tag><tag>sample</tag><tag> </tag><tag>A/B</tag>
+            <actor><role>Skipped</role></actor><actor><name> Sample Actor </name></actor>
+            <actor><name>Sample Actor</name></actor>
+            <actor><role>A &amp; B</role><name>Sample Actor</name><thumb>ignored</thumb></actor>
+            <nested><actor><name>Ignored</name></actor><tag>Ignored</tag></nested></movie>");
+        assert_eq!(movie.fields.tags, ["Sample", "A/B"]);
+        assert_eq!(
+            movie.fields.cast,
+            [("Sample Actor".into(), String::new()), ("Sample Actor".into(), "A & B".into())]
+        );
+        let many = (0..100).map(|i| format!("<tag>{i}</tag><actor><name>{i}</name></actor>")).collect::<String>();
+        let fields = one(&format!("<movie>{many}</movie>")).fields;
+        assert_eq!((fields.tags.len(), fields.cast.len()), (MAX_TAGS, MAX_CAST));
     }
 
     #[test]

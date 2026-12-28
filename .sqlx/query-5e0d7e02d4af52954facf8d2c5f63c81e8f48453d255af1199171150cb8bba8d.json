@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO credits (work_id, person_id, role, character, position, source)\n             VALUES (?1, ?2, 'cast', ?3, ?4, 'local') ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "5e0d7e02d4af52954facf8d2c5f63c81e8f48453d255af1199171150cb8bba8d"
+}

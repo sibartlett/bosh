@@ -214,6 +214,8 @@ pub(crate) struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     community_rating: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     genres: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     genre_items: Option<Vec<NameId>>,

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", value FROM work_tags\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'genre'\n               ORDER BY work_id, position, value",
+  "query": "SELECT work_id AS \"work!: Uuid\", kind, value FROM work_tags\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('genre', 'tag')\n               ORDER BY work_id, position, value",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,19 @@
         }
       },
       {
-        "name": "value",
+        "name": "kind",
         "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "e7c38efc1c7e5e0269183fd0955f002759686afb951bc5fb88c863089d34c9c0"
+  "hash": "7d670c2a35aec1716f12b1f7c55f7da875ad71648b3611225ffe0ddc60c22ee3"
 }

@@ -24,6 +24,8 @@ directory holds both databases, media and logs, and goes away when the servers s
 A successful run ends with `PASS both clean runs matched every expectation`. Each run compares both servers
 with the same [checked-in expectations](../tools/jellyfin/expected/). The [follow-up audit](jellyfin-audit.md#coverage)
 separates the original 310 cases from the added controls on the same 132 paths.
+The table records [the audit in #1118](https://github.com/sibartlett/bosh/pull/1118).
+See [the NFO follow-up](#populated-items-and-pictures) for the later counts.
 
 | Paired cases per run | Count | Different HTTP statuses | Same status, different fields |
 | --- | ---: | ---: | ---: |
@@ -89,15 +91,25 @@ Run `python3 tools/jellyfin/item_queries.py` for just the [NFO controls](../tool
 Both servers must print `PASS`. Those setup assertions also run with the full suite. Only the
 [paired projections](../tools/jellyfin/expected/catalog.jsonl) enter the counts.
 
-- Alpha's movie NFO supplies a plot, Drama, PG, two provider IDs, a lock, Sample Actor and the
-  tag Sample. Both import the plot, genre, rating and IDs. Both find Alpha for each presence
-  filter and the lock, and Beta for their inverses. On both movie routes only Jellyfin finds
-  Alpha by the exact actor name. Bosh's movie details lack that credit and tag, and its filter
-  lists lack the tag. Neither partial nor lowercase actor names find it upstream.
-- Both import the episode title First. Only Jellyfin imports its PG rating and finds the episode,
-  season and series with `HasOfficialRating=true`. The [catalog tests](../crates/jellyfin/tests/it/list_queries.rs)
-  check Bosh's exact person filter with stored credits and the parent rating filter with a stored
-  rating on a visible or hidden episode. The paired differences start at import.
+**JF12 (#1119).** The two new tag queries bring each run to 1,394 paired cases, including
+1,084 additional controls. The totals stay at 110 different statuses and 554 same-status
+differences. Both filter lists with a library ID now agree. The new tag queries each differ
+on the same permission fields as the two actor queries.
+
+- In #1118 the movie parser skipped actors and tags. The scanner discarded the episode rating
+  after parsing it. Bosh stored Drama but no cast or tag for Alpha, and the episode title First
+  without PG. The [scanner tests](../crates/scan/tests/it/nfo.rs) and
+  [episode tests](../crates/scan/tests/it/shows.rs) check the stored values across scans.
+- Both servers now return Sample Actor and the tag Sample on Alpha's detail and on both movie
+  lists with `Fields=Tags,People`. The plot, Drama, PG, two provider IDs and lock still pass
+  their controls. Both routes find only Alpha for `Person=Sample Actor` and `Tags=Sample`
+  (`b26` and `b27`, `x-actor` and `x-tag`). Lowercase matches the tag only. Partial names
+  match neither. Bosh also sends `CanDelete=false` and `CanDownload=true` on these lists.
+  Movie details still differ on delete rights and paths.
+- Both servers return PG on First. With `HasOfficialRating=true` both find the episode,
+  season and series. With false both find only the second episode. The
+  [list tests](../crates/jellyfin/tests/it/list_queries.rs) check that a hidden episode
+  can't supply its parents' match and that a public tag doesn't reveal private labels.
 - With `IncludeItemTypes=Movie`, Filters2 lists **Undetermined (und)** only on Jellyfin, both
   with and without the NFO (`b1.x-nfo-movies`, `b1.x-movies`). Neither lists a language with
   just the library ID. No actual language tag was present.

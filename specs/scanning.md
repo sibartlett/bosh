@@ -7,9 +7,9 @@ schedule (every 6 hours, or daily for a watched one, not yet set by the
 owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, offline locations, and
-movies' NFOs (from Pley's `nfo.rs`), and the pictures and subtitle files
+movies' NFOs (from Pley's `nfo.rs`), including cast and public tags, and the pictures and subtitle files
 beside them; a show library's shows, seasons and episodes from their
-folders and names, with their NFOs and pictures ([Names](#names), built
+folders and names, with their NFOs (including episode age ratings) and pictures ([Names](#names), built
 for shows as that section's last paragraph says). In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
@@ -541,16 +541,26 @@ Read beside the file, and in its folder for the folder's work:
   them. A show's is `tvshow.nfo` in its folder: its ids (TMDB, TheTVDB,
   IMDb), title and year stand for the folder's name for each of its
   episodes. An episode's is `<name>.nfo` beside it, giving its own
-  fields, never ids; it carries its show's `tvshow.nfo`'s ids, title and
+  fields, including its own age rating from `<mpaa>` or `<certification>`,
+  but never ids. The [country rule](catalog.md#content-ratings) is the same
+  as for a movie. The show's rating still sets the viewing limit.
+  The episode carries its show's `tvshow.nfo`'s ids, title and
   year as they were when it was read (not yet read again when only the
   `tvshow.nfo` changes). Ids that name another work move the copy there (merging the two
   when it's its work's only copy), unless the owner chose the copy's work
   or keeps the two apart. Jellyfin's `<lockdata>` stops refreshes from
   providers, while any copy's NFO says so, one that only links included. What was read is kept in the file's `sidecars`, so an NFO
-  is read again only when its size or time changes, and one still being
+  is read again when its size or time changes or the scanner learns to
+  read more fields from it. One still being
   written waits as files do. When it goes, its fields are left to
   providers, unless another copy of the work has one, even a copy whose
   files are missing (a drive that's away), whose NFO still holds.
+  A movie also takes up to 50 [cast credits](catalog.md#people) from
+  `<actor>` entries with a `<name>` and optional `<role>`, in file order,
+  and up to 50 public tags, one per `<tag>`. Empty names, repeated
+  name and role pairs and repeated tags are skipped. Tags never grant
+  or restrict access. When no copy supplies them, the local tags and
+  cast credits go away.
 - **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
   `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
   `<name>-thumb`, in JPEG, PNG or WebP; season artwork as

@@ -821,7 +821,8 @@ async fn movie_filters_match_the_catalog_before_counting_and_paging() {
         "INSERT INTO work_ids VALUES ('imdb','movie','tt1234567',?1), ('tmdb','movie','12345',?1)",
         "INSERT INTO credits (work_id, person_id, role, position, source)
          SELECT ?1, id, 'cast', 0, 'local' FROM people WHERE name = 'Adam Scott'",
-        "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Private'), (?1, 'genre', 'Mystery')",
+        "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Private'), (?1, 'genre', 'Mystery'),
+          (?1, 'tag', 'Sample')",
     ] {
         run(&s.db, sql, movies[1]).await;
     }
@@ -843,6 +844,9 @@ async fn movie_filters_match_the_catalog_before_counting_and_paging() {
                 (movies("Person=Adam"), &[]),
                 (movies("Person=adam%20scott"), &[]),
                 (movies("Person=Unknown"), &[]),
+                (movies("Tags=Sample"), &["Beta"]),
+                (movies("Tags=Private"), &["Beta"]),
+                (movies("Tags=Sam"), &[]),
                 (movies("HasImdbId=true&HasOverview=false"), &[]),
                 (movies("LocationTypes=Virtual"), &[]),
                 (movies("LocationTypes=FileSystem,Virtual"), &[]),
@@ -873,19 +877,22 @@ async fn movie_filters_match_the_catalog_before_counting_and_paging() {
     for q in ["IncludeItemTypes=Movie", &parent] {
         let filters = s.get(&token, &format!("/Items/Filters2?{q}")).await;
         assert_eq!(names(filters["Genres"].as_array().unwrap()), ["Mystery"]);
-        assert_eq!(filters["Tags"], json!(["Private"]));
+        assert_eq!(filters["Tags"], json!(["Private", "Sample"]));
     }
     let root = s.get(&token, "/Items/Filters2").await;
     assert_eq!(root["AudioLanguages"], json!([]));
     assert_eq!(root["SubtitleLanguages"], json!([]));
     assert!(names(root["Genres"].as_array().unwrap()).contains(&"Mystery"));
 
+    let detail = s.get(&token, &format!("/Items/{}", hex(movies[1]))).await;
+    assert_eq!(detail["Tags"], json!(["Sample"]));
+    assert_eq!(detail["People"][0]["Name"], "Adam Scott");
     limit(&s, &user, hiding("Private")).await;
     assert_eq!(s.get(&token, &legacy).await["Years"], json!([2025]));
     let filters = s.get(&token, &format!("/Items/Filters2?{parent}")).await;
     assert_eq!(filters["Genres"], json!([]));
     assert_eq!(filters["Tags"], json!([]));
-    for q in ["IsLocked=true", "Person=Adam%20Scott", "HasOverview=true", "HasTmdbId=true"] {
+    for q in ["IsLocked=true", "Tags=Sample", "Person=Adam%20Scott", "HasOverview=true", "HasTmdbId=true"] {
         finds(&s, &token, &[(format!("/Users/{user}/Items?{parent}&{q}"), &[])]).await;
     }
     limit(&s, &user, limits::Limits { libraries: Some(vec![]), ..limits::Limits::default() }).await;
@@ -1049,4 +1056,53 @@ async fn a_playlist_move_and_removal_address_one_occurrence_of_a_repeated_title(
     let remove = format!("{uri}?entryIds={last}");
     assert_eq!(s.send(Method::DELETE, &remove, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.items(&token, &uri).await, entries[..2]);
+}
+
+#[tokio::test]
+async fn a_member_sees_public_tags_without_learning_labels_or_opening_hidden_libraries() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2025), (91, "Beta", 2026)]).await;
+    run(
+        &s.db,
+        "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'tag', 'Public'), (?1, 'label', 'Private')",
+        movies[0],
+    )
+    .await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Public')", movies[1]).await;
+    let filters = "/Items/Filters2?IncludeItemTypes=Movie";
+    assert_eq!(s.get(&token, filters).await["Tags"], json!(["Private", "Public"]));
+    let member = crate::swiftfin::member(&s, 901, hiding("Public")).await;
+    run(&s.db, "UPDATE jellyfin_tokens SET profile_id = ?1", member).await;
+    let member_path = format!("/Users/{}/Items", hex(member));
+    for path in ["/Items", &member_path] {
+        let query = |tag: &str| format!("{path}?Recursive=true&IncludeItemTypes=Movie&Fields=Tags&Tags={tag}");
+        finds(&s, &token, &[(query("Private"), &[]), (query("Public"), &["Alpha"])]).await;
+        assert_eq!(s.get(&token, &query("Public")).await["Items"][0]["Tags"], json!(["Public"]));
+    }
+    assert_eq!(s.get(&token, filters).await["Tags"], json!(["Public"]));
+    s.limits.set(member, limits::Limits { libraries: Some(vec![]), ..limits::Limits::default() }).await.unwrap();
+    assert_eq!(s.get(&token, filters).await["Tags"], json!([]));
+    finds(&s, &token, &[("/Items?Recursive=true&IncludeItemTypes=Movie&Tags=Public".into(), &[])]).await;
+}
+
+#[tokio::test]
+async fn one_public_tag_finds_every_spelling_without_expanding_a_private_label() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2025), (91, "Beta", 2026), (92, "Gamma", 2026)]).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'tag', 'École')", movies[0]).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'tag', 'école')", movies[1]).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'école')", movies[2]).await;
+    let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Movie").await;
+    assert_eq!(filters["Tags"], json!(["école"]));
+    for path in ["/Items".to_owned(), format!("/Users/{user}/Items")] {
+        let query = |tag: &str| format!("{path}?Recursive=true&IncludeItemTypes=Movie&Tags={tag}");
+        finds(
+            &s,
+            &token,
+            &[(query("%C3%89cole"), &["Alpha", "Beta"]), (query("%C3%A9cole"), &["Alpha", "Beta", "Gamma"])],
+        )
+        .await;
+    }
 }

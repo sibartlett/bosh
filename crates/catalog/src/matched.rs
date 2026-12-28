@@ -282,6 +282,8 @@ pub struct WorkFacts {
     pub ids: Vec<(String, String)>,
     /// Its genres, in the provider's order.
     pub genres: Vec<String>,
+    /// Public tags from sidecars. Access labels are separate.
+    pub tags: Vec<String>,
     /// Its age rating, and the country it's for.
     pub content_rating: Option<String>,
     pub rating_country: Option<String>,
@@ -752,6 +754,7 @@ impl Catalog {
                 summary: row.summary,
                 ids: Vec::new(),
                 genres: Vec::new(),
+                tags: Vec::new(),
                 content_rating: row.content_rating,
                 rating_country: row.rating_country,
                 date: row.date,
@@ -772,17 +775,21 @@ impl Catalog {
                 work.ids.push((row.provider, row.value));
             }
         }
-        let genres = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", value FROM work_tags
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'genre'
+        let tags = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", kind, value FROM work_tags
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('genre', 'tag')
                ORDER BY work_id, position, value"#,
             wanted
         )
         .fetch_all(&mut *read)
         .await?;
-        for row in genres {
+        for row in tags {
             if let Some(work) = facts.get_mut(&row.work) {
-                work.genres.push(row.value);
+                if row.kind == "genre" {
+                    work.genres.push(row.value);
+                } else {
+                    work.tags.push(row.value);
+                }
             }
         }
         Ok(facts)
@@ -1541,6 +1548,7 @@ pub(crate) async fn apply(
     {
         entry.insert("value".into(), Value::String(sort_title(&title)));
     }
+    let cast = may("cast", &mut sources);
     let tags = [
         ("genre", genres_ok, &found.genres),
         ("studio", may("studios", &mut sources), &found.studios),
@@ -1642,7 +1650,8 @@ pub(crate) async fn apply(
         write_provider_artwork(tx, context, work, &found.artwork, replace, now).await?;
     }
     if !locked && (!found.credits.is_empty() || replace) {
-        write_credits(tx, context, work, provider, &language, &found.credits, seq).await?;
+        let credits = found.credits.iter().filter(|c| cast || c.role != "cast");
+        write_credits(tx, context, work, provider, &language, credits, seq).await?;
     }
     if kind == "movie" && !locked {
         crate::box_sets::write_box_set(tx, context, work, provider, found.box_set.as_ref()).await?;

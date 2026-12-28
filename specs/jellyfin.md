@@ -22,7 +22,8 @@ remote browsing and recovery of library and watch-state updates,
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
 `/Items`' filters and sorts, the filter lists, people, similar titles,
-item details, empty theme results, request validation and changing the
+item details (including NFO cast, tags and episode ratings), empty theme
+results, request validation and changing the
 password ([Browsing](#browsing)). Live TV is built, with recordings, timers and generic timer defaults
 ([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
@@ -730,8 +731,8 @@ and in `/UserViews`, so `isHidden=true` finds none.
   the item's own summary, provider ids and rating text. A show or season
   also matches a rating on an episode the profile sees. `IsLocked` tests
   its metadata refresh lock (`lockdata` in an NFO file). A name or id has
-  to be in the catalog. Bosh doesn't import cast from a movie's NFO file
-  or the rating from an episode's NFO file.
+  to be in the catalog. A movie's cast and an episode's own rating
+  include those read from [NFO files](scanning.md#sidecars).
   `LocationTypes` narrows the list to virtual items if it includes `Virtual`,
   otherwise to nonvirtual ones, as in Jellyfin 12. All four types together
   leave the list unchanged. This doesn't turn on missing episodes.
@@ -773,15 +774,18 @@ and in `/UserViews`, so `isHidden=true` finds none.
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
   `ArtistIds`, `AlbumArtistIds`, `ContributingArtistIds`, `AlbumIds`,
   `Artists` and `Albums` find nothing, as the catalog has none of these, and
-  so does `Tags` for a profile that doesn't see labels, and a number or a
-  date that can't be read. An age rating nobody knows as a limit is the
+  so does a number or a date that can't be read. An age rating nobody knows as a limit is the
   strictest one. Empty values, and flags set to
   what every title here is (`IsPlaceHolder=false`, `HasTrailer=false`,
   `ExcludeLocationTypes=Virtual`), change nothing. These filters are still
   ignored: `PersonTypes`, `HasTvdbId`, `IndexNumber`, `MinDateLastSaved`,
   `MinDateLastSavedForUser`, `MaxWidth` and `MaxHeight`.
-- **Tags are labels**, for the profiles that see them (administrators,
-  main profiles, and profiles not members: as the web client shows them).
+- **Tags** on an item are public tags from the movie's NFO. The `Tags`
+  filter and both filter lists also include labels for profiles that
+  can see them (administrators, main profiles and nonmembers). A tag
+  matches a whole name, [ignoring case](catalog.md#names-alike). Labels
+  still match with SQLite's ASCII case comparison. A public tag with the
+  same name as a private label never exposes other items with that label.
 - **Genre and studio ids** are keyed hashes of their names, so the same
   name has the same id everywhere and a `GenreIds` filter or a genre as
   `ParentId` finds it again. The case of a letter makes no difference, in
@@ -823,10 +827,10 @@ and in `/UserViews`, so `isHidden=true` finds none.
   parent is given. With `IncludeItemTypes` it also lists audio and subtitle
   languages, named in English, each once across codes and regions.
   Both routes list only what the profile sees in the requested libraries
-  and item types. Bosh doesn't read tags from NFO files or list an
+  and item types. Bosh doesn't list an
   undetermined language for an untagged track, where Jellyfin can list
   `Undetermined (und)`.
-- **Fields**: `Genres` and `GenreItems`, `Studios`, `People` (with their
+- **Fields**: `Genres` and `GenreItems`, `Studios`, `Tags`, `People` (with their
   ids, roles and photos' tags), `Taglines`, `OfficialRating` and
   `CommunityRating`, as `Fields` asks. An item opened by id has them all.
   On lists of titles, `EnableUserData=false` omits `UserData` and

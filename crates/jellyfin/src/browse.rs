@@ -669,9 +669,19 @@ async fn works_query(
         None => {}
     }
     people.retain(|g| !g.is_empty());
-    let labels = q.names("Tags");
-    if !labels.is_empty() && !sees_labels(jellyfin, caller).await? {
-        return Ok(None);
+    let mut labels = q.names("Tags");
+    let mut tags = Vec::new();
+    if !labels.is_empty() {
+        // A single filter choice covers every spelling of a public tag.
+        // Keep the requested names separate for the private label check.
+        let asked = labels.iter().map(|name| jellyfin.name_id("tag", name)).collect();
+        tags = names_of(jellyfin, caller, "tag", &[asked]).await?.pop().unwrap_or_default();
+        if !sees_labels(jellyfin, caller).await? {
+            labels.clear();
+        }
+        if tags.is_empty() && labels.is_empty() {
+            return Ok(None);
+        }
     }
     let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
     if !q.list("Years").is_empty() && years.is_empty() {
@@ -685,6 +695,7 @@ async fn works_query(
         people,
         studios,
         genres,
+        tags,
         labels,
         years,
         ratings: q.names("OfficialRatings"),
@@ -965,8 +976,14 @@ async fn query_filters(
     }
     let scope = library.map(|l| vec![l]);
     let mut filters = jellyfin.inner.catalog.query_filters(&caller.limits.access, &kinds, scope.as_deref()).await?;
-    if !sees_labels(jellyfin, caller).await? {
-        filters.labels.clear();
+    let mut labels = std::mem::take(&mut filters.labels);
+    if !labels.is_empty() && sees_labels(jellyfin, caller).await? {
+        // When both have the same name keep the label's spelling. Only
+        // public tags look up all the variants beyond ASCII.
+        labels.append(&mut filters.tags);
+        labels.sort_by_cached_key(|tag| catalog::alike(tag));
+        labels.dedup_by(|a, b| catalog::alike(a) == catalog::alike(b));
+        filters.tags = labels;
     }
     Ok(filters)
 }
@@ -1000,15 +1017,14 @@ fn languages(codes: &[String]) -> Vec<NameValue> {
         .collect()
 }
 
-/// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
-/// sees them) and audio and subtitle languages there are to filter by.
+/// `/Items/Filters2`: genres, public tags, visible labels and audio and subtitle languages there are to filter by.
 async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
     let kinds = items::kinds(&q);
     let streams = kinds.is_some();
     let filters = query_filters(&jellyfin, &caller, &q, kinds, false).await?;
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
-        tags: filters.labels,
+        tags: filters.tags,
         audio_languages: if streams { languages(&filters.audio_languages) } else { Vec::new() },
         subtitle_languages: if streams { languages(&filters.subtitle_languages) } else { Vec::new() },
     }))
@@ -1023,13 +1039,13 @@ struct QueryFiltersLegacy {
     years: Vec<i64>,
 }
 
-/// `/Items/Filters`: the genres, labels, age ratings and years there are
+/// `/Items/Filters`: the genres, tags, visible labels, age ratings and years there are
 /// to filter by.
 async fn filters_legacy(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersLegacy>> {
     let filters = query_filters(&jellyfin, &caller, &q, items::kinds_of_media(&q), true).await?;
     Ok(Json(QueryFiltersLegacy {
         genres: filters.genres,
-        tags: filters.labels,
+        tags: filters.tags,
         official_ratings: filters.ratings,
         years: filters.years,
     }))

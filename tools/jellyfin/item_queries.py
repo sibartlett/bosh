@@ -37,15 +37,22 @@ def populated(c):
         finds("LocationTypes=FileSystem", [c.alpha, c.beta])
         finds("LocationTypes=Virtual", [])
         finds("LocationTypes=FileSystem,Virtual", [])
-        # Bosh imports neither credits nor labels from NFO. The Rust tests also use catalog credits.
-        finds("Person=Sample%20Actor", [] if c.bosh else [c.alpha])
+        finds("Person=Sample%20Actor", [c.alpha])
         finds("Person=Sample", [])
         finds("Person=sample%20actor", [])
+        finds("Tags=Sample", [c.alpha])
+        finds("Tags=sample", [c.alpha])
+        finds("Tags=Sam", [])
+        finds("Tags=Missing", [])
+        page = c.setup("GET", f"{path}?{MOVIES}&Fields=Tags,People")
+        alpha, beta = page["Items"]
+        check(alpha["Tags"] == ["Sample"] and beta["Tags"] == [], "movie tags")
+        check([p["Name"] for p in alpha["People"]] == ["Sample Actor"] and not beta["People"], "movie people")
 
     for parent in ("", "?ParentId=" + c.view):
         legacy = c.setup("GET", "/Items/Filters" + parent)
         current = c.setup("GET", "/Items/Filters2" + parent)
-        tags = [] if c.bosh else ["Sample"]
+        tags = ["Sample"]
         check(legacy["Years"] == ([2025, 2026] if parent else []), "years")
         check(legacy["OfficialRatings"] == (["PG"] if parent else []), "ratings")
         check(legacy["Genres"] == (["Drama"] if parent else []), "genres")
@@ -90,13 +97,12 @@ def episodes(c, folder):
         return sorted(row["Type"] for row in page["Items"])
 
     check(types("MinWidth=160") == ["Episode", "Episode"], "video dimensions")
-    # Bosh reads the episode title but skips its NFO rating. Rust tests also
-    # cover a stored rating on an episode, both visible and hidden.
     check("First" in (first["Name"], second["Name"]), "episode NFO title")
-    rated = [] if c.bosh else ["Episode", "Season", "Series"]
-    unrated = ["Episode", "Episode", "Season", "Series"] if c.bosh else ["Episode"]
-    check(types("HasOfficialRating=true") == rated, "episode rating")
-    check(types("HasOfficialRating=false") == unrated, "unrated episodes")
+    check(types("HasOfficialRating=true") == ["Episode", "Season", "Series"], "episode rating")
+    check(types("HasOfficialRating=false") == ["Episode"], "unrated episodes")
+    for item in (first, second):
+        rating = c.setup("GET", "/Items/" + item["Id"]).get("OfficialRating")
+        check(rating == ("PG" if item["Name"] == "First" else None), "episode detail rating")
     path = "/Shows/" + first["SeriesId"] + "/Episodes"
     rows = c.setup("GET", path)["Items"]
     check(len(rows) == 2 and all("UserData" in row for row in rows), "episode user data")

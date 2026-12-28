@@ -26,6 +26,8 @@ pub struct NfoSidecar {
     pub size: i64,
     pub modified: Option<i64>,
     pub version: Option<String>,
+    /// Which fields the scanner knew how to import when it read the file.
+    pub reader: i64,
     /// Its provider ids: (`tmdb`, `603`), (`imdb`, `tt0133093`).
     pub ids: Vec<(String, String)>,
     pub title: Option<String>,
@@ -56,6 +58,9 @@ pub struct LocalFields {
     pub content_ratings: Vec<(Option<String>, String)>,
     pub genres: Vec<String>,
     pub studios: Vec<String>,
+    pub tags: Vec<String>,
+    /// Actor name and character, in billing order.
+    pub cast: Vec<(String, String)>,
     /// Jellyfin's `<lockdata>`: no refresh from providers.
     pub locked: bool,
 }
@@ -71,8 +76,19 @@ pub struct Named {
 /// The fields an NFO can write, by their names in `field_sources`. Its
 /// audience rating isn't one: Top Rated is the providers', with their votes
 /// (catalog.md).
-const LOCAL_FIELDS: &[&str] =
-    &["title", "original_title", "summary", "tagline", "date", "year", "content_rating", "genres", "studios"];
+const LOCAL_FIELDS: &[&str] = &[
+    "title",
+    "original_title",
+    "summary",
+    "tagline",
+    "date",
+    "year",
+    "content_rating",
+    "genres",
+    "studios",
+    "tags",
+    "cast",
+];
 
 impl NfoSidecar {
     /// Whether it gave its work fields or a lock, to let go when it goes.
@@ -87,6 +103,7 @@ impl NfoSidecar {
         entry.insert("size".into(), self.size.into());
         entry.insert("modified".into(), self.modified.into());
         entry.insert("version".into(), self.version.clone().into());
+        entry.insert("reader".into(), self.reader.into());
         let ids = self.ids.iter().map(|(p, v)| Value::Array(vec![p.clone().into(), v.clone().into()])).collect();
         entry.insert("ids".into(), Value::Array(ids));
         entry.insert("title".into(), self.title.clone().into());
@@ -113,6 +130,7 @@ impl NfoSidecar {
             size: entry.get("size")?.as_i64()?,
             modified: entry.get("modified").and_then(Value::as_i64),
             version: text("version"),
+            reader: entry.get("reader").and_then(Value::as_i64).unwrap_or(0),
             ids,
             title: text("title"),
             year: entry.get("year").and_then(Value::as_i64).and_then(|y| i32::try_from(y).ok()),
@@ -415,7 +433,7 @@ impl Catalog {
         let gave = nfo_of(&row.sidecars).is_some_and(|had| had.gave());
         let nfo = nfo.map(|nfo| NfoSidecar {
             said: fields.is_some(),
-            gives: fields.map(gives_of).unwrap_or_default(),
+            gives: fields.map(LocalFields::given).unwrap_or_default(),
             ..nfo.clone()
         });
         let nfo = nfo.as_ref();
@@ -469,7 +487,7 @@ impl Catalog {
                 .fetch_one(&mut *tx)
                 .await?;
                 let content = choose_local(&fields.content_ratings, &country, &copy.kind);
-                write_local(&mut tx, work, fields, content, &others, name_of, seq).await?;
+                write_local(&mut tx, &self.context, work, fields, content, &others, name_of, seq).await?;
             }
             None if !gave => {}
             None => {
@@ -908,20 +926,32 @@ fn provider_name(provider: &str) -> Option<&'static str> {
     }
 }
 
-/// The fields `fields` gives, by their names in `field_sources`.
-fn gives_of(fields: &LocalFields) -> Vec<String> {
-    let given = [
-        ("title", fields.title.is_some()),
-        ("original_title", fields.original_title.is_some()),
-        ("summary", fields.summary.is_some()),
-        ("tagline", fields.tagline.is_some()),
-        ("date", fields.date.is_some()),
-        ("year", fields.year.is_some()),
-        ("content_rating", !fields.content_ratings.is_empty()),
-        ("genres", !fields.genres.is_empty()),
-        ("studios", !fields.studios.is_empty()),
-    ];
-    given.into_iter().filter(|(_, given)| *given).map(|(field, _)| field.to_owned()).collect()
+impl LocalFields {
+    fn gives(&self, field: &str, has_rating: bool) -> bool {
+        match field {
+            "title" => self.title.is_some(),
+            "original_title" => self.original_title.is_some(),
+            "summary" => self.summary.is_some(),
+            "tagline" => self.tagline.is_some(),
+            "date" => self.date.is_some(),
+            "year" => self.year.is_some(),
+            "content_rating" => has_rating,
+            "genres" => !self.genres.is_empty(),
+            "studios" => !self.studios.is_empty(),
+            "tags" => !self.tags.is_empty(),
+            "cast" => !self.cast.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The sidecar records a rating before one is chosen for the library.
+    fn given(&self) -> Vec<String> {
+        LOCAL_FIELDS
+            .iter()
+            .filter(|field| self.gives(field, !self.content_ratings.is_empty()))
+            .map(|field| (*field).to_owned())
+            .collect()
+    }
 }
 
 /// The rating an NFO's give a work in a library of `country`
@@ -939,8 +969,10 @@ fn choose_local<'a>(
 /// doesn't is forgotten ([`forget`]), unless another of the work's files'
 /// NFOs gives it. It's locked when this NFO or another of its files' says
 /// so.
+#[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
 async fn write_local(
     tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
     work: Uuid,
     fields: &LocalFields,
     content: Option<&(Option<String>, String)>,
@@ -948,18 +980,7 @@ async fn write_local(
     name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let given = |field: &str| match field {
-        "title" => fields.title.is_some(),
-        "original_title" => fields.original_title.is_some(),
-        "summary" => fields.summary.is_some(),
-        "tagline" => fields.tagline.is_some(),
-        "date" => fields.date.is_some(),
-        "year" => fields.year.is_some(),
-        "content_rating" => content.is_some(),
-        "genres" => !fields.genres.is_empty(),
-        "studios" => !fields.studios.is_empty(),
-        _ => false,
-    };
+    let given = |field: &str| fields.gives(field, content.is_some());
     let locked = others.locked || fields.locked;
     let keep = |field: &str| given(field) || others.gives.iter().any(|f| f == field);
     forget(tx, work, &keep, !locked, name_of, seq).await?;
@@ -993,7 +1014,14 @@ async fn write_local(
         Some((rating_country, rating)) if may("content_rating") => (Some(rating.clone()), rating_country.clone()),
         _ => (current.content_rating, current.rating_country),
     };
-    let tags = [("genre", may("genres"), &fields.genres), ("studio", may("studios"), &fields.studios)];
+    let tags = [
+        ("genre", may("genres"), &fields.genres),
+        ("studio", may("studios"), &fields.studios),
+        ("tag", may("tags"), &fields.tags),
+    ];
+    if may("cast") {
+        crate::people::write_cast(tx, context, work, &fields.cast, seq).await?;
+    }
     let field_sources = Value::Object(sources).to_string();
     let sort = sort_title(&title);
     sqlx::query!(
@@ -1086,7 +1114,9 @@ async fn forget(
             }
         } else {
             sources.remove(field);
-            if clear {
+            // A provider never replaces local credit rows or public tags,
+            // and supplies age ratings for shows but not individual episodes.
+            if clear || matches!(field, "cast" | "tags") || (field == "content_rating" && row.kind == "episode") {
                 cleared.push(field);
             }
         }
@@ -1147,11 +1177,14 @@ async fn clear_field(tx: &mut Transaction<'static, Sqlite>, work: Uuid, field: &
                 .execute(&mut **tx)
                 .await?
         }
-        "genres" => {
-            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'genre'", work).execute(&mut **tx).await?
+        "cast" => {
+            sqlx::query!("DELETE FROM credits WHERE work_id = ?1 AND role = 'cast' AND source = 'local'", work)
+                .execute(&mut **tx)
+                .await?
         }
-        "studios" => {
-            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'", work)
+        "tags" | "genres" | "studios" => {
+            let kind = field.trim_end_matches('s');
+            sqlx::query!("DELETE FROM work_tags WHERE work_id = ?1 AND kind = ?2", work, kind)
                 .execute(&mut **tx)
                 .await?
         }
@@ -1414,6 +1447,7 @@ mod tests {
     #[test]
     fn sidecars_keep_what_else_they_name() {
         let nfo = NfoSidecar {
+            reader: 1,
             path: "Heat (1995)/Heat (1995).nfo".into(),
             size: 120,
             modified: Some(5),

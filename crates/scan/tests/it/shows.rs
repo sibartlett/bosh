@@ -552,3 +552,48 @@ async fn a_location_that_is_the_show_is_one_show_named_after_it() {
     assert!(!titles[0].is_empty());
     assert!(folder.contains(titles[0].as_str()), "{titles:?}, from {folder}");
 }
+
+#[tokio::test]
+async fn an_episode_takes_its_own_rating_but_its_shows_viewing_limit() {
+    let s = setup().await;
+    s.file("Audit Show/Season 01/Audit Show S01E01.mp4");
+    let path = "Audit Show/Season 01/Audit Show S01E01.nfo";
+    s.text(path, "<episodedetails><title>First</title><mpaa>PG</mpaa><mpaa>R</mpaa></episodedetails>");
+    assert_eq!(s.scan().await.nfos, 1);
+    let rating = async || {
+        sqlx::query_as::<_, (Option<String>, Option<String>, Option<i64>)>(
+            "SELECT content_rating, rating_country, min_age FROM works WHERE kind = 'episode'",
+        )
+        .fetch_one(s.db.read())
+        .await
+        .unwrap()
+    };
+    assert_eq!(rating().await, (Some("PG".into()), None, None));
+    assert_eq!(s.scan().await.nfos, 0);
+    s.text(path, "<episodedetails><certification>GB:15 / US:TV-14</certification></episodedetails>");
+    s.scan().await;
+    assert_eq!(rating().await, (Some("TV-14".into()), Some("US".into()), None));
+    // Even an identified episode gets no age rating from the provider.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'provider' WHERE kind = 'episode'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.text(path, "<episodedetails><title>First</title></episodedetails>");
+    s.scan().await;
+    assert_eq!(rating().await, (None, None, None));
+
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE works SET content_rating = 'TV-MA', field_sources = json_object('content_rating', 'owner')
+                 WHERE kind = 'episode'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.text(path, "<episodedetails><mpaa>TV-G</mpaa></episodedetails>");
+    s.scan().await;
+    assert_eq!(rating().await.0.as_deref(), Some("TV-MA"));
+    std::fs::remove_file(s.media.path().join(path)).unwrap();
+    s.scan().await;
+    assert_eq!(rating().await.0.as_deref(), Some("TV-MA"));
+}
