@@ -181,12 +181,15 @@ async function revisit(page, phone, i) {
 const zenith = (n) => "Zenith" + String(n).padStart(5, "0");
 const loaded = 10000;
 
+function durations(before, after) {
+  const ms = (key) => Math.round((after[key] - before[key]) * 1000);
+  return { script: ms("ScriptDuration"), task: ms("TaskDuration"), elapsed: ms("Timestamp") };
+}
+
 async function measure(cdp, run) {
   const before = await metrics(cdp);
   await run();
-  const after = await metrics(cdp);
-  const ms = (key) => Math.round((after[key] - before[key]) * 1000);
-  return { script: ms("ScriptDuration"), task: ms("TaskDuration"), elapsed: ms("Timestamp") };
+  return durations(before, await metrics(cdp));
 }
 
 async function checkWindow(page, earlier) {
@@ -213,14 +216,20 @@ async function deepLibrary(page, cdp, phone, run) {
   assert.equal(await focusedTitle(page), zenith(1));
   await delay(350);
   const initial = await memory(cdp, page, 0);
-  const forward = await measure(cdp, async () => {
-    for (let n = 200; n <= loaded; n += 100) {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await size(n);
-    }
-  });
+  const appends = [];
+  const start = await metrics(cdp);
+  let previous = start;
+  for (let n = 200; n <= loaded; n += 100) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await size(n);
+    const end = await metrics(cdp);
+    appends.push(durations(previous, end));
+    previous = end;
+  }
+  const forward = durations(start, previous);
   console.error({ phone, run, forward });
   await checkWindow(page, 0);
+  const appended = await memory(cdp, page, 0);
   const button = page.getByRole("button", { name: "Show earlier titles" });
   const backward = await measure(cdp, async () => {
     for (let n = 100; n <= posters; n += 100) {
@@ -272,7 +281,7 @@ async function deepLibrary(page, cdp, phone, run) {
       }
     }
   }
-  return { phone, run, initial, forward, backward, focus, pos, heap, visits };
+  return { phone, run, initial, forward, appends, appended, backward, focus, pos, heap, visits };
 }
 
 async function trial(browser, context, origin, path, phone, run) {
