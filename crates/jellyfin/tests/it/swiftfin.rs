@@ -2027,12 +2027,12 @@ async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
     let opened = s.get(&token, &format!("/Users/{user}/Items/{}", hex(severance))).await;
     assert_eq!(opened["UserData"]["IsFavorite"], true);
 
-    // A season isn't in My List: left as it is, and said so.
+    // A season can be a favorite outside My List.
     let uri = format!("/Users/{user}/FavoriteItems/{}", hex(first));
     let data = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
-    assert_eq!(data["IsFavorite"], false, "{data}");
+    assert_eq!(data["IsFavorite"], true, "{data}");
 
-    // A like is a rating of 10, a dislike 2; deleting clears it.
+    // A like is a rating of 10, a dislike 1; deleting clears it.
     let liked =
         s.send(Method::POST, &format!("/UserItems/{}/Rating?likes=true", hex(episode)), None, Some(&token)).await;
     let data = json(liked).await;
@@ -2040,7 +2040,7 @@ async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
     assert_eq!((data["Likes"].clone(), data["Rating"].clone()), (json!(true), json!(10.0)), "{data}");
     let uri = format!("/Users/{user}/Items/{}/Rating?Likes=false", hex(episode));
     let data = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
-    assert_eq!((data["Likes"].clone(), data["Rating"].clone()), (json!(false), json!(2.0)), "{data}");
+    assert_eq!((data["Likes"].clone(), data["Rating"].clone()), (json!(false), json!(1.0)), "{data}");
     let cleared = s.send(Method::DELETE, &format!("/UserItems/{}/Rating", hex(episode)), None, Some(&token)).await;
     let data = json(cleared).await;
     assert!(data.get("Likes").is_none() && data.get("Rating").is_none(), "{data}");
@@ -2052,7 +2052,7 @@ async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
     let body = json!({ "isfavorite": "true", "Played": "True", "Rating": "8" });
     let data = json(s.send(Method::POST, &uri, Some(body), Some(&token)).await).await;
     shapes::check("UserItemDataDto", &data);
-    assert_eq!(data["IsFavorite"], false, "an episode isn't in My List: {data}");
+    assert_eq!(data["IsFavorite"], true, "an episode can be a favorite: {data}");
     assert_eq!(
         (data["Played"].clone(), data["Likes"].clone(), data["Rating"].clone()),
         (json!(true), json!(true), json!(8.0))

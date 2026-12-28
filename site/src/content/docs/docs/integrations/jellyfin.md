@@ -145,10 +145,14 @@ for the profile you want.
 
 ### Sync watch history
 
-If you use a sync tool, sign it in to the profile you want to update.
-Bosh keeps the watch date and resume point the tool sends for a movie
-or episode. If an earlier sync used the wrong date, syncing the title
-again with the original date corrects it without counting another play.
+Sign your sync tool in to the profile you want to update. A tool
+signed in as an administrator can read and change watch history,
+favorites and ratings for other profiles too.
+
+Each time a tool marks a title played with a date, Bosh counts
+another play. To correct a date without adding a play, have the tool
+update only `LastPlayedDate` in `UserData`. Marking a title played or
+unplayed in an app clears its resume point.
 
 ## What works in each app
 

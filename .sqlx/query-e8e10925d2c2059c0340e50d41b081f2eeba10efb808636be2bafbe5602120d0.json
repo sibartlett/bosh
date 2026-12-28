@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET item_rating = ?3 WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e8e10925d2c2059c0340e50d41b081f2eeba10efb808636be2bafbe5602120d0"
+}

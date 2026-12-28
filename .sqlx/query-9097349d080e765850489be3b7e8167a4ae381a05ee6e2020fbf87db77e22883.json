@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET item_play_count = ?3, item_date_ticks = ?4, item_position_ticks = ?5\n                     WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "9097349d080e765850489be3b7e8167a4ae381a05ee6e2020fbf87db77e22883"
+}

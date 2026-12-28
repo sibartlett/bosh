@@ -12,8 +12,7 @@ device profile, starting a playback session; the file played as it is,
 with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
 client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
-and `/Users/{id}/PlayedItems/{id}`), by the catalog's same path as the
-web client's marks, with `datePlayed` for sync tools. Shows, their seasons and
+and `/Users/{id}/PlayedItems/{id}`), with `datePlayed` for sync tools. Shows, their seasons and
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
 [sessions and remote control](#sessions-and-remote-control),
@@ -260,7 +259,8 @@ Jellyfin user to the apps:
   jellyfin-web start Google Cast only with it.
 - `/Users/Me` is the token's profile, and `/Users` lists only it, to any
   token, an administrator's included; `/Users/{id}` answers only for it.
-  A user id in a path (`/Users/{id}/Items`) must be the token's.
+  A user id in a path (`/Users/{id}/Items`) must be the token's, except
+  for [item data](#watch-state).
 - **With tool tokens** (not built yet), as Pley does it: to a token with
   `activity`, `/Users` lists every profile but disabled ones, sorted by
   id, for tools that import users (LatestArr) and monitors. A profile
@@ -418,7 +418,7 @@ server's configuration is `404`.
 | Box set | `BoxSet`, in the Box sets view ([Box sets](#box-sets)) |
 | Playlist | `Playlist`, each entry with its own `PlaylistItemId` |
 | My List | Favorites (`IsFavorite`) |
-| Rating (1 to 10) | `UserData.Likes`: a like is 10, a dislike 2; a rating from the web client reads as a like at 7 and above |
+| Rating (1 to 10) | `UserData.Likes`: a like is 10, a dislike 1; a rating from the web client reads as a like at 7 and above |
 | Continue Watching, Next Up | `/UserItems/Resume`, `/Shows/NextUp` |
 | Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
@@ -1438,7 +1438,7 @@ an administrator everyone's.
 
 ## Watch state
 
-As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
+Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web client.
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
   place and the watched state, and show as sessions in the web client. A
@@ -1449,37 +1449,33 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   since goes, unless another was kept meanwhile. One that names no play is of
   the title's latest, but once that counted over 6 hours ago, a place before
   its end begins another viewing: the app plays a copy it keeps.
-- `LastPlayedDate` is when the title was last played: finished, or, being
-  watched again, when its place was last kept, as in Jellyfin. `PlayCount`
-  counts plays finished, so it goes up only at the end.
-- `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and the
-  rating (`Rating`, 1 to 10, below a half star none, else `Likes`) where
-  they differ (a show's `Played` by its episodes), with keys
-  in any case and numbers as text, as sync tools send them; `GET` reads
-  it. Apps can send `PlaybackPositionTicks` as a nonnegative whole
-  number or its text. The position applies to the version named or the
-  first copy the profile sees. As in playback, a place before the first
-  minute clears the resume point and one at 90% or the credits marks
-  the title watched. Sending `Played: true` takes precedence over a
-  position. Sending the same position again keeps its date unless
-  `LastPlayedDate` changes it. A position dated at or before the
-  last watch can't replace or clear a rewatch in progress.
-- To sync a watch date, send `datePlayed` on either played-item `POST`
-  or `LastPlayedDate` with the mark or position in `UserData`. A date
-  can correct an existing mark without counting another play. Bosh
-  accepts ISO 8601 dates and times (UTC unless an offset is given)
-  and `yyyyMMddHHmmss` in UTC. It keeps milliseconds, treats dates at
-  or before the Unix epoch as missing and limits future dates to now.
-  A malformed date or position gets 400 before anything changes.
-- `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating`
-  (`likes=true` keeps 10, `false` 2; `DELETE` clears it) and their
-  `/Users/{id}/…` forms.
-- **Favorites are My List**, which holds works at the top of their tree:
-  a movie or a show is put in and taken out, and listed by `IsFavorite`,
-  `Filters=IsFavorite` and `IsFavoriteOrLikes`; `Likes` and `Dislikes`
-  list by the rating. A season or an episode
-  favorited is left as it is and answered as not a favorite, so the app
-  shows what's kept; its like or rating is kept, as for any kind.
+- `POST /UserPlayedItems/{id}` marks the item played and clears its
+  position. With `datePlayed` it sets that date and adds a play, even
+  on a retry. Without a date it keeps the last play date or uses now.
+  Either way it sets the count to at least one. `DELETE` clears the
+  played flag, date, count and position, even on a partly watched item.
+  A show or season mark covers episodes here, including specials.
+  Unplaying also resets visible missing episodes. A double episode's file counts as one item.
+- `POST /UserItems/{id}/UserData` changes just the non-null fields
+  supplied, in one write. `Played`, `PlayCount`, `LastPlayedDate` and
+  `PlaybackPositionTicks` are independent. A title can be played and
+  have a position. No playback thresholds apply. A show or season write
+  leaves its episodes alone and its played flag still reads by episode
+  counts. `GET` reads the same data an item carries.
+- Dates accept ISO 8601 (UTC unless an offset is given) and compact
+  UTC `yyyyMMddHHmmss`. Dates and positions keep 100 ns ticks, including
+  dates before 1970 and after now. A bad date, count or position gets
+  400 before anything changes.
+- `IsFavorite` and `/UserFavoriteItems/{id}` change My List for titles
+  it holds. Other favorites, including episodes, stay on the item.
+  `Likes` and `/UserItems/{id}/Rating?likes=` set 10 for a like, 1 for
+  a dislike. `Rating` (0 to 10) takes precedence, with 6.5 and up a
+  like. Deleting a rating clears it.
+- These four routes accept `userId` in the query or the older
+  `/Users/{userId}/…` path. An absent or zero id means the signed-in
+  profile. Only an administrator may name another profile (otherwise
+  403). An unknown profile or an item outside the target profile's
+  libraries or limits gets 404. This also applies to existing app tokens.
 
 ## Sessions and remote control
 

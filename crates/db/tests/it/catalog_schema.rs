@@ -349,3 +349,58 @@ async fn a_box_sets_pictures_are_with_the_top_level_works() {
     exec(&mut tx, "DELETE FROM box_sets WHERE id = ?", &[1]).await;
     assert!(tiers(&mut tx).await.is_empty(), "they go with it");
 }
+
+#[tokio::test]
+async fn item_data_preserves_existing_history_and_yields_to_native_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("before.db")).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for step in [
+        include_str!("../../migrations/20270700000000_baseline.sql"),
+        include_str!("../../migrations/20270701000000_catalog_files_by_folder.sql"),
+        include_str!("../../migrations/20270702000000_catalog_works_by_name.sql"),
+    ] {
+        sqlx::raw_sql(step).execute(&mut *tx).await.unwrap();
+    }
+    exec(
+        &mut tx,
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+        VALUES (?1, 'movie', ?1, 'en', 'Film', 'Film', 'provider', 1)",
+        &[1],
+    )
+    .await;
+    exec(
+        &mut tx,
+        "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+        VALUES (?1, ?2, 1, 3, 400, 1)",
+        &[2, 1],
+    )
+    .await;
+    sqlx::raw_sql(include_str!("../../migrations/20270703000000_catalog_item_data.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let state: (i64, i64, i64, Option<i64>) =
+        sqlx::query_as("SELECT watched, times_watched, last_watched, item_play_count FROM work_states")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(state, (1, 3, 400, None));
+    exec(&mut tx, "UPDATE work_states SET item_play_count = 3, item_position_ticks = 42, item_rating = 8.1", &[]).await;
+    exec(&mut tx, "UPDATE work_states SET listed = 5", &[]).await;
+    let count: i64 = sqlx::query_scalar("SELECT item_play_count FROM work_states").fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(count, 3);
+    exec(
+        &mut tx,
+        "INSERT INTO progress (profile_id, work_id, position, updated, seq)
+        VALUES (?1, ?2, 8000, 500, 2)",
+        &[2, 1],
+    )
+    .await;
+    let state: (Option<i64>, Option<i64>, f64) =
+        sqlx::query_as("SELECT item_play_count, item_position_ticks, item_rating FROM work_states")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(state, (None, None, 8.1));
+}

@@ -43,7 +43,7 @@ pub struct MyListPage {
 
 /// Whether a work of `kind` with `parent` goes in My List: a work at the
 /// top of its tree, not an extra.
-fn listable(kind: &str, has_parent: bool) -> bool {
+pub(crate) fn listable(kind: &str, has_parent: bool) -> bool {
     !has_parent && kind != "extra"
 }
 

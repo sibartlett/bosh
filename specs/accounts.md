@@ -1743,7 +1743,9 @@ session:
   backups.
 
 No answer to a token carries a secret, a server path or another profile's
-data, with two exceptions for administrators' tokens: a Plex `manage` tool
+data, with these exceptions for administrators' tokens. A Jellyfin
+app token can read and change [item data](jellyfin.md#watch-state)
+for another profile by id, within that profile's limits. A Plex `manage` tool
 token sees files' paths, for Kometa's asset folders
 ([plex.md](plex.md#kometa)), and a Jellyfin tool token with `activity`
 lists every profile as a user, by id, name and picture only, for tools that
@@ -1770,8 +1772,8 @@ The web client's side of Jellyfin's Quick Connect
   rules from the session's profile) approves it; the device then gets a
   Jellyfin token for that profile, marked as made by Quick Connect and
   approved by the session's profile. Any profile approves, for any of the
-  account's profiles. Confirming for administration doesn't apply: a
-  Jellyfin token administers nothing.
+  account's profiles. Confirming for administration doesn't apply.
+  An administrator's token can change another profile's item data.
 - `POST /api/v1/quick-connect/undo` with the request approved (its `id`)
   undoes the approval, straight after it: not used yet (nor ended), the
   app never signs in with it; used, within 10 minutes of signing in, the app it

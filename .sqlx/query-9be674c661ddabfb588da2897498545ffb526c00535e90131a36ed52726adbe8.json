@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET watched = ?3, times_watched = ?4, last_watched = ?5\n                     WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "9be674c661ddabfb588da2897498545ffb526c00535e90131a36ed52726adbe8"
+}

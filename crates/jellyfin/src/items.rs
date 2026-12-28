@@ -46,7 +46,7 @@ pub(crate) use asked::{
     kinds_of_media, listed_kinds, live_kind, name_bounds, of_folders, of_works_only, offset_and_limit, page_limit,
     paged, query_only, search_term, start_index, subtitle_languages, wants_media,
 };
-pub(crate) use build::{Fields, Folder, build, folder_data, item_user_data, name_item, person_item, user_data};
+pub(crate) use build::{Fields, Folder, build, item_user_data, name_item, person_item, user_data};
 use gather::WALK_AT_MOST;
 pub(crate) use gather::{Listed, Listing, found, named};
 use images::{image, image_at, named_image, named_image_at};
@@ -143,10 +143,10 @@ pub(crate) struct UserData {
     /// A show's or season's episodes here not yet watched.
     #[serde(skip_serializing_if = "Option::is_none")]
     unplayed_item_count: Option<i64>,
-    /// The profile's own rating, 1 to 10.
+    /// The profile's own rating, 0 to 10.
     #[serde(skip_serializing_if = "Option::is_none")]
     rating: Option<f64>,
-    /// The rating as a like (7 and above) or a dislike.
+    /// The rating as a like (6.5 and above) or a dislike.
     #[serde(skip_serializing_if = "Option::is_none")]
     likes: Option<bool>,
 }
@@ -155,34 +155,30 @@ impl UserData {
     /// With the profile's own marks on the work: in My List (a
     /// favorite), and its rating (jellyfin.md, My List and Rating).
     pub(crate) fn with_own(mut self, data: Option<&PeopleData>) -> Self {
-        self.is_favorite = data.is_some_and(|d| d.listed.is_some());
-        let rating = data.and_then(|d| d.rating);
-        self.rating = rating.map(|r| r as f64);
-        self.likes = rating.map(|r| r >= LIKED_FROM);
+        self.is_favorite = data.is_some_and(PeopleData::is_favorite);
+        self.rating = data.and_then(PeopleData::exact_rating);
+        self.likes = self.rating.map(|r| r >= LIKED_FROM);
+        if let Some(play) = data.map(PeopleData::play) {
+            self.play_count = i64::from(play.count);
+            self.playback_position_ticks = play.position_ticks;
+            self.last_played_date = play.date_ticks.and_then(|ticks| {
+                jiff::Timestamp::from_nanosecond(i128::from(ticks) * 100).ok().map(|at| format!("{at:.7}"))
+            });
+        }
         self
     }
 }
 
 /// The rating a like is kept as (jellyfin.md, Rating).
-pub(crate) const LIKE: i64 = 10;
+pub(crate) const LIKE: f64 = 10.0;
 /// The rating a dislike is kept as.
-pub(crate) const DISLIKE: i64 = 2;
+pub(crate) const DISLIKE: f64 = 1.0;
 /// The least rating read as a like.
-pub(crate) const LIKED_FROM: i64 = 7;
+pub(crate) const LIKED_FROM: f64 = 6.5;
 
-impl UserData {
-    pub(crate) fn position(&self) -> i64 {
-        self.playback_position_ticks / TICKS_PER_MS
-    }
-
-    pub(crate) fn played_at(&self, at: i64) -> bool {
-        self.last_played_date.as_deref() == Some(&crate::users::iso(at))
-    }
-
-    /// Whether apps read it as played: a show or a season by its episodes.
-    pub(crate) fn played(&self) -> bool {
-        self.played
-    }
+/// Jellyfin counts even an empty show or season as complete.
+fn all_played(here: i64, watched: i64) -> bool {
+    watched >= here
 }
 
 /// An item as Jellyfin lists it. Fields without a value are left out.
@@ -378,14 +374,6 @@ pub(crate) struct Person {
     kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     primary_image_tag: Option<String>,
-}
-
-/// A user id in the query, if given, must name the signed-in profile.
-pub(crate) fn asked_user(caller: &Caller, q: &Q) -> JfResult<()> {
-    if let Some(user) = q.get("userId") {
-        check_user(caller, user)?;
-    }
-    Ok(())
 }
 
 /// A user id in a path must be the token's profile's.

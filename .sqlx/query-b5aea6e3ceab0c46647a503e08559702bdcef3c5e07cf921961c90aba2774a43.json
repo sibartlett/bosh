@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched,\n                      hidden AS \"hidden!: bool\", listed, rating\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched,\n                      hidden AS \"hidden!: bool\", listed, rating, item_rating, item_favorite AS \"item_favorite!: bool\",\n                      item_play_count AS \"item_play_count?: i32\", item_position_ticks, item_date_ticks\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,61 @@
             "name": "rating"
           }
         }
+      },
+      {
+        "name": "item_rating",
+        "ordinal": 7,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "item_rating"
+          }
+        }
+      },
+      {
+        "name": "item_favorite!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "item_favorite"
+          }
+        }
+      },
+      {
+        "name": "item_play_count?: i32",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "item_play_count"
+          }
+        }
+      },
+      {
+        "name": "item_position_ticks",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "item_position_ticks"
+          }
+        }
+      },
+      {
+        "name": "item_date_ticks",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "item_date_ticks"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +146,13 @@
       true,
       false,
       true,
+      true,
+      true,
+      false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "2ad4b10599fbe0bf5d25eb05ca80b1438233bba2f8bfd61c9646abb238341854"
+  "hash": "b5aea6e3ceab0c46647a503e08559702bdcef3c5e07cf921961c90aba2774a43"
 }

@@ -120,9 +120,6 @@ pub enum Mark {
     /// times, but a rewatch in progress is held as a place marked watched
     /// is.
     Watched,
-    /// A sync tool's mark, in milliseconds since 1970. It can correct
-    /// the date of an existing mark without counting another viewing.
-    WatchedAt(i64),
     /// Not seen: never watched, and its place, if it was held, back.
     Unwatched,
     /// Exactly `mark`, as it was before a change: Undo. Refused unless the
@@ -140,19 +137,14 @@ impl Mark {
     /// since it was last watched. A date Undo puts back is no later than
     /// `now`.
     fn applied_to(self, was: WatchedMark, now: i64, rewatching: bool) -> WatchedMark {
-        let watched_at = |at| WatchedMark {
-            watched: true,
-            times_watched: if was.watched {
-                was.times_watched
-            } else {
-                was.times_watched.saturating_add(1).min(TIMES_AT_MOST)
-            },
-            last_watched: Some(at),
-        };
         match self {
-            Self::Watched if was.watched && !rewatching => was,
-            Self::Watched => watched_at(now),
-            Self::WatchedAt(at) => watched_at(at.clamp(0, now.max(0))),
+            Self::Watched if was.watched && rewatching => WatchedMark { last_watched: Some(now), ..was },
+            Self::Watched if was.watched => was,
+            Self::Watched => WatchedMark {
+                watched: true,
+                times_watched: was.times_watched.saturating_add(1).min(TIMES_AT_MOST),
+                last_watched: Some(now),
+            },
             Self::Unwatched => WatchedMark::default(),
             Self::Restore { mark, .. } => WatchedMark { last_watched: mark.last_watched.map(|at| at.min(now)), ..mark },
         }
@@ -500,24 +492,18 @@ async fn mark_in(
     )
     .execute(&mut *tx)
     .await?;
-    // Moving a mark back mustn't turn a held place into a rewatch.
-    // A first mark holds the current places. When correcting an
-    // existing mark, keep any rewatch newer than both dates.
-    let hold_through = match mark {
-        Mark::Restore { mark, .. } => mark.last_watched,
-        Mark::WatchedAt(_) => Some(was.last_watched.unwrap_or(now)),
-        _ => None,
-    };
-    if let (Some(date), Some(through)) = (next.last_watched, hold_through)
-        && date < through
+    // Undo's date ahead of the clock, put back as now: the places it
+    // held, dated between, are dated now, so they stay held.
+    if let Mark::Restore { mark: WatchedMark { last_watched: Some(at), .. }, .. } = mark
+        && at > now
     {
         sqlx::query!(
             "UPDATE progress SET updated = ?3, seq = ?5
              WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
             profile,
             work,
-            date,
-            through,
+            now,
+            at,
             seq
         )
         .execute(&mut *tx)
