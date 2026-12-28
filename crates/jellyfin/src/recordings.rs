@@ -171,8 +171,10 @@ struct SeriesTimerDto {
     channel_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     channel_name: Option<String>,
-    program_id: String,
-    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    program_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     overview: Option<String>,
     start_date: String,
@@ -285,8 +287,8 @@ fn series_dto(
         server_id: jellyfin.server_id(),
         channel_id: hex(channel),
         channel_name,
-        program_id: hex(jellyfin.inner.keys.program(channel, start)),
-        name: rule.title.clone(),
+        program_id: Some(hex(jellyfin.inner.keys.program(channel, start))),
+        name: Some(rule.title.clone()),
         overview: None,
         start_date: iso(start),
         end_date: iso(stop),
@@ -312,9 +314,9 @@ fn series_dto(
 
 /// The airing a timer is asked for: its `ProgramId`, as listed, else (a
 /// program listed before a restart) its `ChannelId` and `StartDate`.
-fn airing_of(jellyfin: &Jellyfin, body: &Body, q: &Q) -> JfResult<(Uuid, i64)> {
-    let asked = Asked { q, body: Some(body) };
-    let program = asked.str("ProgramId").and_then(|id| parse(&id));
+fn airing_of(jellyfin: &Jellyfin, body: Option<&Body>, q: &Q) -> JfResult<(Uuid, i64)> {
+    let asked = Asked { q, body };
+    let program = asked.str("ProgramId").and_then(|id| parse(&id)).filter(|id| !id.is_nil());
     if let Some(airing) = program.and_then(|id| program_airing(jellyfin, id)) {
         return Ok(airing);
     }
@@ -502,51 +504,53 @@ async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
 /// A timer: the recording its id names, that the caller sees, its rule,
 /// and whether it's a movie.
 struct TimerOf {
-    recorder: Recorder,
     view: RecordingView,
     rule: Option<Rule>,
     movie: bool,
 }
 
-async fn timer_of(jellyfin: &Jellyfin, caller: &Caller, id: &str) -> JfResult<TimerOf> {
-    let recorder = recorder(jellyfin, caller).ok_or(JfError::NotFound)?;
+async fn timer_of(jellyfin: &Jellyfin, recorder: &Recorder, id: &str) -> JfResult<TimerOf> {
     let id = parse(id).ok_or(JfError::NotFound)?;
     let view = recorder.recordings.recording(&recorder.asker, id).await.map_err(refused)?;
     let rule = match view.rule {
-        Some(rule) => rules_of(&recorder).await?.remove(&rule),
+        Some(rule) => rules_of(recorder).await?.remove(&rule),
         None => None,
     };
     let movie = !movie_libraries(jellyfin, vec![view.library]).await?.is_empty();
-    Ok(TimerOf { recorder, view, rule, movie })
+    Ok(TimerOf { view, rule, movie })
 }
 
 /// `/LiveTv/Timers/{id}`: whatever its recording became, moved, missed or
 /// recorded, so an app that made it sees what happened.
-async fn timer(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>) -> JfResult<Json<TimerDto>> {
-    let timer = timer_of(&jellyfin, &caller, &id).await?;
-    Ok(Json(timer_dto(&jellyfin, &timer.view, timer.rule.as_ref(), timer.movie)))
+async fn timer(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> JfResult<Json<Option<TimerDto>>> {
+    let recorder = recorder(&jellyfin, &caller).ok_or(JfError::NotFound)?;
+    match timer_of(&jellyfin, &recorder, &id).await {
+        Ok(timer) => Ok(Json(Some(timer_dto(&jellyfin, &timer.view, timer.rule.as_ref(), timer.movie)))),
+        // Jellyfin returns JSON null for a missing timer. Another profile's looks the same.
+        Err(JfError::NotFound) => Ok(Json(None)),
+        Err(err) => Err(err),
+    }
 }
 
-/// `/LiveTv/Timers/Defaults`: what a new timer or series timer starts
-/// from, for the program `ProgramId`: the server's defaults (no padding,
-/// normal priority, kept until deleted), every episode on any channel.
+/// Jellyfin uses an empty channel and the minimum .NET date until an app picks a program.
 async fn defaults(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<SeriesTimerDto>> {
+    const UNSET: &str = "0001-01-01T00:00:00.0000000Z";
     let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
-    let (channel, start) = airing_of(&jellyfin, &Body(serde_json::Value::Null), &q)?;
-    let seeing = seeing(&caller).ok_or(JfError::NotFound)?;
-    let program = recorder.recordings.live().app_program(&seeing, channel, start).await.map_err(failed)?;
-    let program = program.ok_or(JfError::NotFound)?;
-    Ok(Json(SeriesTimerDto {
+    let mut defaults = SeriesTimerDto {
         id: None,
         kind: "SeriesTimer",
         server_id: jellyfin.server_id(),
-        channel_id: hex(channel),
-        channel_name: Some(program.channel_name.clone()),
-        program_id: hex(jellyfin.inner.keys.program(channel, start)),
-        name: program.title.clone(),
-        overview: program.description.clone(),
-        start_date: iso(program.start),
-        end_date: iso(program.stop),
+        channel_id: hex(Uuid::nil()),
+        channel_name: None,
+        program_id: None,
+        name: None,
+        overview: None,
+        start_date: UNSET.to_owned(),
+        end_date: UNSET.to_owned(),
         service_name: crate::SERVER_NAME,
         priority: 0,
         pre_padding_seconds: 0,
@@ -556,13 +560,30 @@ async fn defaults(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         keep_until: "UntilDeleted",
         record_any_time: true,
         skip_episodes_in_library: true,
-        record_any_channel: true,
+        record_any_channel: false,
         keep_up_to: 0,
-        record_new_only: false,
+        record_new_only: true,
         days: DAYS,
         day_pattern: "Daily",
         image_tags: BTreeMap::new(),
-    }))
+    };
+    if ["ProgramId", "ChannelId", "StartDate"].iter().any(|key| q.get(key).is_some()) {
+        let (channel, start) = airing_of(&jellyfin, None, &q)?;
+        let seeing = seeing(&caller).ok_or(JfError::NotFound)?;
+        let program = recorder.recordings.live().app_program(&seeing, channel, start).await.map_err(failed)?;
+        let program = program.ok_or(JfError::NotFound)?;
+        defaults.channel_id = hex(channel);
+        defaults.channel_name = Some(program.channel_name);
+        defaults.program_id = Some(hex(jellyfin.inner.keys.program(channel, start)));
+        defaults.name = Some(program.title);
+        defaults.overview = program.description;
+        defaults.start_date = iso(program.start);
+        defaults.end_date = iso(program.stop);
+        // Keep Bosh's existing series choices when starting from the guide.
+        defaults.record_any_channel = true;
+        defaults.record_new_only = false;
+    }
+    Ok(Json(defaults))
 }
 
 /// `POST /LiveTv/Timers`: records one program, as a one-program rule
@@ -571,7 +592,7 @@ async fn defaults(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
 /// its recording was taken off: then a new rule replaces it.
 async fn add_timer(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
     let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
-    let airing = airing_of(&jellyfin, &body, &q)?;
+    let airing = airing_of(&jellyfin, Some(&body), &q)?;
     let program = check_airing(&recorder, &caller, airing.0, airing.1).await?;
     add(&jellyfin, &caller, &recorder, airing, &program, RuleKind::Program, &body).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -587,10 +608,8 @@ async fn change_timer(
     Path(id): Path<String>,
     body: Body,
 ) -> JfResult<StatusCode> {
-    if recorder(&jellyfin, &caller).is_none() {
-        return Err(JfError::Forbidden);
-    }
-    let TimerOf { recorder, view, rule, movie } = timer_of(&jellyfin, &caller, &id).await?;
+    let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
+    let TimerOf { view, rule, movie } = timer_of(&jellyfin, &recorder, &id).await?;
     let before = padding(&body, "PrePaddingSeconds");
     let after = padding(&body, "PostPaddingSeconds");
     let priority = body.number("Priority").map(priority_of);
@@ -622,10 +641,8 @@ async fn cancel_timer(
     caller: Caller,
     Path(id): Path<String>,
 ) -> JfResult<StatusCode> {
-    if recorder(&jellyfin, &caller).is_none() {
-        return Err(JfError::Forbidden);
-    }
-    let TimerOf { recorder, view, rule, .. } = timer_of(&jellyfin, &caller, &id).await?;
+    let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
+    let TimerOf { view, rule, .. } = timer_of(&jellyfin, &recorder, &id).await?;
     let listed = matches!(view.state, RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording);
     match recorder.recordings.stop_recording(&recorder.asker, view.id).await {
         Ok(_) | Err(live::LiveError::Invalid { why: RECORDING_ENDED, .. }) => {}
@@ -710,7 +727,7 @@ async fn series_timer_of(
 /// already, by a rule of the same kind, is left as it is.
 async fn add_series_timer(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
     let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
-    let airing = airing_of(&jellyfin, &body, &q)?;
+    let airing = airing_of(&jellyfin, Some(&body), &q)?;
     let program = check_airing(&recorder, &caller, airing.0, airing.1).await?;
     let kind = if program.movie {
         RuleKind::Movie

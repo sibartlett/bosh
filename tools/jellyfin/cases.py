@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from delivery import delivery
+from live import configured
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
 from watch_history import watch_history
 
@@ -175,6 +176,14 @@ def live(p, c):
             query="liveStreamId=" + MISSING if n == 75 else "",
             body=body,
         )
+
+    for label, program in (("blank", ""), ("unknown", MISSING), ("invalid", "bad"), ("nil", "0" * 32)):
+        p(104, "B7", "x-" + label, "ProgramId=" + program)
+    for n in (105, 110):
+        p(n, "B7", "x-invalid", id="bad")
+    for n in (103, 109):
+        p(n, "U1", "x-nil", body={"ProgramId": "0" * 32})
+    configured(p, c.bosh)
 
 
 def media(p, c):
