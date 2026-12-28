@@ -1018,6 +1018,69 @@ Against the Synology unless the results say otherwise.
   control](web.md#casting-and-remote-control),
   [casting.md: Casting a title](casting.md#casting-a-title).
 
+**CLI-31 · Swiftfin and Moonfin on the home network**
+- Set up a disposable server with two profiles on one account and another
+  account without access to Movies. Use two generated films, a subtitle
+  file and a queue. Note the app, platform and server versions for each
+  run. Keep codes, credentials, addresses and raw logs out of results.
+- Run CLI-12 in each app. With Quick Connect off in Settings → Other apps,
+  try to pair. Swiftfin should hide the button and Moonfin should explain
+  that pairing is off. Turn it on and approve each app from Account →
+  Quick Connect as the second profile. Check the library and resume point
+  against that profile. Sign in with a password separately.
+- Open the web device menu as the same profile. Check each app's name,
+  version and icon, then the playing title, position and tracks. Send
+  a partly watched film to the app. On the player itself check resume,
+  pause, seek, next, previous, subtitles on and off, and stop. Check
+  volume and mute for Moonfin. Swiftfin should have no volume control.
+- From Moonfin control the web player and another app. From Swiftfin's
+  admin sessions pause, resume, message and stop Moonfin. Ask a player
+  advertising DisplayContent to open a movie and check its details appear.
+  Try PlayNext and PlayLast on Swiftfin. Record whether they queue the
+  requested film, change tracks or do nothing.
+- Interrupt the player's connection, reconnect and repeat pause. Expect
+  one working player with no repeated reconnects over several minutes.
+  The other account should see and control none of the first account's
+  devices in the apps or on the web. Sign out and check removal at once.
+- Record the first failed operation, response status or event type, and
+  what the player did. Separate unsupported controls from failures.
+  Check Live TV, recording and casting separately in CLI-8 to CLI-10
+  and CLI-28.
+- Covers [sessions and remote control](jellyfin.md#sessions-and-remote-control)
+  and [Quick Connect](jellyfin.md#quick-connect).
+
+**CLI-32 · Infuse sync and loss of access**
+- Set up as in CLI-31 with a generated poster, a collection and both
+  movies visible to a member. In a fresh Infuse library on Apple TV or
+  iPhone, add the server as Jellyfin. Record versions and sync mode.
+- Sync, then add one movie, change a poster and remove another movie
+  on the test server. Refresh and check titles, artwork and collection
+  contents against the web client. Record picture dimensions requested,
+  pagination offsets and the first stale result, if any.
+- Run CLI-1, CLI-2, CLI-16, CLI-18 and CLI-26. Check playback, seeking
+  and resume in both directions. Record preview and marker requests
+  separately from any features Infuse supplies itself.
+- Remove the member's access to Movies without signing out. Try to start
+  a new stream from a cached entry, sync and reopen the app. The stream
+  must be refused. Record whether cached titles, posters and collection
+  entries disappear, and whether they return when access is restored.
+- Covers [apps tested](jellyfin.md#apps-tested) and
+  [pictures](jellyfin.md#pictures).
+
+**CLI-33 · Home Assistant with a household player**
+- On a test instance add Jellyfin with a disposable account. Repeat in
+  a fresh instance with a Bosh app password for the player's profile.
+  Check the player and sensor as playback starts. Browse to a movie and
+  play it from the media browser. Check title, poster, position and state.
+- Pause and play from Home Assistant. Watch the player and the following
+  poll. Restart the test server, reconnect the player and repeat. Expect
+  commands to work again and no duplicate active player.
+- Try another account and a second server of the same kind separately.
+  Record any "already configured" refusal and which players remain after
+  the next poll and a reload. Compare with the
+  [isolated client run](../docs/jellyfin-clients.md).
+- Covers [Home Assistant](jellyfin.md#home-assistant).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -1352,9 +1415,8 @@ diagnose problems before the reference run.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
   CLI-14 and CLI-15; an HDHomeRun added by name, SVC-8.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
-  (seek previews), CLI-28 (Google Cast), and the
-  Quick Connect and Moonfin remote control checks held in issues #237 and
-  #236 until they're written here. Infuse, Jellyfin Media Player and
+  (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
+  CLI-32 (Infuse) and CLI-33 (Home Assistant). Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
   [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait

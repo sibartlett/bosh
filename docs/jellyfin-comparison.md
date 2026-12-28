@@ -48,7 +48,8 @@ Each case counts at most once, with status taking precedence.
 - The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
   include person photos, marker providers, hardware tuners and recording in real apps,
   remote browsing on real devices and event catch-up after read failures. Empty responses and invalid requests
-  cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
+  cover only those inputs. See the separate [released client runs](jellyfin-clients.md).
+  Broad SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
 
 ## Changing a case
 
