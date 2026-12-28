@@ -341,10 +341,10 @@ def configuration(p, c, config):
 
 def lists(p, c):
     # The first collection creates a virtual folder and schedules a library scan.
-    empty = p(51, "I2", "x-empty", "name=Empty")
+    c.empty = p(51, "I2", "x-empty", "name=Empty")["Id"]
     if not c.bosh:
-        c.empty = empty["Id"]
         wait("collections library", lambda: scan_idle(c))
+    p(26, "I2", "x-empty-created", "ParentId=" + c.empty)
     c.collection = p(51, "I2", query="name=Pair&ids=" + c.alpha)["Id"]
     collection_contents(p, c, "x-initial")
     if not c.bosh:
@@ -421,11 +421,11 @@ def access(p, c):
     p(54, "I2", "x-owned")
     collection_contents(p, c, "x-denied-remove")
     p(51, "I2", "x-wrong-parent", f"name=Wrong&parentId={MISSING}&ids={c.beta}")
-    if c.bosh and owned(c, c.library) != {c.collection}:
+    if c.bosh and owned(c, c.library) != {c.empty, c.collection}:
         raise ValueError("invalid parent fell back to first work")
     reverse = p(51, "I2", "x-reverse", f"name=Reverse&parentId={c.view}&ids={c.beta},{c.alpha}")["Id"]
     p(26, "I2", "x-reverse", "ParentId=" + reverse)
-    if c.bosh and owned(c, c.library) != {c.collection, reverse}:
+    if c.bosh and owned(c, c.library) != {c.empty, c.collection, reverse}:
         raise ValueError("explicit collection in wrong library")
     restrict(c, other)
     for n in (20, 22, 25, 26):

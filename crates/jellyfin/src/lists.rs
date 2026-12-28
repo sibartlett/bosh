@@ -847,31 +847,29 @@ fn kept_by(caller: &Caller) -> (Uuid, String) {
 }
 
 /// `POST /Collections?name&ids&parentId`: a collection chosen by hand, in
-/// the library `parentId` names or its first work's.
+/// the library `parentId` names, its first work's or the only eligible library.
 async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<Created>> {
     manager(&caller)?;
+    let parent = q.first("parentId");
+    let parent_id = parent.and_then(parse);
     // Box sets are TMDB's: none is made here.
-    if q.get("parentId").and_then(parse).is_some_and(|p| p == jellyfin.inner.keys.box_sets_view()) {
+    if parent_id.is_some_and(|p| p == jellyfin.inner.keys.box_sets_view()) {
         return Err(JfError::Forbidden);
     }
     let catalog = &jellyfin.inner.catalog;
     let works = ids_of(&q, "ids");
     let libraries = crate::items::libraries(&jellyfin, &caller).await?;
-    let library = match q.get("parentId") {
-        Some(parent) => parse(parent)
-            .filter(|p| libraries.iter().any(|l| l.id == *p))
-            .ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?,
-        None => {
-            let first = works.first().ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?;
-            catalog
-                .libraries_of(&caller.limits.access, *first)
-                .await?
-                .into_iter()
-                .find(|l| libraries.iter().any(|seen| seen.id == l.id))
-                .ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?
-                .id
+    let eligible = |id: &Uuid| libraries.iter().any(|l| l.id == *id);
+    let library = match (parent, works.first(), libraries.as_slice()) {
+        (Some(value), _, _) if !value.is_empty() => parent_id.filter(eligible),
+        (_, Some(first), _) => {
+            catalog.libraries_of(&caller.limits.access, *first).await?.into_iter().map(|l| l.id).find(eligible)
         }
-    };
+        // Only omitted parameters qualify. ids_of discards malformed IDs.
+        (None, None, [only]) if q.first("ids").is_none() => Some(only.id),
+        _ => None,
+    }
+    .ok_or(JfError::BadRequest("jellyfin.collectionLibrary"))?;
     let new = NewCollection {
         library,
         title: q.get("name").unwrap_or_default().to_owned(),

@@ -818,6 +818,22 @@ async fn list_folders_and_ancestors_follow_the_signed_in_profile() {
 }
 
 #[tokio::test]
+async fn an_empty_collection_needs_a_manager_and_an_unambiguous_library() {
+    let s = server().await;
+    let (admin, _, _) = s.sign_in("sam").await;
+    let (member, profile, _) = s.sign_in("alex").await;
+    let uri = "/Collections?name=Empty";
+    assert_eq!(s.call(Some(&admin), Method::POST, uri, None).await.status(), StatusCode::BAD_REQUEST);
+    for libraries in [vec![s.library], vec![]] {
+        let limits = limits::Limits { libraries: Some(libraries.clone()), ..limits::Limits::default() };
+        s.limits.set(Uuid::parse_str(&profile).unwrap(), limits).await.unwrap();
+        assert_eq!(s.get(&member, "/UserViews").await["TotalRecordCount"], libraries.len());
+        assert_eq!(s.call(Some(&member), Method::POST, uri, None).await.status(), StatusCode::FORBIDDEN);
+    }
+    assert_eq!(s.get(&admin, "/Items?IncludeItemTypes=BoxSet").await["Items"], json!([]));
+}
+
+#[tokio::test]
 async fn a_collection_stays_in_its_library_and_refuses_a_mixed_write_as_a_whole() {
     let s = server().await;
     let (admin, _, _) = s.sign_in("sam").await;

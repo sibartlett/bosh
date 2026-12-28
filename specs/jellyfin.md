@@ -30,7 +30,8 @@ the profile's rating ([Watch state](#watch-state)). Pictures come at the
 size apps ask for ([Pictures](#pictures)). Seek previews are
 `Trickplay` ([Trickplay](#trickplay)), and intro and credits markers
 `/MediaSegments`; collections, playlists and box sets are served
-with their folders at the root and in ancestor lists
+with their folders at the root and in ancestor lists. An administrator
+can start an empty collection without naming a library when only one qualifies
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
@@ -1873,10 +1874,12 @@ As Pley does it:
   titles or remove them. A nonempty `parentId` must name a movie or show
   library the profile can see. An invalid parent gets `400` even with initial
   titles, and the read-only Box sets view gets `403`. Without a parent,
-  Bosh uses the first title's library. Without either it returns `400`,
-  even with a single library. The [approved change](https://github.com/sibartlett/bosh/issues/1101)
-  for a single eligible library is pending. Every title added must belong
-  to the chosen library. A manual collection keeps insertion order by default.
+  Bosh uses the first title's library. If the app omits both `parentId`
+  and `ids`, Bosh creates an empty collection only when the profile sees
+  exactly one movie or show library. With none or several, it returns
+  `400`. A blank parent or a list with no valid IDs can't trigger automatic
+  selection. Every title added must belong to the chosen library. A manual
+  collection keeps insertion order by default.
 - Built: a **Collections** view (`CollectionFolder`, `CollectionType`
   `boxsets`) holding each collection the profile sees as a `BoxSet`, its
   built-in ones (Recently Added and the rest) apart, and a **Playlists**
