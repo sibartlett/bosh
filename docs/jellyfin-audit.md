@@ -243,6 +243,9 @@ movie, list the collection for the first and accept removal of the second.
 
 ## Repeating the comparison
 
+Run the [local server comparison](jellyfin-comparison.md) to replay the 310 requests and check the results
+twice against fresh data. The steps below describe the original run.
+
 Use disposable data directories and synthetic accounts. This exercise writes history, edits lists,
 changes account settings and logs out. Keep credentials and raw server logs out of the repository.
 

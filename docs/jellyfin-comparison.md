@@ -1,0 +1,98 @@
+# Compare Bosh with Jellyfin 12.4
+
+From the repository root on macOS or Linux, with [Bosh’s build tools](../README.md#run-from-source),
+Git, Python 3.11 or later, the .NET 10 SDK, FFmpeg (including libx264 and AAC) and ffprobe on PATH, run
+
+```sh
+python3 tools/jellyfin/compare.py
+```
+
+The first build needs network access. The command builds this checkout’s Bosh and transcoder and a clean
+[Jellyfin v12.4](https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d)
+checkout in `~/.cache/bosh-comparison/upstream`. It checks the commit and working tree before building.
+If the checkout has changed, move it aside and rerun. Parallel worktrees share that build.
+
+Each run starts fresh servers on separate loopback ports, with disposable accounts, a browser session for
+Bosh administration and a Movies library. Both scan the same two generated MP4s. The program verifies the
+advertised version, the scanned movies and each PlaybackInfo duration (600 and 610 seconds) and tracks
+(H.264 and AAC) before testing playback. It exercises destructive operations, including deleting Beta at
+the end of the access checks. It accepts no server address, media directory or credentials. The temporary
+directory holds both databases, media and logs, and goes away when the servers stop.
+
+## Reading the report
+
+A successful run ends with `PASS both clean runs matched every expectation`. Each run compares both servers
+with the same [checked-in expectations](../tools/jellyfin/expected/). The initial baseline reproduces the
+[audit](jellyfin-audit.md) on 132 paths.
+
+| Paired cases per run | Count | Different HTTP statuses |
+| --- | ---: | ---: |
+| [Explicit operations](jellyfin-endpoints.md), including aliases, nine HEADs and the socket upgrade | 169 | 24 |
+| [Additional audit inputs](jellyfin-audit.md#the-141-additional-requests-counted-above) | 141 | 37 |
+| Additional controls, writes and reads | 163 | 25 |
+
+Setup and readiness checks are separate. A pass means the observed results match the recorded behavior.
+For example, both preference writes return 204, but the next GET still differs. The counts above describe
+the starting point. As fixes land, the expected fields and the number of differences change.
+
+- `MISMATCH` gives a case, server and changed fields. A missing case, a new case without expectations or
+  a newly mounted method also fails the command. Use `python3 tools/jellyfin/compare.py --routes` to check
+  registrations alone. The [reader](../tools/jellyfin/inventory.py) follows the router’s merge calls and
+  explicit method chains. Update it if the registration style changes. Automatic HEAD, OPTIONS, discovery
+  and alternate mount points are outside the inventory.
+- `FIXTURE` or `INCOMPLETE` means the run could not finish. It exits unsuccessfully. Check prerequisites,
+  the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing
+  codes, tokens and file paths stay out of the report.
+- The report lists missing fixtures separately. The [open checks](jellyfin-audit.md#u1-what-still-needs-verification)
+  include episodes across restart, populated artwork, tiles and subtitles, a running transcode, real recordings
+  and guide data, remote delivery, socket messages and token revocation. Empty responses and invalid requests
+  cover only those inputs. App, SDK and emulator checks belong to [#484](https://github.com/sibartlett/bosh/issues/484).
+
+## Changing a case
+
+1. Find its method and path in the [inventory](jellyfin-endpoints.md). The Markdown reference `b26`, for
+   example, means `GET /items`. A bare number in [cases.py](../tools/jellyfin/cases.py) selects that
+   operation. Its default user is the owner and its default item is Alpha. The [probe](../tools/jellyfin/probe.py)
+   fills the template. `v-` marks one of the 141 variants, `x-` an additional check. For a new operation,
+   append an inventory row with a fresh number and add its primary probe.
+2. Add a request to the relevant function, for example
+   `p(26, "B2", "x-width", MOVIES + "&MinWidth=9999")` with a unique label. Include a read after a write.
+   Each function has its own expectation file. A new area needs a function in `AREAS` and its own file.
+   The order matters. Catalog checks run before edits, permission checks need the lists and logout runs last.
+3. Run `python3 tools/jellyfin/compare.py --show browse` (replace `browse` with the function name). It
+   runs the same sequence and prints the selected area’s sanitized rows. Each JSON line gives case, method
+   and template, [finding](jellyfin-audit.md), Bosh result and Jellyfin result. Inspect the changed fields
+   against the spec and fix. Update only the reviewed lines, keeping the input, finding and regression
+   check together. The command never rewrites expectations. Add the corresponding product regression test
+   in the affected crate when changing behavior.
+4. Run `python3 -m unittest discover -s tools/jellyfin` for the fast checks. The control compares unchanged
+   rows, then changes just Bosh’s saved sort and checks for `b156.v-saved Bosh.body.SortBy`. Run the full
+   command again to verify both clean runs.
+
+The probe selects fields by operation. It keeps list order, totals, start indexes, missing fields, nulls,
+play counts, ticks and explicit dates. It maps users, movies, views, sources, collections, playlists and
+entries across calls. A recent server-generated playback date becomes `now`. Playlist duration can change
+during a rename while Jellyfin refreshes it, so the rename check uses the name and the subsequent entry
+reads. Media checks include MIME type, byte count, range headers and the MP4 signature. Check the exact
+field selection before relying on a result. Add new fields explicitly and keep unknown strings out of reports.
+
+## Differences to preserve or revisit
+
+The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows below link
+[#1092](https://github.com/sibartlett/bosh/issues/1092) to the exact requests in
+[cases.py](../tools/jellyfin/cases.py) and their paired outcomes. The B, D, I and U codes refer to
+[the audit](jellyfin-audit.md). A known bug stays visible until its own batch replaces that expectation.
+
+| Finding | Regression cases and reason |
+| --- | --- |
+| I1 | [Access](../tools/jellyfin/expected/access.jsonl) uses an administrator and a separate member account. The token lists only its own profile. An administrator can write the member’s count of 17 and read it through the legacy route. Favorite, rating and played writes also check both roles and both profiles’ subsequent reads. The member cannot edit the owner’s history or settings. Removing library access hides the movie even from an administrator writing for that member. An app cannot delete the movie. [Browsing](../tools/jellyfin/expected/browse.jsonl) checks omitted paths and filename-only paths. [Pairing](../tools/jellyfin/expected/pairing.jsonl) checks a valid code before and after web approval. |
+| I2 | [Lists](../tools/jellyfin/expected/lists.jsonl) checks the collection’s library, manager edits and the owner’s private playlist, including entry IDs after a move. [Access](../tools/jellyfin/expected/access.jsonl) checks denied edits and reads with the second account after the share attempt. A 500 or a returned share record proves no access. |
+| I3 | [Settings](../tools/jellyfin/expected/settings.jsonl) distinguishes saved autoplay from ignored audio defaults, exclusions and display preferences. [System](../tools/jellyfin/expected/system.jsonl) checks the one allowed encoding field and empty plugin, package and SyncPlay lists. A loopback manifest supplies Jellyfin with one synthetic package so the result is independent of a public catalog. Both artist lists are empty in this movie fixture. Keep the GET pairing alias and the download and subtitle HEADs. |
+| D1 | [Playback](../tools/jellyfin/expected/playback.jsonl) starts a separate sign-in for each threshold so an earlier viewing cannot suppress a play. Bosh shares the first-minute and 90% rules with its own clients. [Explicit imports](../tools/jellyfin/expected/history.jsonl) keep their counts and dates independently. |
+| D3, U1 | [Media](../tools/jellyfin/expected/media.jsonl) checks exact positive sizes below the cap and a 10,000,000-byte response above it, plus the current zero-size behavior. Missing subtitle tracks and [invalid live requests](../tools/jellyfin/expected/live.jsonl) keep explicit client errors where Jellyfin can return 500. |
+
+[Decisions 345–349](https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811) retain D1.
+Cancellation, saved display preferences, remote browsing and empty collection selection have approved
+changes pending. Their current results in [media](../tools/jellyfin/expected/media.jsonl),
+[settings](../tools/jellyfin/expected/settings.jsonl), [sessions](../tools/jellyfin/expected/sessions.jsonl)
+and [lists](../tools/jellyfin/expected/lists.jsonl) change with those batches. Keep the access checks.

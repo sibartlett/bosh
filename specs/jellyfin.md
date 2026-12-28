@@ -2014,6 +2014,10 @@ join the other's.
 
 ## Apps tested
 
+The [local server comparison](../docs/jellyfin-comparison.md) exercises the registered methods against
+Jellyfin 12.4, including app permissions, reads after writes and playback thresholds. Its expectations
+record current differences, including bugs. Only a run with an app checks how that app uses the answers.
+
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.
 
