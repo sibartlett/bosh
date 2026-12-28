@@ -451,6 +451,54 @@ The comparison prints the first trial and the median of the next two, each with 
 See [the first comparison under load](2026-12-26-contention.md) for the version 1 workload and
 [Play and the scan writer](2026-12-27-writer.md) for version 2.
 
+### Sustained playback during a scan
+
+For [PERF38](2026-12-27-multi-user.md), use the [same setup](#browsing-and-playback-during-a-scan)
+with an unmodified server and about 2 GiB for temporary media. Use macOS with two available
+video conversions, FFmpeg with read rate control and `ps` with hundredths of a CPU second.
+Keep the hardware, tool versions, web build and default worker limits the same.
+Copy [the runner](../tools/contention.mjs), [the server helper](../tools/benchmark-server.mjs),
+[the long plays](../tools/sustained.mjs) and [the sampling tests](../tools/sustained.test.mjs)
+to the earlier checkout if needed. From the repository root run
+
+```sh
+node --test tools/sustained.test.mjs
+node tools/contention.mjs --sustained > /tmp/before.json
+# Repeat on the other build, writing /tmp/after.json.
+python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
+```
+
+Require a successful exit and 12 trials. Each round runs combined, browse, playback
+and scan, each on a new server. The two readers follow the same schedule as above for
+24 seconds, 200 pages each. `offset` identifies the reader. The scan has 15,600 files.
+After probing the two playback clips, the runner pauses the location probe job through
+the admin API in every trial. This keeps thousands of follow-up probes out of the
+measurement after the scan. File discovery, grouping and inventory checks stay the same.
+
+Three household members join by separate invitations in separate Chromium contexts. Each opens
+the work before timing, including in the controls. In the trials with playback,
+two start the same MPEG-2 movie at 1.10 and 1.45 seconds. A third starts the H.264
+MP4 at 1.80 seconds. Both movies run for 180 seconds at 960×540 and 24 frames/s,
+long enough to outlast the [initial burst](../docs/TRANSCODER.md#throttling).
+The first-frame checks above apply to each viewer. Check Original quality
+(960×540 direct, 854×480 converted), at least 20 seconds of progress,
+one Play each and a separate closed History row with the correct movie, method and position after Stop.
+
+- `playing_ms` times the playing event from click and `moving_ms` the first video frame
+  callback with a media time of at least 250 ms. `frames` samples the callbacks each
+  second from playing. `max_gap_ms` covers the callback gaps, including the wait from
+  playing to the first callback. A gap can include time the browser spends elsewhere.
+  `stalls_ms` measures waiting events after playing until the next playing event.
+- `samples` covers the timed window once a second, `drain` the rest of the scan and
+  `tail` another ten seconds after closing the viewers and checking any scan.
+  CPU times are cumulative milliseconds. Subtract the first reading for a phase
+  from the last. Resident sizes are in KiB. Keep the server, its managed transcoder
+  and the latter's FFmpeg children separate. Child CPU counts through the last
+  sample of each process. `ffmpeg_steps_ms` gives the observed increments for live
+  children in process listing order. From the fourth second through the last,
+  both workers must add CPU time at every sample in trials with playback.
+  A coarse CPU clock can invalidate a run. Short jobs and peaks between samples can be missed. Browser, runner and GPU costs are outside these numbers.
+
 ### Collection browsing
 
 From the root, on a quiet machine with the pinned Rust toolchain, run the
