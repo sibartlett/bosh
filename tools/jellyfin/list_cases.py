@@ -29,6 +29,12 @@ def collection_contents(p, c, label):
 
 def refresh(c):
     """Require a new completed scan, even if the task has not started yet."""
+    if c.bosh:
+        path = f"/api/v1/libraries/{c.library}/scan"
+        c.setup("POST", path)
+        wait("Movies scan", lambda: c.setup("GET", path)["queued"] is False)
+        return
+
     def completed():
         tasks = c.setup("GET", "/ScheduledTasks")
         scan = next(t for t in tasks if t["Key"] == "RefreshLibrary")

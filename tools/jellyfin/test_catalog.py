@@ -82,6 +82,20 @@ class Catalog(unittest.TestCase):
                     self.assertEqual(page["TotalRecordCount"], 1)
                     self.assertEqual([item["Id"] for item in page["Items"]], ["alpha"])
 
+    def test_audio_filter_values_select_the_right_movies_and_respect_access(self):
+        for side in (3, 4):
+            choices = self.rows["b1.x-audio-mixed"][side]["body"]["AudioLanguages"]
+            self.assertEqual([choice["Value"] for choice in choices], ["eng", "und"])
+            for code, movie in (("eng", "alpha"), ("und", "beta")):
+                page = self.rows[f"b26.x-{code}-mixed"][side]["body"]
+                self.assertEqual([item["Id"] for item in page["Items"]], [movie])
+                self.assertEqual(page["TotalRecordCount"], 1)
+        for scope in ("hidden", "restricted"):
+            self.assertEqual(self.rows["b1.x-audio-" + scope][3]["body"]["AudioLanguages"], [])
+            for code in ("eng", "und"):
+                self.assertEqual(self.rows[f"b26.x-{code}-{scope}"][3]["body"],
+                                 {"Items": [], "TotalRecordCount": 0, "StartIndex": 0})
+
     def test_artwork_is_present_and_resized_on_both_servers(self):
         for key, width, height in (
             ("b43.x-poster", 640, 960), ("b43.x-bounded", 320, 480), ("b45.x-height", 240, 360),

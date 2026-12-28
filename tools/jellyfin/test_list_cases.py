@@ -10,6 +10,19 @@ from probe import Probe
 
 
 class ListCases(unittest.TestCase):
+    def test_offset_does_not_change_membership_or_the_total(self):
+        rows = records()
+        for side in (3, 4):
+            for route in ("b26", "b27"):
+                for start, ids in ((-1, ["alpha"]), (0, ["alpha"]), (1, ["beta"]), (9, [])):
+                    page = rows[f"{route}.x-offset-{start}"][side]["body"]
+                    self.assertEqual([item["Id"] for item in page["Items"]], ids)
+                    self.assertEqual(page["TotalRecordCount"], 2)
+                    self.assertEqual(page["StartIndex"], start)
+            for route in ("b6", "b7"):
+                self.assertEqual(rows[route + ".v-page"][side]["body"],
+                                 {"Items": [], "TotalRecordCount": 0, "StartIndex": 1})
+
     def test_later_reads_do_not_hide_a_failed_rename_or_move(self):
         rows = records()
         changed = deepcopy(rows)

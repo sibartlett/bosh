@@ -71,8 +71,14 @@ def browse(p, c):
         p(n, "B2", "x-movies", "IncludeItemTypes=Movie")
         p(n, "B2", "x-no-series", f"ParentId={c.view}&IncludeItemTypes=Series")
     for n in (26, 27):
+        for start in (-1, 0, 1, 9):
+            p(n, "B2", f"x-offset-{start}", MOVIES + f"&Limit=1&StartIndex={start}")
+        p(n, "B2", "x-und", MOVIES + f"&ParentId={c.view}&AudioLanguages=und")
         p(n, "B2", "x-past", MOVIES + "&EnableTotalRecordCount=false&Limit=1&StartIndex=2")
         p(n, "B2", "x-root", "EnableTotalRecordCount=false&Limit=1&StartIndex=1")
+    for n in (6, 7, 26, 27):
+        prefix = MOVIES + "&" if n in (26, 27) else ""
+        p(n, "B3", "x-overflow", prefix + "StartIndex=2147483648")
 
 
 def query_variants(p, c):
@@ -391,12 +397,12 @@ def lists(p, c):
         wait("initial playlist metadata", lambda: c.setup("GET", "/Items/" + c.playlist).get("RunTimeTicks"))
     p(56, "I2", id=c.playlist)
     p(57, "I2", id=c.playlist, body={"Name": "Renamed", "Ids": [c.alpha]})
-    p(28, "I2", "x-renamed", id=c.playlist)
-    p(58, "I2", "x-renamed", id=c.playlist)
-    if not c.bosh:
-        refresh(c)
-    p(28, "I2", "x-refreshed", id=c.playlist)
-    p(58, "I2", "x-refreshed", id=c.playlist)
+    # Record the first reads before the scan. Never poll for a matching name or order.
+    for label in ("x-renamed", "x-refreshed"):
+        if label == "x-refreshed":
+            refresh(c)
+        for n in (28, 58, 56, 63):
+            p(n, "I2", label, id=c.playlist)
     p(59, "I2", id=c.playlist, query=f"ids={c.beta}&userId={c.user}")
     entries = p(58, "I2", id=c.playlist)["Items"]
     first = entries[0]["PlaylistItemId"]

@@ -21,7 +21,8 @@ remote browsing and recovery of library and watch-state updates,
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
-`/Items`' filters and sorts, the filter lists, people, similar titles,
+signed page indexes, `/Items`' filters and sorts, the filter lists including
+undetermined audio, people, similar titles,
 item details (including NFO cast, tags and episode ratings), empty theme
 results, request validation and changing the
 password ([Browsing](#browsing)). Live TV is built, with recordings, timers and generic timer defaults
@@ -678,10 +679,13 @@ and in `/UserViews`, so `isHidden=true` finds none.
   of movies or shows out of `/Genres` and `/Studios`, where
   `IncludeItemTypes` isn't given. A program is `Program`, `LiveTvProgram` or
   `TvProgram` in either, and a channel `TvChannel` or `LiveTvChannel`.
-- **`StartIndex`** on recursive movie lists is answered as asked for
-  nonnegative values, past the end too. For `-1` Bosh returns zero and
-  Jellyfin 12.4 echoes −1. Both list the first movie. On recursive
-  movie pages, `EnableTotalRecordCount=false` makes `TotalRecordCount` the
+- **`StartIndex`** on catalog pages with `IncludeItemTypes=Movie` is the signed
+  index the app sent, even past the end. A negative index skips nothing. With `-1` and `Limit=1`
+  the first movie comes back with `StartIndex=-1` and the full count. A blank
+  or omitted index means zero. A malformed index or one outside the signed
+  32-bit range gets 400. Parent-only and mixed lists still accept larger offsets.
+  On recursive movie pages,
+  `EnableTotalRecordCount=false` makes `TotalRecordCount` the
   number of items on this page, zero past the end. Both `/Items` and
   `/Users/{userId}/Items` honor these options.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
@@ -827,9 +831,11 @@ and in `/UserViews`, so `isHidden=true` finds none.
   parent is given. With `IncludeItemTypes` it also lists audio and subtitle
   languages, named in English, each once across codes and regions.
   Both routes list only what the profile sees in the requested libraries
-  and item types. Bosh doesn't list an
-  undetermined language for an untagged track, where Jellyfin can list
-  `Undetermined (und)`.
+  and item types. An audio track with a missing, empty or `und` language
+  adds `Undetermined (und)` with value `und`. Selecting `AudioLanguages=und`
+  finds a title with such a track, even alongside a tagged one. A video
+  with no audio doesn't match. Naming a hidden library gives no choices
+  and no titles.
 - **Fields**: `Genres` and `GenreItems`, `Studios`, `Tags`, `People` (with their
   ids, roles and photos' tags), `Taglines`, `OfficialRating` and
   `CommunityRating`, as `Fields` asks. An item opened by id has them all.
@@ -843,8 +849,8 @@ and in `/UserViews`, so `isHidden=true` finds none.
   `NameLessThan`. An episode's are its show's. One opens by its id as a
   `Genre` or `Studio` item, as jellyfin-web opens it to name the page of
   its titles, and one in nothing the profile sees isn't there. None are
-  favorites or rated. `/Artists` and `/Artists/AlbumArtists` list nothing until
-  music.
+  favorites or rated. `/Artists` and `/Artists/AlbumArtists` return no items
+  and a zero total. They report and validate `StartIndex` as movie pages do.
 - **Where a title is**: `/Items/{id}/Ancestors` gives an episode's season
   and show, or a season's show, then the library: the first in the
   profile's order that holds it (its show, for an episode with no file).
@@ -1925,7 +1931,9 @@ apps look on 7359 alone.
 
 As Pley does it:
 
-- Playlists are their owner profile's alone; making one public or shared
+- A successful rename and replacement returns the new name on the next
+  item read and the saved order on the next read of the entries, without a scan.
+  Playlists are their owner profile's alone. Making one public or shared
   answers `400`. Each occurrence of a title has its own `PlaylistItemId`.
   Moving or removing it affects just that entry, even when the same title
   appears twice. The next read shows the new order. Other profiles get

@@ -35,3 +35,7 @@
 ["b63","GET /playlists/{id}/users/{user}","I2",{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}},{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}}]
 ["b64","POST /playlists/{id}/users/{user}","I2",{"status":400},{"status":500}]
 ["b65","DELETE /playlists/{id}/users/{user}","I2",{"status":204},{"status":404}]
+["b56.x-renamed","GET /playlists/{id}","I2",{"status":200,"type":"application/json","body":{"OpenAccess":false,"Shares":[],"ItemIds":["alpha"]}},{"status":200,"type":"application/json","body":{"OpenAccess":false,"Shares":[],"ItemIds":["alpha"]}}]
+["b63.x-renamed","GET /playlists/{id}/users/{user}","I2",{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}},{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}}]
+["b56.x-refreshed","GET /playlists/{id}","I2",{"status":200,"type":"application/json","body":{"OpenAccess":false,"Shares":[],"ItemIds":["alpha"]}},{"status":200,"type":"application/json","body":{"OpenAccess":false,"Shares":[],"ItemIds":["alpha"]}}]
+["b63.x-refreshed","GET /playlists/{id}/users/{user}","I2",{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}},{"status":200,"type":"application/json","body":{"CanEdit":true,"UserId":"user"}}]

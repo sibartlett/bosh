@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from item_queries import check, episodes, fixtures, populated
 from probe import Probe, pick
-from servers import MOVIES, Client, library, member, restrict, run, server
+from servers import MOVIES, Client, library, member, restrict, run, server, wait
 from session_events import sign_in
 
 
@@ -137,21 +137,50 @@ def roles(p, c, episode):
     p(158, "I1", "x-changed", response=c.login())
 
 
+def audio(p, c):
+    other = member(c)
+    restrict(c, other)
+    for label, parent, actor in (
+        ("mixed", "&ParentId=" + c.view, c),
+        ("hidden", "&ParentId=" + c.view, other),
+        ("restricted", "", other),
+    ):
+        reason = "B2" if actor is c else "I1"
+        filters = p(1, reason, "x-audio-" + label, "IncludeItemTypes=Movie" + parent, actor=actor)
+        if actor is c:
+            check([row["Value"] for row in filters["AudioLanguages"]] == ["eng", "und"], "mixed audio choices")
+        for code in ("und", "eng"):
+            p(26, reason, f"x-{code}-{label}", MOVIES + parent + "&AudioLanguages=" + code, actor=actor)
+
+
 def catalog(parent, owner):
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         films = fixtures(root)
         poster = make_poster(films)
-        with server(root / "server", owner.bosh) as c:
-            c.login()
-            library(c, films)
-            p = Probe(c)
-            p.area = parent.area
-            p.results = parent.results
-            try:
-                episode = metadata(p, c, root / "Shows")
-                artwork(p, c, poster.read_bytes())
-                roles(p, c, episode)
-            finally:
-                # The runner reports failures on the outer probe.
-                parent.current = p.current or "setup"
+        for name in ("server", "mixed"):
+            parent.current = "setup"
+            # Keep the original two untagged movies and NFO cases intact on the first server.
+            if name == "mixed":
+                alpha = films / "Audit Alpha (2025).mp4"
+                original = alpha.rename(root / "original.mp4")
+                run("ffmpeg", "-nostdin", "-i", original, "-c", "copy", "-metadata:s:a:0", "language=eng", alpha)
+                os.utime(alpha, (1700000000,) * 2)
+            with server(root / name, owner.bosh) as c:
+                c.login()
+                if name == "mixed" and c.bosh:
+                    wait("transcoder", lambda: c.setup("GET", "/api/v1/playback/settings").get("transcoder"))
+                library(c, films)
+                p = Probe(c)
+                p.area = parent.area
+                p.results = parent.results
+                try:
+                    if name == "mixed":
+                        audio(p, c)
+                    else:
+                        episode = metadata(p, c, root / "Shows")
+                        artwork(p, c, poster.read_bytes())
+                        roles(p, c, episode)
+                finally:
+                    # The runner reports failures on the outer probe.
+                    parent.current = p.current or "setup"

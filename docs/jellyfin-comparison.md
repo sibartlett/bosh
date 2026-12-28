@@ -25,7 +25,8 @@ A successful run ends with `PASS both clean runs matched every expectation`. Eac
 with the same [checked-in expectations](../tools/jellyfin/expected/). The [follow-up audit](jellyfin-audit.md#coverage)
 separates the original 310 cases from the added controls on the same 132 paths.
 The table records [the audit in #1118](https://github.com/sibartlett/bosh/pull/1118).
-See the [NFO](#populated-items-and-pictures) and [picture](#picture-bounds-and-caching) follow-ups for later counts.
+See the [NFO](#populated-items-and-pictures), [picture](#picture-bounds-and-caching) and
+[paging and audio](#movie-pages-and-audio-languages) follow-ups for later counts.
 
 | Paired cases per run | Count | Different HTTP statuses | Same status, different fields |
 | --- | ---: | ---: | ---: |
@@ -150,9 +151,51 @@ on the same permission fields as the two actor queries.
   season and series. With false both find only the second episode. The
   [list tests](../crates/jellyfin/tests/it/list_queries.rs) check that a hidden episode
   can't supply its parents' match and that a public tag doesn't reveal private labels.
-- With `IncludeItemTypes=Movie`, Filters2 lists **Undetermined (und)** only on Jellyfin, both
-  with and without the NFO (`b1.x-nfo-movies`, `b1.x-movies`). Neither lists a language with
-  just the library ID. No actual language tag was present.
+- With just the library ID, neither server lists an audio language. Adding
+  `IncludeItemTypes=Movie` now lists the same undetermined audio on both servers,
+  with and without the NFO (`b1.x-nfo-movies`, `b1.x-movies`).
+
+### Movie pages and audio languages
+
+**JF17 (#1124).** The 27 new controls bring the total to 1,424 paired cases.
+Of these, 112 differ on status and 565 on other fields at the same status.
+The other 747 match on the fields measured. The two new status differences
+are the restricted selections below.
+
+For [both movie routes](../tools/jellyfin/expected/browse.jsonl), ask for
+`Recursive=true&IncludeItemTypes=Movie&Limit=1`. For −1 the IDs and totals already
+matched before the fix. The reported index now matches too. The original requests
+without a limit still return Alpha then Beta. The permission fields still differ.
+
+| StartIndex sent | IDs in order | TotalRecordCount | StartIndex returned by both |
+| ---: | --- | ---: | ---: |
+| −1 | Alpha | 2 | −1 |
+| 0 | Alpha | 2 | 0 |
+| 1 | Beta | 2 | 1 |
+| 9 | None | 2 | 9 |
+
+The [empty artist pages](../tools/jellyfin/expected/query_variants.jsonl) both return
+`Items=[]`, total zero and start 1 for `limit=1&startIndex=1`. Both servers reject
+2147483648 with 400 on all four routes. The [released client](jellyfin-clients.md#movie-pages-and-the-audio-filter)
+used positive offsets for movies. We saw no request for either artist list.
+
+For `/Items/Filters2` with `IncludeItemTypes=Movie` and the Movies `ParentId`, the
+[second catalog fixture](../tools/jellyfin/catalog.py) remuxes Alpha's AAC as `eng`
+and leaves Beta's as `und`. Bosh used to drop the second choice and find nothing
+for `AudioLanguages=und`. Both servers now find Beta. Both find Alpha for `eng`.
+Bosh keeps its existing English label where Jellyfin says “English (eng)”.
+With both tracks tagged English, only `eng` appears and `und` finds neither movie.
+With neither tagged, `und` finds both. Sending the word `Undetermined` finds nothing.
+
+- In a separate six-film scan, we added an English MP4, a Matroska file with
+  no audio language tag, an MP4 with both English and `und` tracks and one
+  with no audio to the two original movies. Both servers returned four movies
+  for `und`, two for `eng` and five distinct movies for `und,eng`. The silent
+  movie never matched.
+- With Movies hidden, [the member](../tools/jellyfin/expected/catalog.jsonl)
+  gets no choices or matches on either server without a parent. Given the hidden
+  library ID, Jellyfin lists both languages and returns 401 on selection.
+  Bosh returns 200 with empty choices and pages, keeping hidden tracks private.
 
 ### Picture bounds and caching
 
@@ -323,8 +366,15 @@ folder IDs from the root into each list view and compare them with the ancestors
   was correct immediately, 100 ms later and after a scan. The cause remains unconfirmed.
   The comparison waits for the initial duration on creation, then checks the very first
   name and entries after the combined rename and replacement. It checks both again after
-  a new Jellyfin library scan completes. Bosh saves synchronously. Neither read retries
-  a stale name. Duration can lag behind the entries and is outside these assertions.
+  a new scan completes on each server. Neither read retries a stale name. Duration
+  can lag behind the entries and is outside these assertions.
+  In JF17, 30 more private playlists per server started with Alpha. We alternated
+  replacing it with Alpha alone or Beta then Alpha while renaming. On Jellyfin 12.4,
+  16 trials waited for the initial duration and 14 didn't. All 30 first item reads
+  and all 30 post-scan reads per server had the new name. At each step the entry
+  list and saved `ItemIds` matched the requested order, the owner retained edit
+  access, shares were empty and another user got 404 for the playlist and its entries.
+  This leaves the original observation unexplained.
 - **Sharing.** In the [access cases](../tools/jellyfin/expected/access.jsonl), the member
   cannot rename, replace, append, move or remove entries. The owner's share attempt gets
   400 on Bosh and 500 on Jellyfin. When asked for the member's share, Jellyfin returns
