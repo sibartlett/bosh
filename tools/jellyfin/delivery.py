@@ -78,6 +78,10 @@ def movie(root):
         "36",
         "-c:a",
         "aac",
+        # FFmpeg 6 starts AAC one frame before zero. Decoding from that start
+        # shifts the embedded subtitle cues by 23 ms on both servers.
+        "-af",
+        "asetpts=PTS+1024",
         "-ac:a:1",
         "1",
         "-c:s",
@@ -340,33 +344,46 @@ def stop(p, c, label, report):
     record(p, 81, label, c.request("POST", "/Sessions/Playing/Stopped", report))
 
 
-def workers(root):
-    # Only this fixture's FFmpeg processes. Never put command lines or paths in the report.
+def segment_folders(work, processes):
+    # Linux can put segments in RAM or move a running job to disk. Only inspect
+    # this server's managed transcoder, identified by its private work directory.
+    yield work / "jobs"
+    for line in processes:
+        if "bosh-transcoder" in line and f"--work-dir {work} " in line:
+            yield Path("/dev/shm") / ("bosh-transcoder-" + line.split()[0])
+
+
+def processes():
+    # Never put command lines or paths in the report.
+    return run("ps", "-axww", "-o", "pid=,args=").splitlines()
+
+
+def workers(root, snapshot):
     movie_path = str(root / MOVIE)
-    return {
-        line.split()[0]
-        for line in run("ps", "-axww", "-o", "pid=,args=").splitlines()
-        if movie_path in line and "ffmpeg" in line
-    }
-
-
-def outputs(root, bosh):
-    # Bosh uses one directory per job. Jellyfin prefixes each segment with the playlist's stem.
-    if bosh:
-        return {f.parent for f in (root / "server/transcode/jobs").glob("*/*.ts")}
-    return {f.parent / f.stem[:32] for f in (root / "server/cache/transcodes").glob("*.ts")}
+    return {line.split()[0] for line in snapshot if movie_path in line and "ffmpeg" in line}
 
 
 def resources(root, bosh):
-    return workers(root), outputs(root, bosh)
+    snapshot = processes()
+    if bosh:
+        folders = list(segment_folders(root / "server/transcode", snapshot))
+        jobs = {file.parent.name for folder in folders for file in folder.glob("*/*.ts")}
+        outputs = {tuple(folder / job for folder in folders) for job in jobs}
+    else:
+        # Jellyfin prefixes each segment with the playlist's stem.
+        outputs = {f.parent / f.stem[:32] for f in (root / "server/cache/transcodes").glob("*.ts")}
+    return workers(root, snapshot), outputs
 
 
 def released(root, bosh, job):
     pids, paths = job
 
     def gone():
-        files = any(path.exists() if bosh else any(path.parent.glob(path.name + "*")) for path in paths)
-        return not files and pids.isdisjoint(workers(root))
+        if bosh:
+            files = any(path.exists() for folders in paths for path in folders)
+        else:
+            files = any(any(path.parent.glob(path.name + "*")) for path in paths)
+        return not files and pids.isdisjoint(workers(root, processes()))
 
     # Jellyfin delays deleting the partial files. Bosh waits for the transcoder before replying.
     return gone() if bosh else wait("Jellyfin worker and partial files", gone)

@@ -1,0 +1,51 @@
+name: Jellyfin comparison
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 5 * * 3"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: >-
+      github.repository == 'sibartlett/bosh' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 110
+    concurrency:
+      group: jellyfin-comparison
+      cancel-in-progress: false
+    steps:
+      # Actions expressions ignore case. Check the exact branch before checkout too.
+      - name: Verify the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - run: rustup toolchain install
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: "10.0.403"
+      - name: Install media and measurement tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg procps time
+      - name: Test, check routes and compare twice
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          trap 'df -m --output=avail .' EXIT
+          df -m --output=avail .
+          /usr/bin/time -f 'elapsed %es, peak RSS %M KiB, user %Us system %Ss' bash scripts/jellyfin-comparison.sh
