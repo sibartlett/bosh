@@ -132,15 +132,22 @@ pub(super) async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
-    let libraries: Vec<&Library> = libraries.iter().map(|l| &l.library).collect();
-    let mut items = as_views(&jellyfin, &libraries).await;
-    items.extend(crate::lists::views(&jellyfin, &caller).await?);
+    let mut items = root(&jellyfin, &caller).await?;
     // Live TV's trouble (said by `has_live`) leaves the libraries listed.
     if crate::live_tv::has_live(&jellyfin, &caller).await.unwrap_or(false) {
         items.push(live_view(&jellyfin).await);
     }
     Ok(Json(QueryResult::all(items)))
+}
+
+/// Libraries in the profile's order followed by its nonempty list views.
+/// Live TV appears separately in UserViews.
+pub(super) async fn root(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
+    let libraries = libraries_in_order(jellyfin, caller.token.profile, &caller.limits.access).await?;
+    let libraries: Vec<&Library> = libraries.iter().map(|l| &l.library).collect();
+    let mut items = as_views(jellyfin, &libraries).await;
+    items.extend(crate::lists::views(jellyfin, caller, &libraries).await?);
+    Ok(items)
 }
 
 /// Live TV's view, where apps open it from (jellyfin.md#live-tv).
@@ -204,9 +211,9 @@ pub(super) async fn media_folders(
     if q.flag("isHidden") == Some(true) {
         return Ok(Json(QueryResult::all(Vec::new())));
     }
-    let libraries = libraries_by_name(&jellyfin, &caller).await?;
-    let libraries: Vec<&Library> = libraries.iter().collect();
-    Ok(Json(QueryResult::all(as_views(&jellyfin, &libraries).await)))
+    let mut items = root(&jellyfin, &caller).await?;
+    items.sort_by_cached_key(|item| item.name().to_lowercase());
+    Ok(Json(QueryResult::all(items)))
 }
 
 /// Infuse probes this administrator endpoint when opening a library.

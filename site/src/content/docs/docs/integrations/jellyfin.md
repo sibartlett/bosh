@@ -110,12 +110,28 @@ as it’s set there.
 ### Library order and Home
 
 If an app saves a new library order to the server, you’ll see that order
-in Bosh on the same profile. Libraries you hid in Bosh stay hidden.
-Changing the app’s Home sections leaves your Bosh Home rows alone.
+in Bosh on the same profile. Libraries you hid from Home stay off
+Bosh Home, but apps can still list them. Changing the app’s Home
+sections leaves your Bosh Home rows alone.
 
 Some apps save your sort order for titles and other display settings
 on the server. Bosh remembers those choices for the next time you
 sign in to that app with the same profile.
+
+### Find a collection or playlist
+
+Look alongside your libraries for **Collections**, **Box sets** and
+**Playlists**. Bosh shows each folder when it has something for your
+profile. Playlists are private to the profile that made them.
+
+If a playlist is missing, open **Account → Apps and devices** on your
+main profile in Bosh. Check the profile beside the app’s name.
+If it’s the wrong one, [sign in to the app with the profile that
+made the playlist](#choose-a-profile).
+
+Only administrators can create or edit collections. If your app asks
+which library to use, choose one that contains all the titles you want
+to add.
 
 ### Library pictures
 

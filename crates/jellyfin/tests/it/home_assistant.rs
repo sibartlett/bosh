@@ -777,3 +777,62 @@ async fn an_empty_collection_is_hidden_from_members() {
     let (view, ids, opened) = boxsets(member, members).await;
     assert_eq!((view, ids, opened), (true, vec![full], StatusCode::NOT_FOUND), "a member's");
 }
+
+#[tokio::test]
+async fn list_folders_and_ancestors_follow_the_signed_in_profile() {
+    let s = server().await;
+    let (admin, _, _) = s.sign_in("sam").await;
+    let (member, profile, _) = s.sign_in("alex").await;
+    let film = s.work.simple();
+    let make = async |path: &str| {
+        let response = s.call(Some(&admin), Method::POST, &format!("/{path}?name=Mine&ids={film}"), None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        json(response).await["Id"].as_str().unwrap().to_owned()
+    };
+    let collection = make("Collections").await;
+    let playlist = make("Playlists").await;
+    let share = format!("/Playlists/{playlist}/Users/{profile}");
+    let body = json!({"CanEdit":true});
+    assert_eq!(s.call(Some(&admin), Method::POST, &share, Some(body)).await.status(), StatusCode::BAD_REQUEST);
+    let folders = ["/UserViews", "/Items", "/Library/MediaFolders"];
+    for path in folders {
+        let root = s.get(&member, path).await;
+        let views = root["Items"].as_array().unwrap();
+        assert!(views.iter().any(|v| v["CollectionType"] == "boxsets"));
+        assert!(!views.iter().any(|v| v["CollectionType"] == "playlists"));
+    }
+    let path = format!("/Items/{playlist}/Ancestors");
+    assert_eq!(s.call(Some(&member), Method::GET, &path, None).await.status(), StatusCode::NOT_FOUND);
+    let path = format!("/Collections/{collection}/Items?ids={film}");
+    for method in [Method::POST, Method::DELETE] {
+        assert_eq!(s.call(Some(&member), method, &path, None).await.status(), StatusCode::FORBIDDEN);
+    }
+    let path = format!("/Items/{collection}/Ancestors");
+    assert_eq!(s.get(&member, &path).await[0]["Name"], "Collections");
+    let limits = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    s.limits.set(Uuid::parse_str(&profile).unwrap(), limits).await.unwrap();
+    assert_eq!(s.call(Some(&member), Method::GET, &path, None).await.status(), StatusCode::NOT_FOUND);
+    for path in folders {
+        assert_eq!(s.get(&member, path).await["Items"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_collection_stays_in_its_library_and_refuses_a_mixed_write_as_a_whole() {
+    let s = server().await;
+    let (admin, _, _) = s.sign_in("sam").await;
+    let movies = s.library.simple();
+    let both = format!("{},{}", s.work.simple(), s.show.simple());
+    let uri = format!("/Collections?name=Mixed&parentId={movies}&ids={both}");
+    assert_eq!(s.call(Some(&admin), Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
+    let listed = format!("/Items?ParentId={movies}&IncludeItemTypes=BoxSet");
+    assert_eq!(s.get(&admin, &listed).await["Items"], json!([]));
+
+    let uri = format!("/Collections?name=Films&parentId={movies}");
+    let made = json(s.call(Some(&admin), Method::POST, &uri, None).await).await;
+    let id = made["Id"].as_str().unwrap();
+    let uri = format!("/Collections/{id}/Items?ids={both}");
+    assert_eq!(s.call(Some(&admin), Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.get(&admin, &listed).await["Items"][0]["Id"], id);
+    assert_eq!(s.get(&admin, &format!("/Items?ParentId={id}")).await["Items"], json!([]));
+}

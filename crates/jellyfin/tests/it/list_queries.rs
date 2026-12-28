@@ -932,3 +932,76 @@ async fn list_options_omit_fields_and_count_the_requested_page_only_on_items() {
     assert_eq!(page["Items"].as_array().unwrap().len(), 1);
     assert!(page["Items"][0].get("UserData").is_none());
 }
+
+#[tokio::test]
+async fn visible_lists_have_the_same_parent_in_the_root_their_detail_and_their_ancestors() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    for uri in ["/UserViews", "/Items", "/Library/MediaFolders"] {
+        assert_eq!(names(&s.items(&token, uri).await), ["TV Shows"]);
+    }
+    let pair = films(&s, &[(90, "Alpha", 2001), (91, "Beta", 2002)]).await;
+    box_set_of(&s, 77, &pair).await;
+    let collection = made(&s, &token, &format!("/Collections?name=Pair&ids={}", ids(&pair))).await;
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", ids(&pair))).await;
+    let views = s.items(&token, "/UserViews").await;
+    assert_eq!(names(&views), ["TV Shows", "Collections", "Box sets", "Playlists"]);
+    for uri in ["/Items".to_owned(), format!("/Users/{user}/Items?Limit=1&StartIndex=1")] {
+        assert_eq!(s.items(&token, &uri).await, views);
+    }
+    let folders = s.items(&token, "/Library/MediaFolders").await;
+    assert_eq!(names(&folders), ["Box sets", "Collections", "Playlists", "TV Shows"]);
+    assert!(s.items(&token, "/Library/MediaFolders?IsHidden=true").await.is_empty());
+    let groups = s.get(&token, "/UserViews/GroupingOptions").await;
+    assert_eq!(groups, json!([{"Name":"TV Shows","Id":hex(s.library)}]));
+    for (id, view) in [collection, hex(Uuid::from_u128(77)), playlist].iter().zip(&views[1..]) {
+        let detail = s.get(&token, &format!("/Items/{id}")).await;
+        assert_eq!(detail["ParentId"], view["Id"]);
+        assert_eq!(s.get(&token, &format!("/Items/{id}/Ancestors")).await, json!([view]));
+        let parent = view["Id"].as_str().unwrap();
+        assert_eq!(s.get(&token, &format!("/Items/{parent}/Ancestors")).await, json!([]));
+        assert_eq!(s.items(&token, &format!("/Items?ParentId={parent}")).await[0]["Id"], *id);
+    }
+}
+
+#[tokio::test]
+async fn a_bad_explicit_collection_parent_never_falls_back_to_the_first_title() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let title = hex(work(&s.db, "show", "Bluey").await);
+    for parent in ["invalid", &hex(Uuid::nil()), &title] {
+        let uri = format!("/Collections?name=Wrong&parentId={parent}&ids={title}");
+        assert_eq!(s.send(Method::POST, &uri, None, Some(&token)).await.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(s.items(&token, "/Items?IncludeItemTypes=BoxSet").await.is_empty());
+    let id = made(&s, &token, &format!("/Collections?name=Mine&parentId={}", hex(s.library))).await;
+    let add = format!("/Collections/{id}/Items?ids={title}");
+    assert_eq!(s.send(Method::POST, &add, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(names(&s.items(&token, &format!("/Items?ParentId={id}")).await), ["Bluey"]);
+}
+
+#[tokio::test]
+async fn a_playlist_move_and_removal_address_one_occurrence_of_a_repeated_title() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let pair = films(&s, &[(90, "Alpha", 2001), (91, "Beta", 2002)]).await;
+    let id = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", ids(&pair))).await;
+    let list = format!("/Playlists/{id}");
+    let (a, b) = (hex(pair[0]), hex(pair[1]));
+    let edit = json!({"Name":"Renamed","Ids":[b,a,b]});
+    assert_eq!(s.send(Method::POST, &list, Some(edit), Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.get(&token, &format!("/Items/{id}")).await["Name"], "Renamed");
+    let uri = format!("{list}/Items");
+    let entries = s.items(&token, &uri).await;
+    assert_eq!(names(&entries), ["Beta", "Alpha", "Beta"]);
+    let last = entries[2]["PlaylistItemId"].as_str().unwrap();
+    assert_ne!(entries[0]["PlaylistItemId"], last);
+    let move_last = format!("{uri}/{last}/Move/0");
+    assert_eq!(s.send(Method::POST, &move_last, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    let moved = s.items(&token, &uri).await;
+    assert_eq!(moved[0], entries[2]);
+    assert_eq!(moved[1..], entries[..2]);
+    let remove = format!("{uri}?entryIds={last}");
+    assert_eq!(s.send(Method::DELETE, &remove, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.items(&token, &uri).await, entries[..2]);
+}

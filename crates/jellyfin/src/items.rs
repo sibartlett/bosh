@@ -468,18 +468,21 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     other_item(&jellyfin, &caller, id).await
 }
 
-/// Views, lists, people and Live TV can have an item page too, even
-/// though they have no titles above them or extras of their own.
+/// A visible list or any other item outside the catalog's works.
 async fn other_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Response> {
+    if let Some(folder) = crate::lists::item(jellyfin, caller, id).await? {
+        return Ok(Json(folder).into_response());
+    }
+    non_list_item(jellyfin, caller, id).await
+}
+
+async fn non_list_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Response> {
     if let Some(library) = libraries(jellyfin, caller).await?.iter().find(|l| l.id == id) {
         let view = as_views(jellyfin, &[library]).await.pop().ok_or(JfError::MissingItem)?;
         return Ok(Json(view).into_response());
     }
     if let Some(person) = browse::person(jellyfin, caller, id).await? {
         return Ok(Json(person).into_response());
-    }
-    if let Some(folder) = crate::lists::item(jellyfin, caller, id).await? {
-        return Ok(Json(folder).into_response());
     }
     if id == crate::live_tv::view_id(jellyfin) && crate::live_tv::has_live(jellyfin, caller).await? {
         return Ok(Json(live_view(jellyfin).await).into_response());
@@ -497,8 +500,8 @@ async fn other_item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<
 
 /// `/Items/{id}/Ancestors`: what a work is in, the nearest first: an
 /// episode's season and show, a season's show, then the first library in
-/// the profile's order that holds it, else that holds its show. Anything
-/// else is in nothing here.
+/// the profile's order that holds it, else that holds its show. A list
+/// belongs to the view named by its ParentId.
 async fn ancestors(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -513,7 +516,14 @@ async fn ancestors(
     // Itself first, for whether it's seen; a parent that's the show, once.
     let mut above = named(&jellyfin, &caller, &[id, parent, show]).await?;
     if above.first().is_none_or(|work| work.id != id) {
-        other_item(&jellyfin, &caller, id).await?;
+        if let Some(list) = crate::lists::item(&jellyfin, &caller, id).await? {
+            if let Some(parent) = list.parent_id.as_deref().and_then(parse) {
+                let view = crate::lists::item(&jellyfin, &caller, parent).await?.ok_or(JfError::MissingItem)?;
+                return Ok(Json(vec![view]));
+            }
+        } else {
+            non_list_item(&jellyfin, &caller, id).await?;
+        }
         return Ok(Json(Vec::new()));
     }
     above.remove(0);
