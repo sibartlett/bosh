@@ -42,6 +42,7 @@ struct Server {
     work: Uuid,
     bytes: Vec<u8>,
     db: db::Db,
+    clock: Arc<ManualClock>,
     catalog: catalog::Catalog,
     previews: Arc<playback::Previews>,
 }
@@ -51,7 +52,8 @@ struct Server {
 async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -135,7 +137,7 @@ async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
         playback.set_previews(previews.clone());
         api = api.with_playback(playback).with_previews(previews.clone());
     }
-    Server { _dir: dir, _media: media, api: api.into(), work, bytes, db, catalog, previews }
+    Server { _dir: dir, _media: media, api: api.into(), work, bytes, db, clock, catalog, previews }
 }
 
 fn browser() -> Value {
@@ -177,6 +179,74 @@ async fn json(response: Response) -> Value {
 
 async fn bytes(response: Response) -> Vec<u8> {
     response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn a_play_waiting_for_the_writer_names_its_device_unless_canceled() {
+    let s = server(Some(OWNER), true).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'Owner', 0)")
+        .bind(OWNER.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Owner', 1, 1, 0)")
+        .bind(OWNER.profile)
+        .bind(OWNER.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let play = |work| {
+        let body = json!({ "work": work, "device": DEVICE, "profile": browser() });
+        s.send(Method::POST, "/api/v1/play", Some(body), &[("user-agent", "Windows Firefox/1")])
+    };
+    let device = async || {
+        sqlx::query_as::<_, (String, i64)>("SELECT name, seen FROM play_devices WHERE profile_id = ?1 AND id = ?2")
+            .bind(OWNER.profile)
+            .bind(Uuid::parse_str(DEVICE).unwrap())
+            .fetch_optional(s.db.read())
+            .await
+            .unwrap()
+    };
+    let waiting = async || {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while s.db.waiting_to_write() == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("Play asks for the writer");
+    };
+    let held = s.db.write().await.unwrap();
+    tokio::select! {
+        _ = waiting() => {}
+        _ = play(s.work) => panic!("Play finished before the writer was free"),
+    }
+    assert_eq!(s.db.waiting_to_write(), 0);
+    drop(held);
+    assert_eq!(device().await, None);
+
+    let held = s.db.write().await.unwrap();
+    let (answer, ()) = tokio::join!(play(s.work), async {
+        waiting().await;
+        s.clock.advance(Duration::from_secs(2));
+        drop(held);
+    });
+    assert_eq!(answer.status(), StatusCode::OK);
+    let name = "Firefox on Windows";
+    assert_eq!(device().await, Some((name.into(), 1_795_000_000_000)), "seen when asked");
+    let decision = json(answer).await;
+    let report = format!("/api/v1/playback/{}/report", decision["session"].as_str().unwrap());
+    s.clock.advance(Duration::from_secs(2));
+    let body = json!({ "position_ms": 2000, "state": "playing" });
+    assert_eq!(s.send(Method::POST, &report, Some(body), &[]).await.status(), StatusCode::OK);
+    let recorded: String = sqlx::query_scalar("SELECT device FROM history").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(recorded, name);
+
+    // Even a failed request from the same browser refreshes its timestamp.
+    assert_eq!(play(Uuid::nil()).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(device().await, Some((name.into(), 1_795_000_004_000)));
 }
 
 #[tokio::test]
