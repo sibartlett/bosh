@@ -536,7 +536,8 @@ same limits as the server's own API: an episode is seen where its show is.
   here not watched; going through again goes on to the next one;
   specials, missing episodes and ones hidden by limits are left out. An
   episode being seen again is in Resume, and leaves Next Up as it is
-  until it's finished.
+  until it's finished. Bosh includes rewatches by default, as the
+  web client does. Jellyfin 12.4 needs `EnableRewatching=true` for them.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
   season. Movies and episodes watched before and stopped part way again
@@ -1556,8 +1557,14 @@ an administrator everyone's.
 Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web client.
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
-  place and the watched state, and show as sessions in the web client. A
-  report whose session has ended still counts with its play, so the title is
+  place and the watched state, and show as sessions in the web client.
+  As in the web client, starting alone adds no play. Bosh keeps a
+  position from 60 seconds inclusive and counts a viewing once at
+  90% or the [credits marker](playback.md#progress-and-markers), whichever comes first. Jellyfin
+  12.4 counts at start and can resume a ten-minute movie from
+  30 seconds through 9 minutes inclusive. Bosh keeps the same rules
+  across clients ([decision 345](https://github.com/sibartlett/bosh/issues/492#issuecomment-8114858811)).
+  A report whose session has ended still counts with its play, so the title is
   watched once for it. One of a play the server doesn't know (it has started
   again since) marks a title watched in the last 6 hours no second time, nor
   do two that come at once; at the end again, the place that app went back to
@@ -1571,6 +1578,9 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   played flag, date, count and position, even on a partly watched item.
   A show or season mark covers episodes here, including specials.
   Unplaying also resets visible missing episodes. A double episode's file counts as one item.
+  Neither operation changes fields imported on the folder itself.
+  Direct episode reads agree with the lists immediately, even when
+  Jellyfin 12.4 still returns the previous state until restart.
 - `POST /UserItems/{id}/UserData` changes just the non-null fields
   supplied, in one write. `Played`, `PlayCount`, `LastPlayedDate` and
   `PlaybackPositionTicks` are independent. A title can be played and

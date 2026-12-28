@@ -146,6 +146,11 @@ to that profile.
    10-minute mark and stop at about 20 minutes, well before the end.
 3. Reopen the movie in Bosh. It should resume at the later point.
 
+Bosh saves your place from the one-minute mark, whether you watch
+in the app or the browser. It counts a play when you reach 90% of
+the video. If Bosh recognizes an earlier start to the end credits,
+it counts the play there.
+
 If the time is wrong, check which profile you used in the browser.
 On your main profile, open **Account → Apps and devices** to see
 which profile the app uses. If the browser was on the wrong profile,
@@ -162,7 +167,9 @@ favorites and ratings for other profiles too.
 Each time a tool marks a title played with a date, Bosh counts
 another play. To correct a date without adding a play, have the tool
 update only `LastPlayedDate` in `UserData`. Marking a title played or
-unplayed in an app clears its resume point.
+unplayed in an app clears its resume point. A tool can also set the
+play count, date and position separately in `UserData`, even for a
+position in the first minute.
 
 If a sync tool gets error 400 when updating `UserData`, Bosh leaves
 the whole update unsaved. Check that the tool sends dates like

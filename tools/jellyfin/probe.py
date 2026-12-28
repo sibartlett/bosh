@@ -81,12 +81,7 @@ class Probe:
         if "ItemId" in obj:
             fields["ItemId"] = self.identity(obj["ItemId"])
         if "LastPlayedDate" in obj:
-            date = obj["LastPlayedDate"]
-            # Only playback generates a date. Explicit history imports retain all seven digits.
-            if self.area == "playback" and recent(date):
-                fields["LastPlayedDate"] = "now"
-            else:
-                fields["LastPlayedDate"] = date if date is None or iso(date) else "invalid"
+            fields["LastPlayedDate"] = played_date(obj["LastPlayedDate"], generated=self.area == "playback")
         return fields
 
     def user(self, obj):
@@ -366,3 +361,10 @@ def iso(value):
 
 def recent(value):
     return iso(value) and abs((datetime.now(UTC) - datetime.fromisoformat(value)).total_seconds()) < 180
+
+
+def played_date(date, *, generated):
+    # Explicit history imports retain all seven digits.
+    if generated and recent(date):
+        return "now"
+    return date if date is None or iso(date) else "invalid"

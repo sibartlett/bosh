@@ -54,7 +54,7 @@ def populated(c):
         check(current["Tags"] == tags, "Filters2 tags")
 
 
-def episodes(c, folder):
+def scan_episodes(c, folder):
     if c.bosh:
         c.setup("POST", "/api/v1/libraries", {"name": "Shows", "kind": "shows", "locations": [{"root": str(folder)}]})
     else:
@@ -79,6 +79,12 @@ def episodes(c, folder):
     check(first["SeriesId"] == second["SeriesId"], "one series")
     wait("episode tracks", lambda: probed(first) and probed(second))
 
+    return first, second
+
+
+def episodes(c, folder):
+    first, second = scan_episodes(c, folder)
+
     def types(option):
         page = c.setup("GET", "/Items?Recursive=true&IncludeItemTypes=Series,Season,Episode&" + option)
         return sorted(row["Type"] for row in page["Items"])
@@ -99,6 +105,14 @@ def episodes(c, folder):
     check(not {"UserData", "ImageTags", "BackdropImageTags"}.intersection(page["Items"][0]), "episode fields")
 
 
+def make_show(root, films):
+    season = root / "Shows" / "Audit Show" / "Season 01"
+    season.mkdir(parents=True)
+    for n, movie in enumerate(sorted(films.glob("*.mp4")), 1):
+        shutil.copy2(movie, season / f"Audit Show S01E0{n}.mp4")
+    return season
+
+
 def main():
     build()
     with TemporaryDirectory() as tmp:
@@ -108,10 +122,7 @@ def main():
         nfo = films / "Audit Alpha (2025).nfo"
         nfo.write_text(NFO)
         os.utime(nfo, (1700000000,) * 2)
-        season = root / "Shows" / "Audit Show" / "Season 01"
-        season.mkdir(parents=True)
-        for n, movie in enumerate(sorted(films.glob("*.mp4")), 1):
-            shutil.copy2(movie, season / f"Audit Show S01E0{n}.mp4")
+        season = make_show(root, films)
         (season / "Audit Show S01E01.nfo").write_text(
             "<episodedetails><title>First</title><season>1</season><episode>1</episode><mpaa>PG</mpaa></episodedetails>"
         )

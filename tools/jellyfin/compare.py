@@ -13,7 +13,6 @@ from servers import HERE, PIN, FixtureError, build, pair
 
 EXPECTED = HERE / "expected"
 UNTESTED = (
-    "U1 episodes and restart",
     "populated artwork",
     "marker providers",
     "tuner, guide and recordings",
