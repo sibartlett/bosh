@@ -206,12 +206,14 @@ impl LibraryOrder {
 
     fn compare(self, a: &WorksAfter, b: &WorksAfter) -> Ordering {
         let titles = || a.sort_title.cmp(&b.sort_title);
-        let primary = if self.sort == WorksSort::Name { titles() } else { a.key.sql_cmp(&b.key) };
+        if self.sort == WorksSort::Name {
+            return self.direction(titles()).then_with(|| a.id.cmp(&b.id));
+        }
         // Unrated last in either direction, as for smart collections.
         let unrated = self.sort == WorksSort::RatingAge;
         (unrated && a.key == SortKey::Null)
             .cmp(&(unrated && b.key == SortKey::Null))
-            .then(self.direction(primary))
+            .then(self.direction(a.key.sql_cmp(&b.key)))
             .then_with(titles)
             .then(a.id.cmp(&b.id))
     }
