@@ -1693,7 +1693,10 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   counted changes since it last told the app about each library. For watch
   state it sends one `UserDataChanged` with the latest state of up to 500
   changed works the profile can still see, excluding changes already
-  reported (it remembers the last 1,024).
+  reported (it remembers the last 1,024). If the opening counter couldn't
+  be read, the socket counts from the earliest notification it receives.
+  If it falls behind before receiving one, it reads up to 500 recent
+  works on that profile, which can include marks made before it opened.
   If a read fails, the socket retries at a sign-in check after 30 seconds,
   then after 60, 120 and at most 240 seconds between attempts. It warns
   once per socket and stream until that stream recovers. Further changes join the

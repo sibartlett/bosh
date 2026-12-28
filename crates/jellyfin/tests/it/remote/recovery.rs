@@ -196,6 +196,48 @@ async fn watched(s: &Server, socket: &mut Socket, token: &str, user: &str, playe
 }
 
 #[tokio::test]
+async fn a_change_queued_while_the_socket_opens_can_still_be_retried() {
+    let s = server_checking_every(CHECK).await;
+    let (token, user) = s.sign_in(MOONFIN, "sam").await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    s.catalog.mark_watched(profile, s.work, catalog::Mark::Watched).await.unwrap();
+    let seq = s.catalog.profile_change_number(profile).await.unwrap();
+    let mut socket = connected(&s, &token).await;
+    let (failures, _logs) = Failures::listen();
+    // As if the mark committed between subscribing and reading the
+    // opening counter. Its notification is read after both.
+    break_data(&s).await;
+    s.catalog.send_people_change(catalog::PeopleChange::one(profile, s.work, seq, vec![catalog::DataField::Watched]));
+    failures.wait(1, 0).await;
+    restore_data(&s).await;
+    s.clock.advance(CHECK);
+    watched(&s, &mut socket, &token, &user, true).await;
+    assert!(until_keep_alive(&mut socket).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_socket_that_missed_its_opening_counter_and_first_notification_reads_current_state() {
+    let s = server_checking_every(CHECK).await;
+    let (token, user) = s.sign_in(MOONFIN, "sam").await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    run(&s.db, "ALTER TABLE profile_seq RENAME COLUMN value TO unavailable").await;
+    let mut socket = connected(&s, &token).await;
+    run(&s.db, "ALTER TABLE profile_seq RENAME COLUMN unavailable TO value").await;
+    s.catalog.mark_watched(profile, s.work, catalog::Mark::Watched).await.unwrap();
+    // Overrun the shared channel before the socket can read the mark.
+    for seq in 0..1100 {
+        s.catalog.send_people_change(catalog::PeopleChange::one(
+            Uuid::nil(),
+            s.work,
+            seq,
+            vec![catalog::DataField::Watched],
+        ));
+    }
+    watched(&s, &mut socket, &token, &user, true).await;
+    assert!(until_keep_alive(&mut socket).await.is_empty());
+}
+
+#[tokio::test]
 async fn repeated_failures_back_off_and_both_apps_get_only_the_latest_mark() {
     let s = server_checking_every(CHECK).await;
     let (sam, user) = s.sign_in(MOONFIN, "sam").await;

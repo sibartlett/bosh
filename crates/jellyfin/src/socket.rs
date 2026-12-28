@@ -490,18 +490,23 @@ impl Socket {
     /// A burst or a failed read is recovered from the profile's counter.
     /// Changes arriving while the read is deferred need no further work.
     async fn data_changed(&mut self, change: Option<catalog::PeopleChange>) -> Next {
+        if let Some(change) = &change {
+            let unseen = change.works().map(|(_, seq)| seq).filter(|seq| Some(*seq) > self.caught_up);
+            let Some(first) = unseen.min() else {
+                return Next::Carry;
+            };
+            // A queued change can already be in the opening counter.
+            // Include it even if its read fails or a retry is pending.
+            if self.data_since.is_none_or(|since| first <= since) {
+                self.data_since = Some(first.saturating_sub(1));
+            }
+        } else if self.data_since.is_none() {
+            // Neither an opening counter nor a first notification.
+            // Recover the latest page of this profile's state.
+            self.data_since = Some(0);
+        }
         if self.data_retry.pending() {
             return Next::Carry;
-        }
-        if let Some(change) = &change {
-            if change.works().all(|(_, seq)| Some(seq) <= self.caught_up) {
-                return Next::Carry;
-            }
-            // If the initial counter read failed, this change still gives
-            // us a point to retry from.
-            if self.data_since.is_none() {
-                self.data_since = change.works().map(|(_, seq)| seq.saturating_sub(1)).min();
-            }
         }
         if let Err(next) = self.checked().await {
             if matches!(next, Next::Carry) {
@@ -617,7 +622,7 @@ impl Socket {
         // but a failed read must never move the watermark past it.
         let catalog = &self.jellyfin.inner.catalog;
         let now = catalog.profile_change_number(self.token.profile).await.ok()?;
-        let since = self.data_since.unwrap_or(0);
+        let since = self.data_since?;
         let told: Vec<(Uuid, i64)> = self.data_told.iter().map(|(seq, work)| (*work, *seq)).collect();
         let works = catalog.people_changed_since(self.token.profile, since, &told, CHANGED_AT_MOST).await.ok()?;
         let next = if works.is_empty() { Next::Carry } else { self.user_data(works).await? };
