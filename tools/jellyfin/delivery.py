@@ -93,6 +93,8 @@ def scan(c, path):
     c.login()
     if c.bosh:
         wait("transcoder", lambda: c.setup("GET", "/api/v1/playback/settings").get("transcoder"))
+        # The cancellation check needs two workers even when the CPU count would allow only one.
+        c.setup("PATCH", "/api/v1/playback/settings", {"video_conversions": 2})
         c.setup(
             "POST", "/api/v1/libraries", {"name": "Movies", "kind": "movies", "locations": [{"root": str(path.parent)}]}
         )

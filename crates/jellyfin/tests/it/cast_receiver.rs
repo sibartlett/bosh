@@ -380,6 +380,7 @@ async fn stopping_an_encoding_requires_both_ids_in_the_query() {
 }
 
 fn cancel(device: &str, info: &Value) -> String {
+    assert!(info["ErrorCode"].is_null(), "PlaybackInfo failed: {}", info["ErrorCode"]);
     let play = info["PlaySessionId"].as_str().unwrap();
     format!("/Videos/ActiveEncodings?deviceId={device}&playSessionId={play}")
 }
@@ -387,6 +388,8 @@ fn cancel(device: &str, info: &Value) -> String {
 #[tokio::test]
 async fn only_the_player_that_asked_for_the_stream_can_cancel_it() {
     let s = server().await;
+    // Both players convert video at once, even on a host whose default allows only one.
+    s.playback.change_settings(|settings| settings.video_conversions = Some(2)).await.unwrap();
     let (token, _) = s.sign_in().await;
     // Another sign-in on the same device and profile.
     let (other, _) = s.sign_in().await;
