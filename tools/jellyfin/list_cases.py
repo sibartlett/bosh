@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
-from servers import MISSING, FixtureError, scan_idle, server, wait
+from servers import MISSING, FixtureError, member, restrict, scan_idle, server, wait
 
 
 def owned(c, library):
@@ -23,7 +23,7 @@ def owned(c, library):
 
 def collection_contents(p, c, label):
     p(26, "I2", label, "ParentId=" + c.collection)
-    if c.bosh and owned(c, c.library) != {c.collection}:
+    if c.bosh and owned(c, c.library) != {c.empty, c.collection}:
         raise FixtureError("unexpected collections in Movies")
 
 
@@ -69,6 +69,11 @@ def navigation(p, c):
         p(n, "I1", "x-member-lists", actor=c.member)
     p(26, "I2", "x-member-playlists", "Recursive=true&IncludeItemTypes=Playlist", actor=c.member)
     p(42, "B5", "x-private", id=c.playlist, actor=c.member)
+    # Editing Empty can leave the movie year on Jellyfin’s folder. Read the untouched folder first.
+    p(52, "I2", "x-empty", "ids=" + c.beta, id=c.empty)
+    p(26, "I2", "x-empty-added", "ParentId=" + c.empty)
+    p(53, "I2", "x-empty", "ids=" + c.beta, id=c.empty)
+    p(26, "I2", "x-empty-removed", "ParentId=" + c.empty)
 
 
 def playlist_access(p, c):
@@ -123,11 +128,22 @@ def collection_libraries(p, owner):
 
         p(51, "I2", "x-none", "name=None", actor=c)
         movies = add("Movies")
-        p(51, "I2", "x-one", "name=One", actor=c)
+        one = p(51, "I2", "x-one", "name=One", actor=c)["Id"]
+        p(26, "I2", "x-one", "ParentId=" + one, actor=c)
+        p(51, "I2", "x-bad-ids", "name=Bad&ids=invalid", actor=c)
+        p(51, "I2", "x-blank-ids", "name=Blank&ids=", actor=c)
+        p(51, "I2", "x-blank-parent", "name=BlankParent&parentId=", actor=c)
+        p(51, "I2", "x-missing-parent", "name=Missing&parentId=" + MISSING, actor=c)
+        other = member(c)
+        p(51, "I2", "x-member-empty", "name=Member", actor=other)
+        restrict(c, other)
+        p(51, "I2", "x-hidden-empty", "name=Hidden", actor=other)
+        if c.bosh and owned(c, movies) != {one}:
+            raise FixtureError("unexpected collections with one library")
         parent = add("Shorts")
         p(51, "I2", "x-several", "name=Several", actor=c)
         p(51, "I2", "x-invalid-parent", "name=Invalid&parentId=" + MISSING, actor=c)
         made = p(51, "I2", "x-parent", "name=Explicit&parentId=" + parent, actor=c)["Id"]
         p(26, "I2", "x-explicit", "ParentId=" + made, actor=c)
-        if c.bosh and (owned(c, movies) or owned(c, parent) != {made}):
+        if c.bosh and (owned(c, movies) != {one} or owned(c, parent) != {made}):
             raise FixtureError("unexpected collections after explicit parent")

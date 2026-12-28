@@ -965,6 +965,51 @@ async fn visible_lists_have_the_same_parent_in_the_root_their_detail_and_their_a
 }
 
 #[tokio::test]
+async fn an_empty_collection_uses_the_only_library_and_keeps_the_app_that_made_it() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let id = made(&s, &token, "/Collections?name=Weekend").await;
+    let collection = s.catalog.collection(Uuid::parse_str(&id).unwrap()).await.unwrap().unwrap();
+    assert_eq!(collection.library, s.library);
+    assert!(collection.kept_by.is_some());
+    assert_eq!(collection.kept_by_name.as_deref(), Some("Swiftfin tvOS"));
+    let contents = format!("/Items?ParentId={id}");
+    let title = hex(work(&s.db, "show", "Bluey").await);
+    let edit = format!("/Collections/{id}/Items?ids={title}");
+    let holding = format!("/Items/{title}/Collections");
+    assert!(s.items(&token, &contents).await.is_empty());
+    assert_eq!(s.send(Method::POST, &edit, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(names(&s.items(&token, &contents).await), ["Bluey"]);
+    assert_eq!(s.items(&token, &holding).await[0]["Id"], id);
+    assert_eq!(s.send(Method::DELETE, &edit, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert!(s.items(&token, &contents).await.is_empty());
+    assert!(s.items(&token, &holding).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_supplied_parent_or_title_cannot_trigger_automatic_library_selection() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    for query in [
+        "ParentId=",
+        "parentId=invalid",
+        "ids=",
+        "Ids=invalid",
+        "ids=,%20%7C",
+        "ids=&Ids=invalid",
+        &format!("parentId={}", hex(Uuid::nil())),
+        &format!("ids={}", hex(Uuid::nil())),
+    ] {
+        let uri = format!("/Collections?name=Wrong&{query}");
+        assert_eq!(s.send(Method::POST, &uri, None, Some(&token)).await.status(), StatusCode::BAD_REQUEST, "{query}");
+    }
+    assert!(s.items(&token, "/Items?IncludeItemTypes=BoxSet").await.is_empty());
+    assert!(s.catalog.remove_library(s.library, &|_, _| catalog::Named::default()).await.unwrap());
+    let response = s.send(Method::POST, "/Collections?name=Missing", None, Some(&token)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn a_bad_explicit_collection_parent_never_falls_back_to_the_first_title() {
     let s = server().await;
     let (token, _) = s.sign_in().await;

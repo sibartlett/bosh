@@ -129,9 +129,11 @@ main profile in Bosh. Check the profile beside the app’s name.
 If it’s the wrong one, [sign in to the app with the profile that
 made the playlist](#choose-a-profile).
 
-Only administrators can create or edit collections. If your app asks
-which library to use, choose one that contains all the titles you want
-to add.
+Only administrators can create or edit collections. If you have just
+one movie or TV library, Bosh uses it for an empty collection. If you
+have several, choose a library in the app or start the collection with
+a title from the library you want. All the titles you add must be in
+that library.
 
 ### Library pictures
 

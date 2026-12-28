@@ -96,12 +96,21 @@ folder IDs from the root into each list view and compare them with the ancestors
   directories to browse. It omits their IDs and disk paths. The member gets 404 for the
   private playlist's ancestors and, after losing library access, the collection's too.
 - **Creation.** The [library fixture](../tools/jellyfin/expected/collection_libraries.jsonl)
-  starts with no libraries, then adds Movies and Shorts. With zero, one and two eligible
-  libraries, an empty request without a parent gets 400 on Bosh and 200 on Jellyfin.
-  Decision 349 changes only the single-library case in [JF9a](https://github.com/sibartlett/bosh/issues/1101).
-  Both accept Shorts as an explicit parent. Bosh's native listing verifies the library and
-  managing app. Jellyfin stores collections in its own Collections folder even with an
-  unknown parent. Bosh rejects that parent even when Beta could supply a library.
+  starts with no libraries, then adds Movies and Shorts. With Movies alone, both servers
+  create an empty collection for the administrator with just a name (`b51.x-one`).
+  With zero or two libraries, Bosh returns 400 because each collection needs one library.
+  Jellyfin returns 200 and uses its own Collections folder. Both accept an explicit Shorts
+  parent. Bosh's native listing checks each library, the managing app and that rejected
+  requests created nothing.
+- **Invalid or unauthorized requests.** With Movies alone, Bosh returns 400 for blank
+  `ids`, blank `parentId`, an unknown parent or `ids=invalid`. Jellyfin accepts the first
+  three and returns 500 for the last. Bosh also rejects an unknown parent when Beta could
+  supply a library. Both servers refuse a member's empty collection with 403 before and
+  after the member loses library access.
+- **Empty collections.** Both servers list Empty before Pair in `b26.x-open-boxsets`.
+  The administrator opens Empty, adds Beta and removes it. The reads show zero, one
+  and zero titles. Check the folder order before these edits because Jellyfin can keep
+  Beta's year on the collection after removal.
 - **Order.** The [edit cases](../tools/jellyfin/expected/lists.jsonl) start Pair with Alpha,
   add Beta and remove Beta. The member's create, add and remove all get 403 and leave
   Pair alone. With Beta and Alpha in that order and Movies as the parent (`b26.x-reverse`),
@@ -286,6 +295,6 @@ replaces the whole set without changing its own Home. The `x-order` and `x-neste
 servers. Only Bosh rejects the 4,097-byte value in `x-large`. Each read checks what survived. A member
 asking for the owner's preferences gets 404 on Bosh and 403 on Jellyfin.
 
-Remote browsing and empty collection selection have approved changes pending. Their current results
-in [sessions](../tools/jellyfin/expected/sessions.jsonl)
-and [lists](../tools/jellyfin/expected/lists.jsonl) change with those batches. Keep the access checks.
+Decision 349 lets a manager omit both the parent and initial titles when exactly one library
+qualifies. Keep the [library and list checks](#libraries-and-lists) for the other cases.
+Remote browsing still has an approved change pending in [sessions](../tools/jellyfin/expected/sessions.jsonl).
