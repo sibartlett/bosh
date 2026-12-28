@@ -148,21 +148,38 @@ async fn an_apps_quality_uses_the_current_requests_network() {
     let signed = s.send(PROXY, "192.168.1.5", Method::POST, "/Users/AuthenticateByName", Some(body)).await;
     let answer: Value = serde_json::from_slice(&signed.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let token = answer["AccessToken"].as_str().unwrap();
-    for (peer, forwarded, home) in
-        [(PROXY, "192.168.1.5", true), (PROXY, "203.0.113.9", false), ("127.0.0.2", "192.168.1.5", false)]
-    {
-        let mut request = Request::builder()
-            .uri("/System/Endpoint")
-            .header("authorization", APP)
-            .header("x-emby-token", token)
-            .header("x-forwarded-for", forwarded)
-            .body(Body::empty())
-            .unwrap();
+    let anonymous = s.send(PROXY, PROXY, Method::GET, "/System/Endpoint", None).await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    let lan = "192.168.1.5";
+    let remote = "203.0.113.9";
+    for (peer, forwarded, listener, local, home) in [
+        ("::1", None, Some("::1"), true, true),
+        ("127.0.0.2", None, Some(PROXY), false, true),
+        (lan, None, Some(lan), true, true),
+        (lan, None, Some("192.168.1.6"), false, true),
+        (lan, None, None, false, true),
+        (remote, None, Some(lan), false, false),
+        (PROXY, Some(lan), Some(PROXY), false, true),
+        (PROXY, Some(lan), Some("::ffff:192.168.1.5"), true, true),
+        (PROXY, Some("::ffff:192.168.1.5"), Some(lan), true, true),
+        (PROXY, Some(remote), Some(PROXY), false, false),
+        (PROXY, None, Some(PROXY), false, false),
+        (remote, Some(lan), Some(lan), false, false),
+        ("127.0.0.2", Some(lan), Some("127.0.0.2"), true, false),
+    ] {
+        let mut request =
+            Request::builder().uri("/System/Endpoint").header("authorization", APP).header("x-emby-token", token);
+        if let Some(ip) = forwarded {
+            request = request.header("x-forwarded-for", ip);
+        }
+        if let Some(ip) = listener {
+            request = request.extension(api::LocalAddress((ip.parse::<std::net::IpAddr>().unwrap(), 2674).into()));
+        }
         let peer: std::net::SocketAddr = (peer.parse::<std::net::IpAddr>().unwrap(), 50000).into();
-        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+        let request = request.extension(axum::extract::ConnectInfo(peer)).body(Body::empty()).unwrap();
         let response = s.router.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let info: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        assert_eq!(info["IsInNetwork"], home);
+        assert_eq!(info, json!({"IsLocal":local,"IsInNetwork":home}), "{peer} {forwarded:?} {listener:?}");
     }
 }

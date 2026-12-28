@@ -1034,7 +1034,7 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert_eq!(most.headers()["content-length"], "10000000");
     assert_eq!(bytes(most).await.len(), 10_000_000);
     let unsaid = s.send(Method::GET, "/Playback/BitrateTest", None, Some(&token)).await;
-    assert_eq!(bytes(unsaid).await.len(), 102_400, "Jellyfin's size");
+    assert_eq!(bytes(unsaid).await.len(), 102_400, "the default request size");
     let anonymous = s.send(Method::GET, "/Playback/BitrateTest?size=1000", None, None).await;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 
@@ -1440,7 +1440,7 @@ async fn swiftfin_changes_the_password_and_reads_the_rest_of_its_settings() {
     let cultures = cultures.as_array().unwrap();
     cultures.iter().for_each(|c| shapes::check("CultureDto", c));
     let french = cultures.iter().find(|c| c["TwoLetterISOLanguageName"] == "fr").unwrap();
-    assert_eq!(french["ThreeLetterISOLanguageNames"], json!(["fre", "fra"]));
+    assert_eq!(french["ThreeLetterISOLanguageNames"], json!(["fra", "fre"]));
     let me = s.get(&token, &format!("/Users/{user}")).await;
     shapes::check("UserDto", &me);
     assert!(me.get("PrimaryImageTag").is_none(), "no picture");

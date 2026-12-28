@@ -24,12 +24,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
-/// The address of this server a connection arrived at, beside its
-/// peer's (`ConnectInfo<SocketAddr>`): signing in with Tailscale takes
-/// only a connection that arrived at the server's own tailnet address
-/// (accounts.md#tailscale).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocalAddress(pub SocketAddr);
+pub use proxies::LocalAddress;
 
 /// How long a client has to send a request's head: the first, or the
 /// next on a connection kept open.

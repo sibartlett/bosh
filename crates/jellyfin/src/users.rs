@@ -173,8 +173,8 @@ fn request_port(headers: &HeaderMap, asked: &proxies::Client) -> u16 {
     if asked.https { 443 } else { 80 }
 }
 
-async fn ping() -> &'static str {
-    PRODUCT
+async fn ping() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/json; charset=utf-8")], Json(PRODUCT))
 }
 
 #[derive(Serialize)]
@@ -186,25 +186,29 @@ struct Endpoint {
 
 /// `/System/Endpoint`: apps ask whether they're at home, to choose a
 /// quality.
-async fn endpoint(State(jellyfin): State<Jellyfin>, caller: Caller) -> Json<Endpoint> {
+async fn endpoint(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    local: Option<axum::Extension<proxies::LocalAddress>>,
+) -> Json<Endpoint> {
+    let is_local =
+        local.is_some_and(|axum::Extension(proxies::LocalAddress(at))| caller.address == Some(at.ip().to_canonical()));
     let is_in_network = jellyfin.inner.playback.at_home(caller.path_home, caller.address) == Some(true);
-    Json(Endpoint { is_local: false, is_in_network })
+    Json(Endpoint { is_local, is_in_network })
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Branding {
-    login_disclaimer: &'static str,
-    custom_css: &'static str,
     splashscreen_enabled: bool,
 }
 
 async fn branding() -> Json<Branding> {
-    Json(Branding { login_disclaimer: "", custom_css: "", splashscreen_enabled: false })
+    Json(Branding { splashscreen_enabled: false })
 }
 
 async fn css() -> Response {
-    ([(header::CONTENT_TYPE, "text/css")], "").into_response()
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], "").into_response()
 }
 
 /// Lists the server has nothing in (plugins, SyncPlay's groups), answered
@@ -296,7 +300,7 @@ const TOLD_AT_MOST: usize = 4096;
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct AppSettings {
-    /// A language by the code `/Localization/Cultures` lists it by, the
+    /// A language by its bibliographic code, the
     /// profile's own where it set none; [`ORIGINAL_LANGUAGE`]; or empty,
     /// "any language", where it isn't known.
     audio_language_preference: String,

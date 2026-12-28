@@ -97,11 +97,14 @@ a new one for each app you still use.
 
 ### Languages, subtitles and autoplay
 
-Some apps save your audio language, subtitle language and when subtitles
-show to your account. In Bosh, that changes the same settings under
-**Account → Profile → Languages**, for the profile the app uses. If the app
-offers a choice Bosh doesn’t have, such as **Any language**, your settings
-stay as they were.
+If your app asks Bosh for a list of audio and subtitle languages, it
+gets the languages by their English names. Look for **Portuguese**, for
+example, if you don’t see **Brazilian Portuguese**.
+
+Some apps save your language choices and when to show subtitles to
+your Bosh profile. Check **Account → Profile → Languages** in Bosh
+on the same profile. If the app offers a choice Bosh doesn’t have,
+such as **Any language**, your settings stay as they were.
 
 Turning **Play next episode automatically** on or off in an app changes
 **Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
