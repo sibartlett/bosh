@@ -296,6 +296,46 @@ Compare the two playlist requests with the script and the first segment's last b
 with the first picture. Add `request_ms` to the transfer times to count from the click.
 See [Remote playback startup](2026-12-27-remote-playback.md) for the comparison.
 
+### Remux buffering
+
+Use the [limited connection setup](#playback-on-a-limited-connection) on both builds, with the
+same runner. Run from the root, one build at a time.
+
+```sh
+node tools/playback/constrained.mjs --buffering > /tmp/buffering-before.json
+# Use /tmp/buffering-after.json on the candidate.
+```
+
+Each play starts with an empty HTTP cache. The runner first cancels a 3 Mbps remux
+while segment 0 is arriving. Require a successful stop, an aborted transfer with some
+bytes received, a 410 on the old playlist and no remaining video or playlist hint.
+Then it repeats three cases three times each.
+
+- At 3 Mbps play the remux for ten seconds.
+- At 4 Mbps seek forward and back as above, then play ten seconds from 22.5 s.
+- At 3 Mbps resume the other remux at 73.5 s and check its saved place.
+
+Controls run once each. Seek in the remux at 8 Mbps and at home, play the adaptive transcode
+at 3 Mbps, seek in the transcode and direct file at 4 Mbps and resume the other direct file
+at 4 Mbps. Finally play the remux for ten seconds at 2.5 Mbps three times. Latency is 100 ms
+at 2.5, 3 and 4 Mbps and 150 ms at 8 Mbps. Home has no limit.
+
+Require a successful exit, one cancellation and 18 completed plays with 32 actions.
+Compare `motion_frame_ms` (expected display time of the first frame observed at least 250 ms
+past the target after playing) with the clock's `moving_ms`. Check `last_frame_ms` against
+the target plus `watch_ms`. Compare `elapsed_ms` through that window, including any waits.
+Sum media bytes across all requests per play, including partial transfers, and check
+rendition prefixes and repeated segments. `task_ms` is Chromium's change in main thread task
+duration from just before Play or Resume to the end of the last window. `heap_bytes` is
+the JavaScript heap in use then. Neither measures the whole browser or server.
+
+For a return to video that just played, run
+`node tools/playback/constrained.mjs --revisit > /tmp/revisit-before.json` and repeat on
+the candidate. Require three 4 Mbps remux plays with nine actions. The forward seek still
+goes to 45 s. The backward seek goes to 0.5 s. Check whether the browser still has that
+picture buffered (`was_buffered_ms`) and whether it downloads segment 0 again.
+See [Remux buffering](2026-12-27-remux-buffering.md) for the results.
+
 ### Home and offline startup
 
 Run on the same quiet Mac or Linux computer for both builds. Use Node 22, Bun, the pinned Rust

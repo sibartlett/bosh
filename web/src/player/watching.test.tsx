@@ -22,7 +22,7 @@ const hls = {
   importing: vi.fn<() => Promise<void>>(),
   opened: [] as string[],
   startLoad: vi.fn(),
-  main: { state: "FRAG_LOADING", frag: { start: 132, sn: 33, loader: {} } },
+  main: { state: "FRAG_LOADING", frag: { start: 132, duration: 4, sn: 33, loader: {} } },
 };
 
 // Each test needs a fresh import, even if a previous one loaded the player successfully.
@@ -371,20 +371,27 @@ test("the small player's Play says it does nothing until the server answers", as
   await waitFor(() => expect(play.getAttribute("aria-disabled")).toBeNull());
 });
 
+async function bufferedStream(decision: typeof stream, ranges: [number, number][]) {
+  const sent = plays(decision);
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await waitFor(() => expect(hls.opened).toHaveLength(1));
+  const film = video();
+  Object.defineProperties(film, {
+    readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
+    buffered: {
+      value: { length: ranges.length, start: (i: number) => ranges[i]![0], end: (i: number) => ranges[i]![1] },
+    },
+  });
+  film.currentTime = 125;
+  fireEvent.loadedData(film);
+  fireEvent.playing(film);
+  return { film, sent };
+}
+
 test.each([false, true])(
   "a backward seek skips a later download only in a single rendition (adaptive %s)",
   async (adaptive) => {
-    const sent = plays({ ...stream, adaptive });
-    start("/play/w1", { state: { title: "Heat", resume: true } });
-    await waitFor(() => expect(hls.opened).toHaveLength(1));
-    const film = video();
-    Object.defineProperties(film, {
-      readyState: { value: HTMLMediaElement.HAVE_ENOUGH_DATA },
-      buffered: { value: { length: 1, start: () => 112, end: () => 132 } },
-    });
-    film.currentTime = 125;
-    fireEvent.loadedData(film);
-    fireEvent.playing(film);
+    const { film, sent } = await bufferedStream({ ...stream, adaptive }, [[112, 132]]);
     const seek = (key: string) => {
       fireEvent.keyDown(document.body, { key });
       fireEvent.seeking(film);
@@ -409,5 +416,26 @@ test.each([false, true])(
     seek("j");
     expect(hls.startLoad).toHaveBeenCalledTimes(adaptive ? 0 : 1);
     expect(sent.asked()).toHaveLength(1);
+  },
+);
+
+test.each([
+  { end: 118.5, loading: 132, method: "remux", adaptive: false, restart: true },
+  { end: 119, loading: 132, method: "remux", adaptive: false, restart: false },
+  { end: 118.5, loading: 118.6, method: "remux", adaptive: false, restart: false },
+  { end: 118.5, loading: 132, method: "audio", adaptive: false, restart: false },
+  { end: 118.5, loading: 132, method: "transcode", adaptive: true, restart: false },
+])(
+  "seeking back to a short buffered range only redirects a remux past a gap ($method, end $end, loading $loading)",
+  async ({ end, loading, method, adaptive, restart }) => {
+    const { film } = await bufferedStream({ ...stream, method, adaptive }, [
+      [112, end],
+      [124, 132],
+    ]);
+    hls.main.frag.start = loading;
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(film.currentTime).toBe(115);
+    if (restart) expect(hls.startLoad).toHaveBeenCalledExactlyOnceWith(115, true);
+    else expect(hls.startLoad).not.toHaveBeenCalled();
   },
 );

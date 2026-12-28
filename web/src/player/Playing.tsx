@@ -239,16 +239,20 @@ export function Playing(props: {
       if (!parts) {
         const before = video.currentTime;
         video.currentTime = ms / 1000;
-        // hls.js cancels the old download when seeking past it, but waits for it
-        // when seeking back. Keep the buffer and let the element own the seek.
+        // hls.js can finish a later download before filling a gap after the
+        // seek target. Even a buffered remux can run out while it waits.
+        // Keep the buffer and let the element own the seek.
         const at = video.currentTime;
-        if (!own && at < before && stream?.hasEnoughToStart && bufferedEnd(video) === at) {
+        if (!own && at < before && stream?.hasEnoughToStart) {
+          const end = bufferedEnd(video);
           const { frag, state } = stream.inFlightFragments.main;
           if (
             state === "FRAG_LOADING" &&
             frag?.loader &&
             frag.sn !== "initSegment" &&
-            at < frag.start - stream.config.maxFragLookUpTolerance
+            end !== null &&
+            end < frag.start - stream.config.maxFragLookUpTolerance &&
+            (end === at || (decision.method === "remux" && end - at < frag.duration))
           )
             stream.startLoad(at, true);
         }
