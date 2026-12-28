@@ -8,23 +8,24 @@ rules and cover addresses. These are local synthetic measurements on a
 No NAS or external service was involved. Measurements ran one at a time,
 apart from other Bosh builds and checks.
 
-Each pair gives [before](2026-12-27-playlist-reads-before.jsonl) and
-[after](2026-12-27-playlist-reads-after.jsonl). The baseline uses the
-server at `611e95a46` and benchmark from `2d1725038`. The candidate uses
-`97361f1df`. Entries count every occurrence the profile sees.
+Each pair gives [before](2026-12-27-playlist-reads-repeat.jsonl) and
+[after](2026-12-27-playlist-reads-final.jsonl). The baseline uses the
+server at `611e95a46` and benchmark from `2d1725038`. The final build
+uses `79912b21a` and ran first in this pair. Entries count every
+occurrence the profile sees.
 
 | Lists | Profile | Entries | Median ms | p95 ms | CPU ms/request | Peak MiB | Reader queries |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 1 manual | All | 8 | 0.84 / 0.40 | 1.07 / 0.46 | 1.30 / 0.78 | 67.62 / 65.09 | 18 / 9 |
-| 1 manual | Limited | 3 | 0.92 / 0.45 | 0.99 / 0.50 | 1.34 / 0.83 | 66.84 / 65.16 | 20 / 10 |
-| 1 smart | All | 50 | 15.71 / 15.36 | 16.15 / 15.61 | 17.61 / 17.08 | 78.17 / 73.72 | 19 / 10 |
-| 1 smart | Limited | 50 | 15.25 / 15.03 | 15.39 / 16.98 | 16.98 / 17.23 | 73.36 / 69.72 | 21 / 11 |
-| 270 manual | All | 53,970 | 213.22 / 91.64 | 238.74 / 93.91 | 269.89 / 98.51 | 98.73 / 92.38 | 3,335 / 9 |
-| 270 manual | Limited | 19,416 | 316.73 / 53.82 | 318.79 / 54.23 | 355.23 / 60.16 | 98.69 / 71.09 | 3,652 / 10 |
-| 30 smart | All | 15,060 | 307.85 / 295.27 | 311.30 / 295.76 | 353.43 / 340.03 | 82.12 / 70.06 | 379 / 68 |
-| 30 smart | Limited | 6,232 | 275.44 / 261.11 | 280.31 / 262.08 | 309.11 / 293.44 | 82.28 / 77.44 | 410 / 69 |
-| 300 mixed | All | 69,030 | 520.61 / 380.12 | 559.66 / 400.92 | 624.06 / 433.21 | 107.41 / 98.91 | 3,709 / 69 |
-| 300 mixed | Limited | 25,648 | 594.02 / 311.82 | 598.73 / 316.54 | 665.57 / 350.66 | 104.30 / 76.28 | 4,057 / 70 |
+| 1 manual | All | 8 | 0.83 / 0.40 | 0.90 / 0.47 | 1.24 / 0.79 | 66.66 / 66.38 | 18 / 9 |
+| 1 manual | Limited | 3 | 0.93 / 0.45 | 1.03 / 0.49 | 1.38 / 0.83 | 68.53 / 66.22 | 20 / 10 |
+| 1 smart | All | 50 | 15.70 / 15.36 | 16.22 / 15.50 | 17.40 / 17.05 | 73.77 / 73.52 | 19 / 10 |
+| 1 smart | Limited | 50 | 15.22 / 14.84 | 15.37 / 15.09 | 16.96 / 16.61 | 73.48 / 74.02 | 21 / 11 |
+| 270 manual | All | 53,970 | 210.66 / 91.09 | 212.86 / 91.90 | 262.58 / 97.78 | 99.16 / 92.42 | 3,334 / 9 |
+| 270 manual | Limited | 19,416 | 317.71 / 53.50 | 322.00 / 54.61 | 357.60 / 59.93 | 98.59 / 80.66 | 3,652 / 10 |
+| 30 smart | All | 15,060 | 310.63 / 294.68 | 327.54 / 312.98 | 360.66 / 342.49 | 79.00 / 76.84 | 379 / 68 |
+| 30 smart | Limited | 6,232 | 274.50 / 261.37 | 276.39 / 265.30 | 307.90 / 293.89 | 82.12 / 77.59 | 410 / 69 |
+| 300 mixed | All | 69,030 | 519.77 / 379.81 | 549.68 / 386.52 | 617.78 / 429.74 | 106.94 / 97.70 | 3,709 / 69 |
+| 300 mixed | Limited | 25,648 | 596.60 / 312.90 | 636.10 / 325.98 | 679.58 / 353.04 | 104.00 / 85.45 | 4,057 / 70 |
 
 The manual query looks up the lists' work IDs twice. The first pass checks
 library membership and profile rules once per distinct work. The second
@@ -37,9 +38,19 @@ with mostly distinct titles would share fewer access checks.
 Cover reads skip the other data on a work card. The API checks visibility
 again for the cover works and shares their posters across lists in the
 request. Each smart rule still runs separately, which accounts for most
-of the remaining time. Thirty smart lists improved by 4–5% at the median.
-For one restricted smart list, the median changed little and p95 and CPU
-rose by 1.59 ms and 0.25 ms. There is no clear speedup for that case.
+of the remaining time. Thirty smart lists improved by about 5% at
+the median. For one restricted smart list, peak RSS rose by 0.54 MiB.
+
+The first pair ran the [baseline](2026-12-27-playlist-reads-before.jsonl)
+first, followed by [the initial change](2026-12-27-playlist-reads-after.jsonl)
+at `97361f1df`, before removing an intermediate list of smart entries and
+skipping artwork reads when no covers remain visible. Mixed medians fell
+from 521 to 380 ms and 594 to 312 ms. For one restricted smart list, p95
+rose by 1.59 ms and CPU by 0.25 ms. Neither increase repeated. Treat
+small differences cautiously. Reader counts are observed SQLx query
+events, including any reader setup during the request. The two baseline
+counts for 270 manual lists without limits differed by one. Response
+hashes matched across all four runs.
 
 ## Reproduce
 
