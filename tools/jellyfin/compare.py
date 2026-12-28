@@ -16,8 +16,7 @@ UNTESTED = (
     "populated artwork",
     "marker providers",
     "hardware tuners and recording in real apps",
-    "socket frames and remote delivery",
-    "password revocation",
+    "remote browsing in Bosh, real players and event catch-up after read failures",
 )
 
 

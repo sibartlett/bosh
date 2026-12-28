@@ -206,8 +206,14 @@ the whole update unsaved. Check that the tool sends dates like
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for
 sign-in, browsing, playback and progress, and from Moonfin for remote
-control. These tests check the server’s replies. They can’t confirm
-which features work on your device or version of the app.
+control. Tests also check which player gets a command. They can’t
+confirm which features work on your device or version of the app.
+
+To control playback from another app, use the same Bosh profile
+on both devices. Keep the player open and connected. If your remote
+offers to open a movie’s details on the other device, open them on
+the player itself. Bosh can accept that request without sending it
+to the player.
 
 If an app cancels a video conversion, Bosh stops that conversion
 right away. Other players keep going. Canceling alone doesn’t mark

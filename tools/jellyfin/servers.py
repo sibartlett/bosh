@@ -57,7 +57,7 @@ def build_reference():
 
 
 def build():
-    for tool in ("git", "dotnet", "ffmpeg", "ffprobe", "cargo"):
+    for tool in ("git", "dotnet", "ffmpeg", "ffprobe", "cargo", "bun"):
         if not shutil.which(tool):
             raise FixtureError(f"missing {tool}")
     # Concurrent worktrees share the pinned build, never a data directory.
@@ -123,14 +123,17 @@ class Client:
         self.token = ""
         self.device = "audit-" + name
 
+    def authorization(self):
+        app = f'MediaBrowser Client="Audit", Device="Test", DeviceId="{self.device}", Version="1"'
+        return app + (f', Token="{self.token}"' if self.token else "")
+
     def request(self, method, path, body=None, headers=None):
         # Never follow a Location, send a browser cookie to the app API or honor proxy settings.
         web = path.startswith("/api/v1/")
         if web:
             auth = {"X-Requested-With": "web", "Cookie": self.cookie}
         else:
-            app = f'MediaBrowser Client="Audit", Device="Test", DeviceId="{self.device}", Version="1"'
-            auth = {"Authorization": app + (f', Token="{self.token}"' if self.token else "")}
+            auth = {"Authorization": self.authorization()}
         if body is not None:
             auth["Content-Type"] = "application/json"
             body = json.dumps(body).encode()
@@ -351,7 +354,7 @@ def member(owner):
         other.setup("POST", "/api/v1/account/password", {"current": initial, "new": other.password})
     else:
         owner.setup("POST", "/Users/New", {"Name": other.name, "Password": other.password})
-    other.login()
+    other.auth = other.login()
     return other
 
 

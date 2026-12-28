@@ -1186,6 +1186,66 @@ async fn a_list_shuffled_onto_an_idle_cast_device_is_a_list_there() {
 }
 
 #[tokio::test]
+async fn ping_requires_a_query_id_and_ignores_playback_fields_in_the_body() {
+    let s = server().await;
+    let (token, _) = s.sign_in(MOONFIN, "sam").await;
+    let info = format!("/Items/{}/PlaybackInfo", s.id());
+    let play = json(s.app(MOONFIN, &token, Method::POST, &info, Some(json!({}))).await).await;
+    let id = play["PlaySessionId"].as_str().unwrap();
+    let ping = "/Sessions/Playing/Ping";
+    let body = json!({"ItemId": s.id(), "PlaySessionId": id, "PositionTicks": 120_000 * TICKS_PER_MS});
+    for query in ["", "?playSessionId=", "?playSessionId=%20"] {
+        let response = s.app(MOONFIN, &token, Method::POST, &format!("{ping}{query}"), Some(body.clone())).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let oversized = json!({"extra": "x".repeat(256 * 1024)});
+    let uri = format!("{ping}?playSessionId={id}");
+    assert_eq!(s.app(MOONFIN, &token, Method::POST, &uri, Some(oversized)).await.status(), StatusCode::BAD_REQUEST);
+    for named in ["expired", id] {
+        s.clock.advance(Duration::from_secs(2));
+        let uri = format!("{ping}?PlaySessionId={named}");
+        let response = s.app(MOONFIN, &token, Method::POST, &uri, Some(body.clone())).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let item = json(s.app(MOONFIN, &token, Method::GET, &format!("/Items/{}", s.id()), None).await).await;
+        assert_eq!(item["UserData"]["PlaybackPositionTicks"], 0);
+    }
+}
+
+#[tokio::test]
+async fn viewing_checks_the_request_and_control_without_forwarding_it() {
+    let s = server().await;
+    let (_, mut socket, id) = moonfin(&s).await;
+    let (token, user) = s.sign_in(SWIFTFIN, "sam").await;
+    let (other, _) = s.sign_in(SWIFTFIN, "alex").await;
+    let path = format!("/Sessions/{id}");
+    for query in [
+        "itemType=Movie&itemName=Heat",
+        "itemId=1&itemName=Heat",
+        "itemId=1&itemType=Movie",
+        "itemId=1&itemType=Movie&itemName=%20",
+        "itemId=1&itemType=Invalid&itemName=Heat",
+    ] {
+        let uri = format!("{path}/Viewing?{query}");
+        assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::BAD_REQUEST);
+    }
+    let view = format!("Viewing?ItemId={}&itemType=movie&itemName=Heat", s.id());
+    let uri = format!("{path}/{view}");
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.app(SWIFTFIN, &other, Method::POST, &uri, None).await.status(), StatusCode::NOT_FOUND);
+    let missing = format!("/Sessions/{}/{view}", Uuid::nil());
+    assert_eq!(s.app(SWIFTFIN, &token, Method::POST, &missing, None).await.status(), StatusCode::NOT_FOUND);
+    for (method, command) in [
+        (Method::POST, "System/GoHome".to_owned()),
+        (Method::POST, format!("User/{user}")),
+        (Method::DELETE, format!("User/{user}")),
+    ] {
+        let refused = s.app(SWIFTFIN, &token, method, &format!("{path}/{command}"), None).await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(until_keep_alive(&mut socket).await.is_empty());
+}
+
+#[tokio::test]
 async fn another_accounts_apps_are_never_listed_or_reached() {
     let s = server().await;
     let (_, mut moonfin, id) = moonfin(&s).await;

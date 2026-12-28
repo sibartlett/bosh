@@ -8,6 +8,7 @@ from list_cases import (
 )
 from live import configured
 from servers import MISSING, MOVIES, member, packages, restrict, scan_idle, wait
+from session_events import session_events
 from watch_history import watch_history
 
 
@@ -239,6 +240,8 @@ def sessions(p, c):
             query={122: "playCommand=PlayNow&itemIds=" + c.alpha, 127: "itemId=" + c.alpha}.get(n, ""),
             body={124: {"Name": "DisplayHome"}, 126: {"Text": "Test"}}.get(n),
         )
+
+    session_events(p, c.bosh)
 
 
 def system(p, c):
