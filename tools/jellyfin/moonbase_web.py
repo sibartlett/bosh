@@ -2,9 +2,11 @@
 
 import asyncio
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
-from clients import pair, report
+from clients import open_server, pair, report
 from item_queries import check
+from servers import Client
 
 # Only fixed labels leave the browser harness. Never print a path supplied by a client.
 ROUTES = {
@@ -59,7 +61,9 @@ async def observe(owner, origin, mode):
             ],
         )
         try:
-            await exercise(browser, owner, origin, mode)
+            user, password = await exercise(browser, owner, origin, mode)
+            if mode == "bosh":
+                await controlled(browser, owner, origin, user, password)
             if mode == "defaults":
                 # Restore the initial instead of a photo on the account button.
                 await asyncio.to_thread(owner.setup, "DELETE", "/UserImage")
@@ -69,12 +73,17 @@ async def observe(owner, origin, mode):
             await browser.close()
 
 
-async def exercise(browser, owner, origin, mode):
+async def isolated(browser, origin):
     ctx = await browser.new_context(service_workers="block", locale="en-US", viewport={"width": 1100, "height": 760})
     await ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin + "/") else r.abort())
     await ctx.route_web_socket(
         "**/*", lambda ws: ws.connect_to_server() if ws.url.startswith("ws" + origin[4:] + "/") else ws.close()
     )
+    return ctx
+
+
+async def exercise(browser, owner, origin, mode):
+    ctx = await isolated(browser, origin)
     if mode == "minimal":
         # Two controlled responses on the plugin. All subsequent feature requests are real.
         await ctx.route(origin + "/Moonfin/Ping", lambda r: r.fulfill(json={"pushSupported": False}))
@@ -102,7 +111,7 @@ async def exercise(browser, owner, origin, mode):
             profiles.append(profile_shape(req.post_data_json))
 
     page.on("response", capture)
-    sid, user, initial, _ = await pair(page, origin, owner)
+    sid, user, initial, password = await pair(page, origin, owner)
     report("Paired", mode)
 
     def button(name):
@@ -160,6 +169,7 @@ async def exercise(browser, owner, origin, mode):
         await ctx.close()
     check(all(query_shapes), "browser queries")
     verify(mode, calls, profiles)
+    return user, password
 
 
 def verify(mode, calls, profiles):
@@ -187,3 +197,72 @@ def verify(mode, calls, profiles):
     observed = {call for call in calls if call[0] in selected or call[0] in expected}
     check(observed == required, "browser requests")
     check(bool(profiles) == synced and all(profiles), "profile body")
+
+
+async def controlled(browser, owner, origin, user, password):
+    """A fresh browser context with a local Ping substitution."""
+    report("Controlled Bosh Web")
+    peer = Client(owner.port, True, owner.name)
+    peer.password = password
+    peer.device = "controlled"
+    peer.login()
+    check(peer.user == user and user != owner.user, "controlled profile")
+    expected = {"use24HourClock": True, "autoplayNextEpisode": False}
+    peer.setup("POST", "/Moonfin/Settings", {"settings": {"global": expected}})
+    check(owner.request("GET", "/Moonfin/Settings").status == 404, "other profile")
+    ctx = await isolated(browser, origin)
+    page = await ctx.new_page()
+
+    async def discover(route):
+        auth = route.request.headers.get("authorization", "")
+        if not (auth.startswith("MediaBrowser ") and "Token=" in auth):
+            await route.abort()
+            return
+        await route.fulfill(json={"installed": True, "settingsSyncEnabled": True, "pushSupported": False})
+
+    # Refuse all writes from this client. Its full serializer can include
+    # personal keys. Make changes on the synthetic second device instead.
+    await ctx.route(origin + "/Moonfin/Settings**", lambda r: r.continue_() if r.request.method == "GET" else r.abort())
+
+    async def applied(clock):
+        local = scoped | {
+            f"flutter.pref_use_24_hour_clock_{server}_{user}": clock,
+            f"flutter.pref_autoplay_next_episode_{server}_{user}": False,
+        }
+        await page.wait_for_function(
+            "obj => Object.entries(obj).every(([k,v]) => localStorage.getItem(k) === JSON.stringify(v))",
+            arg=local,
+        )
+
+    try:
+        pending = await open_server(page, origin)
+        code = (await pending.json())["Code"]
+        await asyncio.to_thread(owner.approve_pairing, code, str(UUID(user)))
+        await page.get_by_role("button", name="Skip setup").click(timeout=60000)
+        await page.get_by_role("button", name="Audit Alpha").first.wait_for()
+        # Moonfin assigns its own server ID. Seed this account only, then
+        # reopen so the running app actually reads the simulated keys.
+        server = await page.evaluate('JSON.parse(localStorage.getItem("flutter.pref_last_server_id"))')
+        check(isinstance(server, str) and server, "client server scope")
+        markers = {"tmdbApiKey": "example-t", "mdblistApiKey": "example-m"}
+        scoped = {f"flutter.{key}_{server}_{user}": value for key, value in markers.items()}
+        await page.evaluate(
+            "obj => Object.entries(obj).forEach(([k,v]) => localStorage.setItem(k, JSON.stringify(v)))", scoped
+        )
+        await ctx.route(origin + "/Moonfin/Ping", discover)
+        path = "**/Moonfin/Settings/Resolved/desktop"
+        async with page.expect_response(path) as resolved, page.expect_response("**/Moonfin/Settings/Stream") as events:
+            await page.reload(wait_until="commit")
+        check((await resolved.value).ok and (await events.value).ok, "controlled sync")
+        await applied(True)
+        report("Controlled switches applied")
+        async with page.expect_response(path) as refreshed:
+            await asyncio.to_thread(
+                peer.setup, "POST", "/Moonfin/Settings/Profile/desktop", {"profile": {"use24HourClock": False}}
+            )
+        check((await refreshed.value).ok, "controlled refresh")
+        await applied(False)
+        check(owner.request("GET", "/Moonfin/Settings").status == 404, "controlled isolation")
+        report("Controlled second-device change applied, local markers retained")
+    finally:
+        await ctx.close()

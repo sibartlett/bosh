@@ -19,10 +19,11 @@ from tempfile import TemporaryDirectory
 from clients import proxy, report, unpack
 from item_queries import check
 from moonbase_web import observe
-from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server
+from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
 
 PLUGIN = "1483801e320b1bcbe91420e92cb2e903591856329a1c3df8a5f169c554fc712d"
+MARKER = "synthetic-moonbase-marker"
 CONFIG = {
     "fresh": "",
     "disabled": "<EnableSettingsSync>false</EnableSettingsSync>",
@@ -60,9 +61,14 @@ def call(client, path, status=200, method="GET", body=None):
     return response.data
 
 
+def absent_features(owner, order):
+    for path in ("UserRatings/Mine", order, f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
+        call(owner, path, 404)
+    call(owner, order, 404, "POST", [owner.beta, owner.alpha])
+
+
 def unavailable(owner, mode, order):
     missing = mode not in CONFIG
-    write = 405 if owner.bosh else 404
     for method, path, body in (
         ("GET", "Settings", None),
         ("HEAD", "Settings", None),
@@ -74,12 +80,10 @@ def unavailable(owner, mode, order):
         ("GET", "Settings/Stream", None),
         ("GET", "Messages", None),
     ):
-        status = 404 if method in ("GET", "HEAD") else write
-        call(owner, path, status if missing else 503, method, body)
+        call(owner, path, 404 if missing else 503, method, body)
     if missing:
-        for path in ("Defaults", "UserRatings/Mine", order, f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
-            call(owner, path, 404)
-        call(owner, order, write, "POST", [owner.beta, owner.alpha])
+        call(owner, "Defaults", 404)
+        absent_features(owner, order)
     else:
         check(call(owner, "Defaults") == {}, "disabled defaults")
 
@@ -141,10 +145,14 @@ def settings(owner, peer, other):
     save(peer, {"use24HourClock": False}, "replace")
     check_switches(call(owner, "Settings")["global"], {"use24HourClock": False})
     # Never let a browser see even these disposable stand-ins.
-    keys = {"tmdbApiKey": "example", "mdblistApiKey": "example", "seerrApiKey": "example"}
-    call(owner, "Settings/Profile/mobile", method="POST", body={"profile": keys})
+    keys = dict.fromkeys(("tmdbApiKey", "mdblistApiKey", "seerrApiKey"), MARKER)
+    call(owner, "Settings/Profile/mobile", method="POST", body={"clientId": MARKER, "profile": keys | {"autoplayNextEpisode": True}})
     resolved = call(peer, "Settings/Resolved/mobile")
-    check(all(resolved.get(key) == value for key, value in keys.items()), "plugin returns personal keys")
+    if owner.bosh:
+        check_switches(resolved, {"use24HourClock": False, "autoplayNextEpisode": True})
+        check_switches(call(peer, "Settings")["mobile"], {"autoplayNextEpisode": True})
+    else:
+        check(all(resolved.get(key) == value for key, value in keys.items()), "plugin returns personal keys")
     call(other, "Settings/Resolved/mobile", 404)
     call(owner, "Settings", method="DELETE")
     call(peer, "Settings", 404)
@@ -199,7 +207,12 @@ def avatars(owner, anonymous):
 
 def sessions(owner, peer, mode):
     logged_out = sign_in(owner, "sign-out")
-    if mode == "fresh":
+    if owner.bosh:
+        with stream(logged_out) as (events, _):
+            logged_out.setup("POST", "/Sessions/Logout")
+            save(owner, {"use24HourClock": True})
+            check(events.readline(128) == b"", "delivery after logout")
+    elif mode == "fresh":
         with stream(logged_out) as (events, _):
             logged_out.setup("POST", "/Sessions/Logout")
             call(logged_out, "Settings/Stream", 401)
@@ -209,11 +222,19 @@ def sessions(owner, peer, mode):
     else:
         logged_out.setup("POST", "/Sessions/Logout")
     check(logged_out.request("GET", "/Users/Me").status == 401, "sign-out")
-    owner.setup("POST", "/Users/Password", {"CurrentPw": owner.password, "NewPw": secrets.token_urlsafe(24)})
+    change = {"CurrentPw": owner.password, "NewPw": secrets.token_urlsafe(24)}
+    if owner.bosh:
+        with stream(peer) as (events, _):
+            owner.setup("POST", "/Users/Password", change)
+            save(owner, {"use24HourClock": False})
+            check(events.readline(128) == b"", "delivery after password change")
+    else:
+        owner.setup("POST", "/Users/Password", change)
     for client in (logged_out, peer):
         check(client.request("GET", "/Users/Me").status == 401, "expired session")
         for path in ("Ping", "Settings", "Settings/Stream", "UserRatings/Mine", "Transcodes/Mine", "Messages", "Avatars"):
-            call(client, path, 401 if mode in CONFIG else 404)
+            mounted = mode in CONFIG or owner.bosh and path.startswith("Settings")
+            call(client, path, 401 if mounted else 404)
 
 
 def compare(root, mode, plugin):
@@ -222,6 +243,9 @@ def compare(root, mode, plugin):
     prepare = (lambda folder: install(folder, plugin, mode)) if installed else None
     with server(root / mode, mode == "bosh", prepare=prepare) as owner:
         owner.login()
+        if owner.bosh:
+            # Scanning before the transcoder starts can leave both films unprobed.
+            wait("transcoder", lambda: owner.setup("GET", "/api/v1/playback/settings").get("transcoder"))
         library(owner, root / "Movies")
         other = member(owner)
         restrict(owner, other)
@@ -244,6 +268,20 @@ def compare(root, mode, plugin):
             check(defaults["use24HourClock"] is True and defaults["autoplayNextEpisode"] is False, "device defaults")
             for actor, expected in ((owner, ["notice", "staff"]), (other, ["notice"])):
                 check([item["Id"] for item in call(actor, "Messages")["items"]] == expected, "message audience")
+        elif owner.bosh:
+            for path in ("Defaults", "Settings", "Settings/Stream", "Settings/Resolved/desktop"):
+                call(anonymous, path, 401)
+            call(owner, "Messages", 404)
+            absent_features(owner, order)
+            report("Direct Bosh settings")
+            settings(owner, peer, other)
+            switched = sign_in(other, "second")
+            call(switched, "Settings", 404)
+            with stream(switched) as (events, _), stream(peer) as (_, previous):
+                save(other, {"autoplayNextEpisode": False})
+                updated(events)
+                check(not select.select([previous], [], [], 0.5)[0], "switched account")
+            call(peer, "Settings", 404)
         elif mode == "fresh":
             report("Settings")
             settings(owner, peer, other)
@@ -255,7 +293,13 @@ def compare(root, mode, plugin):
         with proxy(root, owner) as origin:
             asyncio.run(observe(owner, origin, mode))
         sessions(owner, peer, mode)
-        report("PASS", mode)
+    if mode == "bosh":
+        # Check after shutdown, including flushed logs. Only the outcome is reported.
+        folder = root / mode
+        check((folder / "bosh.db").is_file(), "settings database")
+        for file in [folder / "output", *folder.rglob("*.log"), *folder.glob("bosh.db*")]:
+            check(MARKER.encode() not in file.read_bytes(), "marker retained")
+    report("PASS", mode)
 
 
 def run(plugin, web):
@@ -275,9 +319,9 @@ def main():
             run(*map(Path, sys.argv[1:]))
     except Exception as error:
         # Playwright and server exceptions can include credentials and addresses.
-        frame = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
-                 ("moonbase", "moonbase_web")][-1]
-        report("INCOMPLETE", Path(frame.filename).stem, "line", frame.lineno)
+        frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
+                  ("moonbase", "moonbase_web")]
+        report("INCOMPLETE", *(f"{Path(f.filename).stem}:{f.lineno}" for f in frames))
         sys.exit(1)
     report("COMPLETE")
 

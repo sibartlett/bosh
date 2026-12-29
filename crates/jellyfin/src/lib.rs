@@ -29,6 +29,7 @@ mod languages;
 mod lists;
 mod live_tv;
 mod mixed;
+mod moonbase;
 mod origins;
 mod pictures;
 mod play;
@@ -106,6 +107,7 @@ const ONLY_JELLYFIN: &[&str] = &[
     "livetv",
     "localization",
     "mediasegments",
+    "moonfin",
     "movies",
     "musicgenres",
     "packages",
@@ -174,6 +176,7 @@ struct Inner {
     /// Held while what an app can do is written with its sign-in, so the
     /// writes go one at a time, each of what memory holds then.
     capabilities_written: tokio::sync::Mutex<()>,
+    moonbase: moonbase::Moonbase,
     library_changes: tokio::sync::broadcast::Sender<socket::LibraryChange>,
     /// How often a socket checks its sign-in: set by
     /// [`Jellyfin::with_session_check`].
@@ -242,6 +245,7 @@ impl Jellyfin {
                 targets: OnceLock::new(),
                 apps: Mutex::default(),
                 capabilities_written: tokio::sync::Mutex::const_new(()),
+                moonbase: moonbase::Moonbase::default(),
                 library_changes: tokio::sync::broadcast::Sender::new(LIBRARY_CHANGES_KEPT),
                 session_check: OnceLock::new(),
                 stopping: tokio::sync::watch::Sender::new(false),
@@ -348,6 +352,7 @@ impl Jellyfin {
         // socket run as long as they take.
         let quick = Router::new()
             .merge(users::routes())
+            .merge(moonbase::routes())
             .merge(items::routes())
             .merge(lists::routes())
             .merge(browse::routes())
@@ -920,7 +925,7 @@ mod tests {
     }
 
     /// A server with Sam's account, and Sam's app signed in to it.
-    async fn signed_in() -> (tempfile::TempDir, db::Db, Jellyfin, TokenViewer) {
+    pub(super) async fn signed_in() -> (tempfile::TempDir, db::Db, Jellyfin, TokenViewer, accounts::JellyfinToken) {
         let dir = tempfile::tempdir().unwrap();
         let db = db::migrated(&dir.path().join("bosh.db")).await;
         let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
@@ -937,8 +942,8 @@ mod tests {
             device_id: "ipad-1".into(),
             version: "1.3".into(),
         };
-        let token = accounts.jellyfin_sign_in("sam", password, &app, &from).await.unwrap().id;
-        let token = accounts.jellyfin_token_by_id(token).await.unwrap().unwrap();
+        let login = accounts.jellyfin_sign_in("sam", password, &app, &from).await.unwrap();
+        let token = accounts.jellyfin_token_by_id(login.id).await.unwrap().unwrap();
         let connections = integrations::Connections::new(
             context.clone(),
             db.clone(),
@@ -955,14 +960,14 @@ mod tests {
         let language = i18n::ServerLanguage::new();
         let jellyfin = Jellyfin::new(context, accounts, catalog, playback, None, seer, &[5; 32], language)
             .with_downloads(downloads);
-        (dir, db, jellyfin, token)
+        (dir, db, jellyfin, token, login.token)
     }
 
     /// A second overflow at the socket could mask the first. Check what the
     /// forwarder alone sends before the sockets start reading.
     #[tokio::test]
     async fn forwarder_lag_gives_sockets_one_catch_up() {
-        let (_dir, _db, jellyfin, _) = signed_in().await;
+        let (_dir, _db, jellyfin, ..) = signed_in().await;
         let (hub, changes) = tokio::sync::broadcast::channel(256);
         let mut socket = jellyfin.inner.library_changes.subscribe();
         for n in 0..257 {
@@ -983,7 +988,7 @@ mod tests {
     /// for that nor the socket opening after it brings the record back.
     #[tokio::test]
     async fn an_apps_device_removed_as_it_is_heard_from_stays_removed() {
-        let (_dir, db, jellyfin, token) = signed_in().await;
+        let (_dir, db, jellyfin, token, _) = signed_in().await;
         let device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, device).await;
         assert!(recorded(&jellyfin, &token).await);
@@ -1004,7 +1009,7 @@ mod tests {
     /// recorded all the same, not an hour on.
     #[tokio::test]
     async fn an_apps_device_is_recorded_though_its_request_is_dropped() {
-        let (_dir, db, jellyfin, token) = signed_in().await;
+        let (_dir, db, jellyfin, token, _) = signed_in().await;
         let device = jellyfin.app_device(&token);
         let busy = db.write().await.unwrap();
         tokio::select! {

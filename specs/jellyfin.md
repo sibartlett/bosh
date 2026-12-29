@@ -38,7 +38,8 @@ can start an empty collection without naming a library when only one qualifies
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
-[display preferences](#settings-apps-save) for each profile. Not yet: tool tokens and their
+[display preferences](#settings-apps-save) for each profile. Direct
+[Moonbase settings](#moonbase-settings) calls work with discovery closed. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -53,7 +54,7 @@ Jellyfin server would, for what its apps use, by the server's own rules.
 Contents: [Shape](#shape) · [Reaching it](#reaching-it) · [Signing
 in](#signing-in) · [Quick Connect](#quick-connect) · [Profiles and
 users](#profiles-and-users) · [Profiles on the sign-in
-screen](#profiles-on-the-sign-in-screen) · [Ids](#ids) · [What maps to
+screen](#profiles-on-the-sign-in-screen) · [Moonbase settings](#moonbase-settings) · [Ids](#ids) · [What maps to
 what](#what-maps-to-what) · [Shows](#shows) · [Home's rows](#homes-rows) · [Playing](#playing) · [Live TV](#live-tv) ·
 [Watch state](#watch-state) · [Sessions and remote
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
@@ -411,6 +412,59 @@ the app saved.
 jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
 subtitles. It's told there is no fallback font; every other part of the
 server's configuration is `404`.
+
+### Moonbase settings
+
+Bosh returns 404 for `GET /Moonfin/Ping` for every client. Moonfin Web 3.2.0
+can send personal keys automatically after discovery and offer unsupported
+controls. It can still pair and browse. The [release check](../docs/moonbase.md)
+keeps positive discovery in an isolated fixture.
+
+The following direct calls under `/Moonfin/` require a live Jellyfin token
+(401 otherwise). Only the signed-in Bosh profile can read, write or subscribe.
+On Settings routes, a different `userId` in the query gives 404, even for
+administrators. No route takes a target user in the path. Signing out leaves preferences intact.
+Deleting the Bosh profile deletes them. They never change Bosh playback,
+Home, library access or Jellyfin display preferences.
+
+- `GET Defaults` gives an empty object. Bosh sets no defaults. Direct sync is
+  enabled. A disabled sync policy returns 503 for every Settings method,
+  including the stream, and leaves Defaults available. There is no runtime switch.
+- `GET Settings` returns 404 when absent. Otherwise it returns `schemaVersion`
+  2, `lastUpdated` in Unix milliseconds, `lastUpdatedBy` set to `unknown`,
+  `syncEnabled` true, `global` and the nonempty device objects. HEAD gives
+  the same status without a body.
+- `POST Settings` takes a `settings` object with optional `global`, `desktop`,
+  `mobile` and `tv` objects. The only saved fields in each are the Booleans
+  `use24HourClock` and `autoplayNextEpisode`. The outer `mergeMode` defaults to
+  `merge`, which updates only supplied switches. `replace` discards every
+  omitted override. Concurrent saves apply in database write order.
+- `POST Settings/Profile/{profile}` merges the switches in `profile` for one
+  of those four names. Both saves give 200 with `Success`, `Created` and
+  the caller's `UserId`. Bosh ignores all other properties, including client
+  identifiers, tokens, service addresses, keys and nested data. It never
+  logs, saves, forwards or returns them.
+- Saves require JSON (415), at most 256 KiB (413). Malformed JSON, an
+  unsupported schema version, an invalid mode, a non-Boolean switch or
+  no supported values gives 400 and changes nothing. Device names in
+  paths ignore case. Unknown names give 400.
+- `GET Settings/Resolved/{profile}` returns a flat object. For each switch,
+  try the saved device value, saved global value, device default and global
+  default in order. Omit missing switches and return 404 if none apply.
+- `DELETE Settings/Profile/{profile}` restores inheritance for one device.
+  Deleting global this way gives 400. `DELETE Settings` resets everything.
+  Both resets return 200 even if already clear. Clearing the last switch
+  removes the record.
+- `GET Settings/Stream` sends a connected comment and a heartbeat after
+  30 idle seconds. A committed change, including a reset, sends only
+  `{"type":"settingsUpdated"}` as a server-sent event. Identical saves send
+  nothing. One pending event covers all changes since the last delivery.
+  Reconnect and read again after a disconnect. Bosh limits streams to eight
+  per profile and 128 per server (429). It checks the original credential
+  before each delivery and when sign-ins end. Revocation, expiry, failure
+  to verify or server shutdown closes the stream. Switching users in an
+  app requires a new subscription with the new user's token. Separate
+  valid sign-ins on one device never share a subscription.
 
 ## Ids
 

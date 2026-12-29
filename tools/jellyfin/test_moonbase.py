@@ -5,12 +5,25 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from inventory import MOONBASE, audit_coverage, mounted
+from probe import ROUTES
 from moonbase import check_switches, install, rating_scores, updated
 from moonbase_web import label, profile_shape, verify
 from servers import FixtureError
 
 
 class Moonbase(unittest.TestCase):
+    def test_extension_inventory_is_separate_and_exhaustive(self):
+        self.assertEqual((len(ROUTES), len(set(path for _, path in ROUTES.values()))), (169, 132))
+        self.assertFalse(any(path.startswith("/moonfin/") for _, path in ROUTES.values()))
+        routes = mounted()
+        self.assertCountEqual([r for r in routes.elements() if r[1].startswith("/moonfin/")], MOONBASE)
+        routes["GET", "/moonfin/ping"] -= 1
+        routes["POST", "/moonfin/unexpected"] += 1
+        self.assertEqual(audit_coverage(ROUTES, routes), [
+            "uncovered POST /moonfin/unexpected", "no longer mounted GET /moonfin/ping"
+        ])
+
     def test_rejects_wrong_plugin_before_extraction(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

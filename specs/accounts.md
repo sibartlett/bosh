@@ -1698,7 +1698,8 @@ Jellyfin tokens and app passwords are built. App grants and tool tokens are plan
   App passwords are kept in backups, as passwords are; the tokens they
   signed in to aren't ([ops.md](ops.md#backups)).
 - [Jellyfin display preferences](jellyfin.md#settings-apps-save) belong to
-  the profile. Signing out leaves them in place for the next sign-in.
+  the profile, as do its separate [Moonbase settings](jellyfin.md#moonbase-settings).
+  Signing out leaves them in place for the next sign-in.
   Deleting the profile deletes them.
 - A token never gains scopes: not by being refreshed, not when its profile
   becomes an administrator's.

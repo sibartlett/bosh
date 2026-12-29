@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from compare import compare, differences, records
-from inventory import coverage, mounted
+from inventory import audit_coverage, coverage, mounted
 from probe import ROUTES, Probe
 from servers import ROOT, FixtureError, Response, run, wait
 
@@ -22,7 +22,7 @@ class Inventory(unittest.TestCase):
 
     def test_primary_cases_and_variants(self):
         rows = self.rows
-        self.assertEqual(coverage(ROUTES, mounted()), [])
+        self.assertEqual(audit_coverage(ROUTES, mounted()), [])
         self.assertEqual({f"b{i}" for i in ROUTES}, {k for k in rows if "." not in k})
         variants = Counter()
         for key, (area, route, reason, bosh, jellyfin) in rows.items():
@@ -163,6 +163,7 @@ class Projection(unittest.TestCase):
         response = SimpleNamespace(status=200, headers={"Content-Type": "application/json"}, read=lambda: b"null")
         self.assertIsNone(Response(response).data)
         response.read = lambda: b""
+        self.assertIsNone(Response(response, head=True).data)
         with self.assertRaises(json.JSONDecodeError):
             Response(response)
         response.status = 404

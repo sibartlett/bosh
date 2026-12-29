@@ -7,12 +7,73 @@ personal collection order. A successful first settings read can also turn sync
 on and send local API keys. Bosh currently answers `GET /Moonfin/Ping` with 404.
 The released app can still pair and browse.
 
-This is the [JF18 experiment](https://github.com/sibartlett/bosh/issues/1128),
+This extends the [JF18 experiment](https://github.com/sibartlett/bosh/issues/1128),
 separate from the [standard comparison](jellyfin-comparison.md) and
-[regular client checks](jellyfin-clients.md). It changes no server behavior.
+[regular client checks](jellyfin-clients.md).
 The [profile rules](../specs/jellyfin.md#profiles-and-users) and
 [access exceptions](jellyfin-comparison.md#differences-to-preserve-or-revisit)
 still apply.
+
+## Direct settings on Bosh
+
+[JF19](https://github.com/sibartlett/bosh/issues/1129) adds the
+[settings routes](../specs/jellyfin.md#moonbase-settings) behind the existing
+Jellyfin sign-in. The [router and capability list](../crates/jellyfin/src/moonbase.rs)
+keep discovery closed for every client, including unknown versions. There is
+no production override. The direct routes accept only Boolean
+`use24HourClock` and `autoplayNextEpisode`. Other selections stay local.
+The [database](../crates/db/migrations/20270705000000_accounts_moonbase.sql)
+has one row per Bosh profile with a server timestamp and eight nullable
+switches. It has no column for an uploaded document or a client ID.
+
+Differences from the plugin below apply even to the owner.
+
+- A missing or invalid token gives 401 on Defaults and Settings. Ping and
+  absent feature routes give 404, including writes to unimplemented
+  Moonfin paths that previously gave 405. There is no administrator API. Bosh has
+  no device defaults, administrator defaults or sync switch. The disabled
+  plugin fixture exercises 503 and the policy test checks Bosh's refusal
+  and explicit false flags, including push.
+- Use the camelCase JSON names in the table. The 256 KiB limit applies
+  before parsing, including discarded fields. Use schema 2 or leave the
+  version out. Bosh rejects malformed, mistyped and unsupported-only
+  saves, including an empty replacement. Use DELETE to reset. There is no
+  migration from version 1. A device without any applicable switch gives
+  404 even if another device has settings. The server reports
+  `lastUpdatedBy` as `unknown` and leaves the reset message empty.
+- A stream sends only invalidations, including on reset. Slow readers get
+  one outstanding update. Re-read on reconnect. Signing out, revoking the
+  token or changing the password from a different session ends delivery,
+  including an update waiting to be read. An app can keep multiple users
+  signed in. Reusing a device name never transfers access to another user.
+- The Bosh browser check runs twice in separate contexts. First, the
+  released app gets the real 404, pairs and browses without sync. Then
+  **Controlled Bosh Web** substitutes an authenticated positive discovery
+  response in the browser only. A second device has saved the two switches
+  for Viewer. The fixture seeds disposable markers in that profile's local
+  preferences and blocks all settings uploads from the browser. It checks
+  the two local values and both markers after the desktop pull, then
+  changes the clock on the second device and checks them again after
+  the browser receives an event and pulls the new override.
+  The direct fixture separately submits synthetic secret fields and checks
+  that the plugin returns them and Bosh omits them. Never run the
+  discovery control against a personal profile or a remote server.
+
+Two clean JF19 runs passed on all five servers with Moonfin Web 3.2.0.
+On Bosh only the controlled browser opened a settings stream. Both markers
+survived both pulls. The separate direct request's marker was absent from
+Bosh's database and logs after shutdown. Logout and a password change each
+closed an open stream before the next change. The Rust tests also replace
+an app password's token while keeping its session ID. The old token
+can neither finish a pending save nor receive the new token's changes.
+
+From the repository root run `cargo test -p jellyfin moonbase`,
+`python3 -m unittest discover -s tools/jellyfin` and
+`python3 tools/jellyfin/compare.py --routes`. The inventory checks nine
+explicit Moonbase registrations separately, with HEAD supplied by GET.
+The standard inventory stays at 169 operations on 132 paths. Run
+`python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
+standard cases. Run the browser command below separately.
 
 ## Reproduce it
 
@@ -151,7 +212,7 @@ successful Ping or an empty resolved profile to signal absence.
 
 The direct requests use the same MediaBrowser authentication as the browser.
 Without it the plugin returned 401 for Ping, settings, the stream and the
-feature reads below. Bosh and plain Jellyfin returned 404 for the selected
+feature reads below. Before JF19, Bosh and plain Jellyfin returned 404 for the selected
 GETs and HEAD. For the tested unmounted POSTs and DELETEs Bosh returned 405
 and plain Jellyfin returned 404. With sync disabled the plugin returned 503
 for all tested settings methods, the stream and Messages, but Defaults still
@@ -180,9 +241,9 @@ device saw the owner's update.
 Logout and a password change invalidated different tokens. New authenticated
 reads and stream opens with those tokens returned 401 on Moonbase. **An open
 stream still received a settings event after logout.** It contained only
-the event type. Bosh should bind each subscription to a live session and
-profile, stop delivery on logout, switch or revocation, and bound subscriber
-counts and queues. Recheck access on every read. A device class is never
+the event type. Bosh binds each subscription to a live session and
+profile, stops delivery on logout or revocation and bounds subscriber
+counts and queues. It rechecks access on every read. A device class is never
 an account or Bosh profile selector. Keep Jellyfin display preferences separate.
 
 ### What crosses the wire
