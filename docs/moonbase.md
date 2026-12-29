@@ -369,3 +369,67 @@ log uploads and push delivery outside Bosh's proposed subset.
 [web-download]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/download_service.dart#L2438-L2478
 [download]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/download_service.dart#L1791-L1855
 [avatars]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/avatar_pack_service.dart
+
+## Messages and avatars on Bosh
+
+[JF22](https://github.com/sibartlett/bosh/issues/1132) keeps
+[both features unavailable](../specs/jellyfin.md#moonbase-messages-and-avatars).
+The [policy](../crates/jellyfin/src/moonbase.rs) sets both flags false.
+The real Ping still returns 404. No routes or permissions change.
+
+**Messages.** The [inbox](../crates/notifications/src/inbox.rs) holds
+follows, list changes, requests and downloads for a profile. Security
+notices go to the main profile. Even a notice about a server update is
+[for administrators](../specs/notifications.md#for-administrators).
+A [remote message](../specs/jellyfin.md#sessions-and-remote-control) is
+for a particular player. None supplies an announcement intended for reuse
+with a defined audience, order and lifetime. Keep the feed off unless
+there is an approved source with those rules. A client should only get
+the entries it may read, without audience lists or author IDs.
+
+**Avatars.** The [demo portraits](../demo/household.ts) stand for sample
+profiles. Bosh has no approved pack for anonymous distribution. Even with
+artwork, [Jellyfin picture routes](../crates/jellyfin/src/users.rs) only
+read pictures. The [Bosh upload](../crates/api/src/household.rs) requires
+a browser session. [Only the profile itself or its account's main profile](../crates/accounts/src/household.rs)
+can set the picture. A Jellyfin token gives no such write access. Keep the picker off
+until both a pack and an app upload policy are approved separately.
+
+Run the [commands above](#reproduce-it) and `cargo test -p jellyfin moonbase`
+from the repository root. The [router tests](../crates/jellyfin/tests/it/apps/moonbase/messages_avatars.rs)
+use two profiles of one account. Neither gets messages, even when naming
+the other. A settings save containing a message still gives only
+`settingsUpdated` to the writer and nothing to the other profile.
+Reopening the stream doesn't replay it. After a browser
+upload, an anonymous loader with a valid tag gets a privately cached PNG.
+Neither the tag nor the profile ID opens any avatar variant. An anonymous
+caller, the owner and the second profile all get 405 on Moonfin's upload
+path. The original bytes survive.
+
+The [direct plugin checks](../tools/jellyfin/moonbase_messages_avatars.py)
+use the seeded inbox on the defaults server. A future start and a past
+end each hide an entry. Reordering the two active entries through the
+plugin's existing editor sends both accounts only
+`{"type":"messagesChanged"}`. The next GET gives the owner the new order
+and the restricted account just the notice. Reordering while disconnected
+and reading after reconnect restores the original order. Signing in to the
+restricted account with the second device's name still returns only the
+notice, even with the owner's ID in the query. These checks use fixed
+dates. They don't measure when an open app drops a cached entry as it expires.
+
+In **Controlled plugin Web**, two new browser contexts substitute Ping
+on the defaults server, with push off and all browser settings writes
+blocked. With only messages enabled, the picture menu has no avatar
+choice. Turning local sync off after initialization and reloading opens
+the stream again without a desktop settings pull. A reorder triggers a
+fresh GET with the new order. With only avatars enabled, the picker loads
+the manifest without a Messages request. Disabling sync on the server
+instead gives 503 for a direct Messages read and stops Web from asking
+for either feature.
+
+The [unmodified Web run](#what-the-released-browser-did) on that plugin
+exercises selection and upload. The [direct checks](../tools/jellyfin/moonbase.py)
+cover missing IDs, content types, anonymous caching and Base64. On Bosh
+and plain Jellyfin the release pairs and browses with neither feature.
+A user switch here is a direct sign-in on a reused device. Switching
+accounts inside a running app and native caches still need device checks.
