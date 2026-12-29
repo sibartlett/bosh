@@ -2,7 +2,7 @@ import { useFolders } from "../folders";
 import { needsMatchQuery } from "../waiting";
 import { moveQuery } from "../movingIn/data";
 import { connectionsQuery, FAILING, isService, problemsQuery } from "../settings/tasks";
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useLocation } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, workQuery, type Me } from "../api";
 import { daysFrom, when, count } from "../format";
@@ -340,7 +340,7 @@ export function Notifications({ me }: { me: Me }) {
   const tasks = useTasks(me);
   const client = useQueryClient();
   const key = ["tasks-expanded", me.profile.id];
-  const { data: choice } = useQuery<boolean>({ queryKey: key, enabled: false, gcTime: Infinity });
+  const { data: choice } = useQuery<boolean>({ queryKey: key, queryFn: skipToken, gcTime: Infinity });
   useEffect(() => {
     if (location.search === "?tasks=all") {
       client.setQueryData(key, true);
