@@ -106,7 +106,7 @@
       delete this.source[t];
     },
     where(t) {
-      return t === "here" ? "here" : `on ${castName(t)}`;
+      return t === "here" || castHere(t) ? "here" : `on ${castName(t)}`;
     },
     // A target's source, from the title it started with.
     started(t, spec, keep) {

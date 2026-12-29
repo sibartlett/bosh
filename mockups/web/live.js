@@ -2679,8 +2679,8 @@
   }
   function drawPlayer() {
     if (LP.cast !== null) return drawRemote();
-    // A card (no connection, offline) plays nothing, so this browser stays in its group.
-    if (!LP.state) window.playGroups.leaveHere();
+    // A card (no connection, offline) plays nothing, so this browser stays in its group. Changing feed plays on.
+    if (!LP.state || LP.state === "switching") window.playGroups.leaveHere();
     const c = chById(LP.ch),
       p = onNow(c),
       n = p && nextOf(c, p),
@@ -2931,7 +2931,7 @@
     return `<span class="lv-split">${main}<button type="button" class="lv-btn primary lv-split-more" popovertarget="lv-watch-where" aria-label="More ways to watch" title="More ways to watch">${icon("down")}</button></span>
       <div class="flyout more-menu where-menu lv-where" id="lv-watch-where" popover aria-label="Where to watch">
         <p class="menu-head">Just this time</p>
-        <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind</small></span></a>
+        <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind${playingOn(null)}</small></span></a>
         ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`)).join("")}
         <div class="where-default"><p>Play goes to <strong>${selectedDevice === null ? "This browser" : esc(devName(selectedDevice))}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play goes">Change</button></div>
       </div>`;
@@ -2955,7 +2955,7 @@
       <div class="p-view-head p-sheet-head"><h2 id="lv-cast-h">Watch ${esc(c.name)} on</h2><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
-        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "p-castcheck") : ""}</button>
+        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : `With pause and rewind${playingOn(null)}`}</small></span>${here ? icon("check", "p-castcheck") : ""}</button>
         ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "p-castcheck") : ""}</button>`)).join("")}
       </div></div>`;
   }

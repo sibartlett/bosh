@@ -6719,6 +6719,8 @@
     // The session a device plays in: its own, or a group's. This browser is null as a destination, -1 in a group.
     const castKey = (i) => (casts.has(i) ? i : ([...casts].find(([, c]) => c.members?.includes(i ?? -1))?.[0] ?? null));
     const castOn = (i) => casts.get(castKey(i));
+    // A group's session with only this browser left in it plays "here".
+    const castHere = (i) => String(casts.get(i)?.members) === "-1";
     const list = document.querySelector("#device-list"),
       remote = document.querySelector("#remote");
     const devicePicker = document.getElementById("device-picker");
@@ -8853,7 +8855,7 @@
         const same = c && !/\/start$/.test(b.dataset.play) && c.title[0] === t[0] && c.title[1] === t[1];
         const verb = same ? (c.paused ? "Continue" : "Pause") : b.dataset.label;
         // The session's name: pausing a device pauses its whole group.
-        const at = same ? castName(key) : on;
+        const at = !same ? on : castHere(key) ? "" : castName(key);
         if (same) b.dataset.castToggle = key;
         else delete b.dataset.castToggle;
         const downloaded = !same && playsDownload(b.dataset.play);
