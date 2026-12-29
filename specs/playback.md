@@ -74,8 +74,8 @@ network it doesn't know, away or not), changing a stream's bitrate for
 players that go black between streams (Automatic takes no steps on them
 yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
-the server (the web client's hls.js keeps it to the player), watching
-together, music, copies on other servers and at
+the server (the web client's hls.js keeps it to the player), synchronized
+playback, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
@@ -100,7 +100,7 @@ Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
 [Copies on other servers](#copies-on-other-servers) ·
 [Copies at an address](#copies-at-an-address) ·
 [Progress and markers](#progress-and-markers) · [The queue](#the-queue) ·
-[Watching together](#watching-together) · [Downloads](#downloads) ·
+[Synchronized playback](#synchronized-playback) · [Downloads](#downloads) ·
 [Music](#music) ·
 [Live TV](#live-tv) · [Errors](#errors) · [Limits](#limits) ·
 [Security](#security) · [Open questions](#open-questions)
@@ -857,8 +857,8 @@ them:
 - **Limits**, checked before a session starts:
   - the profile's streams (default 3), and whether away from home
     ([accounts.md](accounts.md#limits)); a session the device replaces
-    doesn't count, and the profile's devices in one group for watching
-    together count as one ([below](#watching-together));
+    doesn't count, and the profile's devices in one [synchronized
+    session](#synchronized-playback) count as one;
   - the server's conversions: all streams the transcoder makes (remux,
     audio and transcode) by `max_streams`, those converting video by
     `max_video_transcodes` within it. A direct play counts against
@@ -1371,10 +1371,10 @@ all see and change the same one.
   replaced (the next title, a track or quality change, a step of
   Automatic), when what plays in a browser is moved to a cast device
   ([web.md](web.md#casting-and-remote-control)), and when a player
-  starts a group for watching together, where the group's queue is the
-  one it started with ([Watching together](#watching-together)). A cast
-  takes its queue only once it plays: until then the queue stays with the
-  session that has it, and one that never plays leaves it there.
+  starts [synchronized playback](#synchronized-playback). The group uses
+  that player's queue. A cast takes its queue only once it plays.
+  Until then the queue stays with the session that has it. A cast that
+  never plays leaves it there.
 - **Who may change it**: the session's own profile, from the player
   itself, any remote of that profile ([api.md](api.md#remote-control)),
   and a Jellyfin app of that profile through `/Sessions`. Another profile
@@ -1526,7 +1526,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   gone answers the queue as it is, and a move after an entry that's gone
   answers `conflict` with the queue, for the client to show it again.
 
-## Watching together
+<a id="watching-together"></a>
+
+## Synchronized playback
 
 Planned: none of this section is built.
 
@@ -1534,21 +1536,79 @@ Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. From phase 1e, in the web
 client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
-and in the native apps from phase 6. Groups across accounts (a movie
-night with friends) are [under consideration](../PLAN.md#under-consideration).
+and in the native apps from phase 6. **Watch together** is reserved for
+a separate idea [under consideration](../PLAN.md#under-consideration),
+where friends on other accounts join by invitation.
 
-- **A group** is started from the cast and remote menu ("Play together"):
-  the person ticks the account's players to include, which the remote
-  socket already lists ([api.md](api.md#remote-control)), and each starts
-  the title in sync. A player of the account can also join a running
-  group from its own menu. No invitation is needed: they're the account's
-  own players. At most 10 in a group.
+**What can join**: the account's Bosh web players, its Jellyfin apps with
+SyncPlay and, from phase 6, its native apps. The [Apple TV
+experiment](#household-playback-on-apple-tvs-and-browsers) adds compatible
+Apple TVs over AirPlay. Google Cast, DLNA and other AirPlay devices can't
+join, since Bosh can't yet hold their players to a shared clock, and Live
+TV channels aren't synchronized. The device checklist offers only what
+can join.
+
+### Saved device groups
+
+In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
+Use them for one session or choose **Save group** and give the group a
+name. Saving alone starts nothing. Each account keeps its own named
+groups on the server. Under **Device groups**, choose a group to use
+it or **Edit** to rename it, change its devices or delete it. Names must
+differ within the account, ignoring case and surrounding spaces.
+An empty name or one over 40 characters is refused.
+
+- A saved group holds device identities. A browser's tabs count once,
+  including the browser that creates the group. On another computer the
+  group still points to that original browser. Renaming a device keeps
+  its membership. Replacing one with another of the same name doesn't.
+  A device can belong to several saved groups.
+- Check access whenever listing or using a group, using a one-time
+  selection, adding a device to a session or letting one rejoin. Each
+  browser must belong to the account. For each TV the usual [casting
+  rules](casting.md#who-may-cast) apply, including pairing and the account
+  being marked home. Saving a group grants no rights. Withhold the names and playback details of targets
+  the caller can't see. When such a caller edits a group, keep and count
+  its hidden members without naming them. List an unreachable member as
+  unavailable and keep it in the saved group.
+- Any profile of the account may use its groups. Only a profile with no
+  [limit](accounts.md#limits) on what it sees may save, edit or delete
+  one, since the household shares them. The server refuses the rest, and the client doesn't offer
+  them. A limited profile can still select several devices for one session.
+- Selecting a group sets where Play goes, just like selecting a device.
+  If some members are unavailable, show which can play and let the person
+  confirm the available selection, even if only one remains. With none
+  available, keep the previous destination and offer to edit the group,
+  to a profile that may.
+  A skipped device coming online later never starts playing on its own.
+- At Play, copy the chosen members into a session. Only this session
+  owns the queue, playback position and sound choices. Editing or
+  deleting a saved group has no effect on a running session. Deleting
+  one clears it as a future destination. A one-time choice expires when
+  the session ends or another destination is chosen.
+
+### Playing devices
+
+- **Membership** is visible under Now playing. Add a device at the
+  current place, or remove it and stop playback there. Keep the others
+  playing or paused as they were. An account's player can also join from
+  its own menu. A device plays in at most one session at a time. If an
+  existing play is replaced, the [usual handoff](casting.md#casting-a-title)
+  applies. The account's own Stop ends playback for all members. None of these actions
+  changes a saved group. A session can include up to 10 devices.
 - **Profiles**: a group's players can be on different profiles of the
   account. Each plays as its own profile, with its own access and limits,
   as playing would: a player whose profile can't see the work answers
   `not_found` and stays out, and when the group moves to a work a profile
   can't see, that profile's players leave the group, told only that the
-  next title won't play for them.
+  next title won't play for them. A TV has no profile, so it plays as the
+  one that added it, checked the same way.
+- **Who sees and changes a session**: the casting rule on [what a device
+  plays](casting.md#who-may-cast) covers a session and every device in it.
+  A profile that can't see the title also can't skip or add devices.
+  Another home account sees only a TV it shares, never the other
+  devices or the group's name. Its Stop takes that TV out of the session,
+  and the others play on.
 - **Each player plays as usual**: its own copy, tracks, quality and
   Automatic steps, from its own device's profile. The group shares only
   the title, the place, playing or paused, and what comes next.
@@ -1560,11 +1620,14 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   against its limit, being one person watching one thing; each still
   counts against the server's conversions where it converts
   ([Sessions](#sessions)).
-- **Sound**: devices in one room echo, so a group starts with only the
-  device that started it playing sound; the others are muted, and one tap
-  unmutes any of them.
-- **Control**: any player in the group, or any remote of the account, can
-  play, pause, seek and move to the next title. The group has one queue,
+- **Sound** can play in every room. Each device keeps its volume and
+  mute setting. Offer mute and unmute for each player that supports
+  them. If a browser blocks sound, offer to turn it on there. For a TV
+  that controls its own sound, say so. Never raise the volume or
+  override a local mute when a device joins.
+- **Control**: any player in the group, or any remote of the account whose
+  profile can see the title, can play, pause, seek and move to the next
+  title. The group has one queue,
   the one its first player had ([The queue](#the-queue)). A group of one
   profile's players is changed as any queue is. In a group of several
   profiles, only the first player's profile and its remotes change it
@@ -1580,18 +1643,46 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
   seconds, then is left to catch up.
-- **Drift**: players report their place with their usual reports. A
-  player more than 100 ms and less than 2 seconds off plays slightly
-  faster or slower (at most 5 %) until it's back within 100 ms; more than
-  2 seconds off, it seeks.
+- **Drift**: players report their place. With the usual SyncPlay timing,
+  a player over 100 ms behind or ahead adjusts its speed by up to 5%
+  until back within 100 ms. At 2 seconds or more it seeks.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
-- **Not together**: Live TV channels, and Cast, AirPlay and DLNA devices,
-  whose own players can't be held to the group's clock. The server's own
-  apps on those devices (the native Apple TV app, from phase 6) can join.
-- **API**: `/api/v1/together/…` starts, joins and leaves groups; the
-  group's commands and its "play at" messages go over the remote socket,
-  which is already both ways, among the account's own players.
+- **API**: the planned `/api/v1/together/…` keeps saved groups separate
+  from starting, joining and leaving sessions. Only a running session
+  appears in SyncPlay. The remote socket carries its commands, timing
+  and status ([api.md](api.md#remote-control)).
+
+### Household playback on Apple TVs and browsers
+
+Experimental, planned for on-demand video. A selection can include
+Bosh web players and compatible Apple TVs over AirPlay, in any mix.
+The server acts for each TV. No native TV app is required. Devices that
+[can't join](#synchronized-playback) keep their individual playback
+choices.
+
+- Check readiness and timing support before starting. If a TV can't
+  report a reliable position or accept corrections, explain which device
+  can't join and offer the remaining players. Leave single-device
+  casting available. A failure to join never silently becomes an
+  independent play.
+- Use one timeline. Account for each receiver's startup and resume
+  delays, including a TV waking up. Recheck timing after a pause, seek
+  or interruption. Ignore stale readings. Correct a sustained small gap
+  with a temporary rate change and return to normal speed. Reposition a
+  player that falls too far behind. Leave aligned devices alone when
+  the outlier can recover by itself.
+- Aim for **20 ms** between the earliest and latest reported positions
+  at the same instant. Show **In sync** after three seconds within that
+  range at normal speed. Show **Catching up** while correcting and
+  **Waiting** when a member stops reporting. A missing reading can't
+  establish sync. A lost player can rejoin at the current place.
+  This measures player positions. Sound processing in a TV, receiver or
+  speaker can still cause an audible delay.
+- Check starts, repeated pauses, seeks in both directions, a sleeping TV
+  and a delayed member rejoining. Record how much measured playback is
+  within 20 ms and how long each recovery takes. Check sound separately
+  where rooms overlap, including a browser alongside a TV.
 
 ## An account's devices
 
@@ -2278,12 +2369,22 @@ In the API's shape ([api.md](api.md#errors)):
 - A queue is changed only by its session's profile (and cleared by an
   administrator); every title added is checked against that profile's
   access when it's added and again when it plays, and one it can no
-  longer see is never named to it. A watching-together group's queue
-  takes only titles every profile in the group can see.
+  longer see is never named to it. A shared queue in a synchronized
+  session takes only titles every participating profile can see. Titles
+  queued before a profile joined are never named to it either if it can't
+  see them, including over SyncPlay.
 
 ## Open questions
 
-None open. Answered on the queue ([The queue](#the-queue)), each built
+None open. Answered on synchronized playback, as recommended (2026-12-29):
+
+- **Who may change an account's device groups**: only profiles with no
+  limits on what they see, so a child's profile can't change the
+  household's. Any profile may use them.
+- **Another home account's Stop on a shared TV** takes only that TV out,
+  since the other devices aren't that account's.
+
+Answered on the queue ([The queue](#the-queue)), each built
 as recommended with phase 1b2 (2026-11-27):
 
 - **When it's built**: with phase 1b2, for the web client's players and

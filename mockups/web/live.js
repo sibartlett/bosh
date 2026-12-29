@@ -2568,7 +2568,7 @@
     // where Play goes. "here" is this browser, just this time.
     const onArg = parts.find((x) => /^on-\d+$/.test(x || ""));
     let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
-    if (to !== null && (!devices[to] || ownPlayer(to))) to = null;
+    if (!canCastLive(to)) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && (LP.mini || !LP.state)) to = null;
     if ((sample && !sample.startsWith("cast-")) || sample.startsWith("cast-panel")) to = null;
@@ -2679,6 +2679,8 @@
   }
   function drawPlayer() {
     if (LP.cast !== null) return drawRemote();
+    // A card (no connection, offline) plays nothing, so this browser stays in its group. Changing feed plays on.
+    if (!LP.state || LP.state === "switching") window.playGroups.leaveHere();
     const c = chById(LP.ch),
       p = onNow(c),
       n = p && nextOf(c, p),
@@ -2702,7 +2704,7 @@
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button></div>
-      <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${notSentLine()}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
+      <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${esc(notSentLine())}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
       <div class="p-bottom">
         <div class="lv-seek">
           <span class="p-time lv-buf-label" aria-hidden="true"></span>
@@ -2734,7 +2736,7 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
@@ -2794,13 +2796,31 @@
   }
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
-    `Channels can’t be sent to ${esc((devices[LP.notSentTo] ?? devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
+    `Channels can’t be sent to ${LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0]}, so this one plays here.`;
+  // Play sent somewhere while a channel plays here: it moves there, or stays and says why at once where channels can't go (a Bosh player, or a group).
+  window.livePlaceChosen = (i) => {
+    if (lp.hidden || LP.cast !== null || LP.state) return;
+    if (canCastLive(i)) return moveToDevice(i);
+    LP.notSent = true;
+    LP.notSentTo = destinationName(i);
+    drawNotice();
+    announce(notSentLine());
+    clearTimeout(LP.notSentFor);
+    LP.notSentFor = setTimeout(() => {
+      LP.notSent = false;
+      drawNotice();
+    }, 8000);
+  };
+  // This browser joins a group's film: the channel playing here ends.
+  window.liveStopHere = () => {
+    if (LP.cast === null) closePlayer(LP.mini ? null : lastLive);
+  };
   function drawNotice() {
     const n = lp.querySelector(".lv-failover");
     if (!n) return;
     for (const said of lp.querySelectorAll(".lv-notsent")) {
       said.hidden = !LP.notSent;
-      said.innerHTML = notSentLine();
+      said.textContent = notSentLine();
     }
     n.hidden = !LP.failedOver;
     n.innerHTML = LP.failedOver
@@ -2824,7 +2844,7 @@
     return document.documentElement.classList.contains("tv");
   }
   function devName(i) {
-    return devices[i][0];
+    return destinationName(i);
   }
   function devKind(i) {
     return devices[i][1];
@@ -2837,6 +2857,9 @@
   function ownPlayer(i) {
     return devKind(i) === "Bosh player";
   }
+  function canCastLive(i) {
+    return !!devices[i] && !ownPlayer(i);
+  }
   // The device playing this channel for this profile, if any.
   function castOf(id) {
     for (const [i, k] of casts) if (k.live === id && !k.stopped) return i;
@@ -2844,7 +2867,7 @@
   }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() {
-    return selectedDevice !== null && ownPlayer(selectedDevice) ? null : selectedDevice;
+    return canCastLive(selectedDevice) ? selectedDevice : null;
   }
   // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
   function staySuffix() {
@@ -2860,17 +2883,16 @@
   };
   const noConnFor = (c) => c.id === "classics" && !tookOver.has(c.id);
   const devIcon = (i) => (devices[i][2] === "TV" ? icon("tv") : icon("computer"));
-  const playingOn = (i) => {
-    const k = casts.get(i);
-    return k && !k.stopped ? ` · ${k.paused ? "Paused" : "Playing"} ${esc(k.title[1])}` : "";
-  };
-  function startCast(id, i) {
-    casts.delete(i);
+  const playingOn = (i) => (castOn(i)?.stopped ? "" : castMenuPlaying(i));
+  // stopped: why it did, for a cast that stays listed until dismissed.
+  function startCast(id, i, stopped) {
+    window.playGroups.release([i]);
     casts.set(i, {
       title: ["live:" + id, `${chLabel(chById(id))} · Live`],
       spec: "live:" + id,
       paused: false,
       live: id,
+      stopped,
     });
     updateDevices();
   }
@@ -2909,7 +2931,7 @@
     return `<span class="lv-split">${main}<button type="button" class="lv-btn primary lv-split-more" popovertarget="lv-watch-where" aria-label="More ways to watch" title="More ways to watch">${icon("down")}</button></span>
       <div class="flyout more-menu where-menu lv-where" id="lv-watch-where" popover aria-label="Where to watch">
         <p class="menu-head">Just this time</p>
-        <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind</small></span></a>
+        <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind${playingOn(null)}</small></span></a>
         ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`)).join("")}
         <div class="where-default"><p>Play goes to <strong>${selectedDevice === null ? "This browser" : esc(devName(selectedDevice))}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play goes">Change</button></div>
       </div>`;
@@ -2933,7 +2955,7 @@
       <div class="p-view-head p-sheet-head"><h2 id="lv-cast-h">Watch ${esc(c.name)} on</h2><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
-        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "p-castcheck") : ""}</button>
+        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : `With pause and rewind${playingOn(null)}`}</small></span>${here ? icon("check", "p-castcheck") : ""}</button>
         ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "p-castcheck") : ""}</button>`)).join("")}
       </div></div>`;
   }
@@ -3018,14 +3040,7 @@
     if (["cast-taken-over", "cast-taken-back", "cast-offline", "cast-lost", "cast-change-failed"].includes(sample)) {
       LP.changing = false;
       LP.state = sample;
-      casts.set(to, {
-        title: ["live:" + c.id, `${chLabel(c)} · Live`],
-        spec: "live:" + c.id,
-        paused: false,
-        live: c.id,
-        stopped: stopWhy(c, sample),
-      });
-      updateDevices();
+      startCast(c.id, to, stopWhy(c, sample));
     }
     // Refused: nothing is sent, and the device keeps playing what it was.
     else if (c.offline) LP.state = "offline";
@@ -3356,30 +3371,6 @@
       }
       if (b.closest(".lv-cast-why")) {
         devicePicker.hidePopover();
-        return;
-      }
-      // The top bar's choice moves what plays in this browser there: a channel too.
-      const dev = b.closest("#device-list [data-device]");
-      if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
-        const i = Number(dev.dataset.device);
-        if (i === selectedDevice) return;
-        // One that takes no channel: it stays here, and says why at once.
-        if (ownPlayer(i)) {
-          LP.notSent = true;
-          LP.notSentTo = i;
-          drawNotice();
-          announce(notSentLine());
-          clearTimeout(LP.notSentFor);
-          LP.notSentFor = setTimeout(() => {
-            LP.notSent = false;
-            drawNotice();
-          }, 8000);
-          return;
-        }
-        e.stopPropagation();
-        moveToDevice(i);
-        updateDevices();
-        devicePicker.querySelector(`[data-device="${i}"]`)?.focus();
       }
     },
     true,

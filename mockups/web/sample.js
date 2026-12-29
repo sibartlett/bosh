@@ -12,12 +12,12 @@
 //   signedout signed out elsewhere (goes back to sign-in, saying why)
 //   newer     a newer server, offering to reload
 // The account's profiles, as signin.html's "Who's watching?" lists them.
-// Roles are the profile's (accounts.md → Roles): Simon's is Owner.
+// Roles are the profile's (accounts.md → Roles): Simon's is Owner. limited: it has limits on what it sees (household.js).
 const sampleProfiles = {
   simon: { id: "simon", name: "Simon", role: "Owner", admin: true, tone: 1 },
   alex: { id: "alex", name: "Alex", role: "Member", admin: false, tone: 2 },
-  robin: { id: "robin", name: "Robin", role: "Member", admin: false, tone: 3 },
-  kids: { id: "kids", name: "Kids", role: "Member, with limits for children", admin: false, tone: 4 },
+  robin: { id: "robin", name: "Robin", role: "Member", admin: false, limited: true, tone: 3 },
+  kids: { id: "kids", name: "Kids", role: "Member, with limits for children", admin: false, limited: true, tone: 4 },
 };
 // A bigger household, to show the user menu with more profiles than it
 // fits (the Profiles group in the mockup panel). signin.html adds them too.
@@ -25,7 +25,7 @@ const moreProfiles = {
   jamie: { id: "jamie", name: "Jamie", role: "Member", admin: false, tone: 2 },
   sam: { id: "sam", name: "Sam", role: "Member", admin: false, tone: 3 },
   nana: { id: "nana", name: "Nana", role: "Member", admin: false, tone: 1 },
-  theo: { id: "theo", name: "Theo", role: "Member, with limits for children", admin: false, tone: 4 },
+  theo: { id: "theo", name: "Theo", role: "Member, with limits for children", admin: false, limited: true, tone: 4 },
 };
 let manyProfiles = false;
 try {
@@ -493,7 +493,8 @@ addMock(
 {
   const group = addMock(
     "Casting",
-    `<label><input type="checkbox" id="mock-other-tab"> Another tab of this browser plays</label>`,
+    `<label><input type="checkbox" id="mock-other-tab"> Another tab of this browser plays</label>
+     <label>Group timing <select id="mock-group-timing"><option>In sync</option><option>Waiting</option><option>Catching up</option></select></label>`,
   );
   group.querySelector("#mock-other-tab").onchange = (e) => {
     otherTab = e.target.checked ? { title: "The Odyssey", paused: false } : null;

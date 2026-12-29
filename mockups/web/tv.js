@@ -840,11 +840,13 @@
       e.preventDefault();
       const open = lastOpened("[popover]:popover-open");
       const dialog = lastOpened("dialog[open]");
-      // The folder picker opens in place, and closes on Escape.
-      const picker = (dialog || document).querySelector(".lf-picker");
-      if (open) open.hidePopover();
-      else if (picker)
-        picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      // The folder picker and a device group's page open in place, and close on Escape.
+      const inPlace = open
+        ? open.matches("#device-picker.showing-group") && open
+        : (dialog || document).querySelector(".lf-picker");
+      if (inPlace)
+        inPlace.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else if (open) open.hidePopover();
       // As Escape does: a dialog with changes asks before it closes.
       else if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
       else history.back();

@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="states.css" />
   <link rel="stylesheet" href="player.css" />
   <link rel="stylesheet" href="queue.css" />
+  <link rel="stylesheet" href="groups.css" />
   <link rel="stylesheet" href="library-form.css" />
   <link rel="stylesheet" href="switch.css" />
   <link rel="stylesheet" href="admin.css" />
@@ -1195,11 +1196,6 @@
       padding: 0;
       background: none;
       color: inherit;
-    }
-    #device-list button[aria-pressed="true"]:after {
-      content: "✓";
-      margin-left: auto;
-      color: var(--color-accent);
     }
     #device-picker .menu-head {
       padding: 4px 10px 2px;
@@ -4323,7 +4319,10 @@
         <button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button>
       </div>
       <div id="remote" aria-live="polite"></div>
-      <p class="menu-head dp-label">Play goes to</p>
+      <div class="dp-label">
+        <p class="menu-head">Play goes to</p>
+        <button type="button" data-groups="new" aria-label="Select multiple devices">Select multiple</button>
+      </div>
       <div id="device-list"></div>
     </div>
     <main id="view" tabindex="-1"></main>
@@ -6704,6 +6703,7 @@
       ["Safari on iPad", "Used 3 hours ago", "Computer"],
       ["Safari on Mac", "Used 2 days ago", "Computer", true],
       ["Chrome on Windows", "Used last week", "Computer", true],
+      ["Den Apple TV", "AirPlay", "TV"],
     ];
     // Whether the browsers not used for a day are shown, and whether another tab of this browser plays.
     let showIdle = false;
@@ -6712,7 +6712,17 @@
     // its device, and several can play at once. selectedDevice is only where this
     // browser's Play and Resume send things (null: here); changing it stops nothing.
     let selectedDevice = null;
-    const casts = new Map(); // device index → {title:[id, name], paused}
+    // Where Play goes, by its name now; and what a session is called, which a group's later edits leave alone.
+    const destinationName = (i) => devices[i]?.[0] ?? window.playGroups.name(i);
+    const castName = (i) => devices[i]?.[0] ?? window.playGroups.sessionName(i);
+    const casts = new Map(); // device index → {title:[id, name], paused}, or a group's id, with its members (groups.js)
+    // The session a device plays in: its own, or a group's. This browser is null as a destination, thisBrowser in a group.
+    const thisBrowser = -1;
+    const castKey = (i) =>
+      casts.has(i) ? i : ([...casts].find(([, c]) => c.members?.includes(i ?? thisBrowser))?.[0] ?? null);
+    const castOn = (i) => casts.get(castKey(i));
+    // A group's session with only this browser left in it plays "here".
+    const castHere = (i) => !!casts.get(i)?.members?.every((m) => m === thisBrowser);
     const list = document.querySelector("#device-list"),
       remote = document.querySelector("#remote");
     const devicePicker = document.getElementById("device-picker");
@@ -6760,20 +6770,32 @@
     document.addEventListener("scroll", positionDevicePicker, true);
     // The menu's order, the player's cast button's too (player.js): what plays and the browsers used lately, then the
     // household's devices. Browsers not used for a day fold under More.
-    const castMenuFolds = (i) => devices[i][3] && !casts.has(i) && selectedDevice !== i;
+    const castMenuFolds = (i) => devices[i][3] && !castOn(i) && selectedDevice !== i;
     function castMenuOrder() {
       const shown = devices.map((_, i) => i).filter((i) => !castMenuFolds(i));
-      const lately = (i) => casts.has(i) || devices[i][2] === "Computer" || selectedDevice === i;
-      const first = shown.filter(lately).sort((a, b) => Number(casts.has(b)) - Number(casts.has(a)));
+      const lately = (i) => !!castOn(i) || devices[i][2] === "Computer" || selectedDevice === i;
+      const first = shown.filter(lately).sort((a, b) => Number(!!castOn(b)) - Number(!!castOn(a)));
       return [...first, ...shown.filter((i) => !lately(i))];
     }
-    const castMenuPlaying = (i) =>
-      !casts.has(i)
-        ? ""
-        : casts.get(i).stopped
-          ? " · Stopped"
-          : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
+    const castMenuPlaying = (i) => {
+      const c = castOn(i);
+      if (!c) return "";
+      return c.stopped ? " · Stopped" : ` · ${c.paused ? "Paused" : "Playing"} ${escapeText(c.title[1])}`;
+    };
+    function endCast(i) {
+      if (casts.get(i)?.members) window.boshQueue?.forget(i);
+      casts.delete(i);
+    }
+    function chooseDevice(i) {
+      selectedDevice = i === selectedDevice ? null : i;
+      if (selectedDevice === null) return;
+      // What plays in this browser moves there, from where it is.
+      if (window.boshPlayingHere?.()) window.boshMoveTo(selectedDevice);
+      else window.livePlaceChosen?.(selectedDevice);
+    }
+    // First drawn by groups.js, whose rows it holds.
     function updateDevices() {
+      window.playGroups.sync();
       const symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       // Where Play sends things: This browser first, as in Play's ▾. A toggle: the chosen one again goes back to here.
       // Then what plays and the browsers used lately, the household's devices, and More for idle browsers.
@@ -6786,8 +6808,9 @@
         ? `<div class="dp-elsewhere"><p><span>Playing in another tab</span><small>${otherTab.paused ? "Paused" : "Playing"} ${escapeText(otherTab.title)}</small></p><button data-other-tab="pause" aria-label="${otherTab.paused ? "Resume" : "Pause"} ${escapeText(otherTab.title)} on Playing in another tab" title="${otherTab.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${otherTab.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-other-tab="stop" aria-label="Stop ${escapeText(otherTab.title)} on Playing in another tab" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button></div>`
         : "";
       list.innerHTML =
-        `<button data-device="here" aria-pressed="${selectedDevice === null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here</small></span></button>` +
+        `<button data-device="here" aria-pressed="${selectedDevice === null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here${castMenuPlaying(null)}</small></span></button>` +
         elsewhere +
+        window.playGroups.rows() +
         castMenuOrder().map(row).join("") +
         (folded.length
           ? `<button data-more aria-expanded="${showIdle}" class="dp-more"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${showIdle ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg><span>More<small>${folded.length} browser${folded.length === 1 ? "" : "s"} not used today</small></span></button>` +
@@ -6800,13 +6823,13 @@
             .map(([i, c]) =>
               c.live
                 ? window.liveCastRow?.(i, c) || ""
-                : `<div class="cast-now"><p><strong>${escapeText(devices[i][0])}</strong><small>${c.paused ? "Paused" : "Playing"} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused ? "Resume" : "Pause"} on ${escapeText(devices[i][0])}" title="${c.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(devices[i][0])}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.queueCastLine?.(i) || ""}</div>`,
+                : `<div class="cast-now"><p><strong>${escapeText(castName(i))}</strong><small>${c.paused ? "Paused" : "Playing"} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused ? "Resume" : "Pause"} on ${escapeText(castName(i))}" title="${c.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(castName(i))}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.playGroups.sessionRow(i, c)}${window.queueCastLine?.(i) || ""}</div>`,
             )
             .join("")
         : "";
       const trigger = document.querySelector(".device-trigger");
       // While Play goes to a device, the button says which (its name beside the icon on a desk).
-      const goesTo = selectedDevice === null ? "" : devices[selectedDevice][0];
+      const goesTo = selectedDevice === null ? "" : destinationName(selectedDevice);
       trigger.classList.toggle("connected", selectedDevice !== null);
       // A cast that stopped stays listed (with why) until dismissed, but isn't playing.
       const playingCount = [...casts.values()].filter((c) => !c.stopped).length;
@@ -6820,13 +6843,15 @@
       );
       trigger.title = "Casting and remote control" + (goesTo ? ` · Play goes to ${goesTo}` : "");
       positionDevicePicker();
-      if (whereReady) paintWhere();
+      paintWhere();
       // Live TV's remote and the guide's marks follow what casts (live.js).
       window.liveCastsChanged?.();
+      // A move under way ends when Play no longer goes there.
+      window.boshPlaceChanged?.();
     }
     devicePicker.onclick = (e) => {
       const button = e.target.closest("button");
-      if (!button) return;
+      if (!button || window.playGroups.handle(button)) return;
       let focus;
       if (button.hasAttribute("data-more")) {
         showIdle = !showIdle;
@@ -6837,22 +6862,18 @@
         focus = otherTab ? '[data-other-tab="pause"]' : '[data-device="here"]';
       } else if (button.hasAttribute("data-device")) {
         const i = button.dataset.device === "here" ? null : Number(button.dataset.device);
-        selectedDevice = i === selectedDevice ? null : i;
-        // Choosing a device moves what plays in this browser there, from where it is.
-        const here = window.boshPlayingHere?.();
-        if (selectedDevice !== null && here) window.boshMoveTo(selectedDevice);
+        chooseDevice(i);
         focus = `[data-device="${selectedDevice === null ? "here" : selectedDevice}"]`;
       } else if (button.hasAttribute("data-transport")) {
         const c = casts.get(Number(button.dataset.transport));
         c.paused = !c.paused;
         focus = `[data-transport="${button.dataset.transport}"]`;
       } else if (button.hasAttribute("data-stop")) {
-        casts.delete(Number(button.dataset.stop));
+        endCast(Number(button.dataset.stop));
       }
       updateDevices();
       (devicePicker.querySelector(focus || "[aria-pressed=true]") || list.querySelector("button")).focus();
     };
-    updateDevices();
     document.querySelector("#user-panel").addEventListener("click", (e) => {
       if (e.target.closest("a")) e.currentTarget.hidePopover();
     });
@@ -8810,7 +8831,7 @@
     // then on every Play and Resume says so and plays there. A work's main button
     // is split: its ▾ chooses where for this one title (here, or a device).
     const castIcon = "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1";
-    const playsOn = () => (selectedDevice === null ? null : devices[selectedDevice][0]);
+    const playsOn = () => (selectedDevice === null ? null : destinationName(selectedDevice));
     // Play and its place, as one: the place no wider than the button.
     const playGroup = (play, place) => (place ? `<div class="play-group">${play}${place}</div>` : play);
     function splitPlay(spec, label, name = "") {
@@ -8831,20 +8852,23 @@
       const on = playsOn();
       view.querySelectorAll("[data-play][data-label]").forEach((b) => {
         // Already playing this (the same episode) where Play goes: the button is its pause, never a restart.
-        const c = casts.get(selectedDevice),
+        const key = castKey(selectedDevice),
+          c = casts.get(key),
           t = titleOf(b.dataset.play);
         const same = c && !/\/start$/.test(b.dataset.play) && c.title[0] === t[0] && c.title[1] === t[1];
         const verb = same ? (c.paused ? "Continue" : "Pause") : b.dataset.label;
-        if (same) b.dataset.castToggle = selectedDevice;
+        // The session's name: pausing a device pauses its whole group.
+        const at = !same ? on : castHere(key) ? "" : castName(key);
+        if (same) b.dataset.castToggle = key;
         else delete b.dataset.castToggle;
         const downloaded = !same && playsDownload(b.dataset.play);
         if (downloaded) b.dataset.playDownloaded = downloadedSpec(b.dataset.play);
         else delete b.dataset.playDownloaded;
-        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${on ? ` on ${escapeText(on)}` : downloaded ? " · downloaded" : ""}`;
+        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${at ? ` on ${escapeText(at)}` : downloaded ? " · downloaded" : ""}`;
         if (b.dataset.name || same)
           b.setAttribute(
             "aria-label",
-            `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : downloaded ? " · downloaded" : ""}`,
+            `${verb} ${b.dataset.name || t[1]}${at ? ` on ${at}` : downloaded ? " · downloaded" : ""}`,
           );
         else b.removeAttribute("aria-label");
       });
@@ -8852,7 +8876,8 @@
       const where = view.querySelector(".play-where"),
         menu = document.getElementById("play-where");
       if (!where || !menu) return;
-      where.parentElement.toggleAttribute("data-alternatives", !!on || !!keptHere(where.dataset.spec));
+      const readyGroups = window.playGroups.shortcuts(where.dataset.verb);
+      where.parentElement.toggleAttribute("data-alternatives", !!on || !!readyGroups || !!keptHere(where.dataset.spec));
       const verb = where.dataset.verb,
         symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       const startSpec = /\/resume$/.test(where.dataset.spec) ? where.dataset.spec.replace(/\/resume$/, "/start") : "";
@@ -8869,7 +8894,8 @@
         : "";
       // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
       menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : downloaded ? "Here, downloaded" : "Here"}</small></span></button>` : ""}${other}
- ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>`}
+ ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser${castMenuPlaying(null)}</small></span></button>`}
+ ${readyGroups}
  ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${castMenuPlaying(i)}</small></span></button>`).join("")}
  <div class="where-default"><p>Play goes to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play goes">Change</button></div>`;
     }
@@ -8885,7 +8911,7 @@
         .filter(([, c]) => c.title[0] === id)
         .map(([i, c]) => {
           const part = c.title[1].split(" · ")[1];
-          return `<p class="cast-line"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${castIcon}"/></svg><span>${c.paused ? "Paused" : "Playing"}${part ? ` ${escapeText(part)}` : ""} on <strong>${escapeText(devices[i][0])}</strong></span><button type="button" class="link-button" data-cast-stop="${i}" aria-label="Stop on ${escapeText(devices[i][0])}">Stop</button></p>`;
+          return `<p class="cast-line"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${castIcon}"/></svg><span>${c.paused ? "Paused" : "Playing"}${part ? ` ${escapeText(part)}` : ""} on <strong>${escapeText(castName(i))}</strong></span><button type="button" class="link-button" data-cast-stop="${i}" aria-label="Stop on ${escapeText(castName(i))}">Stop</button></p>`;
         });
       box?.insertAdjacentHTML("beforeend", lines.join(""));
     }
@@ -8901,6 +8927,12 @@
       if (show) return [show.id, show.title + (ep ? " · " + epCode(show, Number(season), ep) : "")];
       return [id, id];
     }
+    // Said to screen readers: cleared first, so the same words again are heard.
+    function sayWork(text) {
+      const note = document.getElementById("work-status");
+      note.textContent = "";
+      setTimeout(() => (note.textContent = text), 60);
+    }
     // Asks the server to cast a title to a device (by default where Play sends
     // things): a new session there, which ends the device's last one; any others
     // play on. The work's page says so under its Play; elsewhere the cast menu
@@ -8908,8 +8940,9 @@
     function castPlay(spec, device = selectedDevice, open = true) {
       if (device === null) return false;
       const title = titleOf(spec);
+      const session = window.playGroups.start(device);
       casts.delete(device);
-      casts.set(device, { title, spec, paused: false });
+      casts.set(device, { title, spec, paused: false, ...session });
       window.boshQueue?.started(device, spec);
       updateDevices();
       const shown = view.querySelector(".split-play [data-play]")?.dataset.play.split("/")[0] === title[0];
@@ -8917,9 +8950,7 @@
         deviceAnchor = document.querySelector(".device-trigger");
         devicePicker.showPopover();
       }
-      const note = document.getElementById("work-status");
-      note.textContent = "";
-      setTimeout(() => (note.textContent = `Playing ${title[1]} on ${devices[device][0]}.`), 60);
+      sayWork(`Playing ${title[1]} on ${castName(device)}.`);
       return true;
     }
     // Play while its device already plays this title: pause or continue it there.
@@ -8928,15 +8959,8 @@
       if (!c) return;
       c.paused = !c.paused;
       updateDevices();
-      const note = document.getElementById("work-status");
-      note.textContent = "";
-      setTimeout(
-        () => (note.textContent = `${c.paused ? "Paused" : "Playing"} ${c.title[1]} on ${devices[device][0]}.`),
-        60,
-      );
+      sayWork(`${c.paused ? "Paused" : "Playing"} ${c.title[1]} on ${castName(device)}.`);
     }
-    // updateDevices runs once before these are defined; it repaints only after.
-    var whereReady = true;
     // A work's other actions, in one menu: watched. Administrators' Manage
     // items join it (admin.js).
     const ratings = {};
@@ -10566,13 +10590,11 @@
       const castStop = e.target.closest("[data-cast-stop]");
       if (castStop) {
         const i = Number(castStop.dataset.castStop),
-          name = devices[i][0];
-        casts.delete(i);
+          name = castName(i);
+        endCast(i);
         updateDevices();
         view.querySelector(".split-play .action")?.focus();
-        const note = document.getElementById("work-status");
-        note.textContent = "";
-        setTimeout(() => (note.textContent = `Stopped on ${name}.`), 60);
+        sayWork(`Stopped on ${name}.`);
         return;
       }
       const seen = e.target.closest("[data-ep-seen]");
@@ -10907,6 +10929,7 @@
   <script src="shows.js"></script>
   <script src="states.js"></script>
   <script src="queue.js"></script>
+  <script src="groups.js"></script>
   <script src="player.js"></script>
   <script src="profiles.js"></script>
   <script src="library-form.js"></script>

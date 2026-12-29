@@ -98,12 +98,15 @@
     target() {
       if (window.boshPlayingHere?.()) return "here";
       // A Live TV channel has no queue (live.js), playing or stopped.
-      if (typeof selectedDevice === "number" && casts.has(selectedDevice) && !casts.get(selectedDevice).live)
-        return selectedDevice;
-      return null;
+      const key = castKey(selectedDevice);
+      return key !== null && !casts.get(key).live ? key : null;
+    },
+    forget(t) {
+      delete this.lists[t];
+      delete this.source[t];
     },
     where(t) {
-      return t === "here" ? "here" : `on ${devices[t][0]}`;
+      return t === "here" || castHere(t) ? "here" : `on ${castName(t)}`;
     },
     // A target's source, from the title it started with.
     started(t, spec, keep) {
@@ -423,7 +426,7 @@
     if (t === null || !spec) return "";
     const l = BQ.list(t),
       now = t === "here" ? BQ.info(window.boshPlayingHere()).title : casts.get(t)?.title[1];
-    const where = t === "here" ? "here" : `on ${esc(devices[t][0])}`;
+    const where = esc(BQ.where(t));
     return `<button type="button" data-queue-add="next" data-spec="${esc(spec)}">${qIcon("next", "")}<span>Play next<small>After ${esc(now || "what’s playing")} ${where}</small></span></button>
   <button type="button" data-queue-add="last" data-spec="${esc(spec)}">${qIcon("last", "")}<span>Add to queue<small>${l.length ? `After ${l.length} more ${where}` : `Up next ${where}`}</small></span></button><hr>`;
   };
@@ -507,8 +510,12 @@
       more = Math.max(0, BQ.list(i).length - (BQ.list(i).length ? 1 : 0));
     const what = up ? `Next: ${esc(up.kind === "episode" ? up.line : up.title)}` : "Nothing next";
     // The count keeps its room; the title gives way.
-    return `<button type="button" class="cast-next" data-cast-queue="${i}" aria-label="Queue on ${esc(devices[i][0])}: ${what}${more ? `, ${more} more` : ""}">${qIcon("queue", "")}<span>${what}</span>${more ? `<small class="cast-next-more">${more} more</small>` : ""}${qIcon("down", "cast-next-go")}</button>`;
+    return `<button type="button" class="cast-next" data-cast-queue="${i}" aria-label="Queue on ${esc(castName(i))}: ${what}${more ? `, ${more} more` : ""}">${qIcon("queue", "")}<span>${what}</span>${more ? `<small class="cast-next-more">${more} more</small>` : ""}${qIcon("down", "cast-next-go")}</button>`;
   };
+  // The head of a page inside the Casting menu: the queue's, and a device group's (groups.js).
+  const castHead = (id, title, back, backLabel) =>
+    `<div class="cq-head"><button type="button" class="cq-back" ${back} aria-label="${backLabel}">${qIcon("back", "")}</button><h2 id="${id}">${esc(title)}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>`;
+  window.castHead = castHead;
   function drawCastQueue(focus, note) {
     const i = castQueueOpen,
       c = casts.get(i);
@@ -527,7 +534,7 @@
         c.paused = false;
         BQ.started(i, e.spec, true);
         updateDevices();
-        drawCastQueue(".q-row.is-now", { say: `Playing ${c.title[1]} on ${devices[i][0]}.` });
+        drawCastQueue(".q-row.is-now", { say: `Playing ${c.title[1]} on ${castName(i)}.` });
       });
     }
     if (!c) {
@@ -535,7 +542,7 @@
       return;
     }
     v.dataset.qTarget = i;
-    v.innerHTML = `<div class="cq-head"><button type="button" class="cq-back" data-cast-queue-back aria-label="Back to Casting">${qIcon("back", "")}</button><h2 id="cq-title">Queue on ${esc(devices[i][0])}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>
+    v.innerHTML = `${castHead("cq-title", `Queue on ${castName(i)}`, "data-cast-queue-back", "Back to Casting")}
     ${note?.note ? `<p class="q-note">${esc(note.note)}${note.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ""}</p>` : ""}
     <div class="cq-body">${BQ.body(i, { spec: c.spec || c.title[0], left: c.paused ? "Paused" : "Playing", alone: /\/extra-/.test(c.spec || "") }, "cq")}</div>`;
     v.setAttribute("aria-labelledby", "cq-title");

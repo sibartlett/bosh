@@ -2461,9 +2461,47 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   checked, then each device with its kind and what plays there, in the cast
   menu's order without the browsers under its More. Focus opens on the
   checked row, and goes back to the button when the panel is closed.
+- **Device groups** (planned, [synchronized playback](specs/playback.md#synchronized-playback)).
+  In Casting, **Select multiple** sits opposite **Play goes to**. Its
+  accessible name and the checklist heading are **Select multiple devices**.
+  Keep This browser first. When groups exist, list them under **Device
+  groups** with an overlapping screens icon, the available count and a
+  separate **Edit** button. Follow with **Other devices**. Omit both
+  headings when there are no groups.
+  A selected group has the same check and tint as a selected device.
+  Show fully available groups in the work's one-time menu and the
+  player's destination list too.
+  - Stay in the popover (the bottom sheet on a phone), with Back in
+    the queue's position. Check whole rows, with the name above the
+    device kind or Offline. Keep the actions visible while scrolling.
+    **Use 2 devices** follows the count. **Save group** opens a name
+    field and lists the selected devices. Show a duplicate name error
+    at the field. **Edit group** keeps offline members editable and
+    asks before deleting. On phones the head keeps **Done**.
+  - When a member is missing, show the group name and ask which
+    available devices to use. Mark the temporary choice **Just this
+    time**. With every member offline, say so and offer **Edit group**
+    in place of the choice. In Now playing, **Devices** follows the
+    count and sync status, above the queue. The checklist says changes apply to the
+    session only. Keep TV sound controls on the TV. A running session
+    keeps the name its group had at the start, even with members missing.
+    One started without a saved group is named by its device count, or by
+    the device once only one is left.
+  - A device playing in a group says what plays there wherever it's
+    listed, to a [profile that may see it](specs/casting.md#who-may-cast).
+    With Play going to it, a work's button pauses the group and names it,
+    "Pause on Movie night".
+  - A profile with any limit on what it sees uses groups but gets no
+    **Save group**, and no **Edit** on a saved one. Cancel takes Save
+    group's place.
+  - Back or Escape restores focus to the opener. Name the group in
+    each Edit button's accessible name. Announce changes and return
+    focus to the affected row, or **Select multiple** after deletion.
 - **Moving to a device** (`state-cast-starting`): the picture pauses under a
   starting card, "Starting Tenet on Kitchen TV", with the place it goes
-  on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to
+  on from and one button, **Keep watching here**, which has the focus.
+  Choosing This browser in Casting, or deleting the group it was moving
+  to, keeps it here too. Once it plays there the player closes to
   the page behind it, which says where it plays. If it doesn't
   (`state-cast-failed`), it plays on here and the player's notice says why
   ("Can't play on Kitchen TV: …"). The small player has no cast button; a title moved
@@ -3483,8 +3521,8 @@ browser.
   here and Bosh out of reach, it stops: the picture gives way to the
   offline icon and "Nothing more of Slow Horses is downloaded here, and
   Bosh can't be reached.", as the missing file's line is drawn, and the
-  controls stay. Casting, versions and watching together are already the
-  shell's, which offline hasn't.
+  controls stay. Casting, versions and synchronized playback need the
+  online shell.
 - **A PIN offline**: offline, downloads open with no PIN asked. Account →
   Profile → PIN, for a profile with one, adds a `muted` line with the
   download icon: "Your downloads play without the PIN when Bosh can't be
@@ -5926,7 +5964,7 @@ the device plays from live with no pause or seek. The mock's **Live TV
   live player’s cast button when a reachable device can play a channel.
   With no compatible destination selected, Watch plays here.
 - **Play goes to a player that takes no channel** (one of the account's
-  Bosh players, or a Jellyfin app): Watch plays here. Once there's a
+  Bosh players, a Jellyfin app or a device group): Watch plays here. Once there's a
   picture, or as soon as Play is sent there with a channel playing here, the
   player's note in the corner says why for 8 seconds:
   "Channels can't be sent to Study laptop, so this one plays here." The

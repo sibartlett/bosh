@@ -2520,10 +2520,9 @@ checks setup and playback with Moonfin Web.
 
 Not built yet: until it is, `GET /SyncPlay/List` lists no groups.
 
-Jellyfin's SyncPlay is the server's watching together
-([playback.md](playback.md#watching-together)), from phase 1e: a group made
-in a Jellyfin app is the same group the web client sees, and either can
-join the other's.
+From phase 1e, Jellyfin's SyncPlay and the web client share the same
+[synchronized playback sessions](playback.md#synchronized-playback).
+Either can join a session the other started.
 
 - `GET /SyncPlay/List` lists only the groups of the profile's own
   account; `/SyncPlay/New` starts one, open to the account's players.
@@ -2537,9 +2536,11 @@ join the other's.
 - Which apps offer SyncPlay is recorded in [Apps tested](#apps-tested);
   an app without it plays alone. As known at the time of writing, the apps
   built on Jellyfin's web client have it (Jellyfin Media Player, and
-  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't, so on
-  an Apple TV watching together waits for the native app (phase 6). Phase
-  1e checks each app in the table.
+  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't. Phase
+  1e checks each app in the table. The planned Apple TV experiment uses
+  Bosh's AirPlay sender. It doesn't require SyncPlay in a TV app.
+- SyncPlay lists running sessions only. A saved selection of devices
+  stays in Bosh until someone starts playback.
 
 ## Not offered
 

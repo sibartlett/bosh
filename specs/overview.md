@@ -153,11 +153,12 @@ keeps its number; one dropped is marked dropped, not reused.
   can't play it.
 - **PLAY-7** Hardware transcoding where the computer has it; the transcoder
   can run on another computer.
-- **PLAY-8** Watching together: several devices of one account play one
-  title at the same moment, each with its own copy and quality, progress
-  written once per profile, in the web client, through Jellyfin's
-  SyncPlay and in the native apps. Groups across accounts are under
-  consideration.
+- **PLAY-8** Several devices on one account play a title in sync.
+  Each uses its own copy and quality. The server records progress once
+  per profile. Synchronized playback covers the web client, Jellyfin's
+  SyncPlay and the native apps. An account can save device groups.
+  The planned experiment includes Apple TVs over AirPlay alongside web
+  players. Invitations across accounts are under consideration.
 - **PLAY-9** Downloads, for apps that keep files offline: a copy's file
   as it is through the Jellyfin-compatible API, and from phase 6 in the
   native apps, as it is or converted smaller; converted ones kept on the
@@ -329,8 +330,8 @@ Jellyfin's own apps and the apps built for Jellyfin.
 - **JF-4** A Jellyfin app's device profile becomes the server's device
   profile, so playback decisions are the server's, as for the web client.
 - **JF-5** Watch state, progress, sessions, and remote control of other
-  sessions; discovery on the local network; SyncPlay, on the server's
-  groups for watching together.
+  sessions; discovery on the local network; SyncPlay for the server's
+  synchronized playback sessions.
 - **JF-6** Tested against Jellyfin's main apps on each platform, listed in
   [jellyfin.md](jellyfin.md), with what each can't do.
 

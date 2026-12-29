@@ -1,0 +1,197 @@
+/* Casting uses the queue's back button and the same bottom sheet on phones. */
+@media (min-width: 681px) {
+  #device-picker.flyout {
+    width: min(352px, calc(100% - 24px));
+  }
+  .device-trigger.connected .device-name {
+    max-width: 20ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+#device-picker .dp-label,
+#device-picker .group-row,
+.group-member,
+.group-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#device-picker .dp-label {
+  justify-content: space-between;
+}
+#device-picker :is(.dp-label button, .group-row button + button, .group-member button + button) {
+  width: auto;
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  min-height: 40px;
+}
+#device-list .group-row button:first-child,
+#device-picker .group-member button:first-child {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+#device-picker :is(.group-row, .group-member) span {
+  min-width: 0;
+}
+#device-list button[aria-pressed="true"]::after {
+  content: "";
+  margin-inline-start: auto;
+  width: 6px;
+  height: 12px;
+  border: solid var(--color-accent);
+  border-width: 0 2px 2px 0;
+  transform: translate(-3px, -2px) rotate(45deg);
+  flex: none;
+}
+#device-picker .cast-now strong {
+  overflow-wrap: anywhere;
+}
+#remote .cast-now .cast-next strong {
+  color: var(--color-accent);
+  font-weight: 500;
+}
+#device-picker.showing-group > :not(.group-panel),
+#device-picker:not(.showing-group) .group-panel {
+  display: none;
+}
+#device-picker .group-panel .cq-head {
+  margin: 0 0 6px 6px;
+}
+#device-picker .group-panel h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.group-panel .group-hint,
+#group-error:not(:empty) {
+  margin: 0 10px 12px;
+  color: var(--color-muted);
+  font: 400 var(--text-sm)/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+#device-picker .group-panel :is(svg, .cq-back svg) {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#device-picker .group-member button {
+  min-height: 48px;
+  padding-block: 8px;
+}
+#device-picker .group-member button:disabled {
+  color: var(--color-muted);
+  background: transparent;
+  cursor: default;
+}
+#device-picker .group-member [aria-checked="false"] svg {
+  color: var(--color-muted);
+}
+.group-member [aria-checked="false"] path {
+  display: none;
+}
+#device-picker .group-member [aria-checked="true"] rect {
+  fill: var(--color-primary);
+  stroke: var(--color-primary);
+}
+#device-picker .group-member path {
+  stroke: var(--color-on-night);
+}
+.group-name {
+  display: block;
+  margin: 10px;
+  font: 500 var(--text-sm) var(--font-sans);
+}
+.group-name input {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+  color: var(--color-ink);
+  font: 400 var(--text-base) var(--font-sans);
+}
+#device-picker .group-danger,
+#group-error:not(:empty) {
+  color: var(--color-danger);
+}
+#device-picker .group-actions {
+  position: sticky;
+  bottom: -1px;
+  margin-top: 6px;
+  padding: 10px 4px 4px;
+  background: var(--color-raised);
+  border-top: 1px solid var(--color-line);
+  justify-content: space-between;
+}
+#device-picker .group-actions button {
+  width: auto;
+  min-height: 44px;
+  text-align: center;
+  font-weight: 500;
+  font-size: var(--text-sm);
+  color: var(--color-primary-strong);
+  border-radius: var(--radius-full);
+  padding-inline: 16px;
+}
+#device-picker .group-actions .group-primary {
+  background: var(--color-primary);
+  color: var(--color-on-night);
+}
+#device-picker .group-actions .group-primary:hover {
+  background: var(--color-primary-hover);
+}
+#device-picker .group-actions [data-danger] {
+  background: var(--color-danger);
+  color: var(--color-raised);
+}
+#device-picker .group-actions button:disabled {
+  background: var(--color-well);
+  color: var(--color-muted);
+  cursor: default;
+}
+#device-picker.showing-group {
+  scroll-padding-block: 8px 80px;
+}
+
+/* Empty, it takes no room but stays rendered: a screen reader misses a status that appears with its text. */
+.group-panel [data-group-hint]:empty {
+  margin: 0;
+}
+.group-panel [data-group-hint]:not(:empty) {
+  margin-top: 12px;
+}
+
+/* A group name can be one unbroken word. Leave room for the menu and Stop. */
+.split-play,
+.play-group,
+.cast-line {
+  min-width: 0;
+  max-width: 100%;
+}
+.split-play .action:first-child,
+.cast-line span,
+.where-default p,
+#play-where button span,
+#p-cast .p-row span,
+.work-note {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.split-play .play-where,
+.cast-line .link-button {
+  flex: none;
+}
