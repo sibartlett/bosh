@@ -32,13 +32,27 @@ async fn save(s: &Server, token: &str, body: Value) -> Value {
 }
 
 #[tokio::test]
-async fn closed_discovery_and_authenticated_settings_only() {
+async fn discovery_and_settings_require_authentication() {
     let s = server().await;
     let (token, _) = s.sign_in().await;
     for path in ["/Moonfin/Ping", "/moonfin/ping?profile=desktop"] {
-        assert_eq!(s.web(Method::GET, path, None).await.status(), 404);
-        assert_eq!(s.app(Method::GET, path, None, &token).await.status(), 404);
+        assert_eq!(s.web(Method::GET, path, None).await.status(), 401);
+        assert_eq!(s.app(Method::GET, path, None, "invalid").await.status(), 401);
+        let response = s.app(Method::GET, path, None, &token).await;
+        assert_eq!(response.status(), 200);
+        let ping = json(response).await;
+        assert_eq!(ping["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(ping["installed"], true);
+        assert_eq!(ping["settingsSyncEnabled"], true);
+        assert_eq!(ping["recommendationsSupported"], true);
+        assert_eq!(ping["pushSupported"], false);
+        assert_eq!(ping["messagesSupported"], false);
+        assert_eq!(ping["avatarsSupported"], false);
+        assert!(ping.get("defaultSettings").is_none());
     }
+    let unknown = "/Moonfin/Ping?profile=unknown";
+    assert_eq!(s.web(Method::GET, unknown, None).await.status(), 401);
+    assert_eq!(s.app(Method::GET, unknown, None, &token).await.status(), 400);
     for (method, path) in [
         (Method::GET, "/Moonfin/Defaults"),
         (Method::GET, SETTINGS),

@@ -1102,14 +1102,16 @@ Against the Synology unless the results say otherwise.
   More Like This, personal ratings, collection order and cached pictures.
   No old account's private data should appear. Try the switch again while
   the network is down, then restore it and check the active account.
-- On Bosh and plain Jellyfin expect discovery to return 404. Check that
-  browsing and playback still work without sync, announcements or a pack
-  picker. Repeat with sync off on the plugin. Record any offered action
-  that fails or appears to succeed without saving.
-- With plugin sync on, change the clock and autoplay, reset a device and
+- On Bosh expect authenticated discovery to return 200 and offer similar
+  titles, with announcements and the pack picker off. On plain Jellyfin
+  expect 404. Check browsing and playback on both and with plugin sync
+  disabled. Record any offered action that fails or appears to succeed
+  without saving.
+- On Bosh and the enabled plugin, change the clock and autoplay, reset a device and
   then all devices. Check inheritance on the other two devices, including
   after a restart and with local sync off. Rate a film and reorder a
-  collection, then reopen both on another device. Check a pack selection
+  collection, then reopen both on another device.
+- On the enabled plugin only, check a pack selection
   and replacement. Leave an inbox open past a notice's end, then refresh
   and switch to a user outside the notice's audience. Compare what stays
   on screen with a fresh feed. Never publish a body, key, code or URL.

@@ -1,12 +1,12 @@
 # Moonbase on Jellyfin 12.4
 
-**Keep discovery unavailable.** See the [combined client results](moonbase-compatibility.md)
-for the outstanding release dependencies.
-A settings-only server has no safe positive Ping for Moonfin 3.2.0. Even with push
-off and no optional features advertised, the client offers My Rating and expects
-personal collection order. A successful first settings read can also turn sync
-on and send local API keys. Bosh currently answers `GET /Moonfin/Ping` with 404.
-The released app can still pair and browse.
+**Bosh enables discovery by default.** A signed-in Moonfin client gets
+settings sync, My Rating, personal collection order and similar titles.
+The [release checks](moonbase-compatibility.md) explain the trade-off.
+Moonfin Web 3.2.0 can upload a full profile automatically and include
+personal API keys. Bosh receives and drops those keys. It cannot keep
+them on the device. A new profile has no defaults or saved switches,
+so its first resolved settings read returns 404.
 
 This extends the [JF18 experiment](https://github.com/sibartlett/bosh/issues/1128),
 separate from the [standard comparison](jellyfin-comparison.md) and
@@ -20,17 +20,19 @@ still apply.
 [JF19](https://github.com/sibartlett/bosh/issues/1129) adds the
 [settings routes](../specs/jellyfin.md#moonbase-settings) behind the existing
 Jellyfin sign-in. The [router and capability list](../crates/jellyfin/src/moonbase.rs)
-keep discovery closed for every client, including unknown versions. There is
-no production override. The direct routes accept only Boolean
-`use24HourClock` and `autoplayNextEpisode`. Other selections stay local.
+require a live token for discovery. Ping reports Bosh's version and sets
+`installed`, `settingsSyncEnabled` and `recommendationsSupported` true.
+All other flags are false. The direct routes save only Boolean
+`use24HourClock` and `autoplayNextEpisode`.
+
 The [database](../crates/db/migrations/20270705000000_accounts_moonbase.sql)
 has one row per Bosh profile with a server timestamp and eight nullable
 switches. It has no column for an uploaded document or a client ID.
 
 Differences from the plugin below apply even to the owner.
 
-- A missing or invalid token gives 401 on Defaults and Settings. Ping and
-  absent feature routes give 404, including writes to unimplemented
+- A missing or invalid token gives 401 on Ping, Defaults and Settings.
+  Absent feature routes give 404, including writes to unimplemented
   Moonfin paths that previously gave 405. There is no administrator API. Bosh has
   no device defaults, administrator defaults or sync switch. The disabled
   plugin fixture exercises 503 and the policy test checks Bosh's refusal
@@ -47,21 +49,18 @@ Differences from the plugin below apply even to the owner.
   token or changing the password from a different session ends delivery,
   including an update waiting to be read. An app can keep multiple users
   signed in. Reusing a device name never transfers access to another user.
-- The Bosh browser checks use separate contexts. The
-  released app gets the real 404, pairs and browses without sync. In another context,
-  **Controlled Bosh Web** substitutes an authenticated positive discovery
-  response in the browser only. A second device has saved the two switches
-  for Viewer. The fixture seeds disposable markers in that profile's local
-  preferences and blocks all settings uploads from the browser. It checks
-  the two local values and both markers after the desktop pull, then
-  changes the clock on the second device and checks them again after
-  the browser receives an event and pulls the new override. Clearing the
-  override on the second device restores the inherited clock in Web.
-  The direct fixture separately submits synthetic secret fields and checks
-  that the plugin returns them and Bosh omits them. Never run the
-  discovery control against a personal profile or a remote server.
+- The Bosh browser checks use real discovery in separate contexts.
+  The first pairs and browses without saved settings. In **Controlled
+  Bosh Web** a second device has saved the two switches for Viewer. The
+  fixture seeds disposable markers in that profile's local preferences
+  and blocks all browser settings uploads. It checks both local values
+  and markers after the desktop pull, changes the clock on the second
+  device and checks them again after the event. Clearing the override
+  restores the inherited clock in Web. A separate direct request checks
+  that the plugin returns synthetic keys and Bosh omits them. Never use
+  personal profiles or remote servers.
 
-Two clean JF19 runs passed on all five servers with Moonfin Web 3.2.0.
+Before discovery opened, two clean JF19 runs passed on all five servers with Moonfin Web 3.2.0.
 On Bosh only the controlled browser opened a settings stream. Both markers
 survived both pulls. The separate direct request's marker was absent from
 Bosh's database and logs after shutdown. Logout and a password change each
@@ -80,8 +79,8 @@ standard cases. Run the browser command below separately.
 ## Personal ratings and collection order
 
 [JF20](https://github.com/sibartlett/bosh/issues/1130) adds [three direct
-methods](../specs/jellyfin.md#moonbase-ratings-and-collection-order). Ping
-still gives 404. The [paired checks](../tools/jellyfin/moonbase_ratings_order.py)
+methods](../specs/jellyfin.md#moonbase-ratings-and-collection-order).
+The [paired checks](../tools/jellyfin/moonbase_ratings_order.py)
 run on the plugin with defaults and on Bosh. Plain Jellyfin still gets the
 absence checks. Standard Jellyfin routes and expectations stay separate.
 
@@ -97,9 +96,8 @@ absence checks. Standard Jellyfin routes and expectations stay separate.
 The [browser check](../tools/jellyfin/moonbase_ratings_order_web.py) uses
 the release archive below. It blocks settings uploads and selects Modern in
 local preferences because the default desktop style lacks the Playlist tab.
-On the plugin it uses real discovery. On Bosh **Controlled Bosh Web** answers
-only authenticated Ping in the browser. Pairing, ratings, library queries,
-the drag and the reads after reopening go to the real server in both cases.
+Both servers handle discovery, pairing, ratings, library queries, the drag
+and the reads after reopening.
 
 Two users on Jellyfin and two profiles on one Bosh account each like,
 dislike and clear Alpha. They leave opposite ratings, open Audit, choose
@@ -208,10 +206,10 @@ The following conditions come from source unless observed above.
   `installed` or `settingsSyncEnabled` vetoes an otherwise valid object.
   Missing, null and mistyped values do not. A 404 records a missing plugin.
   A failed read can retry three times at five-second intervals. Neither is a
-  positive discovery. Use the existing 404 fallback.
+  positive discovery.
 - Missing `pushSupported` means **true**, as on a fresh plugin. Set it explicitly
   false. Also send false for unsupported `notificationCenter`, `avatarsSupported`,
-  `messagesSupported`, `recommendationsSupported`, `seerrEnabled`, `mdblistAvailable`,
+  `messagesSupported`, `seerrEnabled`, `mdblistAvailable`,
   `tmdbAvailable`, `tmdbThumbsSupported`, `tmdbPersonLinksSupported`,
   `tmdbReviewsSupported`, `tmdbDetailsSupported`, `discoverChartsSupported`,
   `smartSearchEnabled`, `calendarAvailable`, `calendarReminders`, `arrQueueAvailable`,
@@ -234,15 +232,10 @@ The following conditions come from source unless observed above.
   stream for other events. Server-disabled sync takes the earlier veto.
   See [the running app checks](moonbase-compatibility.md#what-the-release-did).
 
-**Minimum before discovery.** Require authentication, real enabled sync, working
-profile reads and writes, resets, defaults and bounded events. Support ratings
-and order first or alongside discovery. Check the unflagged controls above on
-the target release. If any still advertise broken actions, keep Ping unavailable
-until the client gates them or the owner approves another solution. Do not
-enable outside services to fill the gap. A future positive answer should carry
-truthful version information, `installed: true`, `settingsSyncEnabled: true`,
-only safe device defaults and the explicit negatives above. Never use a dummy
-successful Ping or an empty resolved profile to signal absence.
+**What stays off.** Bosh leaves external services disabled even when the
+client offers a control. The [release follow-up](https://github.com/sibartlett/bosh/issues/1150)
+tracks the remaining client limitations. An empty resolved profile would
+start sync, so Bosh returns 404 until a relevant switch has been saved.
 
 ## Settings and events for JF19
 
@@ -307,8 +300,8 @@ storage, logging, events or replies, including nested objects, unknown fields,
 `seerrApiKey`, service addresses, provider settings, user and library IDs,
 PINs, credentials, tokens and client-supplied identifiers. Don't forward
 anything. Verify that partial replies preserve local choices. Server filtering
-cannot prevent the initial transmission of personal keys. If the client
-must keep them exclusively on the device, require a client fix before discovery.
+cannot prevent the initial transmission of personal keys. Only the client
+can keep them exclusively on the device.
 
 ## Similar titles and download progress on Bosh
 
@@ -317,11 +310,10 @@ must keep them exclusively on the device, require a client fix before discovery.
 Run the [same commands](#reproduce-it) above. Count these two operations
 with the other Moonbase registrations, outside the standard inventory.
 
-- **Released Web 3.2.0** gets 404 for Ping on Bosh and plain Jellyfin.
-  Opening Alpha sends neither extension request. On the enabled plugin
-  it requests similar titles. Web hands downloads to the browser.
-- **Controlled Bosh Web** also sets `recommendationsSupported` in the
-  browser's replacement Ping. With settings uploads blocked, opening Alpha
+- **Released Web 3.2.0** gets 404 for Ping on plain Jellyfin. Bosh and
+  the enabled plugin advertise similar titles. Web hands downloads to
+  the browser.
+- **Controlled Bosh Web** blocks settings uploads. Opening Alpha
   requests 20 similar items as Viewer. Bosh returns Beta and Web shows
   it under More Like This. On an empty list or a failed request the
   [client][similar] scores titles locally. The server preference can
@@ -349,7 +341,6 @@ There is no Bosh job to associate with that play session. The [native
 poller][download] waits on an empty list and stops on an error, leaving
 progress indeterminate. This is a protocol replay and a source reading.
 No native app, displayed estimate or physical device was verified.
-Keep discovery and the recommendations flag off.
 
 [stream-request]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/download_service.dart#L2263-L2314
 
@@ -450,7 +441,7 @@ log uploads and push delivery outside Bosh's proposed subset.
 [JF22](https://github.com/sibartlett/bosh/issues/1132) keeps
 [both features unavailable](../specs/jellyfin.md#moonbase-messages-and-avatars).
 The [policy](../crates/jellyfin/src/moonbase.rs) sets both flags false.
-The real Ping still returns 404. No routes or permissions change.
+Their routes remain unavailable even after successful discovery.
 
 **Messages.** The [inbox](../crates/notifications/src/inbox.rs) holds
 follows, list changes, requests and downloads for a profile. Security

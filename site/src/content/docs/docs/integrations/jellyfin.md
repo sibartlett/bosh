@@ -39,6 +39,11 @@ the owner gave you. Automatic discovery only works on the local network.
   look for [Quick Connect](#use-quick-connect) on the sign-in screen.
 - **Moonfin** — Look under **Discovered Servers** or choose
   [**Add Server → Server Address**](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Getting-Started).
+  Moonfin can automatically send your TMDB and MDBList API keys to the
+  server when it syncs settings. Bosh discards the keys, but anyone who
+  can read an unencrypted connection could see them. Use HTTPS with a
+  server you trust. To prevent Moonfin from sending the keys, remove
+  them from Moonfin before signing in.
   For Quick Connect, enter the digits in Bosh.
 - **Infuse** — On Apple TV, open **Settings → Shares**. On iPhone
   or Mac, open **Settings → Add Files**. Choose
@@ -109,6 +114,17 @@ such as **Any language**, your settings stay as they were.
 Turning **Play next episode automatically** on or off in an app changes
 **Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
 as it’s set there.
+
+### Use Moonbase in Moonfin
+
+Bosh supports Moonbase automatically after you sign in. You can use
+**My Rating**, set a personal order for titles in a collection and see
+similar titles under **More Like This**.
+
+In **Settings Sync**, Bosh saves only the clock format and whether the next
+episode plays automatically. These choices apply to Moonfin and leave
+your Bosh player settings alone. Check the result on another device using
+the same profile. Moonfin Web 3.2.0 can report success when a save failed.
 
 ### Library order and Home
 

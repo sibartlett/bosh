@@ -86,13 +86,17 @@ class Moonbase(unittest.TestCase):
         with self.assertRaises(FixtureError):
             verify("minimal", calls | {("Settings/Profile/desktop", "POST", 200, True)}, [True])
 
-    def test_closed_discovery_cannot_attempt_an_upload_or_use_optional_features(self):
-        calls = {("Ping", "GET", 404, True)}
-        for mode in ("bosh", "plain"):
+    def test_fresh_bosh_and_plain_jellyfin_do_not_upload_or_open_a_stream(self):
+        bosh = {("Ping", "GET", 200, True), ("Settings/Resolved/desktop", "GET", 404, True),
+                ("Similar", "GET", 200, True)}
+        plain = {("Ping", "GET", 404, True)}
+        for mode, calls in (("bosh", bosh), ("plain", plain)):
             verify(mode, calls, [])
             with self.assertRaises(FixtureError):
                 verify(mode, calls, [True])
-            for route in ("Similar", "Transcodes/Mine", "Messages", "Avatars", "Settings/Stream", "UserRatings/Mine", "Order"):
+            with self.assertRaises(FixtureError):
+                verify(mode, calls ^ {("Similar", "GET", 200, True)}, [])
+            for route in ("Transcodes/Mine", "Messages", "Avatars", "Settings/Stream", "UserRatings/Mine", "Order"):
                 with self.assertRaises(FixtureError):
                     verify(mode, calls | {(route, "GET", 200, True)}, [])
 

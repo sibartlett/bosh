@@ -307,6 +307,16 @@ async def pair(page, origin, owner):
     return auth["SessionInfo"]["Id"], user, auth["User"]["Name"][0], password
 
 
+async def home_movie(page):
+    movie = page.get_by_role("button", name="Audit Alpha").first
+    skip = page.get_by_role("button", name="Skip setup")
+    await movie.or_(skip).first.wait_for(timeout=60000)
+    if await skip.is_visible():
+        await skip.click()
+    await movie.wait_for()
+    return movie
+
+
 def isolation(owner, other, sid):
     check(any(r["Id"] == sid for r in owner.setup("GET", "/Sessions")), "Moonfin missing from device list")
     check(all(r["Id"] != sid for r in other.setup("GET", "/Sessions")), "other account sees Moonfin")
@@ -330,9 +340,7 @@ async def exercise(page, origin, owner, other, hass):
     page.on("response", capture)
     sid, user, initial, password = await pair(page, origin, owner)
     report("Quick Connect authenticated chosen user")
-    await page.get_by_role("button", name="Skip setup").click(timeout=60000)
-    movie = page.get_by_role("button", name="Audit Alpha").first
-    await movie.wait_for()
+    movie = await home_movie(page)
     # Responses from the old page can still arrive while navigation is pending.
     # Chrome discards their bodies when it commits the new document.
     await page.reload(wait_until="commit")

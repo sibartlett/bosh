@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from clients import open_server, pair, report
+from clients import home_movie, open_server, pair, report
 from item_queries import check
 from moonbase_similar_progress import controlled_similar, fallback
 from servers import Client
@@ -119,6 +119,7 @@ async def exercise(browser, owner, origin, mode):
     calls = set()
     profiles = []
     query_shapes = []
+    user = None  # Pairing can select a different profile on the same account.
 
     def outgoing(req):
         if settings_write(req):
@@ -141,7 +142,7 @@ async def exercise(browser, owner, origin, mode):
             query_shapes.append(not url.query)
         elif route == "Similar":
             query = parse_qs(url.query)
-            query_shapes.append(query.get("limit") == ["20"] and query.get("userId") == [owner.user])
+            query_shapes.append(query.get("limit") == ["20"] and query.get("userId") == [user])
 
     page.on("response", capture)
     sid, user, initial, password = await pair(page, origin, owner)
@@ -151,10 +152,7 @@ async def exercise(browser, owner, origin, mode):
         return page.get_by_role("button", name=name, exact=True).first
 
     try:
-        if mode in ("bosh", "plain", "disabled"):
-            await button("Skip setup").click(timeout=60000)
-        movie = page.get_by_role("button", name="Audit Alpha").first
-        await movie.wait_for()
+        movie = await home_movie(page)
 
         if mode in ("defaults", "minimal"):
             await button("SEE ALL").click()
@@ -167,9 +165,7 @@ async def exercise(browser, owner, origin, mode):
                 await button("My Rating").click()
             await page.goto(origin + "/Moonfin/Web/", wait_until="commit")
             await page.locator("flt-semantics-placeholder").evaluate("e => e.click()")
-            await movie.or_(button("Skip setup")).first.wait_for()
-            if await button("Skip setup").is_visible():
-                await button("Skip setup").click()
+            movie = await home_movie(page)
         await movie.click()
         await button("Play").wait_for()
         if mode in ("defaults", "minimal"):
@@ -208,8 +204,9 @@ async def exercise(browser, owner, origin, mode):
 def verify(mode, calls, profiles):
     active = mode in ("fresh", "defaults", "minimal")
     synced = mode in ("defaults", "minimal")
-    absent = mode in ("bosh", "plain")
-    expected = {"Ping": 404 if absent else 200}
+    expected = {"Ping": 404 if mode == "plain" else 200}
+    if mode == "bosh":
+        expected.update({"Settings/Resolved/desktop": 404, "Similar": 200})
     if active:
         expected.update({"Seerr/Config": 200, "Themes": 200, "Settings/Resolved/desktop": 200 if synced else 404})
     if synced:
@@ -233,7 +230,7 @@ def verify(mode, calls, profiles):
 
 
 async def controlled(browser, owner, origin, user, password):
-    """A fresh browser context with a local Ping substitution."""
+    """Use real discovery with saved settings and block all browser writes to settings."""
     report("Controlled Bosh Web")
     peer = Client(owner.port, True, owner.name)
     peer.password = password
@@ -245,15 +242,6 @@ async def controlled(browser, owner, origin, user, password):
     check(owner.request("GET", "/Moonfin/Settings").status == 404, "other profile")
     ctx = await isolated(browser, origin)
     page = await ctx.new_page()
-
-    async def discover(route):
-        auth = route.request.headers.get("authorization", "")
-        if not (auth.startswith("MediaBrowser ") and "Token=" in auth):
-            await route.abort()
-            return
-        await route.fulfill(json={
-            "installed": True, "settingsSyncEnabled": True, "pushSupported": False, "recommendationsSupported": True,
-        })
 
     async def applied(clock):
         local = scoped | {
@@ -267,8 +255,7 @@ async def controlled(browser, owner, origin, user, password):
 
     try:
         await authorize(page, await open_server(page, origin), owner, user)
-        await page.get_by_role("button", name="Skip setup").click(timeout=60000)
-        await page.get_by_role("button", name="Audit Alpha").first.wait_for()
+        await home_movie(page)
         # Moonfin assigns its own server ID. Seed this account only, then
         # reopen so the running app actually reads the simulated keys.
         server = await page.evaluate('JSON.parse(localStorage.getItem("flutter.pref_last_server_id"))')
@@ -278,7 +265,6 @@ async def controlled(browser, owner, origin, user, password):
         await page.evaluate(
             "obj => Object.entries(obj).forEach(([k,v]) => localStorage.setItem(k, JSON.stringify(v)))", scoped
         )
-        await ctx.route(origin + "/Moonfin/Ping", discover)
         path = "**/Moonfin/Settings/Resolved/desktop"
         async with page.expect_response(path) as resolved, page.expect_response("**/Moonfin/Settings/Stream") as events:
             await page.reload(wait_until="commit")
