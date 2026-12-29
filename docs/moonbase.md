@@ -277,12 +277,15 @@ an account or Bosh profile selector. Keep Jellyfin display preferences separate.
 
 ### What crosses the wire
 
+See the [JF27 inventory and request map](moonfin-settings.md) for every
+profile field, including conditional uploads and plugin-only properties.
+
 The browser sent a whole profile with `clientId: "moonfin-flutter"`, including
 `use24HourClock`, `autoplayNextEpisode`, `homeSections` and `seerrRows`.
 An exploratory capture counted 411 fields on one push and 413 on another.
 The [field table][fields] covers appearance, controls, playback, language,
 downloads, libraries, parental settings and third-party choices. The
-[serializer][serializer] adds row layouts, hidden content preferences, rating
+[serializer][serializer] adds row layouts, rating
 sources, media bar choices and Seerr filters. Counts vary with local state.
 
 The clean browser had no keys. Despite the table's receive-only markers, the
