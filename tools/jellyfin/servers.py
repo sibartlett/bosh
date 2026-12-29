@@ -191,11 +191,13 @@ def wait(label, check):
 
 
 @contextmanager
-def server(folder, bosh, *, restart=None, proxy=False):
+def server(folder, bosh, *, restart=None, proxy=False, prepare=None):
     with socket.socket() as sock:
         sock.bind((LOCAL, 0))
         port = sock.getsockname()[1]
     folder.mkdir(exist_ok=restart is not None)
+    if prepare:
+        prepare(folder)
     if bosh:
         args = [
             ROOT / "target/debug/bosh",

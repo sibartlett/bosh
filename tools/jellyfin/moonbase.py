@@ -1,0 +1,300 @@
+"""Disposable Moonbase comparison. Run as described in docs/moonbase.md."""
+
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import secrets
+import select
+import signal
+import sys
+import traceback
+import zipfile
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
+from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from clients import proxy, report, unpack
+from item_queries import check
+from moonbase_web import observe
+from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server
+from session_events import sign_in
+
+PLUGIN = "1483801e320b1bcbe91420e92cb2e903591856329a1c3df8a5f169c554fc712d"
+CONFIG = {
+    "fresh": "",
+    "disabled": "<EnableSettingsSync>false</EnableSettingsSync>",
+    "defaults": """
+<DefaultUserSettings><Use24HourClock>true</Use24HourClock></DefaultUserSettings>
+<DefaultDeviceSettings><Desktop><AutoplayNextEpisode>false</AutoplayNextEpisode></Desktop></DefaultDeviceSettings>
+<Messages>
+  <ServerMessage><Id>notice</Id><Title>Notice</Title><Body>Example</Body></ServerMessage>
+  <ServerMessage><Id>staff</Id><Title>Staff</Title><Audience>admins</Audience></ServerMessage>
+  <ServerMessage><Id>expired</Id><EndUtc>2000-01-01T00:00:00Z</EndUtc></ServerMessage>
+</Messages>""",
+}
+
+
+def install(folder, archive, mode):
+    plugins = folder / "plugins"
+    with archive.open("rb") as stream:
+        check(hashlib.file_digest(stream, "sha256").hexdigest() == PLUGIN, "plugin checksum")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as bundle:
+            bundle.extractall(plugins / "Moonbase_3.2.0.0")
+    if CONFIG[mode]:
+        path = plugins / "configurations"
+        path.mkdir()
+        (path / "Moonfin.Server.xml").write_text(f"<PluginConfiguration>{CONFIG[mode]}</PluginConfiguration>")
+
+
+def call(client, path, status=200, method="GET", body=None):
+    if path == "Settings/Stream":
+        with stream(client, status):
+            return
+    response = client.request(method, "/Moonfin/" + path, body)
+    # Paths, JSON, exception text and headers can all carry private values.
+    check(response.status == status, f"{method} HTTP {response.status}, expected {status}")
+    return response.data
+
+
+def unavailable(owner, mode, order):
+    missing = mode not in CONFIG
+    write = 405 if owner.bosh else 404
+    for method, path, body in (
+        ("GET", "Settings", None),
+        ("HEAD", "Settings", None),
+        ("POST", "Settings", {"settings": {"global": {}}}),
+        ("DELETE", "Settings", None),
+        ("GET", "Settings/Resolved/desktop", None),
+        ("POST", "Settings/Profile/desktop", {"profile": {"use24HourClock": True}}),
+        ("DELETE", "Settings/Profile/desktop", None),
+        ("GET", "Settings/Stream", None),
+        ("GET", "Messages", None),
+    ):
+        status = 404 if method in ("GET", "HEAD") else write
+        call(owner, path, status if missing else 503, method, body)
+    if missing:
+        for path in ("Defaults", "UserRatings/Mine", order, f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
+            call(owner, path, 404)
+        call(owner, order, write, "POST", [owner.beta, owner.alpha])
+    else:
+        check(call(owner, "Defaults") == {}, "disabled defaults")
+
+
+@contextmanager
+def stream(client, status=200):
+    with closing(HTTPConnection(LOCAL, client.port, timeout=5)) as conn:
+        conn.request("GET", "/Moonfin/Settings/Stream", headers={"Authorization": client.authorization()})
+        with conn.getresponse() as response:
+            # A regression can turn a refusal into an endless stream. Check status before reading.
+            check(response.status == status, "stream status")
+            if status == 200:
+                check(response.headers.get_content_type() == "text/event-stream", "stream type")
+                check(response.readline(128) == b":connected\n" and response.readline(2) == b"\n", "stream greeting")
+            yield response, conn.sock
+
+
+def updated(response):
+    line = response.readline(1024)
+    check(line.startswith(b"data: ") and json.loads(line[6:]) == {"type": "settingsUpdated"}, "event")
+    check(response.readline(2) == b"\n", "event boundary")
+
+
+def save(client, values, mode="merge"):
+    return call(client, "Settings", method="POST", body={"settings": {"global": values}, "mergeMode": mode})
+
+
+def check_switches(profile, expected):
+    # JSON numbers 0 and 1 compare equal to False and True in Python.
+    check(profile.keys() == expected.keys() and all(profile[k] is v for k, v in expected.items()), "switches")
+
+
+def settings(owner, peer, other):
+    call(owner, "Settings", 404)
+    call(owner, "Settings", 404, "HEAD")
+    call(owner, "Settings/Resolved/desktop", 404)
+    call(owner, "Settings/Resolved/unknown", 400)
+    call(owner, "Settings", 400, "POST", {})
+    call(owner, "Settings/Profile/global", 400, "DELETE")
+    check(call(owner, "Defaults") == {}, "no defaults")
+    with stream(peer) as (events, _), stream(other) as (_, outsider):
+        check(save(owner, {"use24HourClock": True})["Created"] is True, "create")
+        updated(events)
+        check(not select.select([outsider], [], [], 0.5)[0], "cross-account event")
+    call(peer, "Settings", 200, "HEAD")
+    call(other, "Settings", 404)
+    check(save(peer, {"autoplayNextEpisode": False})["Created"] is False, "merge")
+    merged = {"use24HourClock": True, "autoplayNextEpisode": False}
+    envelope = call(owner, "Settings")
+    check(envelope["schemaVersion"] == 2, "schema")
+    check_switches(envelope["global"], merged)
+    body = {"profile": {"use24HourClock": False}, "clientId": "moonfin-flutter"}
+    call(owner, "Settings/Profile/desktop", method="POST", body=body)
+    for device in ("global", "desktop", "mobile", "tv"):
+        values = call(peer, "Settings/Resolved/" + device)
+        check_switches(values, merged | {"use24HourClock": device != "desktop"})
+    call(peer, "Settings/Profile/desktop", method="DELETE")
+    check_switches(call(owner, "Settings/Resolved/desktop"), merged)
+    save(peer, {"use24HourClock": False}, "replace")
+    check_switches(call(owner, "Settings")["global"], {"use24HourClock": False})
+    # Never let a browser see even these disposable stand-ins.
+    keys = {"tmdbApiKey": "example", "mdblistApiKey": "example", "seerrApiKey": "example"}
+    call(owner, "Settings/Profile/mobile", method="POST", body={"profile": keys})
+    resolved = call(peer, "Settings/Resolved/mobile")
+    check(all(resolved.get(key) == value for key, value in keys.items()), "plugin returns personal keys")
+    call(other, "Settings/Resolved/mobile", 404)
+    call(owner, "Settings", method="DELETE")
+    call(peer, "Settings", 404)
+    call(peer, "Settings", 404, "HEAD")
+
+
+def rating_scores(rows):
+    for row in rows:
+        check(type(row["Rating"]) in (int, float) and type(row["Likes"]) is bool, "rating shape")
+    return {row["ItemId"]: (row["Rating"], row["Likes"]) for row in rows}
+
+
+def catalog(owner, peer, other, order):
+    ratings = "UserRatings/Mine"
+    for item, likes in ((owner.alpha, "true"), (owner.beta, "false")):
+        owner.setup("POST", f"/UserItems/{item}/Rating?likes={likes}")
+    rows = call(peer, ratings)["Items"]
+    expected = {owner.alpha: (10, True), owner.beta: (1, False)}
+    check(len(rows) == 2 and rating_scores(rows) == expected, "personal ratings")
+    check(call(other, ratings)["Items"] == [], "other ratings")
+    owner.setup("DELETE", f"/UserItems/{owner.beta}/Rating")
+    check([r["ItemId"] for r in call(peer, ratings)["Items"]] == [owner.alpha], "clear rating")
+    check(call(owner, "Collections/" + MISSING + "/Order") == [], "missing collection")
+    call(owner, order, 204, "POST", [owner.alpha, "", owner.alpha, MISSING])
+    check(call(peer, order) == [owner.alpha, MISSING], "plugin normalizes without checking membership")
+    for ids in ([owner.beta, owner.alpha], []):
+        call(owner, order, 204, "POST", ids)
+        check(call(peer, order) == ids and call(other, order) == [], "personal order")
+    call(owner, f"Items/{MISSING}/Similar", 404)
+    path = f"Items/{owner.alpha}/Similar?limit=1"
+    result = call(peer, path + "&userId=" + peer.user)
+    check(result["TotalRecordCount"] == 1 and result["Items"][0]["Id"] == owner.beta, "similar")
+    check(call(other, path) == {"Items": [], "TotalRecordCount": 0}, "restricted similar")
+    for client in (owner, peer, other):
+        check(call(client, "Transcodes/Mine") == [], "idle conversions")
+
+
+def avatars(owner, anonymous):
+    manifest = call(owner, "Avatars")
+    check(manifest["version"] == "1" and len(manifest["avatars"]) == 185, "avatar list")
+    path = "/Moonfin/Avatars/" + manifest["avatars"][0]["id"]
+    images = []
+    for suffix, mime in (("", "image/webp"), ("/Thumb", "image/png"), ("/Base64", "text/plain")):
+        result = anonymous.request("GET", path + suffix)
+        check(result.status == 200 and result.mime == mime, "avatar type")
+        check(result.headers["Cache-Control"] == "public, max-age=31536000, immutable", "avatar cache")
+        images.append(result.body)
+        call(anonymous, "Avatars/missing" + suffix, 404)
+    full, thumb, encoded = images
+    check(full[8:12] == b"WEBP" and thumb.startswith(b"\x89PNG") and base64.b64decode(encoded) == full, "avatar")
+
+
+def sessions(owner, peer, mode):
+    logged_out = sign_in(owner, "sign-out")
+    if mode == "fresh":
+        with stream(logged_out) as (events, _):
+            logged_out.setup("POST", "/Sessions/Logout")
+            call(logged_out, "Settings/Stream", 401)
+            # The upstream subscription survives logout. Never copy this behavior.
+            save(owner, {"use24HourClock": True}, "replace")
+            updated(events)
+    else:
+        logged_out.setup("POST", "/Sessions/Logout")
+    check(logged_out.request("GET", "/Users/Me").status == 401, "sign-out")
+    owner.setup("POST", "/Users/Password", {"CurrentPw": owner.password, "NewPw": secrets.token_urlsafe(24)})
+    for client in (logged_out, peer):
+        check(client.request("GET", "/Users/Me").status == 401, "expired session")
+        for path in ("Ping", "Settings", "Settings/Stream", "UserRatings/Mine", "Transcodes/Mine", "Messages", "Avatars"):
+            call(client, path, 401 if mode in CONFIG else 404)
+
+
+def compare(root, mode, plugin):
+    report("Starting", mode)
+    installed = mode in CONFIG
+    prepare = (lambda folder: install(folder, plugin, mode)) if installed else None
+    with server(root / mode, mode == "bosh", prepare=prepare) as owner:
+        owner.login()
+        library(owner, root / "Movies")
+        other = member(owner)
+        restrict(owner, other)
+        check(not other.setup("GET", "/Items?" + MOVIES)["Items"], "restricted library")
+        peer = sign_in(owner, "second")
+        check(peer.user == owner.user and peer.token != owner.token, "second device")
+        collection = owner.setup("POST", f"/Collections?name=Audit&ids={owner.alpha},{owner.beta}")["Id"]
+        order = "Collections/" + collection + "/Order"
+        anonymous = Client(owner.port, owner.bosh)
+        call(anonymous, "Ping", 401 if installed else 404)
+        ping = call(peer, "Ping?profile=desktop", 200 if installed else 404)
+        if installed:
+            check(ping["version"] == "3.2.0.0" and ping["installed"] is True, "plugin version")
+            check(ping["settingsSyncEnabled"] is (mode != "disabled"), "sync switch")
+            for path in ("Settings", "Settings/Stream", "UserRatings/Mine", order, "Transcodes/Mine",
+                         "Messages", "Avatars", f"Items/{owner.alpha}/Similar"):
+                call(anonymous, path, 401)
+        if mode == "defaults":
+            defaults = ping["defaultSettings"]
+            check(defaults["use24HourClock"] is True and defaults["autoplayNextEpisode"] is False, "device defaults")
+            for actor, expected in ((owner, ["notice", "staff"]), (other, ["notice"])):
+                check([item["Id"] for item in call(actor, "Messages")["items"]] == expected, "message audience")
+        elif mode == "fresh":
+            report("Settings")
+            settings(owner, peer, other)
+            report("Catalog")
+            catalog(owner, peer, other, order)
+            avatars(owner, anonymous)
+        else:
+            unavailable(owner, mode, order)
+        with proxy(root, owner) as origin:
+            asyncio.run(observe(owner, origin, mode))
+        sessions(owner, peer, mode)
+        report("PASS", mode)
+
+
+def run(plugin, web):
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        # Only the films and static web assets are shared between the five servers.
+        unpack(root, web)
+        movies(root / "Movies")
+        for mode in ("fresh", "defaults", "disabled", "plain", "bosh"):
+            compare(root, mode, plugin)
+
+
+def main():
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        with open(os.devnull, "w") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
+            run(*map(Path, sys.argv[1:]))
+    except Exception as error:
+        # Playwright and server exceptions can include credentials and addresses.
+        frame = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
+                 ("moonbase", "moonbase_web")][-1]
+        report("INCOMPLETE", Path(frame.filename).stem, "line", frame.lineno)
+        sys.exit(1)
+    report("COMPLETE")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Usage: python tools/jellyfin/moonbase.py plugin.zip web.tar.gz")
+    # Contain the plugin as well as the browser. Proxy settings alone don't block all clients.
+    sandbox = "/usr/bin/sandbox-exec"
+    if not Path(sandbox).exists():
+        sys.exit("Requires the macOS sandbox")
+    policy = """(version 1)
+(allow default)
+(deny network-outbound (remote ip "*:*"))
+(allow network-outbound (remote ip "localhost:*"))"""
+    archives = [str(Path(arg).resolve()) for arg in sys.argv[1:]]
+    os.chdir(Path(__file__).parent)
+    with open(os.devnull, "w") as quiet:
+        os.dup2(quiet.fileno(), 2)
+    os.execv(sandbox, [sandbox, "-p", policy, sys.executable, "-c", "from moonbase import main; main()", *archives])
