@@ -370,8 +370,8 @@ mod tests {
     #[tokio::test]
     async fn a_drive_that_hangs_holds_up_none_of_another() {
         let dir = crate::testing::tempdir();
-        let fingerprinter = Arc::new(fingerprinter_with(dir.path(), crate::testing::hanging(dir.path()), 2));
-        std::fs::create_dir(dir.path().join("hung")).unwrap();
+        let hung = crate::testing::hanging(dir.path(), 1);
+        let fingerprinter = Arc::new(fingerprinter_with(dir.path(), hung.program.clone(), 2));
         let file = |name: &str| {
             // The system's own separators: the stand-in looks for the folder.
             let film = name.split('/').fold(dir.path().to_owned(), |path, part| path.join(part));
@@ -382,7 +382,7 @@ mod tests {
         let video = |name| FramesRequest { path: file(name), duration_ms: 60_000, ..Default::default() };
 
         let (first, second) = (audio("hung/a.mkv"), video("hung/b.mkv"));
-        let stuck = [
+        let mut stuck = [
             tokio::spawn({
                 let fingerprinter = fingerprinter.clone();
                 async move { fingerprinter.fingerprint(&first).await.map(|_| ()) }
@@ -393,6 +393,7 @@ mod tests {
             }),
         ];
         crate::testing::eventually(|| fingerprinter.limiter.taken() == 1).await;
+        hung.waiting().await;
         // FFmpeg fails at once on these: they had their turns.
         let soon = Duration::from_secs(8);
         let (audio, video) = (audio("a.mkv"), video("b.mkv"));
@@ -401,7 +402,8 @@ mod tests {
         let read = tokio::time::timeout(soon, fingerprinter.frames(&video)).await.expect("not held up");
         assert!(matches!(read, Err(ApiError::Failed(_))));
         assert_eq!(fingerprinter.limiter.taken(), 1, "one of the drive that hangs at a time");
-        stuck.iter().for_each(|read| read.abort());
+        hung.cancel(&mut stuck).await;
+        assert_eq!(fingerprinter.limiter.taken(), 0);
     }
 
     /// FFmpeg exits as if all were well where a read error cuts its input

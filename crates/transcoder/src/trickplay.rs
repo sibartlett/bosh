@@ -1289,12 +1289,12 @@ mod tests {
     #[tokio::test]
     async fn sets_of_one_drive_hold_up_none_of_another() {
         let dir = crate::testing::tempdir();
-        let (first, background, req) = with_ffmpeg(dir.path(), crate::testing::hanging(dir.path()));
+        let hung = crate::testing::hanging(dir.path(), 3);
+        let (first, background, req) = with_ffmpeg(dir.path(), hung.program.clone());
         let (ff, prober) = (first.ff.clone(), first.prober.clone());
         let sets = Trickplay::new(ff, prober.clone(), background, dir.path().join("sets"), 5, Arc::default());
         let sets = Arc::new(sets);
-        std::fs::create_dir(dir.path().join("hung")).unwrap();
-        let stuck: Vec<_> = (0..5)
+        let mut stuck: Vec<_> = (0..5)
             .map(|n| {
                 let movie = dir.path().join("hung").join(format!("{n}.mkv"));
                 std::fs::write(&movie, b"not really a movie").unwrap();
@@ -1305,11 +1305,13 @@ mod tests {
             })
             .collect();
         crate::testing::eventually(|| sets.running() == 3 && sets.locks.lock().len() == 5).await;
+        hung.waiting().await;
         // FFmpeg fails at once on this one: it had its turn.
         let other = tokio::time::timeout(Duration::from_secs(8), sets.generate(&req)).await;
         assert!(matches!(other.expect("not held up"), Err(ApiError::Failed(_))));
         assert_eq!(sets.running(), 3, "no more of the drive that hangs");
-        stuck.iter().for_each(|set| set.abort());
+        hung.cancel(&mut stuck).await;
+        assert_eq!(sets.running(), 0);
     }
 
     #[tokio::test]

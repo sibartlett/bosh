@@ -164,9 +164,6 @@ pub(crate) async fn server_with(
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
-    let code = accounts.setup_code().await.unwrap().unwrap();
-    let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
-    let me = accounts.setup(&code, "Alex", "a strong password for alex", None, &device).await.unwrap().me;
 
     // Films is here already, with Arrival in it.
     let library = catalog
@@ -180,7 +177,9 @@ pub(crate) async fn server_with(
         .await
         .unwrap();
     let (scanner, matcher) = setup::scanner(&context, &catalog, &connections, tmdb);
-    scanner.scan(library.locations[0].id, || false).await.unwrap();
+    // The scan can run while setup hashes the owner's password.
+    let (me, scanned) = tokio::join!(setup::owner(&accounts), scanner.scan(library.locations[0].id, || false));
+    scanned.unwrap();
     let arrival: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();
 
@@ -263,6 +262,7 @@ impl Server {
     /// Waits for the move to reach `state`, moving the clock on so waits
     /// end.
     pub(crate) async fn until(&self, state: MoveStateName) -> moving_in::MoveState {
+        let mut changes = self.moving_in.changes();
         for _ in 0..400 {
             let now = self.moving_in.state().await.unwrap();
             if now.state == state {
@@ -270,7 +270,7 @@ impl Server {
             }
             self.clock.advance(Duration::from_secs(31));
             self.jobs.wake();
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            let _ = tokio::time::timeout(Duration::from_millis(25), self.progress(&mut changes, state)).await;
         }
         panic!("the move never got to {state:?}: {:?}", self.moving_in.state().await.unwrap());
     }
