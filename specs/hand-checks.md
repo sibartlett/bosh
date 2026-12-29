@@ -1109,18 +1109,34 @@ Against the Synology unless the results say otherwise.
   without saving.
 - With [synthetic TMDB responses](../docs/moonbase.md#external-rows)
   on the test network, sync a custom list and a movie collection. Check
-  their names, styles and media bar selection on a second device. Refresh
-  after empty results, a provider failure and an account switch. Compare
-  Since You Watched with More Like This for the same film.
+  their generated names, styles and media bar selection on a second
+  device. With discovery access and both request destinations, try
+  Popular Movies with no local key. Note any missing-key warning.
+  Add a dummy MDBList key. Bosh leaves the shared discovery switch off.
+  Record any JustWatch action the app still offers.
+- Warm a list and a title preview. Compare the open screen and a fresh
+  request after switching accounts, losing access, an empty refresh,
+  throttling and a refused server key. Record any cached cards that
+  remain and for which user. Check that library browsing and playback
+  still work. Compare Since You Watched with More Like This for the
+  same film, including when the server has no suggestions.
 - On Bosh and the enabled plugin, change the clock and autoplay, reset a device and
   then all devices. Check inheritance on the other two devices, including
   after a restart and with local sync off. Rate a film and reorder a
   collection, then reopen both on another device.
 - On Bosh, use disposable markers for personal TMDB and MDBList keys.
-  Check automatic upload, a second device’s resolved settings, device
-  overrides and both resets. Check whether a local copy uploads again.
-  Switch profiles and accounts and check for an old key on each device.
-  Keep traffic inside the test network and record only pass or fail.
+  For Global, Desktop, Mobile and TV check first sign-in, sync off,
+  enabling sync and an explicit save separately. Block marker-bearing
+  app writes before transmission. Replay only against disposable Bosh
+  on the isolated network. Check the second device’s resolved settings
+  and local preferences. Personal keys must never enable server lookups.
+- Abort a save, then simulate HTTP 503. Compare the confirmation and
+  any unsaved choices with a second device’s read. Reset one override
+  and check inheritance. Reset all settings from another device while
+  one is offline. Check for 404 before reconnecting it. Observe whether
+  a later upload restores its local keys. Switch profiles and accounts
+  and revoke the sign-in. Check that the old token gets 401 and no
+  further updates. Record only outcomes, never keys or payloads.
 - On the enabled plugin only, check a pack selection
   and replacement. Leave an inbox open past a notice's end, then refresh
   and switch to a user outside the notice's audience. Compare what stays
