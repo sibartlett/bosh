@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"id!: Uuid\" FROM personal_collection_order\n               WHERE profile_id = ?1 AND collection_id = ?2 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "personal_collection_order",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "582ef96c6fb5c5a8b9d92e53fbbc088e2b2eea368f0d355ab0ef3733809766f8"
+}

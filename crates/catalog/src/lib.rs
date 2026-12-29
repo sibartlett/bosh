@@ -42,6 +42,7 @@ mod naming;
 mod next_up;
 mod not_here;
 mod people;
+mod personal_order;
 mod played;
 mod playlists;
 mod previews;

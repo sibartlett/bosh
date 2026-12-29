@@ -84,6 +84,21 @@ impl ItemUpdate {
 }
 
 impl Catalog {
+    /// The same score as PeopleData::exact_rating, including zero.
+    pub async fn item_ratings(&self, access: &crate::Access, profile: Uuid) -> Result<Vec<(Uuid, f64)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT work_id AS "id!: Uuid", CAST(COALESCE(item_rating, rating) AS REAL) AS "score!: f64"
+               FROM work_states WHERE profile_id = ?1 AND (item_rating IS NOT NULL OR rating IS NOT NULL)
+               ORDER BY work_id"#,
+            profile
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+        let visible = self.sees_all(access, &ids).await?;
+        Ok(rows.into_iter().filter(|r| visible.contains(&r.id)).map(|r| (r.id, r.score)).collect())
+    }
+
     /// Update the visible items selected by the caller. Only a direct
     /// position write needs a copy for the native resume point.
     pub async fn update_item_data(

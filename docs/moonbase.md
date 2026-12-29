@@ -69,11 +69,45 @@ can neither finish a pending save nor receive the new token's changes.
 
 From the repository root run `cargo test -p jellyfin moonbase`,
 `python3 -m unittest discover -s tools/jellyfin` and
-`python3 tools/jellyfin/compare.py --routes`. The inventory checks nine
+`python3 tools/jellyfin/compare.py --routes`. The inventory checks 12
 explicit Moonbase registrations separately, with HEAD supplied by GET.
 The standard inventory stays at 169 operations on 132 paths. Run
 `python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
 standard cases. Run the browser command below separately.
+
+## Personal ratings and collection order
+
+[JF20](https://github.com/sibartlett/bosh/issues/1130) adds [three direct
+methods](../specs/jellyfin.md#moonbase-ratings-and-collection-order). Ping
+still gives 404. The [paired checks](../tools/jellyfin/moonbase_ratings_order.py)
+run on the plugin with defaults and on Bosh. Plain Jellyfin still gets the
+absence checks. Standard Jellyfin routes and expectations stay separate.
+
+| Direct request | Moonbase 3.2.0.0 | Bosh |
+|---|---|---|
+| Like Alpha, change to dislike, revoke Movies, restore access and clear | Mine goes from 10 to 1, hides the entry, restores it, then omits it | Same |
+| Read a missing collection, then save a real title there | 200 with an empty array, then 204 | Both 404 |
+| Save a malformed ID, blanks with duplicates or an unknown ID | 204, keeps malformed and unknown IDs, drops blanks and duplicates | 400 for malformed, blank or duplicate IDs, 404 for nonmembers. No partial change. |
+| Remove Beta after saving Beta first | Still returns Beta | Omits Beta |
+| Save just Alpha and add Beta back | Returns just Alpha | Same. The client scans for additions. |
+| Deny Movies after a save, then read and replace the order | Returns the order and accepts a new one | Both 404. Restoring access reveals the previous order. |
+
+The [browser check](../tools/jellyfin/moonbase_ratings_order_web.py) uses
+the release archive below. It blocks settings uploads and selects Modern in
+local preferences because the default desktop style lacks the Playlist tab.
+On the plugin it uses real discovery. On Bosh **Controlled Bosh Web** answers
+only authenticated Ping in the browser. Pairing, ratings, library queries,
+the drag and the reads after reopening go to the real server in both cases.
+
+Two users on Jellyfin and two profiles on one Bosh account each like,
+dislike and clear Alpha. They leave opposite ratings, open Audit, choose
+Custom on Playlist and drag Alpha below Beta. The check requires the actual
+POST of both IDs and a 204. A new browser context pairs again, rates Beta,
+checks the saved order response and both numbered rows, sorts by My Rating
+and filters to Like. The second profile starts with the shared order.
+A separate device reads and clears the first profile's order. The ordinary
+collection listing stays Alpha then Beta. These are browser sessions on
+one computer. Native players remain part of [CLI-31](../specs/hand-checks.md#clients).
 
 ## Reproduce it
 
@@ -291,8 +325,7 @@ cleared it. A missing collection read as `[]`. Blank and duplicate IDs
 disappeared, but a nonexistent member survived. The [plugin][collection]
 caps the list at 5,000. Validate visible membership and bound writes in Bosh.
 Keep personal order separate from shared edits. The client accepts 200 or
-204 and can attempt early reads before Ping. A drag and persistence after
-reopening remain client checks.
+204 and can attempt early reads before Ping. See the [JF20 checks](#personal-ratings-and-collection-order) for the drag and reopen.
 
 **JF21 — similar items and downloads.** With `recommendationsSupported`,
 Alpha requested GET Items/{id}/Similar with `limit` and `userId`.

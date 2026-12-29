@@ -58,6 +58,11 @@ async fn server() -> Server {
 
 /// The server with the movie on the files given, each alike.
 async fn server_of(names: &[&str]) -> Server {
+    server_with_files(names, false).await
+}
+
+/// Distinct files need different fingerprints or the scanner groups them as copies.
+async fn server_with_files(names: &[&str], distinct: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -80,10 +85,10 @@ async fn server_of(names: &[&str]) -> Server {
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
     let bytes: Vec<u8> = (0..10_000u32).map(|n| (n % 251) as u8).collect();
-    for name in names {
+    for (i, name) in names.iter().enumerate() {
         let film = media.path().join(name);
         std::fs::create_dir_all(film.parent().unwrap()).unwrap();
-        std::fs::write(&film, &bytes).unwrap();
+        std::fs::write(&film, &bytes[if distinct { i } else { 0 }..]).unwrap();
         let file = std::fs::File::options().write(true).open(&film).unwrap();
         file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
     }

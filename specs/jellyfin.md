@@ -39,7 +39,8 @@ can start an empty collection without naming a library when only one qualifies
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile. Direct
-[Moonbase settings](#moonbase-settings) calls work with discovery closed. Not yet: tool tokens and their
+[Moonbase settings](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
+work with discovery closed. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -2149,6 +2150,34 @@ As Pley does it:
   catalog doesn't keep answer `400`, naming them. Until then there's no
   route that edits a work's details.
 - Titles are never deleted through this API.
+
+### Moonbase ratings and collection order
+
+These direct calls require the same live Jellyfin token and sync policy as
+[Settings](#moonbase-settings). A different `userId` gives 404, even for an
+administrator. Signing out keeps both preferences. Discovery remains closed.
+
+- `GET /Moonfin/UserRatings/Mine` returns `Items` for the signed-in profile's
+  rated works in visible movie and show libraries. Each has `ItemId`, numeric
+  `Rating` and Boolean `Likes` (6.5 or higher). It uses the [same scores and
+  writes](#watch-state) as Jellyfin, including zero and fractions. Clearing a
+  rating removes the entry. Moonfin sorts the IDs and applies library filters.
+- `GET /Moonfin/Collections/{id}/Order` returns the profile's saved array of
+  IDs in order, or `[]` without a preference. Only current visible members
+  qualify, including episodes of member shows as in a recursive listing.
+  A title that leaves the collection or becomes hidden disappears from the
+  response. It can regain its place if it returns before the next save.
+  Moonfin appends new members in release order.
+- `POST` to the same path replaces the preference across devices. An empty
+  array clears it. Both return 204. The server checks the session, limits
+  and membership again after reading the body. Only the first 5,000 visible
+  members and, for shows, the first 5,000 episodes in the recursive listing
+  qualify. Neither method changes shared order, membership or edit rights.
+- Missing or hidden collections, built-ins, provider box sets and playlists
+  give 404. So does an ID outside the visible membership. Malformed JSON,
+  a non-array, an invalid ID in the array or a duplicate gives 400. The body
+  must be JSON (415) and stay within 256 KiB and 5,000 IDs (413). A failed
+  save leaves the previous order intact.
 
 ## Box sets
 

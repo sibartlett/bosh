@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM personal_collection_order WHERE profile_id = ?1 AND collection_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a4c7089e8d334fcf39a766f4c93b2faaced47262819a888d50c7a800450c317a"
+}

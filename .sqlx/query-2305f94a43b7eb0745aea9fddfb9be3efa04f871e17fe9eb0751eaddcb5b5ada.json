@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"id!: Uuid\", CAST(COALESCE(item_rating, rating) AS REAL) AS \"score!: f64\"\n               FROM work_states WHERE profile_id = ?1 AND (item_rating IS NOT NULL OR rating IS NOT NULL)\n               ORDER BY work_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "score!: f64",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "2305f94a43b7eb0745aea9fddfb9be3efa04f871e17fe9eb0751eaddcb5b5ada"
+}

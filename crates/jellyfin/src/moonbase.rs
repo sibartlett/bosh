@@ -1,6 +1,7 @@
 //! The Moonfin extension is separate from standard Jellyfin. Keep every
 //! capability decision here. See docs/moonbase.md before enabling discovery.
 
+mod ratings_order;
 mod settings;
 mod stream;
 
@@ -23,6 +24,8 @@ pub(super) struct Moonbase {
 
 pub(super) fn routes() -> Router<Jellyfin> {
     Router::new()
+        .route("/moonfin/userratings/mine", get(ratings_order::mine))
+        .route("/moonfin/collections/{id}/order", get(ratings_order::read).post(erased(ratings_order::save)))
         .route("/moonfin/ping", get(ping))
         .route("/moonfin/defaults", get(defaults))
         .route("/moonfin/settings", get(settings::read).post(erased(settings::save)).delete(erased(settings::reset)))
@@ -99,14 +102,16 @@ async fn defaults(State(jf): State<Jellyfin>, _: Caller) -> Json<Switches> {
     Json(jf.inner.moonbase.policy.defaults.global)
 }
 
-/// Check every settings method before reading a body. Even administrators
+/// Check every personal request before reading a body. Even administrators
 /// cannot select a different profile through the query.
+struct SignedIn(Caller);
+
 struct Session {
     token: accounts::TokenViewer,
     presented: String,
 }
 
-impl FromRequestParts<Jellyfin> for Session {
+impl FromRequestParts<Jellyfin> for SignedIn {
     type Rejection = axum::response::Response;
 
     async fn from_request_parts(parts: &mut Parts, jf: &Jellyfin) -> Result<Self, Self::Rejection> {
@@ -117,6 +122,16 @@ impl FromRequestParts<Jellyfin> for Session {
         for user in q.list("userId") {
             crate::items::check_user(&caller, &user).map_err(IntoResponse::into_response)?;
         }
+        Ok(Self(caller))
+    }
+}
+
+impl FromRequestParts<Jellyfin> for Session {
+    type Rejection = axum::response::Response;
+
+    async fn from_request_parts(parts: &mut Parts, jf: &Jellyfin) -> Result<Self, Self::Rejection> {
+        use axum::response::IntoResponse;
+        let SignedIn(caller) = SignedIn::from_request_parts(parts, jf).await?;
         let Presented(presented) =
             Presented::from_request_parts(parts, jf).await.map_err(IntoResponse::into_response)?;
         Ok(Self { token: caller.token, presented })
