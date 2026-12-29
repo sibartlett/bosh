@@ -499,7 +499,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
         .sort((a, b) => STAGE.indexOf(a.shown) - STAGE.indexOf(b.shown))
     : [];
   // Offline, what was coming, still: where it stopped.
-  const keptComing = props.online ? [] : here.kept.filter((k) => k.state === "collecting");
+  const keptComing = props.online ? [] : here.kept.filter((k) => k.state === "collecting" && !k.partial);
   const failed = listed.filter((s) => s.shown === "failed");
   // Waiting behind another profile's download, which this one may not see.
   const behindId =

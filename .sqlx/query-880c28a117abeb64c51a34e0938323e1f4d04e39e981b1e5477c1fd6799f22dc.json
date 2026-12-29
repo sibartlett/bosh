@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET state = 'on_device', collected = ?2, seen = ?2,\n                             bytes = (SELECT bytes FROM download_files WHERE id = file_id)\n                         WHERE id = ?1 AND (?3 IS NULL OR ?3 = (\n                             SELECT COALESCE(attempt, id) FROM download_files WHERE id = file_id AND state = 'ready'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "880c28a117abeb64c51a34e0938323e1f4d04e39e981b1e5477c1fd6799f22dc"
+}

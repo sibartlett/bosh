@@ -76,7 +76,8 @@ export function keptInMemory<T extends Pick<typeof import("./kept"), "leftToSend
     keep: async (k: Kept) => void stored.kept.set(k.id, structuredClone(k)),
     keepIfHere: async (k: Kept) => {
       const now = stored.kept.get(k.id);
-      if (now && now.state !== "removed") return !!stored.kept.set(k.id, structuredClone(k));
+      if (now && now.state !== "removed")
+        return now.attempt === k.attempt && !!stored.kept.set(k.id, structuredClone(k));
       dropFiles(k.id);
       return false;
     },
@@ -87,7 +88,10 @@ export function keptInMemory<T extends Pick<typeof import("./kept"), "leftToSend
     removeFiles: async (id: string) => dropFiles(id),
     writeFile: async (id: string, name: string, data: ArrayBuffer | Blob) =>
       void stored.files.set(`${id}/${name}`, data),
-    readFile: async (id: string, name: string) => stored.files.get(`${id}/${name}`) ?? null,
+    readFile: async (id: string, name: string) => {
+      const data = stored.files.get(`${id}/${name}`);
+      return data instanceof ArrayBuffer ? { size: data.byteLength, arrayBuffer: async () => data } : (data ?? null);
+    },
     wholeFile: async () => new Blob(["x"]),
     playedOf: async (profile: string) => [...stored.played.values()].filter((p) => p.profile === profile),
     notePlayed: async (p: Played) => storePlayed(p),

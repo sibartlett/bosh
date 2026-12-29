@@ -73,7 +73,7 @@ pub use devices::{
     CHOSEN_NAME_AT_MOST, Connected, DEVICES_AT_MOST, Device, DeviceChange, DeviceRemoved, NAME_AT_MOST, Naming,
     OnDevice, OpenDevice,
 };
-pub use keys::KEY_LASTS_MS;
+pub use keys::{KEY_LASTS_MS, Keyed, PrefixKey};
 pub use original::{Decodes, original_kbps};
 
 /// The job that converts a file; its subject is the file's id.
@@ -440,6 +440,7 @@ pub enum Action {
 /// A file to collect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collect {
+    pub attempt: Uuid,
     /// The keyed address's key: give it to [`Downloads::by_key`].
     pub key: String,
     pub key_expires: i64,
@@ -458,6 +459,8 @@ pub struct CheckedIn {
     pub download: Download,
     pub action: Action,
     pub collect: Option<Collect>,
+    /// Full chunks available while the device waits.
+    pub prefix: Option<Collect>,
     /// Where it counts as watched, in milliseconds, for one to collect or
     /// kept there.
     pub watched_from: Option<i64>,
@@ -485,6 +488,8 @@ pub struct ForAnother {
     pub size: Size,
     pub action: Action,
     pub collect: Option<Collect>,
+    /// Full chunks available while the device waits.
+    pub prefix: Option<Collect>,
     pub watched_from: Option<i64>,
     /// Its profile's offline limit, as [`CheckIn::play_until`] is the
     /// asker's.
@@ -514,41 +519,11 @@ pub struct CheckIn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reported {
     /// It has the whole file, checked.
-    OnDevice,
+    OnDevice(Option<Uuid>),
     /// It removed it, as asked or as the person did.
     Removed,
     /// It couldn't collect it, or lost it (the browser cleared it).
     Failed,
-}
-
-/// A download reached by its key, for its file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Keyed {
-    pub id: Uuid,
-    pub account: Uuid,
-    pub profile: Uuid,
-    pub work: Uuid,
-    pub copy: Uuid,
-    pub title: String,
-    pub size: Size,
-    /// The MP4.
-    pub path: PathBuf,
-    pub bytes: u64,
-    /// The text subtitles beside it asked for, by track.
-    pub subtitles: Vec<i64>,
-    file: Uuid,
-    /// Its device has fetched from it before.
-    collecting: bool,
-    /// The sign-in that checked in for the key: it opens nothing once that
-    /// ends.
-    pub sign_in: Option<Uuid>,
-}
-
-impl Keyed {
-    /// A text subtitle track's WebVTT, when it's one the download asked for.
-    pub fn subtitle_path(&self, downloads: &Downloads, track: i64) -> Option<PathBuf> {
-        self.subtitles.contains(&track).then(|| downloads.subtitle_path(self.file, track))
-    }
 }
 
 /// What a device played offline.
@@ -1389,6 +1364,7 @@ impl Downloads {
         profile: Uuid,
         device: Uuid,
         holders: &HashMap<Uuid, Holder>,
+        reader: impl Fn(Uuid) -> progressive::ReaderAccess,
     ) -> Result<CheckIn, DownloadError> {
         let Some(own) = holders.get(&profile) else { return Err(DownloadError::NotFound) };
         let now = self.now();
@@ -1411,7 +1387,7 @@ impl Downloads {
             r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.size, d.work_id AS "work!: Uuid", d.state,
                       d.remove AS "remove!: bool", d.file_id AS "file?: Uuid",
                       d.subtitles AS "asked_subtitles!: String", d.collected, d.copy_id AS "copy!: Uuid",
-                      f.state AS "file_state?: String", f.bytes AS "bytes?: i64", f.chunks AS "chunks?: String",
+                      f.attempt AS "attempt?: Uuid", f.state AS "file_state?: String", f.bytes AS "bytes?: i64", f.chunks AS "chunks?: String",
                       f.subtitles AS "file_subtitles?: String", f.copy_id AS "file_copy?: Uuid"
                FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.account_id = ?1 AND d.device_id = ?2
@@ -1433,7 +1409,7 @@ impl Downloads {
         }
         let mut order: Vec<Uuid> = Vec::new();
         let mut theirs: Vec<(Uuid, Uuid, Uuid, Uuid, Size)> = Vec::new();
-        let mut actions: HashMap<Uuid, (Action, Option<Collect>)> = HashMap::new();
+        let mut actions = HashMap::new();
         let mut released = Vec::new();
         let mut changed: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         let mut requeue: HashSet<Uuid> = HashSet::new();
@@ -1452,6 +1428,7 @@ impl Downloads {
                 theirs.push((row.id, row.profile, row.work, row.copy, size));
             }
             let lost = !holder.allowed || !sees.contains(&row.work) || out_of_reach.contains(&row.copy);
+            let mut prefix = None;
             let action = if row.remove {
                 Action::Remove
             } else if lost && state != State::Failed {
@@ -1463,7 +1440,12 @@ impl Downloads {
                 if remove { Action::Remove } else { Action::None }
             } else {
                 match state {
-                    State::Queued | State::Converting => Action::Wait,
+                    State::Queued | State::Converting => {
+                        if row.file_state.as_deref() == Some("converting") {
+                            prefix = self.prefix(reader(row.profile), row.id, sign_in).await;
+                        }
+                        Action::Wait
+                    }
                     State::Waiting => {
                         // Its device is back: made again.
                         self.make_again(row.id).await?;
@@ -1474,8 +1456,9 @@ impl Downloads {
                     State::Ready | State::Collecting => {
                         let file = row.file.filter(|_| row.file_state.as_deref() == Some("ready"));
                         match (file, row.bytes.and_then(|b| u64::try_from(b).ok())) {
-                            (Some(_), Some(bytes)) => {
-                                let key = self.new_key(row.id, sign_in, now).await?;
+                            (Some(file), Some(bytes)) => {
+                                let attempt = row.attempt.unwrap_or(file);
+                                let key = self.new_key(row.id, sign_in, now, attempt, None).await?;
                                 let asked = parse_tracks(&row.asked_subtitles);
                                 let made = parse_tracks(row.file_subtitles.as_deref().unwrap_or("[]"));
                                 let languages = match row.file_copy {
@@ -1486,6 +1469,7 @@ impl Downloads {
                                     _ => &HashMap::new(),
                                 };
                                 let collect = Collect {
+                                    attempt,
                                     key,
                                     key_expires: now.saturating_add(KEY_LASTS_MS),
                                     bytes,
@@ -1497,7 +1481,7 @@ impl Downloads {
                                         .map(|t| (t, languages.get(&t).cloned().flatten()))
                                         .collect(),
                                 };
-                                actions.insert(row.id, (Action::Collect, Some(collect)));
+                                actions.insert(row.id, (Action::Collect, Some(collect), None));
                                 continue;
                             }
                             _ => Action::Wait,
@@ -1510,7 +1494,7 @@ impl Downloads {
                     State::Failed => Action::None,
                 }
             };
-            actions.insert(row.id, (action, None));
+            actions.insert(row.id, (action, None, prefix));
         }
         if !kept.is_empty() {
             let mut tx = self.db().write().await?;
@@ -1535,7 +1519,7 @@ impl Downloads {
         let mut downloads = Vec::with_capacity(order.len());
         for id in order {
             let Some(download) = listed.remove(&id) else { continue };
-            let Some((action, collect)) = actions.remove(&id) else { continue };
+            let Some((action, collect, prefix)) = actions.remove(&id) else { continue };
             let watched_from = match action {
                 Action::Collect | Action::Keep => match watched.entry(download.copy) {
                     Entry::Occupied(known) => *known.get(),
@@ -1543,12 +1527,12 @@ impl Downloads {
                 },
                 _ => None,
             };
-            downloads.push(CheckedIn { download, action, collect, watched_from });
+            downloads.push(CheckedIn { download, action, collect, prefix, watched_from });
         }
         let until = |days: Option<u32>| days.map(|days| now.saturating_add(i64::from(days).saturating_mul(DAY_MS)));
         let mut others = Vec::with_capacity(theirs.len());
         for (id, whose, work, copy, size) in theirs {
-            let Some((action, collect)) = actions.remove(&id) else { continue };
+            let Some((action, collect, prefix)) = actions.remove(&id) else { continue };
             let watched_from = match (remove_watched, action) {
                 (true, Action::Collect | Action::Keep) => match watched.entry(copy) {
                     Entry::Occupied(known) => *known.get(),
@@ -1557,7 +1541,17 @@ impl Downloads {
                 _ => None,
             };
             let play_until = until(holders.get(&whose).and_then(|h| h.offline_days));
-            others.push(ForAnother { id, profile: whose, work, size, action, collect, watched_from, play_until });
+            others.push(ForAnother {
+                id,
+                profile: whose,
+                work,
+                size,
+                action,
+                collect,
+                prefix,
+                watched_from,
+                play_until,
+            });
         }
         // What the account's other profiles keep here, or have coming, as
         // the check-in leaves them: one total, for the device's count of its
@@ -1736,23 +1730,28 @@ impl Downloads {
         .ok_or(DownloadError::NotFound)?;
         // Another profile's is only reported collected: removed or failed,
         // by its own profile or a manager.
-        if row.profile != profile && !manage && reported != Reported::OnDevice {
+        if row.profile != profile && !manage && !matches!(reported, Reported::OnDevice(_)) {
             return Err(DownloadError::NotYours);
         }
         let state = State::of(&row.state).ok_or(DownloadError::NotFound)?;
         match reported {
-            Reported::OnDevice => match state {
+            Reported::OnDevice(attempt) => match state {
                 State::OnDevice => {}
                 State::Ready | State::Collecting if !row.remove => {
-                    sqlx::query!(
+                    let changed = sqlx::query!(
                         "UPDATE downloads SET state = 'on_device', collected = ?2, seen = ?2,
                              bytes = (SELECT bytes FROM download_files WHERE id = file_id)
-                         WHERE id = ?1",
+                         WHERE id = ?1 AND (?3 IS NULL OR ?3 = (
+                             SELECT COALESCE(attempt, id) FROM download_files WHERE id = file_id AND state = 'ready'))",
                         download,
-                        now
+                        now,
+                        attempt
                     )
                     .execute(&mut *tx)
                     .await?;
+                    if changed.rows_affected() == 0 {
+                        return Err(DownloadError::NotNow);
+                    }
                     forget_keys(&mut tx, download).await?;
                 }
                 _ => return Err(DownloadError::NotNow),

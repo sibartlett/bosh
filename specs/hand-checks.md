@@ -864,6 +864,10 @@ Against the Synology unless the results say otherwise.
   or the screen locks and goes on after, whether playing seeks smoothly,
   and which still has the file after two weeks. Expected: the Home Screen
   app keeps it; Safari alone doesn't.
+- In the installed Bosh app, start a large conversion. Interrupt Wi-Fi
+  after the first 8 MiB arrives, close the app and reopen it. Check that
+  only whole verified chunks survive, the next range resumes there and
+  nothing plays before **Downloaded**. Repeat with little space left.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 
 **CLI-23 · Background Fetch on an Android phone**
@@ -875,7 +879,10 @@ Against the Synology unless the results say otherwise.
   fetch carries on after Wi-Fi returns (or note that it fails, and what
   the app sees); the service worker moves the file into the private
   storage and it plays offline. Seek near the end and check audio sync.
-  Note the phone, Android and Chrome
+  Repeat in Bosh with a download begun during conversion. Check that
+  the browser takes only the remaining range once conversion finishes,
+  or the page resumes there if the browser refuses. Repeat with Bosh
+  closed until after conversion. Note the phone, Android and Chrome
   versions.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 

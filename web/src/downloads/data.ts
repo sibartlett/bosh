@@ -386,7 +386,7 @@ export function seen(d: Download, here: Here, owner: Owner | null = null, device
   if (d.removing) return { ...base, shown: "removing" };
   if (mine && here.room.has(d.id)) return { ...base, shown: "room", needs: here.room.get(d.id) ?? null };
   const fetching = d.state === "ready" || d.state === "collecting";
-  if (mine && (here.collecting === d.id || (fetching && kept?.state === "collecting")))
+  if (mine && (here.collecting === d.id || (fetching && kept?.state === "collecting" && !kept.partial)))
     return {
       ...base,
       shown: "collecting",
