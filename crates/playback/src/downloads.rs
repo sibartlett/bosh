@@ -4,9 +4,7 @@
 //! the ladder, for one of the account's devices, which collects it when it
 //! next checks in.
 //!
-//! - **The queue**: each download is a row, its state one of [`State`]'s.
-//!   A device that says it keeps downloads ([`Downloads::set_device`]) is
-//!   a target; each download is for one of them.
+//! - **The queue**: device requests and [`progressive`] readers share turns.
 //! - **Sharing**: downloads of the same copy at the same size with the
 //!   same audio track and picture subtitle burned in share one file
 //!   (`download_files`), converted once. Once no download needs it (each
@@ -29,9 +27,7 @@
 //!   ([`Downloads::remove_device`]), by a change in access, or once
 //!   watched where the device says so ([`Downloads::change_device`]).
 //!   A profile's offline limit says how long they play without a check-in.
-//! - **Progress made offline** comes back with when it was watched, and is
-//!   kept only where it's newer than what the profile has
-//!   ([`Downloads::played_offline`]).
+//! - [`Downloads::played_offline`] keeps newer offline progress.
 //! - **Clearing up** ([`clear`]): a file nobody collected, or whose
 //!   collection stalled, goes after a grace period, one kept after 30
 //!   days, `conversions/` keeps to a budget (kept files first), kept files
@@ -47,6 +43,7 @@ mod devices;
 mod files;
 mod keys;
 mod original;
+pub mod progressive;
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -408,7 +405,8 @@ pub struct Queued {
     /// For an episode, its show's title.
     pub show: Option<String>,
     /// The device it's for, with its name (the one chosen for it, or its
-    /// own) and when it was last seen; `None` for one forgotten.
+    /// own) and when it was last seen. A connection or forgotten device
+    /// has no collection destination.
     pub device: Option<(Uuid, String, i64)>,
     pub size: Size,
     pub state: State,
@@ -669,6 +667,7 @@ struct Inner {
     /// [`convert::LOOK_EVERY`], unless replaced.
     look_every: RwLock<Duration>,
     changes: Listeners<Changed>,
+    growing: RwLock<HashMap<Uuid, progressive::Prefix>>,
     /// How many connections each device has open now, by its account and id.
     open: devices::OpenDevices,
     /// Held to forget devices ([`devices::Forgetting`]), and shared to read
@@ -682,6 +681,7 @@ pub type DiskSpace = Arc<dyn Fn(&std::path::Path) -> Option<(u64, u64)> + Send +
 
 /// A file's row, as finding one for a download needs it.
 struct FilePlan {
+    budget: Option<progressive::Budget>,
     copy: Uuid,
     size: Size,
     audio: i64,
@@ -704,6 +704,7 @@ impl Downloads {
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
                 look_every: RwLock::new(convert::LOOK_EVERY),
                 changes: Listeners::default(),
+                growing: RwLock::default(),
                 open: devices::OpenDevices::default(),
                 forgetting: tokio::sync::RwLock::default(),
             }),
@@ -771,11 +772,9 @@ impl Downloads {
         self.inner.folder.join(format!("{}.{track}.vtt", file.simple()))
     }
 
-    /// Queues what a stop left: each profile's next turn, and the files
-    /// converting when it stopped (their jobs are kept, and this only
-    /// makes sure).
+    /// Removes interrupted transfers and queues the surviving devices' turns.
     pub async fn resume(&self) -> Result<(), DbError> {
-        // A file being taken when the server stopped is taken again.
+        self.disconnected().await?;
         if let Ok(mut entries) = tokio::fs::read_dir(&self.inner.folder).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 if entry.file_name().to_string_lossy().ends_with(".part")
@@ -835,7 +834,7 @@ impl Downloads {
         let row = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", device_id AS "device!: Uuid", copy_id AS "copy!: Uuid", state,
                       error, ask_size, ask_copy AS "ask_copy?: Uuid", ask_audio, ask_subtitles
-               FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3"#,
+               FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3 AND reader_device IS NULL"#,
             download,
             asker.account,
             asker.profile
@@ -1126,7 +1125,7 @@ impl Downloads {
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN download_files f ON f.id = d.file_id
-               WHERE d.profile_id = ?1
+               WHERE d.profile_id = ?1 AND d.reader_device IS NULL
                  -- One to be removed from a device taken off the account: nothing opens Bosh there to say so.
                  AND (d.remove = 0 OR EXISTS (SELECT 1 FROM account_devices v
                                               WHERE v.account_id = d.account_id AND v.id = d.device_id))
@@ -1203,7 +1202,7 @@ impl Downloads {
                     title: r.title,
                     show: r.show,
                     device: r.device.zip(r.device_name).zip(r.device_seen).map(|((id, name), seen)| (id, name, seen)),
-                    size: Size::of(&r.size)?,
+                    size: progressive::from_key(&r.size)?.0,
                     state,
                     progress,
                     left_ms: left_ms(progress, r.started.zip(r.from), now),
@@ -1678,6 +1677,7 @@ impl Downloads {
             (asked, asked)
         };
         let mut plan = FilePlan {
+            budget: None,
             copy: row.copy,
             size,
             audio: row.audio,
@@ -2029,7 +2029,7 @@ fn plan(
         Size::Original => instead,
         size => size.within(made.width, made.height),
     };
-    Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles, instead })
+    Ok(FilePlan { budget: None, copy: copy.id, size, audio, burned, subtitles, instead })
 }
 
 /// `asked`, as kept with a download: not where it's too long to be a

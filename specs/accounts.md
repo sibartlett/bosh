@@ -331,13 +331,15 @@ say what each profile may do with them:
   account signs in to are on that list too, each known from its sign-in
   (its app and device, "Swiftfin · iPad"), so a profile allowed only on
   the iPad can be allowed to download in Swiftfin there as well; they
-  keep downloads of their own, never Bosh's converted ones
+  keep downloads of their own and cannot be sent one by Bosh
   ([jellyfin.md](jellyfin.md#downloads)). A list with none
   chosen is off. Off, the profile has no Download and no Downloads page,
   and no downloads of any kind: none in Jellyfin apps either, as they
   are. A list of only Jellyfin apps counts as off for Bosh's own
   downloads (no Download, no Downloads page, neither sending nor
-  managing, no offline limit), while those apps still download; its
+  managing, no offline limit). An allowed app can download for itself,
+  including through the internal conversion reader if conversion is
+  also allowed (owner decision 389 in #492). The profile's
   limits say so: "Only Jellyfin apps: no downloads in Bosh." The server
   holds it so (decided by the owner, #567): Bosh downloads asked are
   refused, check-ins collect nothing for it, and the sending and

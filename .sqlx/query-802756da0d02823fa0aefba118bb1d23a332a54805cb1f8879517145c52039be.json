@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET state = ?2,\n               ready = CASE WHEN ?2 = 'ready' THEN ?3 ELSE ready END,\n               ended = CASE WHEN ?2 = 'failed' THEN ?3 ELSE ended END,\n               error = CASE WHEN ?2 = 'failed' THEN ?4 ELSE error END\n           WHERE file_id = ?1 AND (state = 'converting' OR (state = 'queued' AND ?2 <> 'queued'))\n           RETURNING profile_id AS \"profile!: Uuid\", id AS \"id!: Uuid\", reader_device",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "reader_device",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "reader_device"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "802756da0d02823fa0aefba118bb1d23a332a54805cb1f8879517145c52039be"
+}

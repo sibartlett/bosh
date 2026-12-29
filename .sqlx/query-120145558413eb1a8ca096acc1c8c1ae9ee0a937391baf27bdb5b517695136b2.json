@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM download_files f WHERE id = ?1 AND state = 'ready'\n                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND (d.reader_device IS NOT NULL OR\n                     (d.state = 'collecting' AND d.fetched >= ?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "120145558413eb1a8ca096acc1c8c1ae9ee0a937391baf27bdb5b517695136b2"
+}

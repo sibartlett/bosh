@@ -23,13 +23,10 @@ pub const API_VERSION: u32 = 1;
 /// The longest the transcoder waits for a drive that doesn't answer before it
 /// says so to whoever asked for a job, a conversion or a player's subtitles.
 pub const DRIVE_WAIT: Duration = Duration::from_secs(55);
-/// How long the server waits for those answers: longer, so that it hears that
-/// a file's drive doesn't answer rather than takes the transcoder for busy.
+/// The server waits longer, to distinguish a silent drive from a busy transcoder.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(DRIVE_WAIT.as_secs() + 5);
 
-/// Environment variable carrying the shared secret: the server's managed
-/// transcoder gets it this way, and one started by hand should too (a
-/// command line is in the list of processes, for every account to read).
+/// The shared secret goes in the environment. Other accounts can read command lines.
 pub const TOKEN_ENV: &str = "BOSH_TRANSCODER_TOKEN";
 
 /// Line printed on stdout by `bosh-transcoder --announce` once it is listening.
@@ -1794,9 +1791,7 @@ pub enum ConversionState {
 }
 
 /// `POST /v1/conversions` and `GET /v1/conversions/{id}`: a [`JobRequest`]
-/// made into one Matroska file, at full speed. Its id comes from the input
-/// (path, size and time) and what the request asks of it, so asking again
-/// finds the same conversion (or the file it made).
+/// made into one file. The id names the input and output, across attempts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ConversionStatus {
     pub id: String,
@@ -1804,6 +1799,11 @@ pub struct ConversionStatus {
     /// How far it has come, 0 to 1.
     pub progress: f64,
     pub duration_ms: i64,
+    /// MP4 only. Each FFmpeg run publishes its own immutable prefix.
+    #[serde(default)]
+    pub attempt: Option<String>,
+    #[serde(default)]
+    pub available: u64,
     /// The file's size, once done.
     #[serde(default)]
     pub size: Option<u64>,

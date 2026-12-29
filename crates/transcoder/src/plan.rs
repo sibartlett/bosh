@@ -2748,8 +2748,21 @@ impl Plan {
                     a.push_all(["-tag:v", "hvc1"]);
                 }
                 self.mp4_audio(&mut a, None, None);
-                // The index first: it plays as soon as it opens, from anywhere.
-                a.push_all(["-movflags", "+faststart", "-f", "mp4"]);
+                // The first fragment supplies the edit lists. Cap fragments even
+                // when copied keyframes are far apart. The pipe makes a rewrite
+                // of the header or an earlier fragment impossible.
+                a.push_all([
+                    "-movflags",
+                    "+frag_keyframe+delay_moov+default_base_moof",
+                    "-frag_duration",
+                    "1000000",
+                    "-flush_packets",
+                    "1",
+                    "-f",
+                    "mp4",
+                    "pipe:1",
+                ]);
+                return a.0;
             }
         }
         a.push_os(output.as_os_str().to_owned());
@@ -4689,7 +4702,7 @@ mod tests {
         copy.video.as_mut().unwrap().mode = VideoMode::Copy;
         let copied = line(&copy);
         assert!(copied.contains("-c:v copy"), "{copied}");
-        assert!(copied.ends_with("-tag:v hvc1 -movflags +faststart -f mp4 /work/conversions/abc.mp4.part"), "{copied}");
+        assert!(copied.ends_with("-tag:v hvc1 -movflags +frag_keyframe+delay_moov+default_base_moof -frag_duration 1000000 -flush_packets 1 -f mp4 pipe:1"), "{copied}");
         // SubRip and ASS made MP4's own text, in their order; the PGS pictures have no place.
         assert!(!copied.contains("0:2"), "{copied}");
         assert!(copied.contains("-map 0:3 -c:s:0 mov_text"), "{copied}");
@@ -4699,7 +4712,7 @@ mod tests {
         let made = line(&request());
         assert!(made.contains("-c:v libx264"), "{made}");
         assert!(!made.contains("hvc1"), "{made}");
-        assert!(made.ends_with("-movflags +faststart -f mp4 /work/conversions/abc.mp4.part"), "{made}");
+        assert!(made.ends_with("-movflags +frag_keyframe+delay_moov+default_base_moof -frag_duration 1000000 -flush_packets 1 -f mp4 pipe:1"), "{made}");
     }
 
     #[test]

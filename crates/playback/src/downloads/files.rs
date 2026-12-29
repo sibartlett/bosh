@@ -22,7 +22,7 @@ async fn file_for(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     plan: &FilePlan,
 ) -> Result<Option<Found>, DbError> {
-    let size = plan.size.as_str();
+    let size = plan.key();
     Ok(sqlx::query_as!(
         Found,
         r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool", video,
@@ -99,7 +99,7 @@ pub(super) async fn find_or_make_file(
         }
         None => {
             let id = context.new_id();
-            let size = plan.size.as_str();
+            let size = plan.key();
             sqlx::query!(
                 "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",

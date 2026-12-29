@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM downloads WHERE reader_device IS NOT NULL AND (?1 IS NULL OR id = ?1)\n               RETURNING file_id AS \"file?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "file?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7794ee44af65e57a32c57be2dcc76ae008020df7af89526ec1ff65b320a0f15b"
+}

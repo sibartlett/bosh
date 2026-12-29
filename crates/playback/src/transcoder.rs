@@ -389,7 +389,23 @@ impl Transcoder {
     /// No time limit past its start, as a big file takes as long as it
     /// takes over the network.
     pub async fn conversion_file(&self, id: &str) -> Result<reqwest::Response, TranscoderError> {
-        let url = self.conversion_url(id, true)?;
+        self.converted(self.conversion_url(id, true)?).await
+    }
+
+    pub(crate) async fn conversion_prefix(
+        &self,
+        id: &str,
+        attempt: &str,
+        start: u64,
+        end: u64,
+    ) -> Result<reqwest::Response, TranscoderError> {
+        if !is_job_id(id) || !is_job_id(attempt) || start >= end {
+            return Err(TranscoderError::Unreadable("invalid conversion interval".into()));
+        }
+        self.converted(self.url(&format!("v1/conversions/{id}/prefix/{attempt}/{start}/{end}"))?).await
+    }
+
+    async fn converted(&self, url: Url) -> Result<reqwest::Response, TranscoderError> {
         let response = self
             .client
             .get(url)

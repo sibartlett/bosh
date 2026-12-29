@@ -851,7 +851,9 @@ Against the Synology unless the results say otherwise.
 - Set up: a test page on an HTTPS address that writes a 2 GB MP4 into the
   Origin Private File System in 8 MiB chunks, plays it from there, and
   shows `navigator.storage.estimate()` and `navigator.storage.persist()`'s
-  answer. An iPhone on the current iOS.
+  answer. Use a fragmented MP4 from a converted download. Repeat with
+  an original HEVC video copied into MP4 on a device that plays it.
+  An iPhone on the current iOS.
 - Do: open it in Safari, write the file, and play it with seeks in
   airplane mode. Add it to the Home Screen and do the same from there.
   Then, for two weeks, open neither, but use Safari on other sites on
@@ -872,7 +874,8 @@ Against the Synology unless the results say otherwise.
 - Pass: the browser's own progress shows while the app is closed; the
   fetch carries on after Wi-Fi returns (or note that it fails, and what
   the app sees); the service worker moves the file into the private
-  storage and it plays offline. Note the phone, Android and Chrome
+  storage and it plays offline. Seek near the end and check audio sync.
+  Note the phone, Android and Chrome
   versions.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 
