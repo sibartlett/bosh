@@ -2575,7 +2575,6 @@
     if (to !== null) return openRemote(c, to, sample);
     // One thing plays at a time: a film's or an episode's small player stops for a channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
-    window.playGroups.leaveHere();
     const sameCh = LP.ch === c.id && !lp.hidden && LP.cast === null;
     LP.cast = null;
     LP.changing = false;
@@ -2680,6 +2679,8 @@
   }
   function drawPlayer() {
     if (LP.cast !== null) return drawRemote();
+    // A card (no connection, offline) plays nothing, so this browser stays in its group.
+    if (!LP.state) window.playGroups.leaveHere();
     const c = chById(LP.ch),
       p = onNow(c),
       n = p && nextOf(c, p),
@@ -2703,7 +2704,7 @@
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button></div>
-      <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${notSentLine()}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
+      <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${esc(notSentLine())}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
       <div class="p-bottom">
         <div class="lv-seek">
           <span class="p-time lv-buf-label" aria-hidden="true"></span>
@@ -2735,7 +2736,7 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
@@ -2795,12 +2796,12 @@
   }
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
-    `Channels can’t be sent to ${esc(LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
+    `Channels can’t be sent to ${LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0]}, so this one plays here.`;
   // Play sent somewhere that takes no channel (a Bosh player, or a group) while one plays here: it stays, and says why at once.
   window.liveStaysHere = (i) => {
     if (lp.hidden || LP.cast !== null || LP.state || canCastLive(i)) return;
     LP.notSent = true;
-    LP.notSentTo = placeName(i);
+    LP.notSentTo = destinationName(i);
     drawNotice();
     announce(notSentLine());
     clearTimeout(LP.notSentFor);
@@ -2818,7 +2819,7 @@
     if (!n) return;
     for (const said of lp.querySelectorAll(".lv-notsent")) {
       said.hidden = !LP.notSent;
-      said.innerHTML = notSentLine();
+      said.textContent = notSentLine();
     }
     n.hidden = !LP.failedOver;
     n.innerHTML = LP.failedOver
@@ -2842,7 +2843,7 @@
     return document.documentElement.classList.contains("tv");
   }
   function devName(i) {
-    return placeName(i);
+    return destinationName(i);
   }
   function devKind(i) {
     return devices[i][1];
@@ -2991,7 +2992,6 @@
       was = LP.cast;
     // One thing plays here at a time: a film's small player stops for the channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
-    window.playGroups.leaveHere();
     // The film's stop takes the page's full-player class; this player is still full.
     if (!LP.mini) document.body.classList.add("player-full");
     // Like the top bar's choice, This browser in the panel makes it where Play goes; Watch here (the bar's, a card's) changes that only if Play went to that device.

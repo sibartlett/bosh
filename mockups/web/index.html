@@ -6703,7 +6703,7 @@
       ["Safari on iPad", "Used 3 hours ago", "Computer"],
       ["Safari on Mac", "Used 2 days ago", "Computer", true],
       ["Chrome on Windows", "Used last week", "Computer", true],
-      ["Den TV", "AirPlay", "TV"],
+      ["Den Apple TV", "AirPlay", "TV"],
     ];
     // Whether the browsers not used for a day are shown, and whether another tab of this browser plays.
     let showIdle = false;
@@ -6713,11 +6713,11 @@
     // browser's Play and Resume send things (null: here); changing it stops nothing.
     let selectedDevice = null;
     // Where Play goes, by its name now; and what a session is called, which a group's later edits leave alone.
-    const placeName = (i) => devices[i]?.[0] ?? window.playGroups.name(i);
+    const destinationName = (i) => devices[i]?.[0] ?? window.playGroups.name(i);
     const castName = (i) => devices[i]?.[0] ?? window.playGroups.sessionName(i);
     const casts = new Map(); // device index → {title:[id, name], paused}, or a group's id, with its members (groups.js)
-    // The session a device plays in: its own, or a group's.
-    const castKey = (i) => (casts.has(i) ? i : ([...casts].find(([, c]) => c.members?.includes(i))?.[0] ?? null));
+    // The session a device plays in: its own, or a group's. This browser is null as a destination, -1 in a group.
+    const castKey = (i) => (casts.has(i) ? i : ([...casts].find(([, c]) => c.members?.includes(i ?? -1))?.[0] ?? null));
     const castOn = (i) => casts.get(castKey(i));
     const list = document.querySelector("#device-list"),
       remote = document.querySelector("#remote");
@@ -6802,7 +6802,7 @@
         ? `<div class="dp-elsewhere"><p><span>Playing in another tab</span><small>${otherTab.paused ? "Paused" : "Playing"} ${escapeText(otherTab.title)}</small></p><button data-other-tab="pause" aria-label="${otherTab.paused ? "Resume" : "Pause"} ${escapeText(otherTab.title)} on Playing in another tab" title="${otherTab.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${otherTab.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-other-tab="stop" aria-label="Stop ${escapeText(otherTab.title)} on Playing in another tab" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button></div>`
         : "";
       list.innerHTML =
-        `<button data-device="here" aria-pressed="${selectedDevice === null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here</small></span></button>` +
+        `<button data-device="here" aria-pressed="${selectedDevice === null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here${castMenuPlaying(null)}</small></span></button>` +
         elsewhere +
         (window.playGroups?.rows() || "") +
         castMenuOrder().map(row).join("") +
@@ -6823,7 +6823,7 @@
         : "";
       const trigger = document.querySelector(".device-trigger");
       // While Play goes to a device, the button says which (its name beside the icon on a desk).
-      const goesTo = selectedDevice === null ? "" : placeName(selectedDevice);
+      const goesTo = selectedDevice === null ? "" : destinationName(selectedDevice);
       trigger.classList.toggle("connected", selectedDevice !== null);
       // A cast that stopped stays listed (with why) until dismissed, but isn't playing.
       const playingCount = [...casts.values()].filter((c) => !c.stopped).length;
@@ -8826,7 +8826,7 @@
     // then on every Play and Resume says so and plays there. A work's main button
     // is split: its ▾ chooses where for this one title (here, or a device).
     const castIcon = "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1";
-    const playsOn = () => (selectedDevice === null ? null : placeName(selectedDevice));
+    const playsOn = () => (selectedDevice === null ? null : destinationName(selectedDevice));
     // Play and its place, as one: the place no wider than the button.
     const playGroup = (play, place) => (place ? `<div class="play-group">${play}${place}</div>` : play);
     function splitPlay(spec, label, name = "") {
@@ -8889,7 +8889,7 @@
         : "";
       // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
       menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : downloaded ? "Here, downloaded" : "Here"}</small></span></button>` : ""}${other}
- ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>`}
+ ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser${castMenuPlaying(null)}</small></span></button>`}
  ${readyGroups}
  ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${castMenuPlaying(i)}</small></span></button>`).join("")}
  <div class="where-default"><p>Play goes to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play goes">Change</button></div>`;

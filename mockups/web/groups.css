@@ -166,8 +166,9 @@
   scroll-padding-block: 8px 80px;
 }
 
+/* Empty, it takes no room but stays rendered: a screen reader misses a status that appears with its text. */
 .group-panel [data-group-hint]:empty {
-  display: none;
+  margin: 0;
 }
 .group-panel [data-group-hint]:not(:empty) {
   margin-top: 12px;

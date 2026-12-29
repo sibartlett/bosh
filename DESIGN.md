@@ -2484,8 +2484,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
     in place of the choice. In Now playing, **Devices** follows the count and sync
     status, above the queue. The checklist says changes apply to the
     session only. Keep TV sound controls on the TV. A running session
-    keeps the name its group had at the start. One started from a
-    one-time choice is named by its device count.
+    keeps the name its group had at the start, even with members missing.
+    One started without a saved group is named by its device count.
   - A device playing in a group says what plays there wherever it's
     listed. With Play going to it, a work's button pauses the group and
     names it, "Pause on Movie night".
