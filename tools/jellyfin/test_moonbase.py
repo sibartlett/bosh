@@ -4,16 +4,18 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from inventory import MOONBASE, audit_coverage, mounted
 from probe import ROUTES
-from moonbase import check_switches, install, rating_scores, updated
-from moonbase_web import label, profile_shape, verify
+from moonbase import install, rating_scores, updated
+from moonbase_web import check_switches, label, profile_shape, settings_write, verify
 from servers import FixtureError
 
 
 class Moonbase(unittest.TestCase):
     def test_extension_inventory_is_separate_and_exhaustive(self):
+        self.assertEqual(len(MOONBASE), 14)
         self.assertEqual((len(ROUTES), len(set(path for _, path in ROUTES.values()))), (169, 132))
         self.assertFalse(any(path.startswith("/moonfin/") for _, path in ROUTES.values()))
         routes = mounted()
@@ -60,6 +62,39 @@ class Moonbase(unittest.TestCase):
             verify("disabled", {("Ping", "GET", 200, False)}, [])
         with self.assertRaises(FixtureError):
             verify("disabled", calls | {("Settings/Profile/desktop", "POST", 503, True)}, [True])
+
+    def test_controls_block_all_settings_writes_but_allow_reads_and_collection_order(self):
+        def blocked(method, path):
+            return settings_write(SimpleNamespace(method=method, url="http://127.0.0.1" + path))
+
+        for target in ("desktop", "mobile", "tv", "global"):
+            self.assertTrue(blocked("POST", "/Moonfin/Settings/Profile/" + target))
+            self.assertTrue(blocked("DELETE", "/moonfin/settings/profile/" + target))
+        self.assertTrue(blocked("POST", "/Moonfin/Settings?profile=desktop"))
+        self.assertFalse(blocked("GET", "/Moonfin/Settings/Stream"))
+        self.assertFalse(blocked("HEAD", "/Moonfin/Settings"))
+        self.assertFalse(blocked("POST", "/Moonfin/Collections/example/Order"))
+
+    def test_controlled_discovery_requires_an_attempt_but_no_upload_response(self):
+        calls = {(name, "GET", 200, True) for name in (
+            "Ping", "Settings/Resolved/desktop", "Settings/Stream", "UserRatings/Mine", "Order", "Seerr/Config", "Themes"
+        )}
+        verify("minimal", calls, [True])
+        for profiles in ([], [False]):
+            with self.assertRaises(FixtureError):
+                verify("minimal", calls, profiles)
+        with self.assertRaises(FixtureError):
+            verify("minimal", calls | {("Settings/Profile/desktop", "POST", 200, True)}, [True])
+
+    def test_closed_discovery_cannot_attempt_an_upload_or_use_optional_features(self):
+        calls = {("Ping", "GET", 404, True)}
+        for mode in ("bosh", "plain"):
+            verify(mode, calls, [])
+            with self.assertRaises(FixtureError):
+                verify(mode, calls, [True])
+            for route in ("Similar", "Transcodes/Mine", "Messages", "Avatars", "Settings/Stream", "UserRatings/Mine", "Order"):
+                with self.assertRaises(FixtureError):
+                    verify(mode, calls | {(route, "GET", 200, True)}, [])
 
     def test_retry_cannot_hide_a_failed_request(self):
         with self.assertRaises(FixtureError):

@@ -5,8 +5,8 @@ Apple silicon, with headless Chrome 159.0.8154.113. Bosh 0.0.0 at
 `f88cedcef813d50b6ee3ff4005f85031a449f696` advertises 12.4.0. The reference is
 [Jellyfin 12.4](https://github.com/jellyfin/jellyfin/tree/83d0d0e7f76e23e2e085c8ff67d28b772d35967d).
 These results are separate from the [HTTP and socket comparison](jellyfin-comparison.md).
-No physical device ran these checks. See the separate [Moonbase comparison](moonbase.md)
-for plugin discovery, settings and other extensions.
+No physical device ran these checks. See the separate [Moonbase results](moonbase-compatibility.md)
+for the combined server recheck, plugin discovery, settings and other extensions.
 
 | Client | Observed | Still open |
 | --- | --- | --- |
