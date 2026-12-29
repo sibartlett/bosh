@@ -1,10 +1,10 @@
 # Moonfin settings and provider requests
 
 [JF27](https://github.com/sibartlett/bosh/issues/1153) audits Moonfin Core
-3.2.0 with the Jellyfin build of Moonbase 3.2.0.0. **Only the clock and
-autoplay switches sync on Bosh today.** [Current behavior](../specs/jellyfin.md#moonbase-settings)
+3.2.0 with the Jellyfin build of Moonbase 3.2.0.0. Bosh now syncs the 396
+ordinary preferences identified below. [Current behavior](../specs/jellyfin.md#moonbase-settings)
 includes discovery by default and discarding personal keys on receipt.
-The recommendations below are for JF28–31.
+The JF28 recommendations below informed that implementation.
 
 ## Reproduce the inventory
 
@@ -204,7 +204,7 @@ directly. The exceptions matter for a partial writer.
   400. Full delete removes the file and recovery copies. Neither delete
   path broadcasts like a changed save. Bosh already invalidates on reset.
 
-## Proposed boundaries for JF28
+## JF28 preference boundaries
 
 [JF28](https://github.com/sibartlett/bosh/issues/1154) owns ordinary
 preferences. Preserve the existing eight nullable switches on upgrade
@@ -223,7 +223,8 @@ Jellyfin display preferences independent.
 
 ### Validation rules
 
-These are proposed ceilings, independent of upstream validation. Keep the
+The [implemented rules](../specs/jellyfin.md#moonbase-settings) follow these
+ceilings, independent of upstream validation. Keep the
 256 KiB request limit before decoding, including discarded data. Bound
 JSON depth to eight and each stored layer to 48 KiB encoded, checking
 the final merged size. Reject duplicate keys, malformed JSON, wrong
@@ -260,7 +261,7 @@ a raw nested string, a partial parse or arbitrary extension data.
   Parse `mediaBarNewReleaseKinds` as up to four distinct comma-separated
   choices (newSeries, newSeason, newEpisodes, newMovie). Parse
   `mediaSegmentActions` as up to 16 distinct known segment names paired
-  with nothing, skip or askToSkip, as in `intro:askToSkip,outro:skip`.
+  with doNothing (also accepted as nothing), skip or askToSkip, as in `intro:askToSkip,outro:skip`.
 - For `homeSections` accept up to 128 [rows][sections]. Rebuild built-ins
   from a known type other than none, Boolean enabled and integer order
   0–1023. Stable-sort ties and renumber (the shipped defaults repeat order

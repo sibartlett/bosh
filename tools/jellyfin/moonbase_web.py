@@ -9,6 +9,7 @@ from clients import home_movie, open_server, pair, report
 from item_queries import check
 from moonbase_similar_progress import controlled_similar, fallback
 from servers import Client
+from session_events import sign_in
 
 # Only fixed labels leave the browser harness. Never print a path supplied by a client.
 ROUTES = {
@@ -285,9 +286,23 @@ async def controlled(browser, owner, origin, user, password):
         await applied(True)
         await controlled_similar(page, owner, user)
         await fallback(page, origin, owner)
-        await settings_panel(page, peer, markers, expected)
+        upload = await settings_panel(page, peer, markers, expected)
     finally:
         await ctx.close()
+
+    # Replay the release's blocked Save only after closing the disposable
+    # browser. Use a separate sign-in to verify what a second device gets.
+    peer.setup("POST", "/Moonfin/Settings/Profile/desktop", upload)
+    second = sign_in(peer, "verify")
+    check(second.user == user, "verification profile")
+    saved = second.setup("GET", "/Moonfin/Settings/Resolved/desktop")
+    check(not markers.keys() & saved.keys(), "keys omitted")
+    for key in ("visualTheme", "subtitlesTextColor", "mediaBarMode", "autoplayNextEpisode"):
+        check(saved[key] == upload["profile"][key], "saved preference")
+    check(len(saved) >= 390 and saved["homeSections"], "released profile projection")
+    check(owner.request("GET", "/Moonfin/Settings").status == 404, "replay isolation")
+    second.setup("DELETE", "/Moonfin/Settings/Profile/desktop")
+    report("Replayed released Save and verified ordinary settings on another device")
 
 
 async def settings_panel(page, peer, markers, expected):
@@ -298,7 +313,8 @@ async def settings_panel(page, peer, markers, expected):
     # request and the other device's read separately from the confirmation.
     async with page.expect_event("requestfailed", predicate=desktop_save) as attempted:
         await page.get_by_role("button", name="Save This device to server").click()
-    profile = (await attempted.value).post_data_json["profile"]
+    upload = (await attempted.value).post_data_json
+    profile = upload["profile"]
     check(all(profile.get(k) == v for k, v in markers.items()), "blocked test keys")
     await page.get_by_text("Synced local settings to Desktop profile.", exact=False).first.wait_for()
     envelope = await asyncio.to_thread(peer.setup, "GET", "/Moonfin/Settings")
@@ -320,3 +336,4 @@ async def settings_panel(page, peer, markers, expected):
         await page.get_by_role("button", name="Reset", exact=True).click()
     await page.get_by_text("Failed to reset TV profile.", exact=False).first.wait_for()
     report("Controlled Web loaded mobile and TV and explained a blocked reset")
+    return upload

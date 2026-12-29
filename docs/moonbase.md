@@ -5,7 +5,7 @@ settings sync, My Rating, personal collection order and similar titles.
 The [release checks](moonbase-compatibility.md) explain the trade-off.
 Moonfin Web 3.2.0 can upload a full profile automatically and include
 personal API keys. Bosh receives and drops those keys. It cannot keep
-them on the device. A new profile has no defaults or saved switches,
+them on the device. A new profile has no defaults or saved preferences,
 so its first resolved settings read returns 404.
 
 This extends the [JF18 experiment](https://github.com/sibartlett/bosh/issues/1128),
@@ -22,12 +22,16 @@ still apply.
 Jellyfin sign-in. The [router and capability list](../crates/jellyfin/src/moonbase.rs)
 require a live token for discovery. Ping reports Bosh's version and sets
 `installed`, `settingsSyncEnabled` and `recommendationsSupported` true.
-All other flags are false. The direct routes save only Boolean
-`use24HourClock` and `autoplayNextEpisode`.
+All other flags are false.
 
-The [database](../crates/db/migrations/20270705000000_accounts_moonbase.sql)
-has one row per Bosh profile with a server timestamp and eight nullable
-switches. It has no column for an uploaded document or a client ID.
+[JF28](https://github.com/sibartlett/bosh/issues/1154) extends clock and
+autoplay sync to the 396 ordinary preferences in the [release audit](moonfin-settings.md).
+The [migration](../crates/db/migrations/20270707000000_accounts_moonbase_preferences.sql)
+preserves the eight switches and the server timestamp. Each Bosh profile
+has one record with four layers. The server builds each layer from
+[recognized values](../crates/jellyfin/src/moonbase/settings/fields.rs)
+and checks the 48 KiB limit after merging. It rechecks the credential
+under the write lock and filters catalog references on both reads.
 
 Differences from the plugin below apply even to the owner.
 
@@ -41,7 +45,7 @@ Differences from the plugin below apply even to the owner.
   before parsing, including discarded fields. Use schema 2 or leave the
   version out. Bosh rejects malformed, mistyped and unsupported-only
   saves, including an empty replacement. Use DELETE to reset. There is no
-  migration from version 1. A device without any applicable switch gives
+  migration from version 1. A device without any applicable preference gives
   404 even if another device has settings. The server reports
   `lastUpdatedBy` as `unknown` and leaves the reset message empty.
 - A stream sends only invalidations, including on reset. Slow readers get
@@ -58,7 +62,9 @@ Differences from the plugin below apply even to the owner.
   device and checks them again after the event. Clearing the override
   restores the inherited clock in Web. A separate direct request checks
   that the plugin returns synthetic keys and Bosh omits them. Never use
-  personal profiles or remote servers.
+  personal profiles or remote servers. After closing the disposable
+  browser, the harness replays its blocked Save against Bosh and checks
+  the projection from a separate sign-in, including absence of both keys.
 
 Before discovery opened, two clean JF19 runs passed on all five servers with Moonfin Web 3.2.0.
 On Bosh only the controlled browser opened a settings stream. Both markers
@@ -296,14 +302,12 @@ synthetic markers returned both and `seerrApiKey` in another device's resolved p
 The plugin can also fill keys from server configuration. Never copy that
 behavior. No real integration or key was used.
 
-Start with **only** Boolean `use24HourClock` and `autoplayNextEpisode` in each
-of the four profiles. Bound the whole body before parsing, accept only these
-typed values and project them into a new record. Drop all other fields before
-storage, logging, events or replies, including nested objects, unknown fields,
-`seerrApiKey`, service addresses, provider settings, user and library IDs,
-PINs, credentials, tokens and client-supplied identifiers. Don't forward
-anything. Verify that partial replies preserve local choices. Server filtering
-cannot prevent the initial transmission of personal keys. Only the client
+Bosh rebuilds the built-in layout, Seerr row order, image pairs and
+encoded styles. An unknown row key can itself contain a private definition.
+Neither that key nor a field inside a discarded row reaches storage.
+The [router tests](../crates/jellyfin/tests/it/apps/moonbase/preferences.rs)
+cover full, partial and mixed profiles, failure and recovery.
+Server filtering cannot prevent the initial transmission of personal keys. Only the client
 can keep them exclusively on the device.
 
 ## Similar titles and download progress on Bosh
