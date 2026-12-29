@@ -1,7 +1,6 @@
-// Run from the root with bun scripts/check.mjs [--all]. Keep the path groups
-// in step with server.yml and web.yml. Each check gets its own result.
+// Run from the root with bun scripts/check.mjs [--all]. Each check gets its own result.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,13 +22,25 @@ export function changedPaths() {
   ];
 }
 
+// These workflows use the same positive path globs for pushes and pull requests.
+function matchesWorkflow(file, paths) {
+  const url = new URL("../.github/workflows/" + file, import.meta.url);
+  const { on } = Bun.YAML.parse(readFileSync(url, "utf8"));
+  return on.pull_request.paths.some((pattern) => {
+    const glob = new Bun.Glob(pattern);
+    return paths.some((path) => glob.match(path));
+  });
+}
+
 export function groups(paths) {
-  const server =
-    /^(crates\/|tools\/|\.sqlx\/|\.cargo\/|\.config\/nextest\.toml$|Cargo\.(toml|lock)$|(rust-toolchain|rustfmt|clippy|deny)\.toml$|scripts\/check-boundaries\.mjs$|package\.json$|\.github\/workflows\/server\.yml$)/;
   const web =
     /^(web\/|demo\/|crates\/api\/|crates\/i18n\/(locales\/en|tests\/possessives)\.json$|crates\/live\/src\/countries\.txt$|package\.json$|bun\.lock$|\.prettier(rc\.json5|ignore)$|\.github\/workflows\/web\.yml$)/;
   return {
-    server: paths.some((p) => server.test(p) || p.endsWith(".rs")),
+    server:
+      matchesWorkflow("server.yml", paths) ||
+      paths.some((p) => p.startsWith(".cargo/") || (p.endsWith(".rs") && !p.startsWith("tools/"))),
+    bench: matchesWorkflow("iroh-bench.yml", paths),
+    jellyfin: matchesWorkflow("jellyfin-tests.yml", paths),
     web: paths.some((p) => web.test(p) || p.endsWith("/openapi.json") || p === "openapi.json"),
     site: paths.some((p) => p.startsWith("site/") || p === ".github/workflows/web.yml"),
   };
@@ -49,9 +60,14 @@ export function runChecks(selected, run) {
   check("bun test ./scripts");
   check("bun scripts/check-rules.mjs");
   check("bun scripts/check-file-sizes.mjs");
+  if (selected.jellyfin) check("python3 -m unittest discover -s tools/jellyfin");
+  else skip("Jellyfin comparison tests");
+  const offline = { SQLX_OFFLINE: "true" };
+  const rust = selected.server || selected.bench;
+  if (rust) check("cargo fmt --all --check");
+  // A workspace build can enable dependency features the tool alone doesn't have.
+  if (selected.bench) check("cargo clippy -p iroh-bench --all-targets --locked -- -D warnings", ".", offline);
   if (selected.server) {
-    const offline = { SQLX_OFFLINE: "true" };
-    check("cargo fmt --all --check");
     check("cargo clippy --workspace --all-targets --all-features -- -D warnings", ".", offline);
     // Without the crates' `test-util` features, which hide code that only tests still use.
     check("cargo clippy -p bosh -- -D warnings", ".", offline);
@@ -70,6 +86,8 @@ export function runChecks(selected, run) {
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
+  }
+  if (rust) {
     check("cargo deny check");
     check("node scripts/check-boundaries.mjs");
   } else skip("Rust");
@@ -92,7 +110,9 @@ export function runChecks(selected, run) {
 if (import.meta.main) {
   process.chdir(fileURLToPath(new URL("..", import.meta.url)));
   if (process.argv.slice(2).some((arg) => arg !== "--all")) throw Error("Usage: bun scripts/check.mjs [--all]");
-  const selected = process.argv.includes("--all") ? { server: true, web: true, site: true } : groups(changedPaths());
+  const selected = process.argv.includes("--all")
+    ? { server: true, bench: true, jellyfin: true, web: true, site: true }
+    : groups(changedPaths());
   const results = runChecks(selected, (command, cwd, env) => {
     console.log("\n>", cwd, command);
     const [bin, ...args] = command.split(" ");
