@@ -1,6 +1,6 @@
 // Whose this browser is, as someone signs in on it (specs/web.md#offline-downloads):
 // what another account left here goes, and the same account's stays.
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp, takeUp } from "../askedAs";
@@ -142,7 +142,7 @@ test("the tab open as someone else signed in in another", async () => {
   await screen.findByRole("button", { name: "User menu for Jo" });
   expect(josLeft()).toEqual(everything);
   session.who = me;
-  await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+  await client.invalidateQueries({ queryKey: ["me"] });
   await screen.findByRole("button", { name: "User menu for Sam" });
   await waitFor(() => expect(josLeft()).toEqual(nothing));
 });

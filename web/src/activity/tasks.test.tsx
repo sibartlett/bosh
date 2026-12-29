@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { Failure } from "../api";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
@@ -137,10 +137,6 @@ function signedIn(more: Record<string, Route> = {}) {
     ...more,
   });
 }
-
-beforeEach(() => {
-  vi.stubGlobal("scrollTo", vi.fn());
-});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -1385,6 +1381,8 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     "GET /api/v1/jobs/runs/n2/items": items("n2", [video(2), video(3), video(4, "unreadable"), video(5)]),
     "GET /api/v1/jobs/runs": (_, url) => {
       asked.push(url.search);
+      // Neither the probe nor the previews belong to either kind of scan.
+      if (url.searchParams.has("kind")) return { status: 200, body: { items: [] } };
       return {
         status: 200,
         body: {

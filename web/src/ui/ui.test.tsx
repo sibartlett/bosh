@@ -1,3 +1,4 @@
+import { editFocused } from "./testing";
 import { useOpened } from "./useOpened";
 import { useModal } from "./Dialog";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -883,8 +884,7 @@ test("on a TV, the remote's Back on a changed dialog asks, and Back on the quest
   try {
     render(<Editing onClosed={closed} />);
     const number = screen.getByLabelText("Number");
-    await user.type(number, "2");
-    number.focus();
+    editFocused(number, "1012");
     act(() => void padPress("GoBack"));
     const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
     act(() => void padPress("GoBack"));

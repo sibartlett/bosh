@@ -44,7 +44,6 @@ vi.mock("hls.js", () => ({
 
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal("scrollTo", vi.fn());
 });
 
 afterEach(() => {
@@ -84,7 +83,6 @@ const heat = {
 };
 
 const decision = {
-  session: "s1",
   copy: "c1",
   method: "direct",
   url: "/api/v1/streams/k3y/file.mp4",
@@ -102,14 +100,16 @@ const decision = {
 };
 
 function signedIn(more: Record<string, Handler> = {}) {
+  let n = 0;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
-    "POST /api/v1/play": () => ({ status: 200, body: decision }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, session: `s${++n}` } }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: {} }),
+    "POST /api/v1/playback/s2/report": () => ({ status: 200, body: {} }),
     ...more,
   });
 }
@@ -314,8 +314,6 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
 test("a player played to from a remote keeps its own pause and place, and says both to the remote", async () => {
   const sockets = remoteSockets();
   signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
   start("/");
   const socket = await connected(sockets);
   // Unlike a cast device on a channel, it offers both.
@@ -338,7 +336,6 @@ test("a player played to from a remote keeps its own pause and place, and says b
 test("a player that reached the end says nothing plays, and changes both tracks at once", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/");
   const socket = await connected(sockets);
   socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
@@ -362,8 +359,6 @@ test("a player that reached the end says nothing plays, and changes both tracks 
 test("a burst of changes is reported as its last, not each one", async () => {
   const sockets = remoteSockets();
   signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/");
   const socket = await connected(sockets);
   socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
@@ -738,8 +733,6 @@ test("cast devices are listed as the menu opens, and Play to one that wants a PI
 test("Play from another device starts small over an editor with unsaved changes, which stay", async () => {
   const sockets = remoteSockets();
   const sent = signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/playlists/new");
   const socket = await connected(sockets);
   const user = userEvent.setup();
@@ -763,8 +756,6 @@ test("Play from another device starts small over an editor with unsaved changes,
 test("a remote's Play from a list plays here from that list, so the queue follows it", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/");
   const socket = await connected(sockets);
   const from = { kind: "playlist", id: "p1", at: 2 };
@@ -779,8 +770,6 @@ test("a remote's Play from a list plays here from that list, so the queue follow
 test("a title moved here from another player asks for its queue too", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/");
   const socket = await connected(sockets);
   const command = { type: "play", work: "w1", title: "Heat", start_ms: 60_000, queue_from: "s-there" };
@@ -800,8 +789,6 @@ test.each([
 ])("a remote's Play of a list shuffled plays here, with %s", async (_, then) => {
   const sockets = remoteSockets();
   const sent = signedIn();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   start("/");
   const socket = await connected(sockets);
   const command = { type: "play", work: "w1", title: "Heat", start_ms: 0, then };

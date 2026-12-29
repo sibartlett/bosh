@@ -93,9 +93,11 @@ test.each([
   vi.stubGlobal("requestIdleCallback", idle);
   vi.stubGlobal("cancelIdleCallback", vi.fn());
   const first = held();
-  const refresh = when === "failed refresh";
+  const refresh = when === "failed refresh" ? held() : null;
   const sent = signedIn({
-    ...(refresh && { "GET /api/v1/libraries": () => ({ status: 503 }) }),
+    ...(refresh && {
+      "GET /api/v1/libraries": async (body, url) => (refresh.answered() ? { status: 503 } : refresh.route(body, url)),
+    }),
     "GET /api/v1/home": first.route,
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }),
   });
@@ -111,11 +113,16 @@ test.each([
     </QueryClientProvider>,
   );
   await screen.findByRole("link", { name: "Skip to content" });
-  if (refresh) await waitFor(() => expect(client.getQueryState(["libraries"])?.status).toBe("error"));
+  if (path === "/") await first.sent();
+  if (refresh) {
+    // Fail the shared read once Home and the shell are both listening. A later
+    // subscriber can start another read if the first one already failed.
+    await refresh.answer({ status: 503 });
+    await waitFor(() => expect(client.getQueryState(["libraries"])?.status).toBe("error"));
+  }
   expect(idle).not.toHaveBeenCalled();
   expect(load).toHaveBeenCalledTimes(when === "now" ? 1 : 0);
   if (path === "/") {
-    await first.sent();
     const reads = sent.map((s) => s.route);
     for (const route of ["GET /api/v1/home", "GET /api/v1/libraries", "GET /api/v1/server"])
       expect(reads.filter((read) => read === route)).toHaveLength(1);

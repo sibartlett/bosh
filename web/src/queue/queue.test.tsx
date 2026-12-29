@@ -22,6 +22,7 @@ import {
   type Handler,
   noFacts,
 } from "../testing";
+import { editFocused } from "../ui/testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { closePlayer, forgetSession, noteSession } from "../player/store";
@@ -56,7 +57,6 @@ vi.mock("../downloads/kept", async (actual) =>
 
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal("scrollTo", vi.fn());
 });
 
 afterEach(() => {
@@ -634,7 +634,7 @@ test("the system's Next, asked over an editor as Autoplay moves on by itself, op
   vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
   const sent = await smallOver("/playlists/new");
   const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Name"), "Picks");
+  editFocused(await screen.findByLabelText("Name"), "Picks");
   act(() => handlers.get("nexttrack")?.());
   await screen.findByRole("dialog", { name: "Leave without saving?" });
   video().dispatchEvent(new Event("ended"));
@@ -652,7 +652,7 @@ test("the system's Next, asked over an editor as the player is closed, opens wha
   vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
   await smallOver("/playlists/new");
   const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Name"), "Picks");
+  editFocused(await screen.findByLabelText("Name"), "Picks");
   act(() => handlers.get("nexttrack")?.());
   await screen.findByRole("dialog", { name: "Leave without saving?" });
   act(() => closePlayer());

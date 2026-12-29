@@ -206,9 +206,9 @@ export function PinPad(props: {
         {!props.error && t("pin.hint")}
       </p>
       <div className="pin-keys" role="group" aria-label={t("pin.pad")}>
-        {keys.map((key, i) =>
+        {keys.map((key) =>
           key === "" ? (
-            <span key={i} />
+            <span key="spacer" />
           ) : (
             <button
               key={key}

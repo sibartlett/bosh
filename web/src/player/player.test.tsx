@@ -10,6 +10,7 @@ import { App } from "../App";
 import { answers, decodeFailure, segmentsOf, type Loaded } from "./failures";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
+import { held } from "../forms/testing";
 import {
   at,
   events,
@@ -23,6 +24,7 @@ import {
   type Route,
   noFacts,
 } from "../testing";
+import { editFocused } from "../ui/testing";
 import { declarations } from "../sourceChecks";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
@@ -282,7 +284,7 @@ test("the system's Next, with a film small over an editor with unsaved changes, 
   await screen.findByRole("button", { name: "Next: Alien" });
   await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
   act(() => at.navigate("/playlists/new"));
-  await user.type(await screen.findByLabelText("Name"), "Picks");
+  editFocused(await screen.findByLabelText("Name"), "Picks");
   act(() => handlers.get("nexttrack")?.());
   const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
   expect(at.current).toBe("/playlists/new");
@@ -1444,8 +1446,9 @@ test("a new stream taking over in picture in picture gives subtitles back the pl
 });
 
 test("a step of Automatic in a report's answer plays again at Automatic, and says it went down", async () => {
+  let n = 0;
   const sent = signedIn({
-    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, session: `s${++n}` } }),
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { change: { quality: "4m", reason: "network" } } }),
   });
   start("/play/w1");
@@ -3163,17 +3166,10 @@ test("audio picked whose stream didn't get ready is asked for again, and kept on
 });
 
 test("the menus wait while a change is asked for, and say only what was done", async () => {
-  let release = () => {};
+  const change = held();
+  const first = { ...direct, subtitle_tracks: subtitleTracks };
   const sent = signedIn({
-    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, subtitle_tracks: subtitleTracks } }),
-  });
-  const served = globalThis.fetch;
-  let n = 0;
-  vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/play" && ++n === 2) {
-      await new Promise<void>((resolve) => (release = resolve));
-    }
-    return served(request);
+    "POST /api/v1/play": vi.fn(change.route).mockResolvedValueOnce({ status: 200, body: first }),
   });
   const user = userEvent.setup();
   start("/play/w1");
@@ -3183,8 +3179,9 @@ test("the menus wait while a change is asked for, and say only what was done", a
   expect((screen.getByRole("radio", { name: /^2 Mbps/ }) as HTMLInputElement).disabled).toBe(true);
   await user.keyboard("c");
   expect(said()).not.toMatch(/Subtitles/);
-  release();
-  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  await change.answer({ status: 200, body: { ...first, session: "s2" } });
+  await beside();
+  expect(plays(sent)).toHaveLength(2);
 });
 
 test("the same work opened again plays on, unless something else was chosen", () => {

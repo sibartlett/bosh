@@ -153,7 +153,6 @@ beforeEach(() => {
   sessionStorage.clear();
   went = [];
   vi.spyOn(browser, "go").mockImplementation((address: string) => void went.push(address));
-  vi.stubGlobal("scrollTo", vi.fn());
 });
 
 afterEach(() => {
@@ -176,7 +175,16 @@ test("the sign-in page offers the provider's button above the name and password,
   // Above the name and password.
   const name = screen.getByLabelText("Sign-in name");
   expect(button.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Stop only the browser's trip to the provider, after the page handles the click.
+  let followed = false;
+  const follow = (event: MouseEvent) => {
+    followed = !event.defaultPrevented;
+    event.preventDefault();
+  };
+  document.addEventListener("click", follow, { once: true });
+  onTestFinished(() => document.removeEventListener("click", follow));
   await userEvent.click(button);
+  expect(followed).toBe(true);
   expect(await screen.findByText("Opening Authentik…")).toBeTruthy();
   expect(JSON.parse(sessionStorage.getItem("bosh.sso") ?? "{}").purpose).toBe("sign_in");
 });

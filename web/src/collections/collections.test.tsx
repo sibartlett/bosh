@@ -542,7 +542,7 @@ test("an empty collection's cover is the missing art alone", async () => {
 test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight] } }),
-    "GET /api/v1/libraries/l1/genres": () => ({ status: 200, body: { items: ["Thriller"] } }),
+    "GET /api/v1/libraries/l1/genres": () => ({ status: 200, body: { items: [{ name: "Thriller", works: 1 }] } }),
     "POST /api/v1/rules/count": () => ({
       status: 200,
       body: { total: 7, items: [card("w1", "Tenet")], for_whoever_is_looking: false },
@@ -1709,8 +1709,6 @@ test("Shuffle while casting plays on the player chosen, with the rest to follow,
 
 /** What the player and its queue ask of the server, for a title of `fivePlaylist` played here. */
 function playsHere(): Record<string, Handler> {
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   const quality = { chosen: "auto", playing: "original", offered: [], server_choice: "original" };
   const decision = {
     session: "s1",

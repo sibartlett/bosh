@@ -59,7 +59,8 @@ async function backToAList(frame?: number) {
     "scrollTo",
     vi.fn((x: number | ScrollToOptions, to?: number) => {
       y = typeof x === "number" ? (to ?? 0) : (x.top ?? y);
-      window.dispatchEvent(new Event("scroll"));
+      // The browser reports the scroll after layout, outside the list's render.
+      queueMicrotask(() => window.dispatchEvent(new Event("scroll")));
     }),
   );
   const grid = () => document.querySelector<HTMLElement>(".poster-grid");
