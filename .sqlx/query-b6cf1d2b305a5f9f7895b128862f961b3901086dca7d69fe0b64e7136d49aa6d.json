@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE playback_device_groups SET name = ?3, name_key = ?4, members = ?5, version = ?6\n             WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "b6cf1d2b305a5f9f7895b128862f961b3901086dca7d69fe0b64e7136d49aa6d"
+}

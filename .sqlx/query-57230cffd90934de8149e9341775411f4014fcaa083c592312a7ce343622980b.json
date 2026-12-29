@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO playback_device_groups (account_id, id, name, name_key, members, version)\n             VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "57230cffd90934de8149e9341775411f4014fcaa083c592312a7ce343622980b"
+}

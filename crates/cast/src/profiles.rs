@@ -236,14 +236,16 @@ pub fn airplay_model(model: Option<&str>) -> Model {
     }
 }
 
+/// Whether the AirPlay model is an Apple TV, rather than another receiver.
+pub fn apple_tv(model: Option<&str>) -> bool {
+    matches!(airplay_model(model), Model::AppleTv4k | Model::AppleTvHd)
+}
+
 /// How many digits the PIN an AirPlay device of `model` shows has, where
 /// that is known: an Apple TV's are 4. A TV with AirPlay built in may ask
 /// for a password set in its settings instead.
 pub fn pin_digits(model: Option<&str>) -> Option<u8> {
-    match airplay_model(model) {
-        Model::AppleTv4k | Model::AppleTvHd => Some(4),
-        _ => None,
-    }
+    apple_tv(model).then_some(4)
 }
 
 #[cfg(test)]

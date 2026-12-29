@@ -19,6 +19,7 @@ pub mod automatic;
 mod choices;
 pub mod decide;
 pub mod downloads;
+pub mod groups;
 pub mod history;
 mod limits_changes;
 pub mod live;

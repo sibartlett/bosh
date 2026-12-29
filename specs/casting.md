@@ -12,7 +12,8 @@ its commands over the remote socket; the routes `/api/v1/cast…`
 devices fetch by key) and, for administrators, `/api/v1/network/…` with
 Settings → Network's casting part; in the web client, the device menu's
 cast devices and the PIN asked for where Play needs one; and Live TV
-channels ([Live TV](#live-tv)). Not yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
+channels ([Live TV](#live-tv)). The server also lists eligible TVs for
+[saved device groups](playback.md#saved-device-groups). Not yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
 seconds of nothing fetched (a channel's has it), commands sent while a
 cast loads, tracks and next from the menu (a channel's up and down have
 them), and the setup's question.
@@ -59,12 +60,11 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   listed for video. Music to AirPlay and Cast speakers, and to speaker
   groups, comes with the music phase.
 - The computer the server runs on isn't listed.
-- **Planned**. [Device groups](playback.md#saved-device-groups) let an
-  account save and reuse a selection of devices. The experimental
-  on-demand video group can include Apple TVs over AirPlay and Bosh web
-  players. Each TV still needs its own permission, pairing and stream
-  decision. The group shares playback controls and progress under the
-  group rules. A single cast works as before.
+- The server lets an account save [device groups](playback.md#saved-device-groups)
+  of Apple TVs over AirPlay and Bosh web players. Only a home account
+  sees the TVs, while casting is on and devices can reach the server.
+  Each TV must be paired or open to be added. Saving sends no commands.
+  Playing on the group and checking each TV's timing are planned.
 
 ## Finding devices
 

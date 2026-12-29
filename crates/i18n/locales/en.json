@@ -584,6 +584,14 @@
     "twoStepRequiredUseQuickConnect": "This server requires two-step sign-in, which apps can't ask for. Sign this app in with Quick Connect instead.",
     "secondStepInWebClient": "This account uses two-step sign-in: change its password in the server's web client."
   },
+  "groups": {
+    "invalidMembers": "Choose 2 to 10 different devices. Only available devices can be added.",
+    "invalidName": "Enter a group name of 1 to 40 characters.",
+    "taken": "That name is taken. Choose another.",
+    "changed": "The group changed. Open it again to see the changes.",
+    "limited": "A profile with viewing limits can’t change device groups.",
+    "notARequest": "The request isn’t a change to a device group."
+  },
   "remote": {
     "notThere": "That player isn't there any more.",
     "otherProfile": "That player is on another profile. Switch it to this profile to control it from here.",

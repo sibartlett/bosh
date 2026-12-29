@@ -28406,6 +28406,297 @@
         "x-access": "key"
       }
     },
+    "/api/v1/together/groups": {
+      "get": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Lists saved groups and devices that can be added now. Uses the cast\nmenu's last discovery. Does not contact a device.",
+        "operationId": "list_device_groups",
+        "responses": {
+          "200": {
+            "description": "The account's groups and choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceGroups"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Saves a selection for the account without starting playback.",
+        "operationId": "create_device_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDeviceGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The saved group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceGroup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile has viewing limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or taken name, or invalid selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/together/groups/{id}": {
+      "delete": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Deletes the saved selection only.",
+        "operationId": "delete_device_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The saved group",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "The version that was shown for confirmation.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "Missing or malformed version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile has viewing limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such group in this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The group changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Renames a group or changes its selection. Omitted members stay.",
+        "operationId": "edit_device_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The saved group",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditDeviceGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The changed group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceGroup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile has viewing limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such group in this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The group changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or taken name, or invalid selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/wanted": {
       "get": {
         "tags": [
@@ -37062,6 +37353,67 @@
         },
         "additionalProperties": false
       },
+      "DeviceGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "members",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "integer",
+            "description": "Other members count toward both limits, but aren't named.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupDevice"
+            },
+            "description": "Visible members, including unavailable ones."
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DeviceGroups": {
+        "type": "object",
+        "required": [
+          "can_edit",
+          "devices",
+          "groups"
+        ],
+        "properties": {
+          "can_edit": {
+            "type": "boolean"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupDevice"
+            },
+            "description": "The choices for a new group, by name."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceGroup"
+            }
+          }
+        }
+      },
       "DeviceKind": {
         "type": "string",
         "enum": [
@@ -37781,6 +38133,40 @@
             "minimum": 0
           }
         }
+      },
+      "EditDeviceGroup": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version that was opened for editing."
+          }
+        },
+        "additionalProperties": false
       },
       "EditorChannel": {
         "type": "object",
@@ -39204,6 +39590,32 @@
           }
         },
         "additionalProperties": false
+      },
+      "GroupDevice": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "apple_tv",
+          "available"
+        ],
+        "properties": {
+          "apple_tv": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Reachable now. A future play must check again."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable target id from the remote socket."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "GroupEdit": {
         "type": "object",
@@ -42974,6 +43386,27 @@
             }
           }
         }
+      },
+      "NewDeviceGroup": {
+        "type": "object",
+        "required": [
+          "name",
+          "members"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Two to ten distinct target ids from the device choices."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "NewLibraryRequest": {
         "type": "object",
