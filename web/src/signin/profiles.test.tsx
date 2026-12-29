@@ -14,7 +14,6 @@ await pages.account();
 beforeEach(() => {
   forgetDoorShown();
   forgetShellShown();
-  vi.stubGlobal("scrollTo", vi.fn());
 });
 
 afterEach(() => {
@@ -227,9 +226,16 @@ test("a profile with a PIN asks for it: too short, wrong, then right", async () 
 
   // The number pad types too, and its Delete takes the last digit away.
   const pad = screen.getByRole("group", { name: "Number pad" });
-  for (const key of ["1", "3", "5", "7"]) await user.click(within(pad).getByRole("button", { name: key }));
-  expect((field as HTMLInputElement).value).toBe("121357".slice(0, 6));
-  await user.click(within(pad).getByRole("button", { name: "Delete" }));
+  const press = (name: string) => user.click(within(pad).getByRole("button", { name }));
+  for (const key of ["1", "3", "5", "7"]) await press(key);
+  expect((field as HTMLInputElement).value).toBe("121357");
+  await press("Delete");
+  expect((field as HTMLInputElement).value).toBe("12135");
+  await press("9");
+  expect((field as HTMLInputElement).value).toBe("121359");
+  await press("0");
+  expect((field as HTMLInputElement).value).toBe("121359");
+  await press("Delete");
   expect((field as HTMLInputElement).value).toBe("12135");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText("That PIN didn't work. Try again.")).toBeTruthy();
@@ -311,6 +317,8 @@ test("switching in the menu asks for a PIN in place of the profiles, with Back, 
   expect(document.activeElement).toBe(field);
   expect(screen.queryByRole("list", { name: "Switch profile" })).toBeNull();
   await user.type(field, "1357");
+  await user.click(screen.getByRole("button", { name: "9" }));
+  expect((field as HTMLInputElement).value).toBe("13579");
   await user.click(screen.getByRole("button", { name: "Switch to Alex" }));
   expect(await screen.findByText("That PIN didn't work. Try again.")).toBeTruthy();
 
