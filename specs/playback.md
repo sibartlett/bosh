@@ -1537,12 +1537,46 @@ client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
 and in the native apps from phase 6. Groups across accounts (a movie
 night with friends) are [under consideration](../PLAN.md#under-consideration).
 
-- **A group** is started from the cast and remote menu ("Play together"):
-  the person ticks the account's players to include, which the remote
-  socket already lists ([api.md](api.md#remote-control)), and each starts
-  the title in sync. A player of the account can also join a running
-  group from its own menu. No invitation is needed: they're the account's
-  own players. At most 10 in a group.
+### Saved device groups
+
+In **Casting**, choose **Play together** and select 2 to 10 devices.
+Use them for one session or choose **Save group** and give the group a
+name. Saving alone starts nothing. Each account keeps its own named
+groups on the server. Its web clients can use, rename, change or delete
+them. Names must differ within the account, ignoring case and surrounding
+spaces. An empty name or one over 40 characters is refused.
+
+- A saved group holds device identities. A browser's tabs count once,
+  including the browser that creates the group. On another computer the
+  group still points to that original browser. Renaming a device keeps
+  its membership. Replacing one with another of the same name doesn't.
+  A device can belong to several saved groups.
+- Check access whenever listing or using a group. Each browser must
+  belong to the account. For each TV the usual [casting rules](casting.md#who-may-cast)
+  apply, including pairing and the home network check. Saving a group
+  grants no rights. Withhold the names and playback details of targets
+  the caller can't see. List an unreachable member as unavailable and
+  keep it in the saved group.
+- Selecting a group sets where Play goes, just like selecting a device.
+  If some members are unavailable, show which can play and let the person
+  confirm the available selection, even if only one remains. With none
+  available, keep the previous destination and offer to edit the group.
+  A skipped device coming online later never starts playing on its own.
+- At Play, copy the chosen members into a session. Only this session
+  owns the queue, playback position and sound choices. Editing or
+  deleting a saved group has no effect on a running session. Deleting
+  one clears it as a future destination. A one-time choice expires when
+  the session ends or another destination is chosen.
+
+### Playing devices
+
+- **Membership** is visible under Now playing. Add a device at the
+  current place, or remove it and stop playback there. Keep the others
+  playing or paused as they were. An account's player can also join from
+  its own menu. A device plays in at most one session at a time. If an
+  existing play is replaced, the [usual handoff](casting.md#casting-a-title)
+  applies. Stop ends playback for all members. None of these actions
+  changes a saved group. At most 10 devices play together.
 - **Profiles**: a group's players can be on different profiles of the
   account. Each plays as its own profile, with its own access and limits,
   as playing would: a player whose profile can't see the work answers
@@ -1560,9 +1594,11 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   against its limit, being one person watching one thing; each still
   counts against the server's conversions where it converts
   ([Sessions](#sessions)).
-- **Sound**: devices in one room echo, so a group starts with only the
-  device that started it playing sound; the others are muted, and one tap
-  unmutes any of them.
+- **Sound** can play in every room. Each device keeps its volume and
+  mute setting. Offer mute and unmute for each player that supports
+  them. If a browser blocks sound, offer to turn it on there. For a TV
+  that controls its own sound, say so. Never raise the volume or
+  override a local mute when a device joins.
 - **Control**: any player in the group, or any remote of the account, can
   play, pause, seek and move to the next title. The group has one queue,
   the one its first player had ([The queue](#the-queue)). A group of one
@@ -1580,18 +1616,46 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
   seconds, then is left to catch up.
-- **Drift**: players report their place with their usual reports. A
-  player more than 100 ms and less than 2 seconds off plays slightly
-  faster or slower (at most 5 %) until it's back within 100 ms; more than
-  2 seconds off, it seeks.
+- **Drift**: players report their place. With the usual SyncPlay timing,
+  a player over 100 ms behind or ahead adjusts its speed by up to 5%
+  until back within 100 ms. At 2 seconds or more it seeks.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
-- **Not together**: Live TV channels, and Cast, AirPlay and DLNA devices,
-  whose own players can't be held to the group's clock. The server's own
-  apps on those devices (the native Apple TV app, from phase 6) can join.
-- **API**: `/api/v1/together/…` starts, joins and leaves groups; the
-  group's commands and its "play at" messages go over the remote socket,
-  which is already both ways, among the account's own players.
+- **API**: the planned `/api/v1/together/…` keeps saved groups separate
+  from starting, joining and leaving sessions. Only a running session
+  appears in SyncPlay. The remote socket carries its commands, timing
+  and status ([api.md](api.md#remote-control)).
+
+### Household playback on Apple TVs and browsers
+
+Experimental, planned for on-demand video. A selection can include
+Bosh web players and compatible Apple TVs over AirPlay, in any mix.
+The server acts for each TV. No native TV app is required. Google Cast,
+other AirPlay receivers, DLNA and Live TV stay out of this experiment.
+Their individual playback choices stay available.
+
+- Check readiness and timing support before starting. If a TV can't
+  report a reliable position or accept corrections, explain which device
+  can't join and offer the remaining players. Leave single-device
+  casting available. A failure to join never silently becomes an
+  independent play.
+- Use one timeline. Account for each receiver's startup and resume
+  delays, including a TV waking up. Recheck timing after a pause, seek
+  or interruption. Ignore stale readings. Correct a sustained small gap
+  with a temporary rate change and return to normal speed. Reposition a
+  player that falls too far behind. Leave aligned devices alone when
+  the outlier can recover by itself.
+- Aim for **20 ms** between the earliest and latest reported positions
+  at the same instant. Show **In sync** after three seconds within that
+  range at normal speed. Show **Catching up** while correcting and
+  **Waiting** when a member stops reporting. A missing reading can't
+  establish sync. A lost player can rejoin at the current place.
+  This measures player positions. Sound processing in a TV, receiver or
+  speaker can still cause an audible delay.
+- Check starts, repeated pauses, seeks in both directions, a sleeping TV
+  and a delayed member rejoining. Record how much measured playback is
+  within 20 ms and how long each recovery takes. Check sound separately
+  where rooms overlap, including a browser alongside a TV.
 
 ## An account's devices
 

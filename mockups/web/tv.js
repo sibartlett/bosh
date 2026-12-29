@@ -842,7 +842,9 @@
       const dialog = lastOpened("dialog[open]");
       // The folder picker opens in place, and closes on Escape.
       const picker = (dialog || document).querySelector(".lf-picker");
-      if (open) open.hidePopover();
+      if (open?.matches("#device-picker.showing-group")) {
+        open.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      } else if (open) open.hidePopover();
       else if (picker)
         picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       // As Escape does: a dialog with changes asks before it closes.

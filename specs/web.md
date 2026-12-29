@@ -2387,11 +2387,24 @@ the device name and playback protocol.
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
-- **Playing together** (planned): "Play together" in the cast menu ticks several of
-  the account's players to play the title in sync; an open player can
-  join a running group from its own menu. The player shows the group's
-  devices, which it waits for, and which has sound, with a tap to mute or
-  unmute each ([playback.md](playback.md#watching-together)).
+- **Playing together** (planned, [playback.md](playback.md#watching-together)).
+  In Casting, **Play together** opens a checklist of eligible devices,
+  including This browser. Choose **Use 2 devices** for one session or
+  **Save group** to name the selection for the account. The count
+  follows the selection. Back discards unfinished changes.
+  - Saved groups appear between This browser and individual devices.
+    Choosing one sets where Play goes. If some are offline, show the
+    available count and review the selection before using it. Keep
+    offline devices visible when editing. **Edit** changes the name or
+    membership. Confirm **Delete group** by name. Saving, editing and
+    deleting do not start or stop playback.
+  - The work's one-time menu and the player's move menu offer groups
+    with all members available. Live TV keeps its individual choices.
+  - **Now playing** has one row per session with shared controls, one
+    queue and a **Devices** button with the active count and sync
+    status. Apply changes there for this play only. Offer mute on
+    supported players and identify TVs that control their own sound.
+    An open player can join a session from its menu.
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
   browser" from another device starts here. Every signed-in page holds the

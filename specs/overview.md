@@ -156,7 +156,9 @@ keeps its number; one dropped is marked dropped, not reused.
 - **PLAY-8** Watching together: several devices of one account play one
   title at the same moment, each with its own copy and quality, progress
   written once per profile, in the web client, through Jellyfin's
-  SyncPlay and in the native apps. Groups across accounts are under
+  SyncPlay and in the native apps. An account can save device groups.
+  The planned experiment includes Apple TVs over AirPlay alongside web
+  players. Groups across accounts are under
   consideration.
 - **PLAY-9** Downloads, for apps that keep files offline: a copy's file
   as it is through the Jellyfin-compatible API, and from phase 6 in the

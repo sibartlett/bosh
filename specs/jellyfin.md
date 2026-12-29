@@ -2537,9 +2537,11 @@ join the other's.
 - Which apps offer SyncPlay is recorded in [Apps tested](#apps-tested);
   an app without it plays alone. As known at the time of writing, the apps
   built on Jellyfin's web client have it (Jellyfin Media Player, and
-  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't, so on
-  an Apple TV watching together waits for the native app (phase 6). Phase
-  1e checks each app in the table.
+  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't. Phase
+  1e checks each app in the table. The planned Apple TV experiment uses
+  Bosh's AirPlay sender. It doesn't require SyncPlay in a TV app.
+- SyncPlay lists running sessions only. A saved selection of devices
+  stays in Bosh until someone starts playback.
 
 ## Not offered
 

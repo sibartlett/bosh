@@ -810,7 +810,7 @@
       <div class="p-card-actions">${P.state === "converting" ? `<button class="p-action" data-p="pause-start">${pIcon("pause")}Pause</button>` : ""}${back.replace("Back to", "Cancel and go back to")}</div></div>`;
     } else if (P.state === "moving") {
       html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
-      <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.title)}</bdi> on ${escapeText(devices[P.movingTo][0])}</h2>
+      <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.title)}</bdi> on ${escapeText(castName(P.movingTo))}</h2>
       <p>It goes on from ${fmt(P.time)} there. It’s paused here until then.</p>
       <div class="p-card-actions"><button class="p-action" data-p="keep-here">${pIcon("play")}Keep watching here</button></div></div>`;
     } else if (P.state === "error") {
@@ -825,7 +825,7 @@
     o.hidden = !html;
     o.innerHTML = html;
     // Small, it has no room for the card: a line under the title says so.
-    miniSaid(P.state === "moving" ? `Starting on ${devices[P.movingTo][0]}` : "");
+    miniSaid(P.state === "moving" ? `Starting on ${castName(P.movingTo)}` : "");
     const castBtn = $(".p-castbtn");
     if (castBtn) castBtn.hidden = !["playing", "buffering"].includes(P.state);
     if (html) o.setAttribute("aria-labelledby", "p-overlay-title");
@@ -849,6 +849,7 @@
       <p class="p-hint">It goes on from the same place there, with the same audio and subtitles.</p>
       <div class="p-rows">
         <button class="p-row" data-cast-to="here" aria-pressed="true">${pIcon("computer")}<span>This browser<small>Playing here</small></span>${pIcon("check", "p-castcheck")}</button>
+        ${window.playGroups.shortcuts()}
         ${castMenuOrder()
           .map((i) => {
             const [name, kind, type] = devices[i];

@@ -2461,6 +2461,28 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   checked, then each device with its kind and what plays there, in the cast
   menu's order without the browsers under its More. Focus opens on the
   checked row, and goes back to the button when the panel is closed.
+- **Play together** (planned, [watching together](specs/playback.md#watching-together)).
+  The link sits opposite **Play goes to** in Casting. Keep This browser
+  first, then saved groups with an overlapping screens icon, the available
+  count and a separate **Edit** button, then the individual devices.
+  A selected group has the same check and tint as a selected device.
+  Show fully available groups in the work's one-time menu and the
+  player's destination list too.
+  - Stay in the popover (the bottom sheet on a phone), with Back in
+    the queue's position. Check whole rows, with the name above the
+    device kind or Offline. Keep the actions visible while scrolling.
+    **Use 2 devices** follows the count. **Save group** opens a name
+    field and lists the selected devices. Show a duplicate name error
+    at the field. **Edit group** keeps offline members editable and
+    asks before deleting.
+  - When a member is missing, show the group name and ask which
+    available devices to use. Mark the temporary choice **Just this
+    time**. In Now playing, **Devices** follows the count and sync
+    status, above the queue. The checklist says changes apply to the
+    session only. Keep TV sound controls on the TV.
+  - Back or Escape restores focus to the opener. Name the group in
+    each Edit button's accessible name. Announce changes and return
+    focus to the affected row, or Play together after deletion.
 - **Moving to a device** (`state-cast-starting`): the picture pauses under a
   starting card, "Starting Tenet on Kitchen TV", with the place it goes
   on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to

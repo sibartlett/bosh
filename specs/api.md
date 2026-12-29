@@ -938,9 +938,9 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   commands (play this, pause, seek, next, previous, tracks, stop,
   volume).
 - Only players of the same account are listed and reachable; another
-  account's never. Watching together groups the account's own players
-  ([playback.md](playback.md#watching-together)), so it stays within this
-  rule.
+  account's never. Planned [group playback](playback.md#watching-together)
+  keeps this rule. The server checks permission for each AirPlay target
+  under [Who may cast](casting.md#who-may-cast), even in a saved group.
 - Jellyfin apps' sessions appear here as players, and the web client
   controls them through this
   ([jellyfin.md](jellyfin.md#sessions-and-remote-control)).

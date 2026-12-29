@@ -493,7 +493,8 @@ addMock(
 {
   const group = addMock(
     "Casting",
-    `<label><input type="checkbox" id="mock-other-tab"> Another tab of this browser plays</label>`,
+    `<label><input type="checkbox" id="mock-other-tab"> Another tab of this browser plays</label>
+     <label>Group timing <select id="mock-group-timing"><option>In sync</option><option>Waiting</option><option>Catching up</option></select></label>`,
   );
   group.querySelector("#mock-other-tab").onchange = (e) => {
     otherTab = e.target.checked ? { title: "The Odyssey", paused: false } : null;

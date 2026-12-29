@@ -2568,7 +2568,7 @@
     // where Play goes. "here" is this browser, just this time.
     const onArg = parts.find((x) => /^on-\d+$/.test(x || ""));
     let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
-    if (to !== null && (!devices[to] || ownPlayer(to))) to = null;
+    if (!canCastLive(to)) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && (LP.mini || !LP.state)) to = null;
     if ((sample && !sample.startsWith("cast-")) || sample.startsWith("cast-panel")) to = null;
@@ -2824,7 +2824,7 @@
     return document.documentElement.classList.contains("tv");
   }
   function devName(i) {
-    return devices[i][0];
+    return castName(i);
   }
   function devKind(i) {
     return devices[i][1];
@@ -2837,6 +2837,9 @@
   function ownPlayer(i) {
     return devKind(i) === "Bosh player";
   }
+  function canCastLive(i) {
+    return !!devices[i] && !ownPlayer(i);
+  }
   // The device playing this channel for this profile, if any.
   function castOf(id) {
     for (const [i, k] of casts) if (k.live === id && !k.stopped) return i;
@@ -2844,7 +2847,7 @@
   }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() {
-    return selectedDevice !== null && ownPlayer(selectedDevice) ? null : selectedDevice;
+    return canCastLive(selectedDevice) ? selectedDevice : null;
   }
   // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
   function staySuffix() {
