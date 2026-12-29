@@ -11,8 +11,16 @@ use integrations::{Connections, Registry};
 use metadata_tmdb::Tmdb;
 use metadata_tmdb::fake::FakeTmdb;
 use moving_in::fake::FakeTitle;
+use moving_in::{Change, MoveStateName};
+use tokio::sync::broadcast;
 
 use crate::plex::Server;
+
+pub(crate) async fn owner(accounts: &accounts::Accounts) -> accounts::Me {
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    let device = accounts::Device { user_agent: "test".into(), ..Default::default() };
+    accounts.setup(&code, "Alex", "a strong password for alex", None, &device).await.unwrap().me
+}
 
 /// This computer's files, and TMDB as `tmdb` answers for it.
 pub(crate) fn registry(tmdb: Option<&FakeTmdb>) -> Registry {
@@ -62,6 +70,17 @@ pub(crate) fn title(
 }
 
 impl Server {
+    /// A step can spend Plex's whole request budget between two polls.
+    /// Give the next step a fresh window as soon as the move reports progress.
+    pub(crate) async fn progress(&self, changes: &mut broadcast::Receiver<Change>, state: MoveStateName) {
+        while let Ok(change) = changes.recv().await {
+            if change.state == state {
+                break;
+            }
+            self.clock.advance(moving_in::plex::limits().window);
+        }
+    }
+
     /// Runs `sql` in a write of its own.
     pub(crate) async fn execute(&self, sql: &'static str) {
         self.execute_made(sql.to_owned()).await;
