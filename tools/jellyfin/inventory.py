@@ -70,6 +70,9 @@ def coverage(routes, registered, *, extensions=()):
 # These registrations have their own paired fixture in moonbase.py. Count
 # actual registrations, including duplicates, on both sides of the split.
 MOONBASE = (
+    ("GET", "/moonfin/userratings/mine"),
+    ("GET", "/moonfin/collections/{id}/order"),
+    ("POST", "/moonfin/collections/{id}/order"),
     ("GET", "/moonfin/ping"),
     ("GET", "/moonfin/defaults"),
     ("GET", "/moonfin/settings"),

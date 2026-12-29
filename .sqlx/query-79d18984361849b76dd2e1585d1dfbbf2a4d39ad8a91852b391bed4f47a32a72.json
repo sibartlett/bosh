@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO personal_collection_order (profile_id, collection_id, work_id, position)\n             SELECT ?1, ?2, unhex(value), key FROM json_each(?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "79d18984361849b76dd2e1585d1dfbbf2a4d39ad8a91852b391bed4f47a32a72"
+}

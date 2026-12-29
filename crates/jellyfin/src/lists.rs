@@ -47,7 +47,7 @@ use crate::items::{
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most works a box set or a playlist lists through here.
-const CONTENTS_AT_MOST: u32 = 5000;
+pub(crate) const CONTENTS_AT_MOST: u32 = 5000;
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()

@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 from clients import proxy, report, unpack
 from item_queries import check
 from moonbase_messages_avatars import controls, messages
+from moonbase_ratings_order import compare as ratings_order
 from moonbase_web import observe
 from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
@@ -64,9 +65,12 @@ def call(client, path, status=200, method="GET", body=None):
 
 
 def absent_features(owner, order):
-    for path in ("UserRatings/Mine", order, f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
+    for path in (f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
         call(owner, path, 404)
-    call(owner, order, 404, "POST", [owner.beta, owner.alpha])
+    if not owner.bosh:
+        call(owner, "UserRatings/Mine", 404)
+        call(owner, order, 404)
+        call(owner, order, 404, "POST", [owner.beta, owner.alpha])
 
 
 def unavailable(owner, mode, order):
@@ -235,7 +239,7 @@ def sessions(owner, peer, mode):
     for client in (logged_out, peer):
         check(client.request("GET", "/Users/Me").status == 401, "expired session")
         for path in ("Ping", "Settings", "Settings/Stream", "UserRatings/Mine", "Transcodes/Mine", "Messages", "Avatars"):
-            mounted = mode in CONFIG or owner.bosh and path.startswith("Settings")
+            mounted = mode in CONFIG or owner.bosh and (path.startswith("Settings") or path == "UserRatings/Mine")
             call(client, path, 401 if mounted else 404)
 
 
@@ -294,6 +298,8 @@ def compare(root, mode, plugin):
         else:
             unavailable(owner, mode, order)
         with proxy(root, owner) as origin:
+            if mode in ("defaults", "bosh"):
+                ratings_order(owner, peer, other, origin, collection)
             asyncio.run(observe(owner, origin, mode))
             if mode == "defaults":
                 asyncio.run(controls(owner, origin))
@@ -325,7 +331,8 @@ def main():
     except Exception as error:
         # Playwright and server exceptions can include credentials and addresses.
         frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
-                  ("moonbase", "moonbase_web", "moonbase_messages_avatars")]
+                  ("moonbase", "moonbase_web", "moonbase_messages_avatars",
+                   "moonbase_ratings_order", "moonbase_ratings_order_web")]
         report("INCOMPLETE", *(f"{Path(f.filename).stem}:{f.lineno}" for f in frames))
         sys.exit(1)
     report("COMPLETE")
