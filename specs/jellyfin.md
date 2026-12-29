@@ -1078,6 +1078,25 @@ a time and full-size pictures are slow on an Apple TV.
   `/Genres/{name}/Images`, `/Studios/{name}/Images` and the like are `404`
   too: genres and studios have no pictures.
 
+### Moonbase messages and avatars
+
+Bosh keeps `messagesSupported` and `avatarsSupported` false independently.
+[Discovery](#moonbase-settings) stays closed. These reads return 404 even
+for a signed-in administrator.
+
+- `GET /Moonfin/Messages`. Bosh has no announcements for this feed.
+  [Notifications](notifications.md) belong to a profile and
+  [player messages](#sessions-and-remote-control) go to one session.
+  Neither produces a message or a message event on the settings stream.
+  Reconnecting or changing profiles gives no access to an inbox.
+- `GET /Moonfin/Avatars`, `/Moonfin/Avatars/{id}` and its `/Thumb` and
+  `/Base64` variants. Bosh has no public pack. A profile ID or picture tag
+  can't select a public image. [Profile pictures](#profiles-and-users)
+  keep their own access rules. Moonfin's `POST /Users/{id}/Images/Primary`
+  returns 405 and leaves the picture unchanged.
+
+See the [plugin and released client checks](../docs/moonbase.md#messages-and-avatars-on-bosh).
+
 ### Libraries' covers
 
 A movie or show library has a `Primary` picture, 16:9 as in Jellyfin: three

@@ -2,6 +2,8 @@
 use super::*;
 use tokio::time::timeout;
 
+mod messages_avatars;
+
 const SETTINGS: &str = "/Moonfin/Settings";
 const STREAM: &str = "/Moonfin/Settings/Stream";
 const MOBILE: &str = "/Moonfin/Settings/Profile/mobile";

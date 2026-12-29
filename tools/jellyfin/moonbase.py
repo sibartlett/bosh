@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 
 from clients import proxy, report, unpack
 from item_queries import check
+from moonbase_messages_avatars import controls, messages
 from moonbase_web import observe
 from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
@@ -33,6 +34,7 @@ CONFIG = {
 <Messages>
   <ServerMessage><Id>notice</Id><Title>Notice</Title><Body>Example</Body></ServerMessage>
   <ServerMessage><Id>staff</Id><Title>Staff</Title><Audience>admins</Audience></ServerMessage>
+  <ServerMessage><Id>future</Id><StartUtc>2100-01-01T00:00:00Z</StartUtc></ServerMessage>
   <ServerMessage><Id>expired</Id><EndUtc>2000-01-01T00:00:00Z</EndUtc></ServerMessage>
 </Messages>""",
 }
@@ -101,9 +103,9 @@ def stream(client, status=200):
             yield response, conn.sock
 
 
-def updated(response):
+def updated(response, kind="settingsUpdated"):
     line = response.readline(1024)
-    check(line.startswith(b"data: ") and json.loads(line[6:]) == {"type": "settingsUpdated"}, "event")
+    check(line.startswith(b"data: ") and json.loads(line[6:]) == {"type": kind}, "event")
     check(response.readline(2) == b"\n", "event boundary")
 
 
@@ -260,14 +262,14 @@ def compare(root, mode, plugin):
         if installed:
             check(ping["version"] == "3.2.0.0" and ping["installed"] is True, "plugin version")
             check(ping["settingsSyncEnabled"] is (mode != "disabled"), "sync switch")
+            check(ping["messagesSupported"] is True and ping["avatarsSupported"] is True, "plugin flags")
             for path in ("Settings", "Settings/Stream", "UserRatings/Mine", order, "Transcodes/Mine",
                          "Messages", "Avatars", f"Items/{owner.alpha}/Similar"):
                 call(anonymous, path, 401)
         if mode == "defaults":
             defaults = ping["defaultSettings"]
             check(defaults["use24HourClock"] is True and defaults["autoplayNextEpisode"] is False, "device defaults")
-            for actor, expected in ((owner, ["notice", "staff"]), (other, ["notice"])):
-                check([item["Id"] for item in call(actor, "Messages")["items"]] == expected, "message audience")
+            messages(owner, peer, other, call, stream, updated)
         elif owner.bosh:
             for path in ("Defaults", "Settings", "Settings/Stream", "Settings/Resolved/desktop"):
                 call(anonymous, path, 401)
@@ -283,6 +285,7 @@ def compare(root, mode, plugin):
                 check(not select.select([previous], [], [], 0.5)[0], "switched account")
             call(peer, "Settings", 404)
         elif mode == "fresh":
+            check(call(owner, "Messages") == {"items": []}, "empty plugin feed")
             report("Settings")
             settings(owner, peer, other)
             report("Catalog")
@@ -292,6 +295,8 @@ def compare(root, mode, plugin):
             unavailable(owner, mode, order)
         with proxy(root, owner) as origin:
             asyncio.run(observe(owner, origin, mode))
+            if mode == "defaults":
+                asyncio.run(controls(owner, origin))
         sessions(owner, peer, mode)
     if mode == "bosh":
         # Check after shutdown, including flushed logs. Only the outcome is reported.
@@ -320,7 +325,7 @@ def main():
     except Exception as error:
         # Playwright and server exceptions can include credentials and addresses.
         frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
-                  ("moonbase", "moonbase_web")]
+                  ("moonbase", "moonbase_web", "moonbase_messages_avatars")]
         report("INCOMPLETE", *(f"{Path(f.filename).stem}:{f.lineno}" for f in frames))
         sys.exit(1)
     report("COMPLETE")
