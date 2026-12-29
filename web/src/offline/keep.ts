@@ -98,6 +98,7 @@ const JELLYFIN = new Set([
   "livetv",
   "localization",
   "mediasegments",
+  "moonfin",
   "movies",
   "musicgenres",
   "packages",
