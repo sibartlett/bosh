@@ -722,7 +722,7 @@ async fn works_query(
 }
 
 /// A work the catalog found, as listed.
-fn listed(found: Queried) -> Listed {
+pub(crate) fn listed(found: Queried) -> Listed {
     Listed {
         id: found.id,
         kind: found.kind,

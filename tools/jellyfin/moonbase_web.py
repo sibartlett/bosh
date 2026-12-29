@@ -6,6 +6,7 @@ from uuid import UUID
 
 from clients import open_server, pair, report
 from item_queries import check
+from moonbase_similar_progress import controlled_similar
 from servers import Client
 
 # Only fixed labels leave the browser harness. Never print a path supplied by a client.
@@ -218,7 +219,9 @@ async def controlled(browser, owner, origin, user, password):
         if not (auth.startswith("MediaBrowser ") and "Token=" in auth):
             await route.abort()
             return
-        await route.fulfill(json={"installed": True, "settingsSyncEnabled": True, "pushSupported": False})
+        await route.fulfill(json={
+            "installed": True, "settingsSyncEnabled": True, "pushSupported": False, "recommendationsSupported": True,
+        })
 
     # Refuse all writes from this client. Its full serializer can include
     # personal keys. Make changes on the synthetic second device instead.
@@ -264,5 +267,6 @@ async def controlled(browser, owner, origin, user, password):
         await applied(False)
         check(owner.request("GET", "/Moonfin/Settings").status == 404, "controlled isolation")
         report("Controlled second-device change applied, local markers retained")
+        await controlled_similar(page, owner, user)
     finally:
         await ctx.close()

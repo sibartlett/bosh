@@ -69,7 +69,7 @@ can neither finish a pending save nor receive the new token's changes.
 
 From the repository root run `cargo test -p jellyfin moonbase`,
 `python3 -m unittest discover -s tools/jellyfin` and
-`python3 tools/jellyfin/compare.py --routes`. The inventory checks 12
+`python3 tools/jellyfin/compare.py --routes`. The inventory checks 14
 explicit Moonbase registrations separately, with HEAD supplied by GET.
 The standard inventory stays at 169 operations on 132 paths. Run
 `python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
@@ -307,6 +307,49 @@ PINs, credentials, tokens and client-supplied identifiers. Don't forward
 anything. Verify that partial replies preserve local choices. Server filtering
 cannot prevent the initial transmission of personal keys. If the client
 must keep them exclusively on the device, require a client fix before discovery.
+
+## Similar titles and download progress on Bosh
+
+[JF21](https://github.com/sibartlett/bosh/issues/1131) adds two authenticated
+[reads](../specs/jellyfin.md#moonbase-similar-titles-and-download-progress).
+Run the [same commands](#reproduce-it) above. Count these two operations
+with the other Moonbase registrations, outside the standard inventory.
+
+- **Released Web 3.2.0** gets 404 for Ping on Bosh and plain Jellyfin.
+  Opening Alpha sends neither extension request. On the enabled plugin
+  it requests similar titles. Web hands downloads to the browser.
+- **Controlled Bosh Web** also sets `recommendationsSupported` in the
+  browser's replacement Ping. With settings uploads blocked, opening Alpha
+  requests 20 similar items as Viewer. Bosh returns Beta and Web shows
+  it under More Like This. On an empty list or a failed request the
+  [client][similar] scores titles locally. The server preference can
+  use ordinary Jellyfin Similar.
+- **Direct requests** check limits, exclusions, missing items and current
+  access. Bosh gives the same 404 for a hidden and a missing source.
+  The plugin returns an empty list for the hidden one. Both treat zero
+  and negative limits as the default. Bosh uses its existing 60-title
+  ranking. The plugin caps the limit at 200.
+
+The JF18 probes below checked idle sessions. The new
+[progress probe](../tools/jellyfin/moonbase_similar_progress.py) gives
+Alpha enough frames to poll during a real encode. It sends the
+[native request shape][stream-request] with a fresh `PlaySessionId` and
+`Static=false` to both servers. With the plugin, `Transcodes/Mine`
+returns the same ID, a percentage, the current position and duration
+in ticks and a start time. A second device on the same profile gets
+nothing. The job disappears after completion.
+
+Bosh returns the original bytes. A separate real conversion for a Bosh
+browser under the same profile stays out of both app sessions' responses,
+even when the request supplies its device and job IDs. The app cannot
+start a progressive conversion under [current delivery rules](../specs/jellyfin.md#downloads).
+There is no Bosh job to associate with that play session. The [native
+poller][download] waits on an empty list and stops on an error, leaving
+progress indeterminate. This is a protocol replay and a source reading.
+No native app, displayed estimate or physical device was verified.
+Keep discovery and the recommendations flag off.
+
+[stream-request]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/download_service.dart#L2263-L2314
 
 ## Feature probes and follow-up
 

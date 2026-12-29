@@ -75,6 +75,8 @@ MOONBASE = (
     ("POST", "/moonfin/collections/{id}/order"),
     ("GET", "/moonfin/ping"),
     ("GET", "/moonfin/defaults"),
+    ("GET", "/moonfin/items/{id}/similar"),
+    ("GET", "/moonfin/transcodes/mine"),
     ("GET", "/moonfin/settings"),
     ("POST", "/moonfin/settings"),
     ("DELETE", "/moonfin/settings"),

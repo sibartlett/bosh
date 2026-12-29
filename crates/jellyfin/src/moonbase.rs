@@ -3,6 +3,7 @@
 
 mod ratings_order;
 mod settings;
+mod similar_progress;
 mod stream;
 
 use accounts::moonbase::{Settings, Switches};
@@ -28,6 +29,8 @@ pub(super) fn routes() -> Router<Jellyfin> {
         .route("/moonfin/collections/{id}/order", get(ratings_order::read).post(erased(ratings_order::save)))
         .route("/moonfin/ping", get(ping))
         .route("/moonfin/defaults", get(defaults))
+        .route("/moonfin/items/{id}/similar", get(similar_progress::similar))
+        .route("/moonfin/transcodes/mine", get(similar_progress::mine))
         .route("/moonfin/settings", get(settings::read).post(erased(settings::save)).delete(erased(settings::reset)))
         .route("/moonfin/settings/resolved/{profile}", get(settings::resolved))
         .route("/moonfin/settings/profile/{profile}", post(settings::save).delete(erased(settings::clear)))
