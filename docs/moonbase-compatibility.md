@@ -1,10 +1,19 @@
 # Moonbase compatibility with Moonfin Web 3.2.0
 
-**Keep discovery closed.** Bosh returns 404 for `GET /Moonfin/Ping`. It
-advertises no Moonbase features. The released browser pairs, browses and
-downloads the original movie without the plugin. A successful Ping can
-enable a full settings upload, including personal keys. Even a server that
-immediately discards those fields would already have received them.
+**Bosh now enables [authenticated discovery](../specs/jellyfin.md#moonbase-settings)
+by default.** The JF23 results below describe the earlier build, when
+Bosh returned 404 for Ping. Moonfin can send a full settings upload,
+including personal keys. Bosh drops those keys, but still receives them.
+Use HTTPS with a trusted server. A reverse proxy that terminates TLS
+can also read the request body.
+
+The [Bosh browser check](moonbase.md#reproduce-it) now uses real discovery.
+In Moonfin Web 3.2.0 a fresh profile got 200 for Ping, 404 for desktop
+settings and 200 for similar titles. It made no settings upload and
+opened no stream. With saved settings, the clock and autoplay applied.
+A second device changed and reset the clock. Web followed both updates.
+The browser blocked settings writes throughout. A manual save included
+both synthetic keys and still appeared to succeed after it was blocked.
 
 [JF23](https://github.com/sibartlett/bosh/issues/1133) tested Bosh 0.0.0 at
 [ae954974f](https://github.com/sibartlett/bosh/commit/ae954974fef8430cfa4e1cb97d86cdb5e95a3299)
@@ -52,10 +61,8 @@ the app or testing a native disk cache.
 
 ## What the controls establish
 
-A controlled Ping exists only in the browser. Each such context blocks
-settings writes before they reach the server. These results describe
-what would be exposed by discovery. They don't establish support for
-normal use on Bosh.
+In JF23 a controlled Ping existed only in the browser. Each such context blocks
+settings writes before they reach the server. Those checks isolated the effects of discovery.
 
 | Feature | Browser evidence | Direct evidence and limits |
 | --- | --- | --- |
@@ -85,9 +92,8 @@ tokens, query strings, server names, messages or settings payloads.
 
 From the repository root run `cargo test --locked -p jellyfin`,
 `python3 -m unittest discover -s tools/jellyfin` and
-`python3 tools/jellyfin/compare.py --routes`. The
-[policy test](../crates/jellyfin/src/moonbase.rs) checks that discovery
-is closed and every optional flag is false. The inventory counts all 14
+`python3 tools/jellyfin/compare.py --routes`. The JF23 policy test checked that
+discovery was closed and every optional flag was false. The inventory counts all 14
 Moonbase operations separately from 169 standard operations on 132 paths.
 All 377 Jellyfin tests and 63 tool tests passed. Each complete Moonbase
 run ended with five server passes and `COMPLETE`.
@@ -117,11 +123,11 @@ until reload in [#486](https://github.com/sibartlett/bosh/issues/486).
 [JF26](https://github.com/sibartlett/bosh/issues/1150) tracks the three
 release gaps for the next relevant client fix.
 
-- **High priority before discovery.** Require a released client that keeps
+- **High priority for settings sync.** Require a released client that keeps
   personal keys local. Recheck the [unflagged controls](moonbase.md#what-a-successful-ping-means),
   including external rows and legacy notification settings. Minimal Ping
   still unlocked My Rating and order. No external service was configured.
-- **Medium priority before discovery.** Require a failed settings save
+- **Medium priority for settings sync.** Require a failed settings save
   to show an error. Compare the confirmation with a second device's read.
 - **Medium priority before announcements.** Recheck expiry in an open app. Require
   an approved source and audience. Keep avatars off independently pending

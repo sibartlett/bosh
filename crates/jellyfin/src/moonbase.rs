@@ -1,5 +1,5 @@
 //! The Moonfin extension is separate from standard Jellyfin. Keep every
-//! capability decision here. See docs/moonbase.md before enabling discovery.
+//! capability decision here. See docs/moonbase.md for client behavior.
 
 mod ratings_order;
 mod settings;
@@ -7,7 +7,7 @@ mod similar_progress;
 mod stream;
 
 use accounts::moonbase::{Settings, Switches};
-use axum::extract::{FromRequestParts, Request, State};
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::{Json, Router};
@@ -40,41 +40,25 @@ pub(super) fn routes() -> Router<Jellyfin> {
 struct Policy {
     sync: bool,
     defaults: Settings,
-    #[cfg(test)]
-    compatible: bool,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Self {
-            sync: true,
-            defaults: Settings::default(),
-            #[cfg(test)]
-            compatible: false,
-        }
+        Self { sync: true, defaults: Settings::default() }
     }
 }
 
 impl Policy {
-    // No released client is known to keep keys local and gate all unsupported
-    // controls. Only an isolated test server can answer positively.
-    fn compatible_client(&self) -> bool {
-        #[cfg(test)]
-        if self.compatible {
-            return true;
-        }
-        false
-    }
-
     fn require_sync(&self) -> Result<(), StatusCode> {
         self.sync.then_some(()).ok_or(StatusCode::SERVICE_UNAVAILABLE)
     }
 
     fn capabilities(&self, device: &str) -> Result<Value, StatusCode> {
+        let defaults = settings::resolve(self.defaults, device)?;
         let mut result = json!({
             "installed": true, "version": env!("CARGO_PKG_VERSION"), "settingsSyncEnabled": self.sync,
             "pushSupported": false, "notificationCenter": false, "avatarsSupported": false,
-            "messagesSupported": false, "recommendationsSupported": false, "seerrEnabled": false,
+            "messagesSupported": false, "recommendationsSupported": true, "seerrEnabled": false,
             "mdblistAvailable": false, "tmdbAvailable": false, "tmdbThumbsSupported": false,
             "tmdbPersonLinksSupported": false, "tmdbReviewsSupported": false, "tmdbDetailsSupported": false,
             "discoverChartsSupported": false, "smartSearchEnabled": false, "calendarAvailable": false,
@@ -82,7 +66,6 @@ impl Policy {
             "incompleteRecordingsSupported": false, "extendedCompleteShowingsSupported": false,
             "recordingOwnersSupported": false, "pinSupported": false, "socketRelay": false,
         });
-        let defaults = settings::resolve(self.defaults, device)?;
         if defaults != Switches::default() {
             result["defaultSettings"] = json!(defaults);
         }
@@ -90,15 +73,8 @@ impl Policy {
     }
 }
 
-async fn ping(State(jf): State<Jellyfin>, request: Request) -> Result<Json<Value>, StatusCode> {
-    let policy = &jf.inner.moonbase.policy;
-    if !policy.compatible_client() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let (mut parts, _) = request.into_parts();
-    Caller::from_request_parts(&mut parts, &jf).await.map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let query = Q::from_request_parts(&mut parts, &jf).await.map_err(|_| StatusCode::BAD_REQUEST)?;
-    policy.capabilities(query.get("profile").unwrap_or("global")).map(Json)
+async fn ping(State(jf): State<Jellyfin>, _: Caller, query: Q) -> Result<Json<Value>, StatusCode> {
+    jf.inner.moonbase.policy.capabilities(query.get("profile").unwrap_or("global")).map(Json)
 }
 
 async fn defaults(State(jf): State<Jellyfin>, _: Caller) -> Json<Switches> {
@@ -146,16 +122,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn discovery_is_closed_even_when_direct_sync_works() {
+    fn discovery_advertises_only_supported_features() {
         let mut policy = Policy::default();
-        assert!(!policy.compatible_client());
         assert!(policy.require_sync().is_ok());
         let fresh = policy.capabilities("desktop").unwrap();
         assert!(fresh.get("defaultSettings").is_none());
-        assert_eq!(fresh["pushSupported"], false);
+        assert_eq!(fresh["installed"], true);
+        assert_eq!(fresh["recommendationsSupported"], true);
         assert_eq!(fresh["settingsSyncEnabled"], true);
         for (key, value) in fresh.as_object().unwrap() {
-            if !matches!(key.as_str(), "installed" | "version" | "settingsSyncEnabled") {
+            if !matches!(key.as_str(), "installed" | "version" | "settingsSyncEnabled" | "recommendationsSupported") {
                 assert_eq!(value, false, "{key}");
             }
         }
@@ -171,7 +147,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_isolated_fixture_can_advertise_and_disable_sync() {
+    async fn disabled_sync_is_advertised_and_enforced() {
         use axum::body::Body;
         use axum::http::Request;
         use http_body_util::BodyExt;
@@ -179,7 +155,6 @@ mod tests {
 
         let (_dir, _db, mut jf, _, credential) = crate::tests::signed_in().await;
         let policy = &mut std::sync::Arc::get_mut(&mut jf.inner).unwrap().moonbase.policy;
-        policy.compatible = true;
         policy.sync = false;
         policy.defaults.desktop.clock = Some(true);
         let router = jf.router();

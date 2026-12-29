@@ -38,10 +38,10 @@ can start an empty collection without naming a library when only one qualifies
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
-[display preferences](#settings-apps-save) for each profile. Direct
+[display preferences](#settings-apps-save) for each profile.
 [Moonbase settings](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
 and [similar titles](#moonbase-similar-titles-and-download-progress)
-work with discovery closed. Download progress returns an empty list. Not yet: tool tokens and their
+are available by default after sign-in. Download progress returns an empty list. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -417,12 +417,19 @@ server's configuration is `404`.
 
 ### Moonbase settings
 
-Bosh returns 404 for `GET /Moonfin/Ping` for every client. Moonfin Web 3.2.0
-can send personal keys automatically after discovery and offer unsupported
-controls. It can still pair and browse. The [release check](../docs/moonbase-compatibility.md)
-keeps positive discovery in an isolated fixture.
+Bosh enables Moonbase discovery by default. After sign-in, `GET /Moonfin/Ping`
+returns 200 with Bosh's version, `installed`, `settingsSyncEnabled` and
+`recommendationsSupported` true. Other capability flags are explicitly false,
+including push, messages, avatars and external services. Bosh omits
+`defaultSettings`. The optional `profile` is global (the default), desktop,
+mobile or tv, ignoring case. Unknown names give 400.
 
-The following direct calls under `/Moonfin/` require a live Jellyfin token
+[Moonfin Web 3.2.0](../docs/moonbase-compatibility.md) can offer unsupported
+controls and upload settings automatically when a saved profile exists.
+An upload can include personal API keys. Bosh receives those fields and
+discards them. Keeping them on the device requires a client change.
+
+Ping and the following calls under `/Moonfin/` require a live Jellyfin token
 (401 otherwise). Only the signed-in Bosh profile can read, write or subscribe.
 On Settings routes, a different `userId` in the query gives 404, even for
 administrators. No route takes a target user in the path. Signing out leaves preferences intact.
@@ -1083,7 +1090,7 @@ a time and full-size pictures are slow on an Apple TV.
 ### Moonbase messages and avatars
 
 Bosh keeps `messagesSupported` and `avatarsSupported` false independently.
-[Discovery](#moonbase-settings) stays closed. These reads return 404 even
+These reads return 404 even
 for a signed-in administrator.
 
 - `GET /Moonfin/Messages`. Bosh has no announcements for this feed.
@@ -1130,7 +1137,7 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
 
 These reads require a live Jellyfin sign-in (401 otherwise). A different
 `userId`, even a second one or one sent by an administrator, gives 404.
-[Discovery](#moonbase-settings) stays closed.
+[Discovery](#moonbase-settings) advertises similar titles.
 
 - `GET /Moonfin/Items/{id}/Similar` returns `Items` and their
   `TotalRecordCount`. Movies and series use [More like this](catalog.md#more-like-this)
@@ -2185,7 +2192,7 @@ As Pley does it:
 
 These direct calls require the same live Jellyfin token and sync policy as
 [Settings](#moonbase-settings). A different `userId` gives 404, even for an
-administrator. Signing out keeps both preferences. Discovery remains closed.
+administrator. Signing out keeps both preferences.
 
 - `GET /Moonfin/UserRatings/Mine` returns `Items` for the signed-in profile's
   rated works in visible movie and show libraries. Each has `ItemId`, numeric

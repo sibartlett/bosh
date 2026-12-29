@@ -120,6 +120,8 @@ async def running(ctx, owner, other, origin, mode, folder):
         # Leave the original order for the independent sync-off control.
         await asyncio.to_thread(order, owner, "notice", "staff")
     else:
-        check(calls.isdisjoint({"Messages", "Avatars", "Thumb", "Full", "Settings/Stream"}), "switch gates")
+        check(calls.isdisjoint({"Messages", "Avatars", "Thumb", "Full"}), "switch gates")
+        # The restricted Bosh account already saved an autoplay preference.
+        check(("Settings/Stream" in calls) == owner.bosh, "switch settings stream")
     check("Transcodes/Mine" not in calls, "Web conversion poll")
     report("PASS running Web switch", mode)

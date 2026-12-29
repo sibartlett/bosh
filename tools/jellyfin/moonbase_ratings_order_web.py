@@ -4,31 +4,18 @@ import asyncio
 import re
 from urllib.parse import urlsplit
 
-from clients import open_server, report
+from clients import home_movie, open_server, report
 from item_queries import check
 from moonbase_web import authorize, chrome, isolated
 
 
 async def home(page):
-    movie = page.get_by_role("button", name="Audit Alpha").first
-    skip = page.get_by_role("button", name="Skip setup")
-    await movie.or_(skip).first.wait_for(timeout=60000)
-    if await skip.is_visible():
-        await skip.click()
-    await movie.wait_for()
+    await home_movie(page)
     await button(page, "SEE ALL").wait_for()
 
 
 async def connect(ctx, origin, actor, profile):
     page = await ctx.new_page()
-
-    async def discover(route):
-        auth = route.request.headers.get("authorization", "")
-        check(auth.startswith("MediaBrowser ") and "Token=" in auth, "discovery authorization")
-        await route.fulfill(json={"installed": True, "settingsSyncEnabled": True, "pushSupported": False})
-
-    if actor.bosh:
-        await ctx.route(origin + "/Moonfin/Ping", discover)
     session = await authorize(page, await open_server(page, origin), actor, profile)
     await home(page)
     # Desktop defaults to Frost, which has no Playlist tab. Select Modern
@@ -141,7 +128,7 @@ async def drag(page, order, expected):
 
 
 async def exercise(owner, other, origin, order):
-    report("Controlled Bosh Web" if owner.bosh else "Moonbase Web", "ratings and order")
+    report("Bosh Web" if owner.bosh else "Moonbase Web", "ratings and order")
     if owner.bosh:
         profile = owner.setup("POST", "/api/v1/account/profiles", {"name": "Reader"})["id"].replace("-", "")
         cases = [(owner, owner.user, 308, True), (owner, profile, 308, False)]

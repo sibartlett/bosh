@@ -243,9 +243,7 @@ def sessions(owner, peer, mode):
     for client in (logged_out, peer):
         check(client.request("GET", "/Users/Me").status == 401, "expired session")
         for path in ("Ping", "Settings", "Settings/Stream", "UserRatings/Mine", "Transcodes/Mine", "Messages", "Avatars"):
-            mounted = mode in CONFIG or owner.bosh and (
-                path.startswith("Settings") or path in ("UserRatings/Mine", "Transcodes/Mine")
-            )
+            mounted = mode in CONFIG or (owner.bosh and path not in ("Messages", "Avatars"))
             call(client, path, 401 if mounted else 404)
 
 
@@ -282,8 +280,9 @@ def compare(root, mode, plugin):
         collection = owner.setup("POST", f"/Collections?name=Audit&ids={owner.alpha},{owner.beta}")["Id"]
         order = "Collections/" + collection + "/Order"
         anonymous = Client(owner.port, owner.bosh)
-        call(anonymous, "Ping", 401 if installed else 404)
-        ping = call(peer, "Ping?profile=desktop", 200 if installed else 404)
+        discovered = installed or owner.bosh
+        call(anonymous, "Ping", 401 if discovered else 404)
+        ping = call(peer, "Ping?profile=desktop", 200 if discovered else 404)
         if installed:
             check(ping["version"] == "3.2.0.0" and ping["installed"] is True, "plugin version")
             check(ping["settingsSyncEnabled"] is (mode != "disabled"), "sync switch")
@@ -296,6 +295,10 @@ def compare(root, mode, plugin):
             check(defaults["use24HourClock"] is True and defaults["autoplayNextEpisode"] is False, "device defaults")
             messages(owner, peer, other, call, stream, updated)
         elif owner.bosh:
+            check(ping["installed"] is True and ping["settingsSyncEnabled"] is True, "Bosh discovery")
+            check(ping["recommendationsSupported"] is True and "defaultSettings" not in ping, "Bosh features")
+            for flag in ("pushSupported", "messagesSupported", "avatarsSupported"):
+                check(ping[flag] is False, flag)
             for path in ("Defaults", "Settings", "Settings/Stream", "Settings/Resolved/desktop",
                          "Transcodes/Mine", f"Items/{owner.alpha}/Similar"):
                 call(anonymous, path, 401)
