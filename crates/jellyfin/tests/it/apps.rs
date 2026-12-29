@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod moonbase;
+mod moonbase_tmdb;
 mod playback_users;
 mod validation;
 

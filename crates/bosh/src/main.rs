@@ -762,6 +762,7 @@ fn run_once(
         // Jellyfin apps list and control the server's targets, and join
         // them (jellyfin.md#sessions-and-remote-control).
         .with_targets(api.targets().clone())
+        .with_tmdb(connections.clone(), automation.clone())
         // and watch Live TV (jellyfin.md#live-tv), and record it.
         .with_live(tuning.clone())
         .with_recordings(recordings.clone())

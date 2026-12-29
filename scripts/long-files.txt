@@ -5,7 +5,7 @@
 2265 crates/disks/src/lib.rs
 2398 crates/jellyfin/src/live_tv.rs
 2463 crates/jellyfin/src/sessions.rs
-3149 crates/jellyfin/tests/it/swiftfin.rs
+3140 crates/jellyfin/tests/it/swiftfin.rs
 4480 crates/moving-in/tests/it/plex.rs
 2528 crates/playback/src/decide.rs
 2363 crates/playback/src/downloads.rs

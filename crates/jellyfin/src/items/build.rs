@@ -380,13 +380,14 @@ async fn people(jellyfin: &Jellyfin, work: Uuid) -> JfResult<Vec<Person>> {
 
 /// A person as an item: their photo, biography, birth, death and
 /// birthplace, where known.
-pub(crate) fn person_item(jellyfin: &Jellyfin, person: &PersonDetail) -> Item {
+pub(crate) fn person_item(jellyfin: &Jellyfin, person: &PersonDetail, tmdb: Option<String>) -> Item {
     let mut item = Item {
         name: person.name.clone(),
         server_id: jellyfin.server_id(),
         id: hex(person.id),
         sort_name: Some(person.name.to_lowercase()),
         overview: person.biography.clone(),
+        provider_ids: tmdb.map(|id| BTreeMap::from([("Tmdb", id)])),
         premiere_date: premiere(person.born.as_deref()),
         end_date: premiere(person.died.as_deref()),
         production_locations: person.birthplace.clone().map(|b| vec![b]),

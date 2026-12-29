@@ -19,6 +19,7 @@
 //! that take only what's used, and their text trimmed
 //! ([`metadata_api::bounded`]).
 
+pub mod extras;
 #[cfg(feature = "test-util")]
 pub mod fake;
 mod tv;
@@ -181,6 +182,7 @@ impl Integration for Tmdb {
                 api,
                 key: Key::of(&key).ok_or_else(|| OpenError::new(Reason::new("tmdb.key_refused")))?,
                 refused: AtomicBool::new(false),
+                cache: extras::Cache::default(),
             });
             match client.get(&["configuration"], &[], ANSWER_AT_MOST).await {
                 Ok(_) => {}
@@ -212,6 +214,10 @@ impl Connection for TmdbConnection {
             Health::Online
         };
         Box::pin(std::future::ready(health))
+    }
+
+    fn controls(&self) -> Option<RoleHandle> {
+        self.roles.contains(&Role::MetadataProvider).then(|| extras::handle(&self.client))
     }
 
     fn role(&self, role: Role) -> Option<RoleHandle> {
@@ -258,6 +264,7 @@ struct Client {
     key: Key,
     /// TMDB refused the key at the last call.
     refused: AtomicBool,
+    cache: extras::Cache,
 }
 
 impl Client {
@@ -284,6 +291,8 @@ impl Client {
             }
         }
         let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(at_most);
+        // The API has a fixed origin. Never replay a credential on a redirect.
+        call.follow_redirects = false;
         if let Key::Bearer(value) = &self.key {
             call.headers.insert(AUTHORIZATION, value.clone());
         }
@@ -292,7 +301,7 @@ impl Client {
             err => ProviderError::Unavailable(err.to_string()),
         })?;
         match answer.status {
-            StatusCode::UNAUTHORIZED => {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                 self.refused.store(true, Ordering::Relaxed);
                 Err(ProviderError::Refused)
             }
@@ -927,7 +936,7 @@ fn is_id(id: &str) -> bool {
 }
 
 /// An IMDb title id: `tt` and digits.
-fn is_imdb(id: &str) -> bool {
+pub fn is_imdb(id: &str) -> bool {
     id.strip_prefix("tt")
         .is_some_and(|digits| (1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
 }

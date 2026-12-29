@@ -15,7 +15,7 @@ from servers import FixtureError
 
 class Moonbase(unittest.TestCase):
     def test_extension_inventory_is_separate_and_exhaustive(self):
-        self.assertEqual(len(MOONBASE), 14)
+        self.assertEqual(len(MOONBASE), 24)
         self.assertEqual((len(ROUTES), len(set(path for _, path in ROUTES.values()))), (169, 132))
         self.assertFalse(any(path.startswith("/moonfin/") for _, path in ROUTES.values()))
         routes = mounted()

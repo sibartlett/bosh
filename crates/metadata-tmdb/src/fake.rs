@@ -227,7 +227,15 @@ impl FakeMovie {
     }
 }
 
+struct Fixture {
+    path: String,
+    language: Option<String>,
+    status: u16,
+    data: Vec<u8>,
+}
+
 struct State {
+    fixtures: Mutex<Vec<Fixture>>,
     key: String,
     movies: Vec<FakeMovie>,
     shows: Mutex<Vec<FakeShow>>,
@@ -320,6 +328,7 @@ impl FakeTmdb {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(State {
+            fixtures: Mutex::default(),
             key: key.to_owned(),
             movies,
             shows: Mutex::new(Vec::new()),
@@ -366,8 +375,10 @@ impl FakeTmdb {
                         hold.asked.send_replace(true);
                         let _ = hold.go.wait_for(|go| *go).await;
                     }
-                    let (status, body) = answer(&state, &head);
-                    let body = body.to_string();
+                    let (status, body) = reply(&state, &head);
+                    if status == 0 {
+                        return;
+                    }
                     let reason = match status {
                         200 => "OK",
                         401 => "Unauthorized",
@@ -375,14 +386,26 @@ impl FakeTmdb {
                         _ => "Internal Server Error",
                     };
                     let response = format!(
-                        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                         body.len()
                     );
                     let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.write_all(&body).await;
                 });
             }
         });
         Self { addr, state }
+    }
+
+    /// Override one API or picture response, optionally in one language.
+    /// Status zero closes the socket before sending a response.
+    pub fn reply(&self, path: &str, language: Option<&str>, status: u16, data: Vec<u8>) {
+        self.state.fixtures.lock().unwrap().push(Fixture {
+            path: path.into(),
+            language: language.map(str::to_owned),
+            status,
+            data,
+        });
     }
 
     /// Lists a film in `collection` that it knows no other way: one the
@@ -523,7 +546,7 @@ fn paged(results: Vec<Value>, page: Option<&str>) -> (u16, Value) {
     (200, json!({"page": page, "total_results": total, "total_pages": pages, "results": results}))
 }
 
-fn answer(state: &State, head: &str) -> (u16, Value) {
+fn reply(state: &State, head: &str) -> (u16, Vec<u8>) {
     state.requests.fetch_add(1, Ordering::SeqCst);
     let target = head.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://fake{target}")).unwrap();
@@ -531,16 +554,28 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         url.query_pairs().filter(|(k, _)| k != "api_key").map(|(k, v)| format!("{k}={v}")).collect();
     state.asked.lock().unwrap().push((url.path().to_owned(), query.join("&")));
     if state.down.load(Ordering::SeqCst) {
-        return (500, json!({"status_code": 11, "status_message": "Internal error."}));
+        return (500, json!({"status_code": 11, "status_message": "Internal error."}).to_string().into_bytes());
     }
     let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned());
     let bearer = head.lines().find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.eq_ignore_ascii_case("authorization").then(|| value.trim().strip_prefix("Bearer ").map(str::to_owned))?
     });
-    if query("api_key").as_deref() != Some(&state.key) && bearer.as_deref() != Some(&state.key) {
-        return (401, json!({"status_code": 7, "status_message": "Invalid API key."}));
+    if url.path().starts_with("/t/p/") {
+        assert!(url.query().is_none() && !head.to_lowercase().contains("authorization:"));
+    } else if query("api_key").as_deref() != Some(&state.key) && bearer.as_deref() != Some(&state.key) {
+        return (401, json!({"status_code": 7, "status_message": "Invalid API key."}).to_string().into_bytes());
     }
+    if let Some(fixture) = state.fixtures.lock().unwrap().iter().rev().find(|f| {
+        f.path == url.path() && f.language.as_ref().is_none_or(|lang| query("language").as_ref() == Some(lang))
+    }) {
+        return (fixture.status, fixture.data.clone());
+    }
+    let (status, body) = answer(state, &url, query);
+    (status, body.to_string().into_bytes())
+}
+
+fn answer(state: &State, url: &Url, query: impl Fn(&str) -> Option<String>) -> (u16, Value) {
     let segments: Vec<&str> = url.path_segments().map(Iterator::collect).unwrap_or_default();
     match segments.as_slice() {
         ["3", "configuration"] => (200, json!({"images": {"secure_base_url": "https://image.tmdb.org/t/p/"}})),

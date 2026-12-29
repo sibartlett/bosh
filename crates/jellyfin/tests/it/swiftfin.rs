@@ -31,8 +31,7 @@ use axum::response::Response;
 use catalog::{NewLibrary, NewLocation, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
-use integrations::{Registry, Role, SecretKey};
-use metadata_tmdb::Tmdb;
+mod provider;
 use metadata_tmdb::fake::{FakeEpisode, FakeSeason, FakeShow, FakeTmdb};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -66,7 +65,8 @@ const SIDECAR: &str = "Severance (2022)/Season 01/Severance S01E01.fr.srt";
 pub(crate) struct Server {
     pub(crate) _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
-    _tmdb: FakeTmdb,
+    pub(crate) tmdb: FakeTmdb,
+    pub(crate) connections: integrations::Connections,
     pub(crate) clock: Arc<ManualClock>,
     pub(crate) router: Router,
     pub(crate) db: db::Db,
@@ -147,7 +147,7 @@ pub(crate) fn jpeg(width: u32, height: u32) -> Vec<u8> {
 
 /// A real PNG of `width` by `height`, see-through on its left half, as a
 /// logo is.
-fn logo_png(width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn logo_png(width: u32, height: u32) -> Vec<u8> {
     use image::ImageEncoder;
     let picture = image::RgbaImage::from_fn(width, height, |x, _| {
         image::Rgba([240, 240, 240, if x < width / 2 { 0 } else { 255 }])
@@ -191,27 +191,7 @@ pub(crate) async fn server() -> Server {
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
-    let tmdb = FakeTmdb::start(KEY, Vec::new()).await;
-    tmdb.add_show(severance());
-    tmdb.add_show(bluey());
-    let mut registry = Registry::new();
-    registry.register(Arc::new(sources_local::Local)).unwrap();
-    registry.register(Arc::new(Tmdb::at(tmdb.api()))).unwrap();
-    let connections = integrations::Connections::new(
-        context.clone(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[1; 32]),
-        dir.path().join("cache"),
-    );
-    let connection = sources_local::this_computer(&connections).await.unwrap();
-    let provider = connections.registry().get("tmdb").unwrap().clone();
-    let info = connections
-        .store()
-        .create(provider.as_ref(), "TMDB", &[Role::MetadataProvider], json!({ "api_key": KEY }))
-        .await
-        .unwrap();
-    connections.open(info.id).await.unwrap();
+    let (tmdb, connections, connection) = provider::open(&context, &db, &dir).await;
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let device = accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let code = accounts.setup_code().await.unwrap().unwrap();
@@ -351,11 +331,20 @@ pub(crate) async fn server() -> Server {
         db.clone(),
         accounts.clone(),
         catalog.clone(),
-        connections,
+        connections.clone(),
         jobs,
         Arc::new(api::SessionAuth::new(accounts.clone())),
     )
     .with_playback(playback.clone());
+    let automation = automation::Automation::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        None,
+        automation::Hooks::new(context.clone(), db.clone()),
+        automation::Timings::default(),
+    );
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -366,12 +355,14 @@ pub(crate) async fn server() -> Server {
         &[5; 32],
         api.server_language(),
     )
+    .with_tmdb(connections.clone(), automation)
     .with_targets(api.targets().clone());
     let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
     Server {
         _dir: dir,
         _media: media,
-        _tmdb: tmdb,
+        tmdb,
+        connections,
         clock,
         router: api.router(),
         db,

@@ -5,6 +5,7 @@ mod ratings_order;
 mod settings;
 mod similar_progress;
 mod stream;
+mod tmdb;
 
 use accounts::moonbase::{Layer, Settings};
 use axum::extract::{FromRequestParts, State};
@@ -20,11 +21,22 @@ use crate::{Caller, Jellyfin, Presented};
 #[derive(Default)]
 pub(super) struct Moonbase {
     policy: Policy,
+    tmdb: std::sync::OnceLock<tmdb::Source>,
     subscriptions: stream::Subscriptions,
 }
 
 pub(super) fn routes() -> Router<Jellyfin> {
     Router::new()
+        .route("/moonfin/tmdb/nextepisode", get(tmdb::next_episode))
+        .route("/moonfin/tmdb/episoderating", get(tmdb::episode_rating))
+        .route("/moonfin/tmdb/seasonratings", get(tmdb::season_ratings))
+        .route("/moonfin/tmdb/details", get(tmdb::details))
+        .route("/moonfin/tmdb/thumb", get(tmdb::thumb))
+        .route("/moonfin/tmdb/personlinks", get(tmdb::person_links))
+        .route("/moonfin/tmdb/reviews", get(tmdb::reviews))
+        .route("/moonfin/tmdb/productioncompanies", get(tmdb::production_companies))
+        .route("/moonfin/tmdb/studiologos", get(tmdb::studio_logos))
+        .route("/moonfin/tmdb/studioimage/{id}", get(tmdb::studio_image))
         .route("/moonfin/userratings/mine", get(ratings_order::mine))
         .route("/moonfin/collections/{id}/order", get(ratings_order::read).post(erased(ratings_order::save)))
         .route("/moonfin/ping", get(ping))
@@ -73,8 +85,10 @@ impl Policy {
     }
 }
 
-async fn ping(State(jf): State<Jellyfin>, _: Caller, query: Q) -> Result<Json<Value>, StatusCode> {
-    jf.inner.moonbase.policy.capabilities(query.get("profile").unwrap_or("global")).map(Json)
+async fn ping(State(jf): State<Jellyfin>, caller: Caller, query: Q) -> Result<Json<Value>, StatusCode> {
+    let mut result = jf.inner.moonbase.policy.capabilities(query.get("profile").unwrap_or("global"))?;
+    tmdb::advertise(&jf, &caller, &mut result).await;
+    Ok(Json(result))
 }
 
 async fn defaults(State(jf): State<Jellyfin>, _: Caller) -> Json<Layer> {

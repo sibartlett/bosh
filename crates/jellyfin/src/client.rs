@@ -179,6 +179,10 @@ impl Q {
         self.first(name).filter(|v| !v.is_empty())
     }
 
+    pub(crate) fn repeated(&self, name: &str) -> bool {
+        self.0.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).nth(1).is_some()
+    }
+
     /// The first value, including an explicitly blank one.
     pub(crate) fn first(&self, name: &str) -> Option<&str> {
         self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
