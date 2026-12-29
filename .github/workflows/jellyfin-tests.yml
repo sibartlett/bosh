@@ -1,0 +1,34 @@
+name: Jellyfin comparison tests
+
+# The fast tests read the endpoint table and the routes. The comparison
+# with a running server stays in jellyfin-comparison.yml.
+on:
+  pull_request:
+    paths: &comparison
+      - tools/jellyfin/**
+      - docs/jellyfin-endpoints.md
+      - crates/jellyfin/src/**
+      - scripts/jellyfin-comparison.sh
+      - .github/workflows/jellyfin-comparison.yml
+      - .github/workflows/jellyfin-tests.yml
+  push:
+    branches: [main, "release/**"]
+    paths: *comparison
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jellyfin-tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/jellyfin

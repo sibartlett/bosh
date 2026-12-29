@@ -9,10 +9,9 @@ name: Server
 # workflow).
 on:
   pull_request:
-    paths:
+    paths: &server
       - crates/**
       - .sqlx/**
-      - tools/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -26,21 +25,7 @@ on:
       - .github/workflows/server.yml
   push:
     branches: [main, "release/**"]
-    paths:
-      - crates/**
-      - .sqlx/**
-      - tools/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - rustfmt.toml
-      - clippy.toml
-      - deny.toml
-      - scripts/check-boundaries.mjs
-      - .config/nextest.toml
-      - .cargo/config.toml
-      - package.json
-      - .github/workflows/server.yml
+    paths: *server
   workflow_dispatch:
 
 permissions:

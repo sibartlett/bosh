@@ -290,6 +290,13 @@ Checked by hand, in two tiers:
     for other worktrees), doc tests, SQLx against a fresh temporary database, cargo-deny and crate boundaries.
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
     for the SQLite CLI and refreshing saved queries.
+  - Of the tools, only `tools/iroh-bench` belongs to the Rust workspace. A change to it alone runs
+    Rust formatting, Clippy on the tool, cargo-deny and the crate boundary check. Changes to shared Rust
+    inputs such as `Cargo.lock` still run all the server checks.
+  - The [Jellyfin comparison tests](../.github/workflows/jellyfin-tests.yml) need Python 3.11 or later
+    on Linux or macOS. They run for changes to the comparison tools, script or workflows, the endpoint
+    table and the Jellyfin crate's source. Run `python3 -m unittest discover -s tools/jellyfin` from the root.
+    These tests check the recorded results and routes without starting either server.
   - Client, demo, API or OpenAPI changes: web checks, build and size limit, then demo checks and tests. Site
     changes run the site build and guide checks.
   - Run the browser checks separately. Run the [navigation tests](../demo/README.md#navigation-regression-tests)
@@ -398,7 +405,8 @@ Checked by hand, in two tiers:
 - **When checks run**: on pull requests and on pushes to `main`, each
   workflow for the paths it covers, macOS included, except for the pull request rules above. The Server, Web
   and Repository workflows, which a release needs, also run on pushes to
-  `release/**`, for the same paths as on `main`. Repository runs the scripts'
+  `release/**`, for the same paths as on `main`. So do the [benchmark checks](../.github/workflows/iroh-bench.yml)
+  and Jellyfin comparison tests. Repository runs the scripts'
   tests there, as Repository rules does elsewhere. A new push
   to a pull request cancels its running checks, but for Repository rules; runs on pushes to `main`
   and release branches are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.

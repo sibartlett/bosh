@@ -17,21 +17,60 @@ import {
 } from "./check-rules.mjs";
 
 test("path groups include shared inputs and API changes", () => {
-  expect(groups(["AGENTS.md"])).toEqual({ server: false, web: false, site: false });
-  expect(groups(["crates/api/src/lib.rs"])).toEqual({ server: true, web: true, site: false });
-  expect(groups([".sqlx/query.json", "demo/main.ts", "site/src/index.astro"])).toEqual({
+  expect(groups(["AGENTS.md"])).toMatchObject({ server: false, web: false, site: false });
+  expect(groups(["crates/api/src/lib.rs"])).toMatchObject({ server: true, web: true, site: false });
+  expect(groups([".sqlx/query.json", "demo/main.ts", "site/src/index.astro"])).toMatchObject({
     server: true,
     web: true,
     site: true,
   });
-  expect(groups(["web/src/a.tsx"])).toEqual({ server: false, web: true, site: false });
+  expect(groups(["web/src/a.tsx"])).toMatchObject({ server: false, web: true, site: false });
   // The demo's tests compare its notifications with these.
-  expect(groups(["crates/i18n/locales/en.json"])).toEqual({ server: true, web: true, site: false });
+  expect(groups(["crates/i18n/locales/en.json"])).toMatchObject({ server: true, web: true, site: false });
   // The client's tests and the server's share these names.
-  expect(groups(["crates/i18n/tests/possessives.json"])).toEqual({ server: true, web: true, site: false });
+  expect(groups(["crates/i18n/tests/possessives.json"])).toMatchObject({ server: true, web: true, site: false });
   // The client reads the server's list of countries.
-  expect(groups(["crates/live/src/countries.txt"])).toEqual({ server: true, web: true, site: false });
+  expect(groups(["crates/live/src/countries.txt"])).toMatchObject({ server: true, web: true, site: false });
   expect(groups([".github/workflows/server.yml"]).server).toBe(true);
+});
+
+test("only the tools involved select their checks, including when server files also change", () => {
+  const checks = (...paths) => {
+    const calls = [];
+    runChecks(groups(paths), (cmd) => {
+      calls.push(cmd);
+      return true;
+    });
+    return calls.filter((cmd) => /^(cargo|python3|node)/.test(cmd));
+  };
+  const python = "python3 -m unittest discover -s tools/jellyfin";
+  for (const file of [
+    "tools/jellyfin/compare.py",
+    "tools/jellyfin/expected/history.jsonl",
+    "docs/jellyfin-endpoints.md",
+    "scripts/jellyfin-comparison.sh",
+    ".github/workflows/jellyfin-tests.yml",
+    ".github/workflows/jellyfin-comparison.yml",
+  ])
+    expect(checks(file)).toEqual([python]);
+  expect(checks("tools/benchmark-server.mjs", "tools/other/fixture.rs")).toEqual([]);
+  const bench = "tools/iroh-bench/src/main.rs";
+  const lint = "cargo clippy -p iroh-bench --all-targets --locked -- -D warnings";
+  expect(checks(bench)).toEqual([
+    "cargo fmt --all --check",
+    lint,
+    "cargo deny check",
+    "node scripts/check-boundaries.mjs",
+  ]);
+  expect(checks("tools/iroh-bench/Cargo.toml")).toEqual(checks(bench));
+  expect(checks(".github/workflows/iroh-bench.yml")).toEqual(checks(bench));
+  const server = checks("Cargo.lock");
+  expect(server).toContain("cargo nextest run --workspace --test-threads 4");
+  const mixed = checks(bench, "Cargo.toml");
+  expect(mixed).toContain(lint);
+  expect(mixed.filter((cmd) => cmd !== lint)).toEqual(server);
+  expect(checks("crates/jellyfin/src/lib.rs")).toEqual([python, ...server]);
+  expect(checks("tools/jellyfin/test_compare.py", "crates/db/src/lib.rs")).toEqual([python, ...server]);
 });
 
 test("one failure does not prevent independent checks, including doc tests", () => {
