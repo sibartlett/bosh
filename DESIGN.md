@@ -2481,8 +2481,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   - When a member is missing, show the group name and ask which
     available devices to use. Mark the temporary choice **Just this
     time**. With every member offline, say so and offer **Edit group**
-    in place of the choice. In Now playing, **Devices** follows the count and sync
-    status, above the queue. The checklist says changes apply to the
+    in place of the choice. In Now playing, **Devices** follows the
+    count and sync status, above the queue. The checklist says changes apply to the
     session only. Keep TV sound controls on the TV. A running session
     keeps the name its group had at the start, even with members missing.
     One started without a saved group is named by its device count, or by
@@ -2491,6 +2491,9 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
     listed, to a [profile that may see it](specs/casting.md#who-may-cast).
     With Play going to it, a work's button pauses the group and names it,
     "Pause on Movie night".
+  - A profile with any limit on what it sees uses groups but gets no
+    **Save group**, and no **Edit** on a saved one. Cancel takes Save
+    group's place.
   - Back or Escape restores focus to the opener. Name the group in
     each Edit button's accessible name. Announce changes and return
     focus to the affected row, or **Select multiple** after deletion.

@@ -2399,7 +2399,9 @@ the device name and playback protocol.
     available count and review the selection before using it. Keep
     offline devices visible when editing. **Edit** changes the name or
     membership. Confirm **Delete group** by name. Saving, editing and
-    deleting do not start or stop playback.
+    deleting do not start or stop playback. A profile with any limit on
+    what it sees can use groups, but isn't offered **Save group**, or
+    **Edit** on a saved one.
   - The work's one-time menu and the player's move menu offer groups
     with all members available. Live TV keeps its individual choices.
   - **Now playing** has one row per session with shared controls, one

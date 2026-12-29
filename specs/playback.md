@@ -1567,16 +1567,19 @@ An empty name or one over 40 characters is refused.
   selection, adding a device to a session or letting one rejoin. Each
   browser must belong to the account. For each TV the usual [casting
   rules](casting.md#who-may-cast) apply, including pairing and the account
-  being marked home. Saving a group
-  grants no rights. Withhold the names and playback details of targets
+  being marked home. Saving a group grants no rights. Withhold the names and playback details of targets
   the caller can't see. When such a caller edits a group, keep and count
   its hidden members without naming them. List an unreachable member as
-  unavailable and keep it in the saved group. Which profiles may change
-  groups is an [open question](#open-questions).
+  unavailable and keep it in the saved group.
+- Any profile of the account may use its groups. Only a profile with no
+  [limit](accounts.md#limits) on what it sees may save, edit or delete
+  one, since the household shares them. The server refuses the rest, and the client doesn't offer
+  them. A limited profile can still select several devices for one session.
 - Selecting a group sets where Play goes, just like selecting a device.
   If some members are unavailable, show which can play and let the person
   confirm the available selection, even if only one remains. With none
-  available, keep the previous destination and offer to edit the group.
+  available, keep the previous destination and offer to edit the group,
+  to a profile that may.
   A skipped device coming online later never starts playing on its own.
 - At Play, copy the chosen members into a session. Only this session
   owns the queue, playback position and sound choices. Editing or
@@ -1591,7 +1594,7 @@ An empty name or one over 40 characters is refused.
   playing or paused as they were. An account's player can also join from
   its own menu. A device plays in at most one session at a time. If an
   existing play is replaced, the [usual handoff](casting.md#casting-a-title)
-  applies. Stop ends playback for all members. None of these actions
+  applies. The account's own Stop ends playback for all members. None of these actions
   changes a saved group. A session can include up to 10 devices.
 - **Profiles**: a group's players can be on different profiles of the
   account. Each plays as its own profile, with its own access and limits,
@@ -1605,8 +1608,8 @@ An empty name or one over 40 characters is refused.
   A profile that can't see the title sees only that something plays. It
   may pause, resume or stop, but not seek, skip, change the volume or add
   devices. Another home account sees only a TV it shares, never the other
-  devices or the group's name. What its Stop does is an [open
-  question](#open-questions).
+  devices or the group's name. Its Stop takes that TV out of the session,
+  and the others play on.
 - **Each player plays as usual**: its own copy, tracks, quality and
   Automatic steps, from its own device's profile. The group shares only
   the title, the place, playing or paused, and what comes next.
@@ -2374,13 +2377,13 @@ In the API's shape ([api.md](api.md#errors)):
 
 ## Open questions
 
-- **Who may change an account's device groups?** Everyone in the
-  household shares them. Recommended: any profile may use a group, and
-  only profiles with no limits on what they see may save, edit or delete
-  one, so a child's profile can't change the household's.
-- **What does another home account's Stop do to a shared TV in a
-  synchronized session?** Recommended: it takes that TV out and the rest
-  play on, since the other devices aren't that account's.
+None open. Answered on synchronized playback, as recommended (2026-12-29):
+
+- **Who may change an account's device groups**: only profiles with no
+  limits on what they see, so a child's profile can't change the
+  household's. Any profile may use them.
+- **Another home account's Stop on a shared TV** takes only that TV out,
+  since the other devices aren't that account's.
 
 Answered on the queue ([The queue](#the-queue)), each built
 as recommended with phase 1b2 (2026-11-27):

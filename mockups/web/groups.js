@@ -41,6 +41,8 @@
   const [body, status, actions] = panel.children;
   devicePicker.append(panel);
 
+  // The household shares its groups: a profile with limits (kids.js) uses them, and can't change them.
+  const limited = () => ["kids", "theo"].includes(mock.profile.id);
   const group = (i) => saved.get(i) || (once?.id === i ? once : null);
   const name = (i) => group(i)?.name;
   const count = (n) => (n === 1 ? "1 device" : `${n} devices`);
@@ -74,7 +76,7 @@
           `<div class="group-row">
         <button data-groups="choose" data-id="${i}" aria-pressed="${selectedDevice === i}">${screens}
           <span>${escapeText(g.name)}<small>${g === once ? "Just this time" + (g.source ? " · " + count(g.ids.length) : "") : availability(g.ids)}</small></span></button>
-        <button data-groups="${saved.has(i) || g.source ? "edit" : "new"}" data-id="${g.source ?? i}" aria-label="Edit ${escapeText(g.name)}">Edit</button>
+        ${limited() && (saved.has(i) || g.source) ? "" : `<button data-groups="${saved.has(i) || g.source ? "edit" : "new"}" data-id="${g.source ?? i}" aria-label="Edit ${escapeText(g.name)}">Edit</button>`}
       </div>`,
       )
       .join("");
@@ -234,7 +236,7 @@
       new: "Choose at least two to play in sync.",
       edit: "Choose at least two devices. Changes apply next time.",
       choose: none
-        ? "None of its devices are available now. Edit the group to choose others."
+        ? `None of its devices are available now.${limited() ? "" : " Edit the group to choose others."}`
         : "Only available devices will play. Your saved group stays the same.",
       session: "Apply changes to update devices and sound for this session only.",
       name: [...ids].map(label).join(" · "),
@@ -261,10 +263,12 @@
       }
       ${page === "name" || page === "delete" ? "" : `<div role="group" aria-label="Devices">${items.map(member).join("")}</div>`}
       ${edit ? '<button class="group-danger" data-groups="delete">Delete group</button>' : ""}`;
-    actions.innerHTML = `${page === "new" ? '<button data-groups="name">Save group</button>' : '<button data-groups="back">Cancel</button>'}
+    actions.innerHTML = `${page === "new" && !limited() ? '<button data-groups="name">Save group</button>' : '<button data-groups="back">Cancel</button>'}
       ${
         none
-          ? `<button class="group-primary" data-groups="edit" data-id="${id}">Edit group</button>`
+          ? limited()
+            ? ""
+            : `<button class="group-primary" data-groups="edit" data-id="${id}">Edit group</button>`
           : `<button class="group-primary" data-groups="apply" ${page === "delete" ? "data-danger" : ""}>${action}</button>`
       }`;
     devicePicker.classList.add("showing-group");
