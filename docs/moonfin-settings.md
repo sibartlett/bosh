@@ -265,12 +265,12 @@ a raw nested string, a partial parse or arbitrary extension data.
 - For `homeSections` accept up to 128 [rows][sections]. Rebuild built-ins
   from a known type other than none, Boolean enabled and integer order
   0–1023. Stable-sort ties and renumber (the shipped defaults repeat order
-  values). `homeRowOrder` names enabled built-ins. Discard `none` placeholders
-  for dynamic rows. For `seerrRows` keep only `rowOrder` with up to 13 known
+  values). Derive `homeRowOrder` from enabled rows, with `none` for each
+  accepted dynamic row. Discard standalone `none` placeholders. For `seerrRows` keep only `rowOrder` with up to 13 known
   unique names. Discard the plugin's other six nested switches.
 - [Row styles][styles] can hide private data **in map keys**. Decode
-  `homeRowTypes` once (16 KiB, 129 entries), require `all` and allow only
-  `builtin:<known row>` overrides. Require carousel, modern or classic
+  `homeRowTypes` (16 KiB, 129 entries), require `all` and allow
+  `builtin:<known row>` overrides or rebuilt keys for accepted custom rows. Require carousel, modern or classic
   type, allowing empty for inherited overrides, optional Boolean details
   and poster, thumb or banner imageType. Re-encode the projection.
   `homeRowImageTypes` is up to 128 known row:image pairs separated by
@@ -367,12 +367,19 @@ private and query strings out of logs.
 
 Advertise each narrow flag only with usable credentials, permission and
 a working route. Test missing configuration, rejected keys, unavailable
-titles, 429 and network failure with a synthetic provider. Keep
-`tmdbAvailable` false until JF31 can also serve the chart rows it exposes.
-This postpones thumbs in Core even if the endpoint is ready. Local keys
-can still unlock rows early.
+titles, 429 and network failure with a synthetic provider. JF31 now gates
+`tmdbAvailable` on discovery for both kinds. Local keys can still unlock
+rows early.
 
 ### JF31 rows and recommendations
+
+[Bosh’s implementation](../specs/jellyfin.md#moonfin-external-rows)
+supports the TMDB rows below. For the six provider presets the names are
+`provider_netflix`, `provider_prime_video`, `provider_disney_plus`,
+`provider_hbo_max`, `provider_apple_tv` and `provider_paramount_plus`.
+The [plugin presets](https://github.com/Moonfin-Client/Plugin/blob/6d9a6c4e862717b3e841cd34733ad40fd1d3c65a/shared/Tmdb/TmdbDiscoverCharts.cs)
+specify the filters. Core’s combined discovery switch stays off. The
+TMDB presets behind it work by direct request.
 
 The [row picker][gates], [Home loader][home], [media bar][media] and
 [custom list editor][editor] have different checks. Built-in charts

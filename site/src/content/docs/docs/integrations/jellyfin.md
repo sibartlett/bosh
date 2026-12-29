@@ -124,9 +124,11 @@ Bosh supports Moonbase automatically after you sign in. You can use
 similar titles under **More Like This**.
 
 Use Moonfin’s **Settings Sync** to share your theme, built-in Home
-rows, clock, autoplay and subtitle choices. These settings leave your
-Bosh player and Home unchanged. Bosh skips custom rows and
-device settings such as download limits and notifications.
+rows, [TMDB lists](#find-tmdb-lists-on-moonfin-home), clock, autoplay
+and subtitle choices. Moonfin can also send [personal keys](#personal-keys-in-moonfin).
+These settings leave your Bosh player and Home unchanged. Bosh skips
+other custom rows and device settings such as download limits and
+notifications.
 
 1. In Moonfin, open **Settings → Settings Sync**. Choose **Global** to
    share choices across devices or **Desktop**, **Mobile** or **TV** to
@@ -172,10 +174,31 @@ logos for titles your profile can see. You don’t need to enter the server’s
 key in Moonfin. If details are missing, ask an administrator to
 [check the connection and the match](/docs/integrations/tmdb/#if-details-are-missing).
 
-Previews for titles outside your library require access to the whole
-catalog and permission to request that kind of title. Bosh doesn’t provide
-Moonfin’s chart rows. If you enter your own key in Moonfin, the app can
-ask TMDB directly. Bosh’s profile limits don’t apply to those requests.
+### Find TMDB lists on Moonfin Home
+
+For TMDB charts, your profile needs access to the whole catalog and
+permission to request movies and shows. The server needs a working
+TMDB connection and a library that takes requests for each kind. If
+you can request only one kind, lists and previews can still show
+titles of that kind.
+
+1. In Moonfin, open **Settings → Appearance → Home Screen → Custom Rows**.
+2. Choose **Add a New Custom Home Row**, then **TMDB**. Enter the number
+   of a public TMDB list or movie collection. Give the row a name and save it.
+3. Check Home. After a sync, look for a name such as **TMDB list 123**.
+   Bosh keeps the number and sort order and replaces the name you entered.
+
+Moonfin can show a key warning even when the server has a working
+connection. You don’t need a personal key for these lists. An empty row
+can disappear, and Moonfin can keep an older list for a day. Try refreshing
+it with **Home Screen → Refresh Custom Rows** and check which profile
+you signed in with. Bosh doesn’t supply
+IMDb, MDBList, JustWatch or Letterboxd rows.
+
+**More Like This** and **Since You Watched** can use similar titles in
+your libraries. If you choose online recommendations and enter your own
+key, Moonfin can ask TMDB directly. Bosh’s profile limits don’t apply
+to those requests.
 
 ### Library order and Home
 

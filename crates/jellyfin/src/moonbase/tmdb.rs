@@ -11,6 +11,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use catalog::Access;
 use metadata_api::ProviderError;
+use metadata_tmdb::extras::rows::Row;
 use metadata_tmdb::extras::{self, Company, Extras, Kind, Picture, Title};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -75,7 +76,11 @@ pub(super) async fn advertise(jf: &Jellyfin, caller: &Caller, result: &mut Value
         return;
     }
     let access = &caller.limits.access;
-    let outside = source.outside(jf, &caller.token, access).await.is_ok_and(|kinds| !kinds.is_empty());
+    let kinds = source.outside(jf, &caller.token, access).await.unwrap_or_default();
+    let outside = !kinds.is_empty();
+    // Core offers all movie and TV charts together. Its separate discover
+    // switch would also unlock JustWatch with a device's own MDBList key.
+    result["tmdbAvailable"] = json!(kinds.contains(&"movies") && kinds.contains(&"shows"));
     let local = local_access(jf, caller).await;
     let visible = match local {
         Ok(local) if local.libraries() == Some(&[]) => false,
@@ -152,6 +157,16 @@ impl Read {
     fn catalog(&self) -> &catalog::Catalog {
         &self.jf.inner.catalog
     }
+    async fn outside(&self) -> Result<Vec<&'static str>> {
+        self.source()?.outside(&self.jf, &self.token, &self.access).await
+    }
+    fn language(&self) -> Result<&str> {
+        match self.q.first("language") {
+            None | Some("system") => Ok("en-US"),
+            Some(lang) if catalog::is_language(lang) => Ok(lang),
+            _ => Err(INVALID),
+        }
+    }
     fn kind(&self) -> Result<Kind> {
         match self.q.get("type") {
             Some("movie") => Ok(Kind::Movie),
@@ -199,12 +214,8 @@ impl Read {
     async fn preview_work(&self, kind: Kind, provider: &str, value: &str) -> Result<Option<Uuid>> {
         let found = self.matched_work(kind, provider, value).await?;
         if found.is_none() {
-            let kinds = self.source()?.outside(&self.jf, &self.token, &self.access).await?;
-            let library = match kind {
-                Kind::Movie => "movies",
-                Kind::Tv => "shows",
-            };
-            if !kinds.contains(&library) {
+            let kinds = self.outside().await?;
+            if !kinds.contains(&library(kind)) {
                 return Err(MISSING);
             }
         }
@@ -385,11 +396,7 @@ pub(super) async fn person_links(read: Read) -> Result<Response> {
 
 pub(super) async fn reviews(read: Read) -> Result<Response> {
     let (kind, id) = (read.kind()?, read.tmdb()?);
-    let language = match read.q.first("language") {
-        None | Some("system") => "en-US",
-        Some(lang) if catalog::is_language(lang) => lang,
-        _ => return Err(INVALID),
-    };
+    let language = read.language()?;
     read.local_work(kind, id).await?;
     let reviews = read.ask(read.provider.reviews(kind, id, language)).await?;
     read.current().await?;
@@ -489,4 +496,70 @@ pub(super) async fn studio_image(read: Read, Path(raw): Path<String>) -> Result<
         return Err(MISSING);
     }
     Ok(response)
+}
+
+pub(super) async fn custom_rows(read: Read) -> Result<Response> {
+    let q = &read.q;
+    if !q.only(&["source", "type", "params", "language", "refresh", "userId", "api_key", "apikey"])
+        || ["source", "params", "refresh", "userId"].iter().any(|name| q.repeated(name))
+        || q.first("userId").is_some_and(|id| crate::ids::parse(id).is_none())
+    {
+        return Err(INVALID);
+    }
+    let mut row =
+        Row::parse(q.get("source").ok_or(INVALID)?, q.get("type").ok_or(INVALID)?, q.get("params").ok_or(INVALID)?)
+            .ok_or(INVALID)?;
+    let language = read.language()?;
+    let refresh = match q.first("refresh") {
+        None | Some("false") => false,
+        Some("true") => true,
+        _ => return Err(INVALID),
+    };
+
+    // Core falls back to its previous file on errors. Return an empty
+    // success for a denied row so a fresh request won't revive that file.
+    let kinds = read.outside().await?;
+    if kinds.is_empty() || row.kind().is_some_and(|kind| !kinds.contains(&library(kind))) {
+        return Ok(list("items", vec![]));
+    }
+    if !kinds.contains(&"movies") {
+        row.limit_service_to(Kind::Tv);
+    } else if !kinds.contains(&"shows") {
+        row.limit_service_to(Kind::Movie);
+    }
+    let cards = read.ask(read.provider.row(read.token.profile, &row, language, refresh)).await?;
+    let keys: Vec<_> = cards.iter().map(|c| (c.title.kind, c.title.id.as_str())).collect();
+    let matches = read.catalog().tmdb_matches(&keys).await.map_err(|_| OFFLINE)?;
+    let ids: Vec<_> = matches.iter().flatten().copied().collect();
+    let visible = read.catalog().sees_all(&read.local, &ids).await.map_err(|_| OFFLINE)?;
+    match read.current().await {
+        Err(MISSING) => return Ok(list("items", vec![])),
+        result => result?,
+    }
+    let kinds = read.outside().await?;
+    let mut items = Vec::new();
+    for (card, local) in cards.iter().zip(matches) {
+        let title = &card.title;
+        let (kind, name) = match title.kind {
+            "movie" => (Kind::Movie, "Movie"),
+            "show" => (Kind::Tv, "Series"),
+            _ => continue,
+        };
+        if !kinds.contains(&library(kind)) || local.is_some_and(|id| !visible.contains(&id)) {
+            continue;
+        }
+        items.push(json!({
+            "providerIds":{"Tmdb":title.id}, "name":title.title, "type":name,
+            "productionYear":title.year, "posterUrl":title.poster, "backdropUrl":card.backdrop,
+            "overview":title.overview, "popularity":card.popularity, "rating":card.rating,
+        }));
+    }
+    Ok(list("items", items))
+}
+
+fn library(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Movie => "movies",
+        Kind::Tv => "shows",
+    }
 }

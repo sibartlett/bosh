@@ -179,6 +179,10 @@ impl Q {
         self.first(name).filter(|v| !v.is_empty())
     }
 
+    pub(crate) fn only(&self, names: &[&str]) -> bool {
+        self.0.iter().all(|(k, _)| names.iter().any(|name| k.eq_ignore_ascii_case(name)))
+    }
+
     pub(crate) fn repeated(&self, name: &str) -> bool {
         self.0.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).nth(1).is_some()
     }

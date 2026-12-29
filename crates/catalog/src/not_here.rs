@@ -231,9 +231,8 @@ async fn work_by_tmdb(conn: &mut sqlx::SqliteConnection, kind: &str, tmdb: &str)
 }
 
 /// The keys as JSON, `[["movie", "949"], …]`, for `json_each`.
-fn keys_json<'a>(keys: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
-    let keys: Vec<[&str; 2]> = keys.into_iter().map(|(kind, tmdb)| [kind, tmdb]).collect();
-    serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into())
+fn keys_json(keys: &[(&str, &str)]) -> String {
+    serde_json::to_string(keys).unwrap_or_else(|_| "[]".into())
 }
 
 impl Catalog {
@@ -259,10 +258,29 @@ impl Catalog {
         .await?)
     }
 
+    /// Resolve a provider page in order, including matches without a visible
+    /// copy. Callers must check visibility before showing a local match.
+    pub async fn tmdb_matches(&self, keys: &[(&str, &str)]) -> Result<Vec<Option<Uuid>>, CatalogError> {
+        if keys.is_empty() {
+            return Ok(vec![]);
+        }
+        let wanted = keys_json(keys);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT i.work_id AS "work?: Uuid"
+               FROM json_each(?1) k
+               LEFT JOIN work_ids i ON i.provider = 'tmdb' AND i.kind = json_extract(k.value, '$[0]')
+                   AND i.value = json_extract(k.value, '$[1]')
+               ORDER BY k.key"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// The titles `keys` (kind and TMDB id) name that are kept and aren't
     /// here, in the order asked, each once.
     pub async fn titles_not_here(&self, keys: &[(&str, &str)]) -> Result<Vec<TitleNotHere>, CatalogError> {
-        let wanted = keys_json(keys.iter().copied());
+        let wanted = keys_json(keys);
         let rows = sqlx::query_as!(
             Row,
             r#"SELECT t.kind AS "kind!: String", t.tmdb AS "tmdb!: String", t.title AS "title!: String",

@@ -1,5 +1,7 @@
 //! Moonfin Core 3.2.0's ten reads over the front router and a loopback
 //! TMDB. The show fixture includes a missing episode and an upcoming one.
+mod rows;
+
 use super::*;
 use crate::swiftfin::{self, Server, hiding, limit, work};
 
@@ -218,7 +220,7 @@ async fn cached_metadata_and_art_follow_current_access_and_episode_labels() {
 }
 
 async fn enable_requests(s: &Server, library: Uuid, integration: &str) {
-    let connection = Uuid::from_u128(999);
+    let connection = Uuid::from_u128(if integration == "sonarr" { 999 } else { 998 });
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("INSERT INTO connections (id,integration,name,roles,config,created,updated) VALUES (?1,?2,'Requests','[]','{}',0,0)")
         .bind(connection).bind(integration).execute(&mut *tx).await.unwrap();
@@ -337,19 +339,7 @@ async fn a_slow_reply_cannot_outlive_a_sign_in_or_a_library_grant() {
 async fn movie_previews_prefer_tmdb_and_drop_unsafe_or_absent_fields() {
     let s = swiftfin::server().await;
     let (token, _) = s.sign_in().await;
-    let local = sources_local::this_computer(&s.connections).await.unwrap();
-    let movies = s
-        .catalog
-        .add_library(catalog::NewLibrary {
-            name: "Films".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![catalog::NewLocation { connection: local, root: "/films".into() }],
-        })
-        .await
-        .unwrap();
-    enable_requests(&s, movies.library.id, "radarr").await;
+    enable_requests(&s, movies(&s).await, "radarr").await;
     let before = s.tmdb.requests();
     let path = "/Moonfin/Tmdb/Details?type=movie&tmdbId=55&imdbId=tt123";
     response(
@@ -387,6 +377,32 @@ async fn studio_queries_share_provider_facts_but_keep_each_profiles_lookups_priv
     let before = s.tmdb.requests();
 
     // The same app now uses another profile that sees the same show.
+    switch_profile(&s).await;
+    assert_eq!(s.get(&token, LOGOS).await, json!({"success":true,"companies":[]}));
+    status(&s, &token, IMAGE, 404).await;
+    assert_eq!(s.get(&token, COMPANIES).await, companies);
+    assert_eq!(s.get(&token, LOGOS).await, logos);
+    assert_eq!(s.send(Method::GET, IMAGE, None, Some(&token)).await.status(), 200);
+    assert_eq!(s.tmdb.requests(), before);
+}
+
+async fn movies(s: &Server) -> Uuid {
+    let local = sources_local::this_computer(&s.connections).await.unwrap();
+    let movies = s
+        .catalog
+        .add_library(catalog::NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![catalog::NewLocation { connection: local, root: "/films".into() }],
+        })
+        .await
+        .unwrap();
+    movies.library.id
+}
+
+async fn switch_profile(s: &Server) -> Uuid {
     let guest = Uuid::from_u128(5);
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
@@ -399,11 +415,5 @@ async fn studio_queries_share_provider_facts_but_keep_each_profiles_lookups_priv
     .unwrap();
     sqlx::query("UPDATE jellyfin_tokens SET profile_id = ?1").bind(guest).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-
-    assert_eq!(s.get(&token, LOGOS).await, json!({"success":true,"companies":[]}));
-    status(&s, &token, IMAGE, 404).await;
-    assert_eq!(s.get(&token, COMPANIES).await, companies);
-    assert_eq!(s.get(&token, LOGOS).await, logos);
-    assert_eq!(s.send(Method::GET, IMAGE, None, Some(&token)).await.status(), 200);
-    assert_eq!(s.tmdb.requests(), before);
+    guest
 }

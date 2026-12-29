@@ -41,7 +41,8 @@ Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile.
 [Moonbase settings and personal API keys](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
 and [similar titles](#moonbase-similar-titles-and-download-progress)
-are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) uses the server’s TMDB connection.
+are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) and
+[external rows](#moonfin-external-rows) use the server’s TMDB connection.
 Download progress returns an empty list. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
@@ -420,7 +421,7 @@ server's configuration is `404`.
 
 Bosh enables Moonbase discovery by default. After sign-in, `GET /Moonfin/Ping`
 returns 200 with Bosh's version, `installed`, `settingsSyncEnabled` and
-`recommendationsSupported` true. [Four TMDB flags](#moonfin-metadata) depend on the connection
+`recommendationsSupported` true. [Five TMDB flags](#moonfin-metadata) depend on the connection
 and profile. Other flags are explicitly false, including push, messages and avatars. Bosh omits
 `defaultSettings`. The optional `profile` is global (the default), desktop,
 mobile or tv, ignoring case. Unknown names give 400.
@@ -475,8 +476,9 @@ Home, library access or Jellyfin display preferences.
   It discards other credentials, tokens, device and server controls, client IDs,
   history maps and unknown fields, even inside objects and encoded row
   styles. It never logs, stores, forwards or returns those values. There
-  are no custom themes or custom list definitions to sync. Library,
-  collection and studio IDs and genre names must be visible to the caller.
+  are no custom themes. Only [TMDB references](#moonfin-external-rows)
+  can define a custom row. Library, collection and studio IDs and genre
+  names must be visible to the caller.
   Stale references disappear from both reads while access is missing.
 - Both saves accept `tmdbApiKey` and `mdblistApiKey` only directly in
   a profile layer. A merge can contain keys alone. Missing, null, blank
@@ -495,7 +497,7 @@ Home, library access or Jellyfin display preferences.
 - `GET Settings/Resolved/{profile}` returns a flat object. For each choice
   try the saved device value, saved global value, device default and global
   default in order. Omit missing choices and return 404 if none apply.
-  Home sections and order come from one layer. Sort built-in sections by
+  Home sections and order come from one layer. Sort sections by
   order, keep ties in input order, renumber and derive the enabled order.
   An order alone supersedes detailed sections. Discarding dynamic rows
   alone never clears a layout. Media bar mode determines the old switch.
@@ -1184,10 +1186,10 @@ never supplies the key to the app. Ping advertises reviews and person
 links when the profile sees titles. Details and thumbs for outside titles
 require [discovery access](automation.md#titles-that-arent-here) and a library
 that takes requests. Thumbs also require the picture store. With no open
-connection, a refused key or a rate limit, all four flags are false.
+connection, a refused key or a rate limit, all five flags are false.
 A network failure also hides them for 20 seconds.
-`tmdbAvailable` and `discoverChartsSupported` stay false. Core 3.2.0
-therefore keeps its plain backdrops even when the Thumb route works.
+`tmdbAvailable` requires [both kinds of chart](#moonfin-external-rows).
+Core 3.2.0 requires this flag as well as the Thumb flag for titled pictures.
 
 - `GET Details` returns an object with the overview, score, genres, runtime in
   ticks, image paths and trailer link where known. `GET Thumb` serves a wide
@@ -1220,6 +1222,48 @@ Image requests accept the Jellyfin token in the query. Replies are private
 and never redirect the token. Apps can fetch public artwork from TMDB
 using the returned paths and logo URLs.
 
+## Moonfin external rows
+
+`GET /Moonfin/CustomRows/Items` takes a signed-in profile, `source`,
+`type`, `params` (a JSON object of strings), optional `language` and
+`refresh` (true or false). The [release map](../docs/moonfin-settings.md#jf31-rows-and-recommendations)
+lists the supported TMDB choices. The server builds each request from
+[fixed presets](../crates/metadata-tmdb/src/extras/rows.rs).
+
+- `tmdb_chart` takes one of 14 paths and empty parameters. `tmdb_discover`
+  takes one of ten names. Only digital releases and the six streaming
+  services take an optional two-letter region (default US). A service
+  combines movie and TV results by popularity. Digital releases cover
+  today and the previous 60 days in UTC.
+- `tmdb` takes `user_list` or `movie_collection` and a single `id`, a
+  positive decimal string of up to 18 digits without leading zeros.
+  Bosh reads at most 25 pages of a list and returns at most 500 titles.
+  Unsupported sources, malformed parameters and unknown paths give 400.
+  Authentication and provider errors follow [metadata](#moonfin-metadata).
+- The reply contains `success: true` and `items`. Each movie or series has
+  a name and `providerIds.Tmdb`. These IDs do not identify Bosh items.
+  Bosh skips adult titles, people, malformed entries, duplicates of the
+  same kind and hidden matches. A profile needs unrestricted discovery
+  and a request destination for each kind shown. If none qualify Bosh
+  returns an empty list. Access is checked again after provider calls
+  and on cache hits. Refresh bypasses the hour-long cache and replaces
+  the answer for that connection, profile, row, region and language.
+- Ping advertises `tmdbAvailable` only with a working connection and both
+  movie and TV discovery. `discoverChartsSupported` stays false because
+  it would also offer JustWatch to a client with a personal MDBList key.
+  Core can still ask for plain charts with a local TMDB key. The server
+  uses only its own connection for all these requests.
+- A saved `homeSections` entry for a custom list has kind `pluginDynamic`,
+  type `none`, source and server `custom`, and a unique `custom_row_` ID
+  ending in 1–19 digits. Bosh rebuilds the encoded definition (up to
+  2 KiB) from the list reference and known sort and rating choices. It
+  generates a label from the kind and number. Enabled custom sections
+  contribute `none` in the derived legacy order. A legacy order alone
+  cannot define one. Custom `homeRowTypes` keys and `mediaBarExternalLists`
+  IDs must match accepted sections after merging partial saves and
+  inheriting the global layout. A media bar selection consisting entirely
+  of missing custom IDs gives 400. A saved choice grants no access to the row.
+
 ## Moonbase similar titles and download progress
 
 These reads require a live Jellyfin sign-in (401 otherwise). A different
@@ -1237,6 +1281,9 @@ These reads require a live Jellyfin sign-in (401 otherwise). A different
   The catalog ranks at most 60. Repeated `excludeItemIds` omit those
   titles from that ranking before the response limit and count. An
   invalid item ID or a limit outside signed 32-bit integers gives 400.
+  Core asks for 20 on More Like This and 100 on Since You Watched.
+  It can score locally if the result is empty. Its online mode calls
+  other services directly, outside Bosh’s access checks.
 - `GET /Moonfin/Transcodes/Mine` returns `[]`. Only a progressive download
   conversion started by that sign-in for that app's device could supply
   Moonfin's `PlaySessionId`. [App downloads](#downloads) deliver originals.
