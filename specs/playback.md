@@ -1605,9 +1605,8 @@ An empty name or one over 40 characters is refused.
   one that added it, checked the same way.
 - **Who sees and changes a session**: the casting rule on [what a device
   plays](casting.md#who-may-cast) covers a session and every device in it.
-  A profile that can't see the title sees only that something plays. It
-  may pause, resume or stop, but not seek, skip, change the volume or add
-  devices. Another home account sees only a TV it shares, never the other
+  A profile that can't see the title also can't skip or add devices.
+  Another home account sees only a TV it shares, never the other
   devices or the group's name. Its Stop takes that TV out of the session,
   and the others play on.
 - **Each player plays as usual**: its own copy, tracks, quality and

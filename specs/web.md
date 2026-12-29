@@ -2394,14 +2394,11 @@ the device name and playback protocol.
   to name the selection for the account. The count follows the
   selection. Back discards unfinished changes.
   - **Device groups** lists saved groups between This browser and
-    **Other devices**. Hide both headings when no groups are listed.
-    Choosing one sets where Play goes. If some are offline, show the
-    available count and review the selection before using it. Keep
-    offline devices visible when editing. **Edit** changes the name or
+    **Other devices**. Choosing one sets where Play goes. If some are
+    offline, show the available count and review the selection before
+    using it. Keep offline devices visible when editing. **Edit** changes the name or
     membership. Confirm **Delete group** by name. Saving, editing and
-    deleting do not start or stop playback. A profile with any limit on
-    what it sees can use groups, but isn't offered **Save group**, or
-    **Edit** on a saved one.
+    deleting do not start or stop playback.
   - The work's one-time menu and the player's move menu offer groups
     with all members available. Live TV keeps its individual choices.
   - **Now playing** has one row per session with shared controls, one
