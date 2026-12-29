@@ -1,5 +1,6 @@
 //! The extension on the real front router, including open response bodies.
 mod ratings_order;
+mod similar_progress;
 
 use super::*;
 use tokio::time::timeout;

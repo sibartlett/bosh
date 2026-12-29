@@ -1125,6 +1125,35 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   in large letters, and draws it again after a week. It draws one for
   Collections and Playlists too.
 
+## Moonbase similar titles and download progress
+
+These reads require a live Jellyfin sign-in (401 otherwise). A different
+`userId`, even a second one or one sent by an administrator, gives 404.
+[Discovery](#moonbase-settings) stays closed.
+
+- `GET /Moonfin/Items/{id}/Similar` returns `Items` and their
+  `TotalRecordCount`. Movies and series use [More like this](catalog.md#more-like-this)
+  with box set films first. The catalog checks the source and results
+  against the caller's current libraries, age and label restrictions.
+  Missing and hidden sources both give 404. A visible work with no matches
+  or of another kind gives an empty list. Cards omit media sources and
+  paths, even with `Fields`.
+- A missing, blank or nonpositive `limit` means 20, as in Moonbase.
+  The catalog ranks at most 60. Repeated `excludeItemIds` omit those
+  titles from that ranking before the response limit and count. An
+  invalid item ID or a limit outside signed 32-bit integers gives 400.
+- `GET /Moonfin/Transcodes/Mine` returns `[]`. Only a progressive download
+  conversion started by that sign-in for that app's device could supply
+  Moonfin's `PlaySessionId`. [App downloads](#downloads) deliver originals.
+  The video stream also serves the original with `Static=false`. HLS
+  conversions are for playback. [Offline conversions](playback.md#converted-downloads)
+  belong to Bosh devices and have no Jellyfin sign-in or play session.
+  Supplying a device or job ID grants no access. There are no job controls,
+  progress estimates or administrator exceptions.
+
+See the [paired checks](../docs/moonbase.md#similar-titles-and-download-progress-on-bosh)
+for the released client's fallbacks.
+
 ## Playing
 
 `/Items/{id}/PlaybackInfo` is the server's playback decision

@@ -20,6 +20,7 @@ from clients import proxy, report, unpack
 from item_queries import check
 from moonbase_messages_avatars import controls, messages
 from moonbase_ratings_order import compare as ratings_order
+import moonbase_similar_progress as similar_progress
 from moonbase_web import observe
 from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
@@ -65,9 +66,10 @@ def call(client, path, status=200, method="GET", body=None):
 
 
 def absent_features(owner, order):
-    for path in (f"Items/{owner.alpha}/Similar", "Transcodes/Mine", "Avatars"):
-        call(owner, path, 404)
+    call(owner, "Avatars", 404)
     if not owner.bosh:
+        call(owner, f"Items/{owner.alpha}/Similar", 404)
+        call(owner, "Transcodes/Mine", 404)
         call(owner, "UserRatings/Mine", 404)
         call(owner, order, 404)
         call(owner, order, 404, "POST", [owner.beta, owner.alpha])
@@ -187,13 +189,6 @@ def catalog(owner, peer, other, order):
     for ids in ([owner.beta, owner.alpha], []):
         call(owner, order, 204, "POST", ids)
         check(call(peer, order) == ids and call(other, order) == [], "personal order")
-    call(owner, f"Items/{MISSING}/Similar", 404)
-    path = f"Items/{owner.alpha}/Similar?limit=1"
-    result = call(peer, path + "&userId=" + peer.user)
-    check(result["TotalRecordCount"] == 1 and result["Items"][0]["Id"] == owner.beta, "similar")
-    check(call(other, path) == {"Items": [], "TotalRecordCount": 0}, "restricted similar")
-    for client in (owner, peer, other):
-        check(call(client, "Transcodes/Mine") == [], "idle conversions")
 
 
 def avatars(owner, anonymous):
@@ -239,7 +234,9 @@ def sessions(owner, peer, mode):
     for client in (logged_out, peer):
         check(client.request("GET", "/Users/Me").status == 401, "expired session")
         for path in ("Ping", "Settings", "Settings/Stream", "UserRatings/Mine", "Transcodes/Mine", "Messages", "Avatars"):
-            mounted = mode in CONFIG or owner.bosh and (path.startswith("Settings") or path == "UserRatings/Mine")
+            mounted = mode in CONFIG or owner.bosh and (
+                path.startswith("Settings") or path in ("UserRatings/Mine", "Transcodes/Mine")
+            )
             call(client, path, 401 if mounted else 404)
 
 
@@ -275,7 +272,8 @@ def compare(root, mode, plugin):
             check(defaults["use24HourClock"] is True and defaults["autoplayNextEpisode"] is False, "device defaults")
             messages(owner, peer, other, call, stream, updated)
         elif owner.bosh:
-            for path in ("Defaults", "Settings", "Settings/Stream", "Settings/Resolved/desktop"):
+            for path in ("Defaults", "Settings", "Settings/Stream", "Settings/Resolved/desktop",
+                         "Transcodes/Mine", f"Items/{owner.alpha}/Similar"):
                 call(anonymous, path, 401)
             call(owner, "Messages", 404)
             absent_features(owner, order)
@@ -297,6 +295,8 @@ def compare(root, mode, plugin):
             avatars(owner, anonymous)
         else:
             unavailable(owner, mode, order)
+        if mode in ("fresh", "bosh"):
+            similar_progress.direct(owner, peer, other, root / "Movies")
         with proxy(root, owner) as origin:
             if mode in ("defaults", "bosh"):
                 ratings_order(owner, peer, other, origin, collection)
@@ -319,6 +319,7 @@ def run(plugin, web):
         # Only the films and static web assets are shared between the five servers.
         unpack(root, web)
         movies(root / "Movies")
+        similar_progress.longer_encode(root)
         for mode in ("fresh", "defaults", "disabled", "plain", "bosh"):
             compare(root, mode, plugin)
 
@@ -331,7 +332,7 @@ def main():
     except Exception as error:
         # Playwright and server exceptions can include credentials and addresses.
         frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
-                  ("moonbase", "moonbase_web", "moonbase_messages_avatars",
+                  ("moonbase", "moonbase_web", "moonbase_messages_avatars", "moonbase_similar_progress",
                    "moonbase_ratings_order", "moonbase_ratings_order_web")]
         report("INCOMPLETE", *(f"{Path(f.filename).stem}:{f.lineno}" for f in frames))
         sys.exit(1)
