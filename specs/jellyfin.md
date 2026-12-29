@@ -9,7 +9,7 @@ the movie libraries as views and their
 movies (listed, sorted, filtered by played, searched by name), a movie
 opened with its media source and streams, resume rows, and artwork from
 the blob store. `PlaybackInfo` as the server's decision for the app's
-device profile, starting a playback session; the file played as it is,
+device profile, checking the requested user before starting a playback session; the file played as it is,
 with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
 client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
@@ -1056,6 +1056,22 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
 `/Items/{id}/PlaybackInfo` is the server's playback decision
 ([playback.md](playback.md)):
 
+- For movies, episodes and channels, GET reads the first `userId` in the
+  query. POST also reads `UserId` in the body. Names ignore case. A blank
+  query value leaves the choice to the body. Any other value wins, even
+  the zero UUID, which means the signed-in profile. No ID or a null body
+  field also means that profile. The last body field wins, but every
+  occurrence must be a valid ID or null, even with a query ID. An empty
+  body string for the ID, a wrong type or an invalid ID gives 400.
+- A member naming another profile gets 403, even for an unknown ID.
+  An administrator may ask about another profile. Bosh checks that
+  profile’s library, rating, label and channel limits and permits movie
+  conversion only when that profile allows it. A missing profile or a
+  hidden item gives 404. Rejections happen before tuning or replacing a
+  play. The sign-in still owns the device, session, stream allowance,
+  track choices and progress. Asking about a profile grants no control
+  of its sessions. See the [comparison](../docs/jellyfin-comparison.md#playback-profiles)
+  for differences from Jellyfin.
 - On a movie or episode, a query parameter overrides the same option
   in the POST body. An app can retry with a different track or turn off
   direct play while sending its original body. A `MediaSourceId` the

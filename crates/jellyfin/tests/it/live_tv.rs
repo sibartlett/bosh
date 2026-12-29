@@ -142,6 +142,7 @@ struct Server {
     address: std::net::SocketAddr,
     db: db::Db,
     live: Live,
+    accounts: accounts::Accounts,
     tuning: Tuning,
     provider: Uuid,
     limits: limits::ProfileLimits,
@@ -254,7 +255,7 @@ async fn server() -> Server {
         let router = router.clone();
         async move { axum::serve(listener, router).await }
     });
-    Server { _dir: dir, router, address, db, live, tuning, provider: info.id, limits: profile_limits, held }
+    Server { _dir: dir, router, address, db, live, accounts, tuning, provider: info.id, limits: profile_limits, held }
 }
 
 async fn json_of(response: Response) -> Value {
@@ -2190,4 +2191,41 @@ async fn a_search_for_programs_covers_the_whole_lineup_the_profile_sees() {
     s.finds(WEB, &token, &table([&["Late 698"], &[], &[]])).await;
     s.live.set_pins(&seeing, &[kids]).await.unwrap();
     s.finds(WEB, &token, &table([&["Late 698"], &["Late 699"], &[]])).await;
+}
+
+#[tokio::test]
+async fn playback_user_is_checked_before_tuning_or_returning_an_open_stream() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let admin = s.accounts.profile_by_id(profile).await.unwrap().unwrap();
+    let guest = Uuid::from_u128(42);
+    s.accounts.add_moved_profile(guest, admin.account, "Guest").await.unwrap();
+    let channel = s.channel("BBC One").await;
+    let path = format!("/Items/{channel}/PlaybackInfo");
+    let target = format!("{path}?UserId={guest}");
+    let body = json!({"AutoOpenLiveStream":true, "DeviceProfile":web_profile(), "UserId":guest});
+    let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..Default::default() };
+    s.limits.set(guest, kids).await.unwrap();
+    let post = async |uri: &str, body: Value| s.send(WEB, Some(&token), Method::POST, uri, Some(body)).await;
+    assert_eq!(post(&path, body.clone()).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(post(&format!("{path}?UserId=bad"), body.clone()).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.tuning.sessions(), 0);
+    assert_eq!(s.tuning.tuners(), 0);
+
+    s.limits.set(guest, limits::Limits::default()).await.unwrap();
+    let opened = s.play(WEB, &token, &guest.to_string(), &channel).await;
+    let original = &s.tuning.activity().await[0];
+    assert_eq!(original.profile, profile);
+    s.sql("UPDATE profiles SET role = 3").await;
+    let mut retry = body.clone();
+    retry["LiveStreamId"] = opened["MediaSources"][0]["LiveStreamId"].clone();
+    assert!(retry["LiveStreamId"].is_string());
+    assert_eq!(post(&path, retry).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send(WEB, Some(&token), Method::GET, &target, None).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(post(&target, body.clone()).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.tuning.sessions(), 1);
+    assert_eq!(s.tuning.activity().await[0].id, original.id);
+    let matching = format!("{path}?UserId={user}");
+    assert_eq!(post(&matching, body).await.status(), StatusCode::OK);
 }

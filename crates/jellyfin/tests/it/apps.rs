@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod playback_users;
 mod validation;
 
 use crate::shapes;
@@ -45,6 +46,7 @@ struct Server {
     limits: limits::ProfileLimits,
     db: db::Db,
     catalog: catalog::Catalog,
+    playback: playback::Playback,
 }
 
 /// A server with one account and one movie, an MP4 of H.264 and AAC,
@@ -158,7 +160,7 @@ async fn server_of(names: &[&str]) -> Server {
         context,
         accounts.clone(),
         catalog,
-        playback,
+        playback.clone(),
         None,
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
@@ -178,6 +180,7 @@ async fn server_of(names: &[&str]) -> Server {
         limits: profile_limits,
         db: db_kept,
         catalog: catalog_kept,
+        playback,
     }
 }
 

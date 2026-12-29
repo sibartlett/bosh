@@ -10,6 +10,7 @@ from threading import Condition, Thread
 from urllib.parse import urlencode
 
 from delivery import record
+from playback_users import hidden_channel, live_users
 from probe import ROUTES, pick, safe
 from servers import LOCAL, MISSING, FixtureError, member, run, server, wait
 
@@ -244,6 +245,8 @@ def configured(p, bosh):
             p(71, "U1", "x-configured", actor=c, body={"ChannelIds": [channel]})
             p(104, "B7", "x-configured-missing", "ProgramId=" + MISSING, actor=c)
             other = viewer(c)
+            live_users(p, c, other, channel, expect_feed)
             tune(p, c, channel, expect_feed)
             timers(p, c, other, one, repeat)
             recording(p, c, other, movie, root)
+            hidden_channel(p, c, other, channel)

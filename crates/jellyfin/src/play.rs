@@ -21,6 +21,8 @@
 //! stream, unless the one shown is drawn in; another track is chosen by
 //! asking `PlaybackInfo` again, as apps do for subtitles drawn in.
 
+mod user;
+
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::Range;
@@ -676,19 +678,22 @@ fn source_copy(jellyfin: &Jellyfin, token: Uuid, found: &catalog::WorkToPlay, id
 /// Each subtitle track says how it comes ([`deliver_subtitles`]).
 async fn playback_info(
     State(jellyfin): State<Jellyfin>,
-    caller: Caller,
+    mut caller: Caller,
+    method: Method,
     Path(id): Path<String>,
     q: Q,
     headers: HeaderMap,
-    body: Body,
+    bytes: Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> JfResult<Response> {
+    let bytes = bytes.map_err(|_| JfError::BadRequest("jellyfin.bodyTooLarge"))?;
+    let body = user::bind(&jellyfin, &mut caller, method, &q, &bytes).await?;
+    drop(bytes);
     let item = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
     let work = item.id;
     // A channel plays as a live stream (jellyfin.md#live-tv).
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
     }
-    crate::trickplay::opened(&jellyfin, &caller, work);
     // A retry can override the original body with query parameters.
     let number = |name: &str| q.number(name).or_else(|| body.number(name));
     let flag = |name: &str| q.flag(name).or_else(|| body.flag(name));
@@ -704,6 +709,7 @@ async fn playback_info(
     } else {
         item.copy
     };
+    crate::trickplay::opened(&jellyfin, &caller, work);
     // The token's play of the work going on, if one is: a track changed
     // as it plays.
     let playing = jellyfin.plays().playing(caller.token.id, work);
@@ -756,7 +762,8 @@ async fn playback_info(
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
-    source.supports_transcoding = supports_transcoding;
+    source.supports_transcoding = supports_transcoding && caller.limits.playing.conversion;
+    source.supports_direct_stream &= caller.limits.playing.conversion;
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;

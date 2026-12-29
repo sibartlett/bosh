@@ -25,8 +25,8 @@ A successful run ends with `PASS both clean runs matched every expectation`. Eac
 with the same [checked-in expectations](../tools/jellyfin/expected/). The [follow-up audit](jellyfin-audit.md#coverage)
 separates the original 310 cases from the added controls on the same 132 paths.
 The table records [the audit in #1118](https://github.com/sibartlett/bosh/pull/1118).
-See the [NFO](#populated-items-and-pictures), [picture](#picture-bounds-and-caching) and
-[paging and audio](#movie-pages-and-audio-languages) follow-ups for later counts.
+See the [NFO](#populated-items-and-pictures), [picture](#picture-bounds-and-caching),
+[paging and audio](#movie-pages-and-audio-languages) and [playback profile](#playback-profiles) follow-ups for later counts.
 
 | Paired cases per run | Count | Different HTTP statuses | Same status, different fields |
 | --- | ---: | ---: | ---: |
@@ -509,6 +509,35 @@ connection starts from the current counters. Refresh the library and collection 
 favorites, played marks and resume positions after reconnecting. These Bosh tests add
 no cases to the historical paired comparison.
 
+### Playback profiles
+
+JF24 (#1134) adds 136 cases for a total of 1,560 on the same 169 operations.
+Of these, 117 differ on status and 567 on other fields at the same status.
+The new [movie requests](../tools/jellyfin/expected/playback_users.jsonl)
+and [channel requests](../tools/jellyfin/expected/live.jsonl) are named `x-profile-…`.
+The [inputs](../tools/jellyfin/playback_users.py) use an administrator and a member
+on separate accounts. Before the fix, Bosh issued a play ID and source to the
+member for another user and even for a malformed ID. Jellyfin gave 403 and 400.
+
+- Both methods read the first query value. A blank first value leaves POST to use the
+  body, while a zero UUID selects the caller even with another user in the body.
+  The last body field wins across spellings. An invalid user ID anywhere in the body
+  gives 400 even if the query names the caller. GET ignores the body.
+- The administrator asks about the member, then starts, reports 123 seconds and stops.
+  Both servers list the administrator as the player and save that position only for
+  the administrator. Bosh counts zero plays and Jellyfin one, as in
+  [watch history](#watch-history). With the member’s movie library removed, both
+  return 404 even for the administrator. With conversion and remuxing disabled,
+  both advertise only direct play.
+- **Differences kept under #1092 (I1).** For an administrator naming an unknown
+  user without a device profile, Jellyfin returns a source on GET and POST. With a
+  device profile it returns 404. Bosh always returns 404 because it cannot check
+  that user’s limits. When the member cannot watch Live TV, Jellyfin still returns
+  a channel source to the administrator on both methods. Bosh gives 404 before tuning.
+  With direct play and video copy off and conversion forbidden, Jellyfin gives a play
+  ID and one source with all three playback flags false. Bosh returns
+  `NoCompatibleStream` with no play or source. Neither gives a conversion URL.
+
 ### Playing a movie
 
 [Media delivery](../tools/jellyfin/delivery.py) uses separate servers so its playback sessions and scan
@@ -608,6 +637,7 @@ The [compatibility spec](../specs/jellyfin.md) explains the rules. The rows belo
 
 | Finding | Regression cases and reason |
 | --- | --- |
+| I1 | [Playback profiles](#playback-profiles) checks profile selection and limits without handing a session or its progress to another profile. |
 | I1 | [Access](../tools/jellyfin/expected/access.jsonl) uses an administrator and a separate member account. The token lists only its own profile. An administrator can write the member’s count of 17 and read it through the legacy route. Favorite, rating and played writes also check both roles and both profiles’ subsequent reads. The member cannot edit the owner’s history or settings. Removing library access hides the movie even from an administrator writing for that member. An app cannot delete the movie. [Browsing](../tools/jellyfin/expected/browse.jsonl) checks omitted paths and filename-only paths. [Pairing](../tools/jellyfin/expected/pairing.jsonl) checks a valid code before and after web approval. |
 | I1, U1 | [Sign-in and library limits](#sign-in-and-library-limits) checks profile selection, an independent account, lost access, a completed pairing and password revocation. [Pictures](#populated-items-and-pictures) checks the server's bounded size choices and private caching. |
 | B5, I2 | [Libraries and lists](#libraries-and-lists) covers the ancestor chain, library ownership, manager-only writes, duplicate entries and the second account’s reads and edits after a share attempt. |
