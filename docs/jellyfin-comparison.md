@@ -43,7 +43,9 @@ Each case counts at most once, with status taking precedence.
 - `MISMATCH` gives a case, server and changed fields. A missing case, a new case without expectations or
   a newly mounted method also fails the command. Use `python3 tools/jellyfin/compare.py --routes` to check
   registrations alone. The [reader](../tools/jellyfin/inventory.py) follows the router’s merge calls and
-  explicit method chains. Update it if the registration style changes. Automatic HEAD, OPTIONS, discovery
+  explicit method chains. It checks the [Moonbase extension](moonbase.md#direct-settings-on-bosh)
+  against a separate list. Those methods and their cases stay outside the standard totals.
+  Update the reader if the registration style changes. Automatic HEAD, OPTIONS, UDP discovery
   and alternate mount points are outside the inventory.
 - `FIXTURE` or `INCOMPLETE` means the run could not finish. It exits unsuccessfully. Check prerequisites,
   the pinned checkout and the last case shown. Build output, server logs, request URLs, passwords, pairing

@@ -58,10 +58,29 @@ def mounted(src=ROOT / "crates/jellyfin/src"):
     return routes
 
 
-def coverage(routes, registered):
-    expected = Counter(routes.values())
+def coverage(routes, registered, *, extensions=()):
+    expected = Counter(routes.values()) + Counter(extensions)
     return [
         f"{kind} {method} {path}"
         for kind, delta in (("uncovered", registered - expected), ("no longer mounted", expected - registered))
         for method, path in sorted(delta.elements())
     ]
+
+
+# These registrations have their own paired fixture in moonbase.py. Count
+# actual registrations, including duplicates, on both sides of the split.
+MOONBASE = (
+    ("GET", "/moonfin/ping"),
+    ("GET", "/moonfin/defaults"),
+    ("GET", "/moonfin/settings"),
+    ("POST", "/moonfin/settings"),
+    ("DELETE", "/moonfin/settings"),
+    ("GET", "/moonfin/settings/resolved/{profile}"),
+    ("POST", "/moonfin/settings/profile/{profile}"),
+    ("DELETE", "/moonfin/settings/profile/{profile}"),
+    ("GET", "/moonfin/settings/stream"),
+)
+
+
+def audit_coverage(routes, registered):
+    return coverage(routes, registered, extensions=MOONBASE)

@@ -21,6 +21,7 @@ pub mod household;
 pub mod invitations;
 mod jellyfin;
 mod limits;
+pub mod moonbase;
 mod moving_in;
 pub use moving_in::MovedPin;
 pub mod passkeys;

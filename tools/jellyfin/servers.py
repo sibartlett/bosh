@@ -102,14 +102,16 @@ def movies(folder):
 
 
 class Response:
-    def __init__(self, response):
+    def __init__(self, response, *, head=False):
         self.status = response.status
         self.headers = response.headers
         self.body = response.read() if self.status != 101 else b""
         self.mime = self.headers.get("Content-Type", "").partition(";")[0]
         # A 200 JSON null (the missing timer) is distinct from a missing response body.
         self.data = (
-            json.loads(self.body) if self.mime == "application/json" and (self.body or self.status == 200) else None
+            json.loads(self.body)
+            if self.mime == "application/json" and (self.body or self.status == 200 and not head)
+            else None
         )
 
 
@@ -149,7 +151,7 @@ class Client:
             )
         with closing(HTTPConnection(LOCAL, self.port, timeout=30)) as conn:
             conn.request(method, path, body, auth | (headers or {}))
-            answer = Response(conn.getresponse())
+            answer = Response(conn.getresponse(), head=method == "HEAD")
         if web and "Set-Cookie" in answer.headers:
             self.cookie = answer.headers["Set-Cookie"].split(";")[0]
         return answer

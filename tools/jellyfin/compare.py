@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from cases import AREAS
-from inventory import coverage, mounted
+from inventory import audit_coverage, mounted
 from probe import ROUTES, Probe
 from servers import HERE, PIN, FixtureError, build, pair
 
@@ -122,7 +122,7 @@ def main():
     parser.add_argument("--show", choices=[area.__name__ for area in AREAS], help="print sanitized rows for one area")
     parser.add_argument("--routes", action="store_true", help="check inventory only, without starting servers")
     args = parser.parse_args()
-    issues = coverage(ROUTES, mounted())
+    issues = audit_coverage(ROUTES, mounted())
     print(f"{len(ROUTES)} operations on {len({path for _, path in ROUTES.values()})} paths")
     if issues:
         print(*issues, sep="\n")
