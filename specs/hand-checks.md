@@ -1091,6 +1091,43 @@ Against the Synology unless the results say otherwise.
   [isolated client run](../docs/jellyfin-clients.md).
 - Covers [Home Assistant](jellyfin.md#home-assistant).
 
+**CLI-34 · Moonfin on a phone, desktop and TV**
+- Use a clean native app profile on each platform. Record the app build,
+  OS, hardware and each result separately. Use the two films and accounts
+  from CLI-31 on disposable Bosh, plain Jellyfin 12.4 and Jellyfin with
+  [Moonbase 3.2.0.0](../docs/moonbase.md#reproduce-it). Allow only the
+  private test network. Use no personal keys, services or media.
+- Pair, reconnect, sign out and switch accounts twice without closing the
+  app. Remove library access while a title is open. Check Home, search,
+  More Like This, personal ratings, collection order and cached pictures.
+  No old account's private data should appear. Try the switch again while
+  the network is down, then restore it and check the active account.
+- On Bosh and plain Jellyfin expect discovery to return 404. Check that
+  browsing and playback still work without sync, announcements or a pack
+  picker. Repeat with sync off on the plugin. Record any offered action
+  that fails or appears to succeed without saving.
+- With plugin sync on, change the clock and autoplay, reset a device and
+  then all devices. Check inheritance on the other two devices, including
+  after a restart and with local sync off. Rate a film and reorder a
+  collection, then reopen both on another device. Check a pack selection
+  and replacement. Leave an inbox open past a notice's end, then refresh
+  and switch to a user outside the notice's audience. Compare what stays
+  on screen with a fresh feed. Never publish a body, key, code or URL.
+- Covers the [Moonbase client checks](../docs/moonbase-compatibility.md).
+
+**CLI-35 · Moonfin native download progress**
+- Use CLI-34's servers and accounts. On each native phone, desktop or TV
+  app that offers downloads, try Original and a lower quality. Record
+  unavailable controls separately. Check offline playback of the result.
+- With the plugin, compare a running encode's play session and percentage
+  with the visible progress and estimate. Start another on a second device.
+  Neither device should show the other's job. Interrupt, resume, cancel,
+  complete and fail a transfer. Repeat after access removal and sign-out.
+- Bosh currently sends the original. With an empty list or absent progress
+  route, check for a usable download without an invented estimate. Record
+  the actual file and player behavior separately from a server response.
+  Covers [download progress](jellyfin.md#moonbase-similar-titles-and-download-progress).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -1426,7 +1463,8 @@ diagnose problems before the reference run.
   CLI-14 and CLI-15; an HDHomeRun added by name, SVC-8.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
-  CLI-32 (Infuse) and CLI-33 (Home Assistant). Jellyfin Media Player and
+  CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps)
+  and CLI-35 (Moonfin downloads). Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
   [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait

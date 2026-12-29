@@ -124,3 +124,32 @@ async def controlled_similar(page, owner, user):
     await page.get_by_role("button", name="More Like This", exact=True).first.click(force=True)
     await page.get_by_role("button", name="Audit Beta").first.wait_for()
     report("Controlled Bosh Web showed Beta under More Like This")
+
+
+async def fallback(page, origin, owner):
+    """Force a miss, then an error. Observe the release gathering local candidates."""
+    def candidates(response):
+        url = urlsplit(response.url)
+        params = {k.lower(): v for k, v in parse_qs(url.query).items()}
+        return url.path.lower() == "/items" and params.get("sortby") == ["ProductionYear,SortName"]
+
+    path = f"{origin}/Moonfin/Items/{owner.alpha}/Similar?*"
+    for status in (200, 404):
+        async def substitute(route):
+            await route.fulfill(status=status, json={"Items": [], "TotalRecordCount": 0} if status == 200 else {})
+
+        # Also intercept retries. A subsequent real result would make the
+        # local fallback indistinguishable from a successful second read.
+        await page.route(path, substitute)
+        await page.reload(wait_until="commit")
+        await page.locator("flt-semantics-placeholder").evaluate("e => e.click()")
+        async with page.expect_response(path) as miss, page.expect_response(candidates) as listing:
+            await page.get_by_role("button", name="Audit Alpha").first.click()
+        response = await miss.value
+        check(response.status == status and not (await response.json()).get("Items"), "controlled miss")
+        items = (await (await listing.value).json())["Items"]
+        check(any(item["Id"] == owner.beta for item in items), "local candidate")
+        await page.get_by_role("button", name="More Like This", exact=True).first.click(force=True)
+        await page.get_by_role("button", name="Audit Beta").first.wait_for()
+        await page.unroute(path, substitute)
+        report("Controlled local fallback", status)

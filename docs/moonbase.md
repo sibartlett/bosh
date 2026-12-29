@@ -1,6 +1,7 @@
 # Moonbase on Jellyfin 12.4
 
-**Keep discovery unavailable in JF19 until the release can use everything it unlocks.**
+**Keep discovery unavailable.** See the [combined client results](moonbase-compatibility.md)
+for the outstanding release dependencies.
 A settings-only server has no safe positive Ping for Moonfin 3.2.0. Even with push
 off and no optional features advertised, the client offers My Rating and expects
 personal collection order. A successful first settings read can also turn sync
@@ -46,15 +47,16 @@ Differences from the plugin below apply even to the owner.
   token or changing the password from a different session ends delivery,
   including an update waiting to be read. An app can keep multiple users
   signed in. Reusing a device name never transfers access to another user.
-- The Bosh browser check runs twice in separate contexts. First, the
-  released app gets the real 404, pairs and browses without sync. Then
+- The Bosh browser checks use separate contexts. The
+  released app gets the real 404, pairs and browses without sync. In another context,
   **Controlled Bosh Web** substitutes an authenticated positive discovery
   response in the browser only. A second device has saved the two switches
   for Viewer. The fixture seeds disposable markers in that profile's local
   preferences and blocks all settings uploads from the browser. It checks
   the two local values and both markers after the desktop pull, then
   changes the clock on the second device and checks them again after
-  the browser receives an event and pulls the new override.
+  the browser receives an event and pulls the new override. Clearing the
+  override on the second device restores the inherited clock in Web.
   The direct fixture separately submits synthetic secret fields and checks
   that the plugin returns them and Bosh omits them. Never run the
   discovery control against a personal profile or a remote server.
@@ -184,7 +186,7 @@ or full-envelope save in this flow.
 | Jellyfin with Moonbase, sync disabled in configuration | 200 with `settingsSyncEnabled: false` | Same fallback even with the plugin's individual feature flags. |
 | Moonbase without defaults or saved settings | 200, GET Settings/Resolved/desktop 404 | GET Messages, Themes and similar items succeeded. No settings POST or stream before sign-out. |
 | Moonbase with global 24-hour clock on and desktop autoplay off | 200, resolved GET 200 | GET Settings/Stream and POST Settings/Profile/desktop both succeeded. No manual sync was needed. My Rating requested UserRatings/Mine. Opening the collection requested its Order. The picture picker loaded Avatars and anonymous thumbnails. |
-| Browser control on that plugin, in a new context after deleting the settings | Substitute only `{"pushSupported":false}` for Ping and `{}` for the desktop read, both 200 | Sync starts. My Rating and collection order still invoke the plugin. No Messages or Moonbase similar request. This tests the released client's gates, not a Bosh implementation. |
+| Browser control on that plugin, in a new context after deleting the settings | Substitute only `{"pushSupported":false}` for Ping and `{}` for the desktop read, both 200 | Sync starts. The harness now blocks the attempted upload. My Rating and collection order still invoke the plugin. No Messages or Moonbase similar request. This tests the released client's gates, not a Bosh implementation. |
 
 The active plugin also got GET Seerr/Config despite Seerr being off, GET
 Seerr/Status, GET Themes with `schemaVersion`, and notification preference
@@ -230,7 +232,7 @@ The following conditions come from source unless observed above.
   steps. Initialization is per server, while the sign-in read tracks the user
   too. A later login with local sync off can still load themes and open the
   stream for other events. Server-disabled sync takes the earlier veto.
-  Exercise both switches and account changes in JF23.
+  See [the running app checks](moonbase-compatibility.md#what-the-release-did).
 
 **Minimum before discovery.** Require authentication, real enabled sync, working
 profile reads and writes, resets, defaults and bounded events. Support ratings
@@ -415,12 +417,9 @@ The [client][avatars] versions image URLs with `v`. No Base64 request was seen f
 Keep the flag off until distributable pack art and a permitted upload path
 are verified. Never put private profile pictures in this public pack.
 
-**JF23 — verify before advertising.** Repeat these cases and the
-[standard checks](jellyfin-comparison.md#reading-the-report) on the combined
-revision. Add two active devices, reconnect, client sync off, reset, switching
-users on one device, revoked open streams, actual ordering, avatar selection
-and native conversions. Run [CLI-31](../specs/hand-checks.md#clients)
-on real devices. No native phone, desktop or TV app ran here. Keep proxies,
+**JF23 — [combined verification](moonbase-compatibility.md).** The released
+browser and the protocol probes ran on the combined server. Native players
+still need [CLI-34 and CLI-35](../specs/hand-checks.md#clients). Keep proxies,
 external services, games, watch parties, PIN sign-in, administrator routes,
 log uploads and push delivery outside Bosh's proposed subset.
 
@@ -490,8 +489,9 @@ plugin's existing editor sends both accounts only
 and the restricted account just the notice. Reordering while disconnected
 and reading after reconnect restores the original order. Signing in to the
 restricted account with the second device's name still returns only the
-notice, even with the owner's ID in the query. These checks use fixed
-dates. They don't measure when an open app drops a cached entry as it expires.
+notice, even with the owner's ID in the query. These direct checks use fixed
+dates. The [running Web check](moonbase-compatibility.md#what-the-release-did)
+also measures expiry in an open inbox.
 
 In **Controlled plugin Web**, two new browser contexts substitute Ping
 on the defaults server, with push off and all browser settings writes
@@ -507,5 +507,5 @@ The [unmodified Web run](#what-the-released-browser-did) on that plugin
 exercises selection and upload. The [direct checks](../tools/jellyfin/moonbase.py)
 cover missing IDs, content types, anonymous caching and Base64. On Bosh
 and plain Jellyfin the release pairs and browses with neither feature.
-A user switch here is a direct sign-in on a reused device. Switching
-accounts inside a running app and native caches still need device checks.
+The [account switch](../tools/jellyfin/moonbase_switch.py) also exercises
+the running release. Native caches still need device checks.

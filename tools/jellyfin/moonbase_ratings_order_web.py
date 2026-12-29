@@ -3,11 +3,10 @@
 import asyncio
 import re
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from clients import open_server, report
 from item_queries import check
-from moonbase_web import isolated
+from moonbase_web import authorize, chrome, isolated
 
 
 async def home(page):
@@ -22,8 +21,6 @@ async def home(page):
 
 async def connect(ctx, origin, actor, profile):
     page = await ctx.new_page()
-    # The serializer can send API keys. Never let a settings upload through.
-    await ctx.route(origin + "/Moonfin/Settings**", lambda r: r.continue_() if r.request.method == "GET" else r.abort())
 
     async def discover(route):
         auth = route.request.headers.get("authorization", "")
@@ -32,14 +29,7 @@ async def connect(ctx, origin, actor, profile):
 
     if actor.bosh:
         await ctx.route(origin + "/Moonfin/Ping", discover)
-    code = (await (await open_server(page, origin)).json())["Code"]
-    async with page.expect_response("**/Users/AuthenticateWithQuickConnect*") as signed:
-        if actor.bosh:
-            await asyncio.to_thread(actor.approve_pairing, code, str(UUID(profile)))
-        else:
-            await asyncio.to_thread(actor.setup, "POST", "/QuickConnect/Authorize?code=" + code)
-    auth = await (await signed.value).json()
-    check(auth["User"]["Id"] == profile, "paired profile")
+    session = await authorize(page, await open_server(page, origin), actor, profile)
     await home(page)
     # Desktop defaults to Frost, which has no Playlist tab. Select Modern
     # locally for this user. Never seed a rating or an order.
@@ -49,7 +39,7 @@ async def connect(ctx, origin, actor, profile):
         "key => localStorage.setItem(key, JSON.stringify('modern'))", f"flutter.pref_detail_screen_style_{server}_{profile}"
     )
     await reopen(page)
-    return page, auth["SessionInfo"]
+    return page, session
 
 
 async def reopen(page):
@@ -151,8 +141,6 @@ async def drag(page, order, expected):
 
 
 async def exercise(owner, other, origin, order):
-    from playwright.async_api import async_playwright
-
     report("Controlled Bosh Web" if owner.bosh else "Moonbase Web", "ratings and order")
     if owner.bosh:
         profile = owner.setup("POST", "/api/v1/account/profiles", {"name": "Reader"})["id"].replace("-", "")
@@ -161,38 +149,28 @@ async def exercise(owner, other, origin, order):
         # Watch Party and, for the administrator, subtitle management
         # precede the unlabeled thumb on the plugin.
         cases = [(owner, owner.user, 428, True), (other, other.user, 368, False)]
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch(
-            channel="chrome",
-            args=[
-                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-            ],
-        )
-        try:
-            for actor, user, thumb, liked in cases:
-                alpha, beta = ("Like", "Dislike") if liked else ("Dislike", "Like")
-                ascending = ("Beta", "Alpha") if liked else ("Alpha", "Beta")
-                ctx = await isolated(browser, origin)
-                page, session = await connect(ctx, origin, actor, user)
-                report("Paired for drag")
-                await page.get_by_role("button", name="Audit Alpha").first.click()
-                for action in ("Like", "Dislike", "Clear rating", alpha):
-                    await rate(page, owner.alpha, action, thumb)
-                await playlist(page, order, [])
-                expected = [owner.beta, owner.alpha]
-                await drag(page, order, expected)
-                await ctx.close()
-                report("Drag saved")
-                ctx = await isolated(browser, origin)
-                page, again = await connect(ctx, origin, actor, user)
-                check(all(again[k] != session[k] for k in ("Id", "DeviceId")), "new session and device")
-                await page.get_by_role("button", name="Audit Beta").first.click()
-                await rate(page, owner.beta, beta, thumb)
-                await playlist(page, order, expected)
-                await reopen(page)
-                await sort_filter(page, *ascending)
-                await ctx.close()
-                report("Reopened, sorted and filtered")
-        finally:
-            await browser.close()
+    async with chrome() as browser:
+        for actor, user, thumb, liked in cases:
+            alpha, beta = ("Like", "Dislike") if liked else ("Dislike", "Like")
+            ascending = ("Beta", "Alpha") if liked else ("Alpha", "Beta")
+            ctx = await isolated(browser, origin)
+            page, session = await connect(ctx, origin, actor, user)
+            report("Paired for drag")
+            await page.get_by_role("button", name="Audit Alpha").first.click()
+            for action in ("Like", "Dislike", "Clear rating", alpha):
+                await rate(page, owner.alpha, action, thumb)
+            await playlist(page, order, [])
+            expected = [owner.beta, owner.alpha]
+            await drag(page, order, expected)
+            await ctx.close()
+            report("Drag saved")
+            ctx = await isolated(browser, origin)
+            page, again = await connect(ctx, origin, actor, user)
+            check(all(again[k] != session[k] for k in ("Id", "DeviceId")), "new session and device")
+            await page.get_by_role("button", name="Audit Beta").first.click()
+            await rate(page, owner.beta, beta, thumb)
+            await playlist(page, order, expected)
+            await reopen(page)
+            await sort_filter(page, *ascending)
+            await ctx.close()
+            report("Reopened, sorted and filtered")

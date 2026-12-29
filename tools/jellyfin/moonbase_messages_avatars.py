@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from clients import pair, report
 from item_queries import check
-from moonbase_web import isolated, label
+from moonbase_web import chrome, isolated, label
 from session_events import sign_in
 
 
@@ -41,15 +41,7 @@ def messages(owner, peer, other, call, stream, updated):
 
 
 async def controls(owner, origin):
-    from playwright.async_api import async_playwright
-
-    async with async_playwright() as pw, await pw.chromium.launch(
-        channel="chrome",
-        args=[
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-        ],
-    ) as browser:
+    async with chrome() as browser:
         for messages_only in (True, False):
             async with await isolated(browser, origin) as ctx:
                 await exercise(ctx, owner, origin, messages_only)
@@ -62,7 +54,6 @@ async def exercise(ctx, owner, origin, messages_only):
         "messagesSupported": messages_only, "avatarsSupported": not messages_only,
     }
     await ctx.route(origin + "/Moonfin/Ping", lambda r: r.fulfill(json=ping))
-    await ctx.route(origin + "/Moonfin/Settings**", lambda r: r.continue_() if r.request.method == "GET" else r.abort())
     page = await ctx.new_page()
     calls = set()
     page.on("request", lambda r: calls.add(label(urlsplit(r.url).path)))

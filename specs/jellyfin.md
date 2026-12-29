@@ -40,7 +40,8 @@ can start an empty collection without naming a library when only one qualifies
 Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile. Direct
 [Moonbase settings](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
-work with discovery closed. Not yet: tool tokens and their
+and [similar titles](#moonbase-similar-titles-and-download-progress)
+work with discovery closed. Download progress returns an empty list. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -418,7 +419,7 @@ server's configuration is `404`.
 
 Bosh returns 404 for `GET /Moonfin/Ping` for every client. Moonfin Web 3.2.0
 can send personal keys automatically after discovery and offer unsupported
-controls. It can still pair and browse. The [release check](../docs/moonbase.md)
+controls. It can still pair and browse. The [release check](../docs/moonbase-compatibility.md)
 keeps positive discovery in an isolated fixture.
 
 The following direct calls under `/Moonfin/` require a live Jellyfin token
@@ -2422,6 +2423,8 @@ The [local client results and commands](../docs/jellyfin-clients.md) cover Moonf
 the movie. The check observes the video as well as the integration's state.
 [CLI-31 to CLI-33](hand-checks.md#clients) still need the owner, including the
 native players, Infuse sync and recovery after a server outage.
+[CLI-34 and CLI-35](hand-checks.md#clients) cover Moonfin on native devices
+and download progress separately from the [browser checks](../docs/moonbase-compatibility.md).
 
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.

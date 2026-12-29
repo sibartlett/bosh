@@ -1,12 +1,13 @@
 """Released Moonfin Web observations. Keep raw browser traffic out of reports."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from clients import open_server, pair, report
 from item_queries import check
-from moonbase_similar_progress import controlled_similar
+from moonbase_similar_progress import controlled_similar, fallback
 from servers import Client
 
 # Only fixed labels leave the browser harness. Never print a path supplied by a client.
@@ -38,6 +39,20 @@ def label(path):
     return None
 
 
+def check_switches(profile, expected):
+    # JSON numbers 0 and 1 compare equal to False and True in Python.
+    check(profile.keys() == expected.keys() and all(profile[k] is v for k, v in expected.items()), "switches")
+
+
+def settings_write(req):
+    path = urlsplit(req.url).path.lower()
+    return req.method not in ("GET", "HEAD") and (path == "/moonfin/settings" or path.startswith("/moonfin/settings/"))
+
+
+def desktop_save(req):
+    return req.method == "POST" and label(urlsplit(req.url).path) == "Settings/Profile/desktop"
+
+
 def profile_shape(body):
     profile = body["profile"]
     return (
@@ -50,33 +65,44 @@ def profile_shape(body):
     )
 
 
-async def observe(owner, origin, mode):
+@asynccontextmanager
+async def chrome():
     from playwright.async_api import async_playwright
 
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch(
-            channel="chrome",
-            args=[
-                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-            ],
-        )
-        try:
-            user, password = await exercise(browser, owner, origin, mode)
-            if mode == "bosh":
-                await controlled(browser, owner, origin, user, password)
-            if mode == "defaults":
-                # Restore the initial instead of a photo on the account button.
-                await asyncio.to_thread(owner.setup, "DELETE", "/UserImage")
-                await asyncio.to_thread(owner.setup, "DELETE", "/Moonfin/Settings")
-                await exercise(browser, owner, origin, "minimal")
-        finally:
-            await browser.close()
+    async with async_playwright() as pw, await pw.chromium.launch(
+        channel="chrome",
+        args=[
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        ],
+    ) as browser:
+        yield browser
 
 
-async def isolated(browser, origin):
+async def authorize(page, pending, actor, profile):
+    code = (await pending.json())["Code"]
+    async with page.expect_response("**/Users/AuthenticateWithQuickConnect*") as signed:
+        if actor.bosh:
+            await asyncio.to_thread(actor.approve_pairing, code, str(UUID(profile)))
+        else:
+            await asyncio.to_thread(actor.setup, "POST", "/QuickConnect/Authorize?code=" + code)
+    auth = await (await signed.value).json()
+    check(auth["User"]["Id"] == profile, "paired profile")
+    return auth["SessionInfo"]
+
+
+async def isolated(browser, origin, *, allow_uploads=False):
     ctx = await browser.new_context(service_workers="block", locale="en-US", viewport={"width": 1100, "height": 760})
-    await ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin + "/") else r.abort())
+    # Only the clean plugin run can send settings. Match the server's
+    # case-insensitive routing, including other device and envelope writes.
+    async def forward(route):
+        req = route.request
+        if not req.url.startswith(origin + "/") or (not allow_uploads and settings_write(req)):
+            await route.abort()
+        else:
+            await route.continue_()
+
+    await ctx.route("**/*", forward)
     await ctx.route_web_socket(
         "**/*", lambda ws: ws.connect_to_server() if ws.url.startswith("ws" + origin[4:] + "/") else ws.close()
     )
@@ -84,15 +110,23 @@ async def isolated(browser, origin):
 
 
 async def exercise(browser, owner, origin, mode):
-    ctx = await isolated(browser, origin)
+    ctx = await isolated(browser, origin, allow_uploads=mode == "defaults")
     if mode == "minimal":
-        # Two controlled responses on the plugin. All subsequent feature requests are real.
+        # Substitute only these reads. The shared guard blocks settings writes.
         await ctx.route(origin + "/Moonfin/Ping", lambda r: r.fulfill(json={"pushSupported": False}))
         await ctx.route(origin + "/Moonfin/Settings/Resolved/desktop", lambda r: r.fulfill(json={}))
     page = await ctx.new_page()
     calls = set()
     profiles = []
     query_shapes = []
+
+    def outgoing(req):
+        if settings_write(req):
+            auth = req.headers.get("authorization", "")
+            profiles.append(desktop_save(req) and auth.startswith("MediaBrowser ") and "Token=" in auth
+                            and profile_shape(req.post_data_json))
+
+    page.on("request", outgoing)
 
     def capture(response):
         url = urlsplit(response.url)
@@ -108,8 +142,6 @@ async def exercise(browser, owner, origin, mode):
         elif route == "Similar":
             query = parse_qs(url.query)
             query_shapes.append(query.get("limit") == ["20"] and query.get("userId") == [owner.user])
-        elif route == "Settings/Profile/desktop" and req.method == "POST":
-            profiles.append(profile_shape(req.post_data_json))
 
     page.on("response", capture)
     sid, user, initial, password = await pair(page, origin, owner)
@@ -181,15 +213,15 @@ def verify(mode, calls, profiles):
     if active:
         expected.update({"Seerr/Config": 200, "Themes": 200, "Settings/Resolved/desktop": 200 if synced else 404})
     if synced:
-        expected.update({"Settings/Stream": 200, "Settings/Profile/desktop": 200, "UserRatings/Mine": 200, "Order": 200})
+        expected.update({"Settings/Stream": 200, "UserRatings/Mine": 200, "Order": 200})
     if mode in ("defaults", "fresh"):
         expected.update({"Messages": 200, "Similar": 200})
     if mode == "defaults":
-        expected.update({"Avatars": 200, "Thumb": 200, "Full": 200})
+        expected.update({"Settings/Profile/desktop": 200, "Avatars": 200, "Thumb": 200, "Full": 200})
     # A successful retry must not mask a different status, method or auth on the first request.
     selected = {
         "Ping", "Settings/Resolved/desktop", "Settings/Profile/desktop", "Settings/Stream", "Defaults", "Settings",
-        "Messages", "Similar", "Avatars", "Transcodes/Mine", "Base64", "Full", "Thumb",
+        "Messages", "Similar", "Avatars", "Transcodes/Mine", "Base64", "Full", "Thumb", "UserRatings/Mine", "Order",
     }
     required = {
         (route, "POST" if route == "Settings/Profile/desktop" else "GET", status, route not in ("Thumb", "Full"))
@@ -223,10 +255,6 @@ async def controlled(browser, owner, origin, user, password):
             "installed": True, "settingsSyncEnabled": True, "pushSupported": False, "recommendationsSupported": True,
         })
 
-    # Refuse all writes from this client. Its full serializer can include
-    # personal keys. Make changes on the synthetic second device instead.
-    await ctx.route(origin + "/Moonfin/Settings**", lambda r: r.continue_() if r.request.method == "GET" else r.abort())
-
     async def applied(clock):
         local = scoped | {
             f"flutter.pref_use_24_hour_clock_{server}_{user}": clock,
@@ -238,9 +266,7 @@ async def controlled(browser, owner, origin, user, password):
         )
 
     try:
-        pending = await open_server(page, origin)
-        code = (await pending.json())["Code"]
-        await asyncio.to_thread(owner.approve_pairing, code, str(UUID(user)))
+        await authorize(page, await open_server(page, origin), owner, user)
         await page.get_by_role("button", name="Skip setup").click(timeout=60000)
         await page.get_by_role("button", name="Audit Alpha").first.wait_for()
         # Moonfin assigns its own server ID. Seed this account only, then
@@ -267,6 +293,44 @@ async def controlled(browser, owner, origin, user, password):
         await applied(False)
         check(owner.request("GET", "/Moonfin/Settings").status == 404, "controlled isolation")
         report("Controlled second-device change applied, local markers retained")
+        async with page.expect_response(path) as reset:
+            await asyncio.to_thread(peer.setup, "DELETE", "/Moonfin/Settings/Profile/desktop")
+        check((await reset.value).ok, "controlled reset")
+        await applied(True)
         await controlled_similar(page, owner, user)
+        await fallback(page, origin, owner)
+        await settings_panel(page, peer, markers, expected)
     finally:
         await ctx.close()
+
+
+async def settings_panel(page, peer, markers, expected):
+    await page.get_by_role("button", name="V", exact=True).first.click(force=True)
+    await page.get_by_role("button", name="Settings", exact=True).first.click()
+    await page.get_by_role("button", name="Settings Sync").click()
+    # A failed save still looks successful in this release. Check the blocked
+    # request and the other device's read separately from the confirmation.
+    async with page.expect_event("requestfailed", predicate=desktop_save) as attempted:
+        await page.get_by_role("button", name="Save This device to server").click()
+    profile = (await attempted.value).post_data_json["profile"]
+    check(all(profile.get(k) == v for k, v in markers.items()), "blocked test keys")
+    await page.get_by_text("Synced local settings to Desktop profile.", exact=False).first.wait_for()
+    envelope = await asyncio.to_thread(peer.setup, "GET", "/Moonfin/Settings")
+    check("desktop" not in envelope, "desktop stayed reset")
+    report("Controlled Web included both test keys and reported success on a blocked save")
+    for target in ("Mobile", "TV"):
+        await page.get_by_role("button", name=target + " Overrides Global").click()
+        await page.get_by_role("button", name="Reset " + target + " Profile").wait_for()
+        async with page.expect_response("**/Moonfin/Settings/Resolved/" + target.lower()) as loaded:
+            await page.get_by_role("button", name="Load Server to this device").click()
+        response = await loaded.value
+        check(response.ok, "global inheritance")
+        check_switches(await response.json(), expected)
+    def tv_reset(req):
+        return req.method == "DELETE" and urlsplit(req.url).path == "/Moonfin/Settings/Profile/tv"
+
+    async with page.expect_event("requestfailed", predicate=tv_reset):
+        await page.get_by_role("button", name="Reset TV Profile").click()
+        await page.get_by_role("button", name="Reset", exact=True).click()
+    await page.get_by_text("Failed to reset TV profile.", exact=False).first.wait_for()
+    report("Controlled Web loaded mobile and TV and explained a blocked reset")

@@ -21,7 +21,8 @@ from item_queries import check
 from moonbase_messages_avatars import controls, messages
 from moonbase_ratings_order import compare as ratings_order
 import moonbase_similar_progress as similar_progress
-from moonbase_web import observe
+from moonbase_switch import running
+from moonbase_web import check_switches, chrome, controlled, exercise, isolated
 from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
 
@@ -119,11 +120,6 @@ def save(client, values, mode="merge"):
     return call(client, "Settings", method="POST", body={"settings": {"global": values}, "mergeMode": mode})
 
 
-def check_switches(profile, expected):
-    # JSON numbers 0 and 1 compare equal to False and True in Python.
-    check(profile.keys() == expected.keys() and all(profile[k] is v for k, v in expected.items()), "switches")
-
-
 def settings(owner, peer, other):
     call(owner, "Settings", 404)
     call(owner, "Settings", 404, "HEAD")
@@ -145,11 +141,22 @@ def settings(owner, peer, other):
     check_switches(envelope["global"], merged)
     body = {"profile": {"use24HourClock": False}, "clientId": "moonfin-flutter"}
     call(owner, "Settings/Profile/desktop", method="POST", body=body)
-    for device in ("global", "desktop", "mobile", "tv"):
+    devices = ("desktop", "mobile", "tv")
+    for device in ("global", *devices):
         values = call(peer, "Settings/Resolved/" + device)
         check_switches(values, merged | {"use24HourClock": device != "desktop"})
     call(peer, "Settings/Profile/desktop", method="DELETE")
     check_switches(call(owner, "Settings/Resolved/desktop"), merged)
+    # Keep all three overrides live at once. Clearing one must not erase
+    # the others, even when a different sign-in performs the reset.
+    for device in devices:
+        call(owner, "Settings/Profile/" + device, method="POST", body=body)
+    for i, device in enumerate(devices):
+        for target in devices:
+            resolved = call(peer, "Settings/Resolved/" + target)
+            check_switches(resolved, merged | {"use24HourClock": target in devices[:i]})
+        call(peer, "Settings/Profile/" + device, method="DELETE")
+        check_switches(call(owner, "Settings/Resolved/" + device), merged)
     save(peer, {"use24HourClock": False}, "replace")
     check_switches(call(owner, "Settings")["global"], {"use24HourClock": False})
     # Never let a browser see even these disposable stand-ins.
@@ -165,6 +172,8 @@ def settings(owner, peer, other):
     call(owner, "Settings", method="DELETE")
     call(peer, "Settings", 404)
     call(peer, "Settings", 404, "HEAD")
+    for device in devices:
+        call(peer, "Settings/Resolved/" + device, 404)
 
 
 def rating_scores(rows):
@@ -240,6 +249,21 @@ def sessions(owner, peer, mode):
             call(client, path, 401 if mounted else 404)
 
 
+async def observe(owner, other, origin, mode, folder):
+    async with chrome() as browser:
+        if mode in ("defaults", "bosh", "plain"):
+            async with await isolated(browser, origin) as ctx:
+                await running(ctx, owner, other, origin, mode, folder)
+        user, password = await exercise(browser, owner, origin, mode)
+        if mode == "bosh":
+            await controlled(browser, owner, origin, user, password)
+        if mode == "defaults":
+            # Restore the initial instead of a photo on the account button.
+            await asyncio.to_thread(owner.setup, "DELETE", "/UserImage")
+            await asyncio.to_thread(owner.setup, "DELETE", "/Moonfin/Settings")
+            await exercise(browser, owner, origin, "minimal")
+
+
 def compare(root, mode, plugin):
     report("Starting", mode)
     installed = mode in CONFIG
@@ -300,7 +324,7 @@ def compare(root, mode, plugin):
         with proxy(root, owner) as origin:
             if mode in ("defaults", "bosh"):
                 ratings_order(owner, peer, other, origin, collection)
-            asyncio.run(observe(owner, origin, mode))
+            asyncio.run(observe(owner, other, origin, mode, root / "Movies"))
             if mode == "defaults":
                 asyncio.run(controls(owner, origin))
         sessions(owner, peer, mode)
@@ -333,7 +357,7 @@ def main():
         # Playwright and server exceptions can include credentials and addresses.
         frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).stem in
                   ("moonbase", "moonbase_web", "moonbase_messages_avatars", "moonbase_similar_progress",
-                   "moonbase_ratings_order", "moonbase_ratings_order_web")]
+                   "moonbase_ratings_order", "moonbase_ratings_order_web", "moonbase_switch")]
         report("INCOMPLETE", *(f"{Path(f.filename).stem}:{f.lineno}" for f in frames))
         sys.exit(1)
     report("COMPLETE")
