@@ -861,9 +861,10 @@ Against the Synology unless the results say otherwise.
   passed); then open each in airplane mode.
 - Pass: this is a finding, not a pass or fail. Write down the quota and
   persistence each reports, whether writing pauses when the app is left
-  or the screen locks and goes on after, whether playing seeks smoothly,
-  and which still has the file after two weeks. Expected: the Home Screen
-  app keeps it; Safari alone doesn't.
+  or the screen locks and goes on after, how long the file takes to
+  open, whether playing seeks smoothly, and which still has the file
+  after two weeks. Expected: the Home Screen app keeps it; Safari alone
+  doesn't.
 - In the installed Bosh app, start a large conversion. Interrupt Wi-Fi
   after the first 8 MiB arrives, close the app and reopen it. Check that
   only whole verified chunks survive, the next range resumes there and

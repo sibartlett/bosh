@@ -2748,14 +2748,20 @@ impl Plan {
                     a.push_all(["-tag:v", "hvc1"]);
                 }
                 self.mp4_audio(&mut a, None, None);
-                // The first fragment supplies the edit lists. Cap fragments even
-                // when copied keyframes are far apart. The pipe makes a rewrite
-                // of the header or an earlier fragment impossible.
+                // The first fragment supplies the edit lists. The pipe makes a
+                // rewrite of the header or an earlier fragment impossible.
+                // Browsers read every fragment's header before a kept file
+                // opens, and some take far longer the more there are: start
+                // one at the first keyframe after 10 s, or at 20 s where
+                // copied keyframes are far apart. Interleaving the streams in
+                // a fragment (-frag_interleave) makes Firefox as slow again.
                 a.push_all([
                     "-movflags",
                     "+frag_keyframe+delay_moov+default_base_moof",
+                    "-min_frag_duration",
+                    "10000000",
                     "-frag_duration",
-                    "1000000",
+                    "20000000",
                     "-flush_packets",
                     "1",
                     "-f",
@@ -4702,7 +4708,7 @@ mod tests {
         copy.video.as_mut().unwrap().mode = VideoMode::Copy;
         let copied = line(&copy);
         assert!(copied.contains("-c:v copy"), "{copied}");
-        assert!(copied.ends_with("-tag:v hvc1 -movflags +frag_keyframe+delay_moov+default_base_moof -frag_duration 1000000 -flush_packets 1 -f mp4 pipe:1"), "{copied}");
+        assert!(copied.ends_with("-tag:v hvc1 -movflags +frag_keyframe+delay_moov+default_base_moof -min_frag_duration 10000000 -frag_duration 20000000 -flush_packets 1 -f mp4 pipe:1"), "{copied}");
         // SubRip and ASS made MP4's own text, in their order; the PGS pictures have no place.
         assert!(!copied.contains("0:2"), "{copied}");
         assert!(copied.contains("-map 0:3 -c:s:0 mov_text"), "{copied}");
@@ -4712,7 +4718,7 @@ mod tests {
         let made = line(&request());
         assert!(made.contains("-c:v libx264"), "{made}");
         assert!(!made.contains("hvc1"), "{made}");
-        assert!(made.ends_with("-movflags +frag_keyframe+delay_moov+default_base_moof -frag_duration 1000000 -flush_packets 1 -f mp4 pipe:1"), "{made}");
+        assert!(made.ends_with("-movflags +frag_keyframe+delay_moov+default_base_moof -min_frag_duration 10000000 -frag_duration 20000000 -flush_packets 1 -f mp4 pipe:1"), "{made}");
     }
 
     #[test]

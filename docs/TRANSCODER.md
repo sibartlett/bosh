@@ -728,9 +728,13 @@ What is made:
   (QuickTime): text subtitles as `mov_text`; picture subtitles left out; HEVC
   tagged `hvc1`. FFmpeg writes fragmented MP4 to a pipe. The first
   fragment supplies the timing for the initial `moov`, followed by
-  `moof`/`mdat` pairs. Fragment at keyframes and about once a second
-  even with sparse keyframes. The pipe cannot seek back. Finalization
-  appends the trailer and renames the file to `<id>.mp4`.
+  `moof`/`mdat` pairs. A fragment ends at the first keyframe after 10 s,
+  or at 20 s where keyframes are sparse. The pipe cannot seek back, so the
+  only index is the `mfra` box at the end. Browsers read every fragment's
+  header to open the file, and a film cut each second took them up to half
+  a minute. FFmpeg holds a fragment in memory until it ends: up to 20 s of
+  the media, about 200 MB at 80 Mbit/s. Finalization appends the trailer
+  and renames the file to `<id>.mp4`.
 - An FFmpeg run that ends without error but short of the media's end (a
   share that went away) fails.
 

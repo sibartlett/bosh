@@ -21,7 +21,9 @@ use crate::client::Q;
 use crate::items::TICKS_PER_MS;
 use crate::{Caller, Client, Jellyfin, JfError, JfResult, MaybeCaller};
 
-const WAIT: Duration = Duration::from_secs(120);
+/// The longest without bytes. They come 12 s of the video or so at a time,
+/// which takes a slow server minutes, and not at all while others are made.
+const WAIT: Duration = Duration::from_secs(600);
 const INVALID: JfError = JfError::Validation(&["stream"]);
 
 /// Moonfin also uses Static=false for Home previews, with a numeric

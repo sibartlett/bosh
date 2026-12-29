@@ -324,7 +324,10 @@ async fn a_stalled_queue_breaks_the_body_and_releases_the_request() {
     tokio::time::pause();
     let mut frame = Box::pin(body.frame());
     assert!(futures_util::poll!(&mut frame).is_pending());
-    tokio::time::advance(Duration::from_secs(121)).await;
+    // Queued behind another, or a slow server's next bytes.
+    tokio::time::advance(Duration::from_secs(300)).await;
+    assert!(futures_util::poll!(&mut frame).is_pending());
+    tokio::time::advance(Duration::from_secs(301)).await;
     assert!(frame.await.unwrap().is_err());
     tokio::time::resume();
     released(&s).await;

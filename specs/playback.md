@@ -2018,8 +2018,10 @@ queue and cache but takes the bytes on its own request, without collection.
   at the stream or conversion limit, a conversion gives way and starts
   again after them (the transcoder can't yet go on from a checkpoint).
   The [transcoder](../docs/TRANSCODER.md#conversions) writes a fragmented
-  MP4 through a pipe, so it can only append. The server takes the new
-  bytes over HTTP as they arrive, in managed and external mode alike.
+  MP4 through a pipe, so it can only append. Its fragments last at least
+  10 s, so that a film kept on a device opens in seconds. The server
+  takes the new bytes over HTTP as they arrive, in managed and external
+  mode alike.
   It keeps one growing file in `conversions/` in the
   [data folder](ops.md#the-data-folder), checking disk space and the
   budget as it grows. A transfer in progress also gives way to playback.
