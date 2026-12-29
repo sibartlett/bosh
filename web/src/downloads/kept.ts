@@ -44,7 +44,15 @@ export interface Kept {
   work: string;
   copy: string;
   size: Size;
-  /** The file's size, in bytes. */
+  /** Absent on downloads from an older server. */
+  attempt?: string;
+  /** Only the hash-covered prefix is known. Its length is never a final size. */
+  partial?: boolean;
+  /** Repeated bad hashes on this prefix. Retry only on a new attempt or the finished file. */
+  waitForFile?: boolean;
+  /** The report may have reached the server even if its answer never arrived. */
+  verified?: boolean;
+  /** The file's size, in bytes, or the available prefix while converting. */
   bytes: number;
   chunkBytes: number;
   /** Each chunk's SHA-256, lowercase hex, in order. */
@@ -176,6 +184,7 @@ export async function keepIfHere(kept: Kept): Promise<boolean> {
   const downloads = await store(DOWNLOADS, "readwrite");
   const now = (await done(downloads.get(kept.id))) as Kept | undefined;
   if (now && now.state !== "removed") {
+    if (now.attempt !== kept.attempt) return false;
     await done(downloads.put(kept));
     return true;
   }

@@ -14,7 +14,7 @@ import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
-import { collectChunks, Mismatch } from "./chunks";
+import { collectChunks, downloadLock, Mismatch, verifiedCount } from "./chunks";
 import { keepsNone, lastHere, noteLastHere } from "./device";
 import { finishedAt } from "./inTurn";
 import { OPEN, pathOf } from "./nudges";
@@ -138,6 +138,16 @@ let turn = 0;
 let showing: string | null = null;
 /** The account no other's downloads are kept beside, once this page has looked. */
 let aloneHere: string | null = null;
+let refresh: ReturnType<typeof setTimeout> | undefined;
+/** Progress events need not reach this profile, and a slow transfer can miss the ready event. */
+function checkLater(mine: Who, delay = 3000) {
+  if (who !== mine || mine.checksOnly) return;
+  clearTimeout(refresh);
+  refresh = setTimeout(() => {
+    if (who === mine) void checkIn();
+  }, delay);
+}
+
 let retry: ReturnType<typeof setTimeout> | undefined;
 /** How long until the server is told again of a removal it hasn't heard of. */
 export const TELL_AGAIN_MS = 30_000;
@@ -263,7 +273,11 @@ export function checkIn(): Promise<void> {
   running = (async () => {
     do {
       again = soon = false;
-      await checkInOnce().catch(() => undefined);
+      clearTimeout(refresh);
+      const mine = who;
+      await checkInOnce().catch(() => {
+        if (mine) checkLater(mine, 15000);
+      });
     } while (again && who);
   })().finally(() => {
     running = null;
@@ -355,6 +369,8 @@ async function checkInOnce() {
   const kept = new Map(everyone.filter((k) => k.profile === mine.profile).map((k) => [k.id, k]));
   const told = new Set<string>();
   const toCollect: Collecting[] = [];
+  if (answer.downloads.some((d) => d.action === "wait") || answer.others.some((d) => d.action === "wait"))
+    checkLater(mine);
   const limit = limitOf(answer.play_until ?? null, answer.offline_days ?? null);
   for (const entry of answer.downloads) {
     const id = entry.download.id;
@@ -370,10 +386,15 @@ async function checkInOnce() {
       continue;
     }
     switch (entry.action) {
-      case "collect":
+      case "wait":
+      case "collect": {
+        const partial = entry.action === "wait";
+        const file = partial ? entry.prefix : entry.file;
+        if (!file) break;
         toCollect.push({
+          partial,
           download: entry.download,
-          file: entry.file ?? null,
+          file,
           profile: mine.profile,
           limit,
           watchedFrom: entry.watched_from ?? null,
@@ -381,8 +402,10 @@ async function checkInOnce() {
           told: { title: entry.download.title, about: entry.about ?? null, viewing: entry.viewing ?? null },
         });
         break;
+      }
       case "keep":
-        if (mineHere?.state === "on_device") {
+        if (mineHere?.state === "on_device" || mineHere?.verified) {
+          mineHere.state = "on_device";
           // Played on, its offline limit (if it ran out) counted again from now.
           mineHere.keepUntil = limit.until;
           mineHere.limitDays = limit.days;
@@ -421,10 +444,15 @@ async function checkInOnce() {
       continue;
     }
     switch (other.action) {
-      case "collect":
+      case "wait":
+      case "collect": {
+        const partial = other.action === "wait";
+        const file = partial ? other.prefix : other.file;
+        if (!file) break;
         toCollect.push({
+          partial,
           download: otherDownload(other),
-          file: other.file ?? null,
+          file,
           profile: other.profile,
           limit: theirLimit,
           watchedFrom: other.watched_from ?? null,
@@ -432,8 +460,10 @@ async function checkInOnce() {
           told: null,
         });
         break;
+      }
       case "keep":
-        if (there?.state === "on_device") {
+        if (there?.state === "on_device" || there?.verified) {
+          there.state = "on_device";
           there.keepUntil = theirLimit.until;
           there.limitDays = theirLimit.days;
           there.watchedFrom = other.watched_from ?? null;
@@ -459,7 +489,37 @@ async function checkInOnce() {
     if (who !== mine) return;
     if (soon || mine.checksOnly) return;
     if (removedHere.has(entry.download.id)) continue;
-    await collect(mine, entry, (entry.own ? kept : theirs).get(entry.download.id));
+    // A second tab must not overwrite a newer attempt or fetch the same chunk.
+    const run = async () => {
+      try {
+        const known = await keptById(entry.download.id);
+        if (who === mine && known?.state !== "removed") await collect(mine, entry, known);
+      } catch {
+        // A failure storing this download must not prevent the rest from arriving.
+        checkLater(mine, 15000);
+      }
+    };
+    try {
+      if (navigator.locks) {
+        const busy = await navigator.locks.request(
+          downloadLock(entry.download.id),
+          { ifAvailable: true },
+          async (lock) => {
+            if (!lock) return true;
+            await run();
+            return false;
+          },
+        );
+        if (busy) {
+          checkLater(mine);
+          break;
+        }
+        continue;
+      }
+    } catch {
+      // Storage policies can expose the lock manager but reject a request.
+    }
+    if (!entry.partial) await run();
   }
   if (who !== mine) return;
   show({ collecting: null });
@@ -478,7 +538,8 @@ function limitOf(playUntil: number | null, days: number | null): { until: number
 /** A download to collect: this profile's, or another's of the account for this device. */
 interface Collecting {
   download: Pick<Download, "id" | "work" | "copy" | "size" | "asked">;
-  file: FileToCollect | null;
+  file: FileToCollect;
+  partial: boolean;
   /** Whose it is. */
   profile: string;
   limit: { until: number; days: number | null };
@@ -651,7 +712,7 @@ export function inUseHere(me: Me): void {
 async function forgetAll(kept: Kept[]) {
   for (const k of kept) {
     // One the browser's fetching stops first, so the worker files nothing of it after.
-    if (k.state === "collecting") await stopBackground(k.id);
+    if (k.state === "collecting") await stopBackground(k.id, k.attempt);
     await forget(k.id).catch(() => undefined);
   }
 }
@@ -713,23 +774,26 @@ async function removeOthers(account: string): Promise<void> {
 }
 
 /** Tells the server, for `profile`, what became of a download here; a refusal (already ended) is fine. */
-async function report(profile: string, download: string, state: "on_device" | "removed" | "failed") {
-  await begunFor(profile, () =>
+async function report(profile: string, download: string, state: "on_device" | "removed" | "failed", attempt?: string) {
+  return begunFor(profile, () =>
     api.PUT("/api/v1/devices/{id}/downloads/{download}", {
       params: { path: { id: deviceId(), download } },
-      body: { state },
+      body: { state, attempt },
     }),
-  ).catch(() => undefined);
+  ).then(
+    (result) => result.response.ok,
+    () => false,
+  );
 }
 
 /** Room for `bytes` more here, as the browser says; true where it doesn't say. */
-async function roomFor(bytes: number): Promise<boolean> {
+async function roomFor(bytes: number, unknown = true): Promise<boolean> {
   try {
     const { quota, usage } = await navigator.storage.estimate();
-    if (quota === undefined || usage === undefined) return true;
+    if (quota === undefined || usage === undefined) return unknown;
     return quota - usage >= bytes;
   } catch {
-    return true;
+    return unknown;
   }
 }
 
@@ -737,12 +801,41 @@ async function roomFor(bytes: number): Promise<boolean> {
 async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
   const file = entry.file;
   const d = entry.download;
-  if (!file) return;
+  const partial = entry.partial;
   let k = known;
-  if (k?.state === "on_device") return report(mine.profile, d.id, "on_device");
+  if (k?.state === "on_device") {
+    if (!partial) await report(mine.profile, d.id, "on_device", k.attempt);
+    return;
+  }
   const total = file.bytes;
-  const need = total - (k ? Math.min(total, k.have * k.chunkBytes) : 0);
-  if (!(await roomFor(need))) {
+  if (
+    !Number.isSafeInteger(total) ||
+    total <= 0 ||
+    !Number.isSafeInteger(file.chunk_bytes) ||
+    file.chunk_bytes <= 0 ||
+    Math.ceil(total / file.chunk_bytes) !== file.chunks.length ||
+    (partial && (!file.attempt || total % file.chunk_bytes !== 0))
+  )
+    return;
+
+  // The last short chunk exists only in the finished file. A prefix may grow,
+  // but a different attempt must start at zero even if its first hashes match.
+  if (k && partial && (!k.partial || (k.attempt === file.attempt && k.bytes > total))) return;
+  if (
+    k &&
+    (k.attempt !== file.attempt ||
+      k.chunkBytes !== file.chunk_bytes ||
+      (!k.partial && k.bytes !== total) ||
+      k.chunks.some((hash, n) => hash !== file.chunks[n]))
+  ) {
+    await stopBackground(k.id, k.attempt);
+    await forget(k.id);
+    k = undefined;
+  }
+  if (partial && (k?.waitForFile || k?.have === file.chunks.length)) return;
+  const need = total - (k ? keptBytes(k) : 0);
+  if (!(await roomFor(need, !partial))) {
+    if (partial) return;
     const room = new Map(here.room);
     room.set(d.id, need);
     show({ room });
@@ -753,51 +846,64 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
     room.delete(d.id);
     show({ room });
   }
-  // A file whose chunks changed (made again) starts again.
-  if (k && (k.bytes !== total || k.chunkBytes !== file.chunk_bytes || k.chunks.join() !== file.chunks.join())) {
-    await forget(k.id);
-    k = undefined;
-  }
-  if (!k) {
-    try {
-      k = await describe(mine, entry, file);
-    } catch {
-      return;
+  if (!k || k.partial) {
+    k = await describe(mine, entry, k);
+    if (!k) return;
+  } else {
+    // A resumed transfer can span a change of profile or offline limit.
+    k.keepUntil = entry.limit.until;
+    k.limitDays = entry.limit.days;
+    k.watchedFrom = entry.watchedFrom;
+    if (entry.own && !k.title) {
+      k.copy = d.copy;
+      k.asked = d.asked;
+      await fillIn(k, entry.told);
     }
-  } else if (entry.told?.viewing) {
-    // Some of it here already: what's been seen of it since.
-    note(k, entry.told.viewing);
-    await keepStill(k);
+    if (entry.told?.viewing) note(k, entry.told.viewing);
+    if (!(await keepIfHere(k))) return;
   }
   if (who !== mine) return;
-  show({ collecting: d.id });
-  // Where the browser can carry it on with the app closed, it does, from the start; once
+  if (!partial) {
+    drawCollecting(k);
+    show({ collecting: d.id });
+  }
+  // Where the browser can carry it on with the app closed, it takes the rest once
   // a session, so one it gave up on is fetched here.
-  if (k.have === 0 && !handedOver.has(k.id)) {
+  if (!partial && k.have < k.chunks.length && !handedOver.has(k.id)) {
     handedOver.add(k.id);
-    if (await handOver(k, file.url, total)) {
+    if (await handOver(k, file.url, mine.profile)) {
       // Gone from here before the browser had it.
-      if (!(await keptById(k.id))) await stopBackground(k.id);
+      if (!(await keptById(k.id))) await stopBackground(k.id, k.attempt);
       return;
     }
   }
-  if (await inBackground(k.id)) return;
+  if (!partial && (await inBackground(k.id, k.attempt))) return;
   try {
+    const stopped = (arrived = false) => who !== mine || (!arrived && soon) || removedHere.has(d.id);
+    if (!partial && k.have) {
+      const verified = await verifiedCount(k, stopped);
+      if (verified === null || stopped()) return;
+      k.have = verified;
+    }
     const result = await collectChunks(k, file.url, {
       // Drawn from what's in hand, not read again: a chunk at a time.
       progress: (now) => {
         if (who === mine) drawCollecting(now);
       },
-      stopped: () => who !== mine || soon || removedHere.has(d.id),
+      stopped,
     });
-    if (result === "stopped") return;
-    await finish(mine.profile, k, file);
+    if (partial || result === "stopped" || who !== mine) return;
+    if (!(await finish(mine.profile, k, file))) checkLater(mine);
   } catch (error) {
     if (error instanceof Mismatch) {
+      if (partial) {
+        await keepStill({ ...k, waitForFile: true });
+        return;
+      }
       // Another profile's is failed by its own (`not_yours` from here): made again at the next check-in.
       if (entry.own) await report(mine.profile, d.id, "failed");
       await forget(d.id);
-    }
+    } else if (!partial) checkLater(mine, 15000);
     // Gone (the key ran out) or the network: what came stays, and the next check-in goes on.
   }
 }
@@ -826,11 +932,13 @@ export async function finish(profile: string, k: Kept, file: FileToCollect) {
     if (!(await keptById(k.id))) await removeFiles(k.id);
     throw error;
   }
+  k.verified = true;
+  if (!(await keepIfHere(k)) || !(await report(profile, k.id, "on_device", k.attempt))) return false;
   k.state = "on_device";
-  if (!(await keepIfHere(k))) return;
-  await report(profile, k.id, "on_device");
+  if (!(await keepIfHere(k))) return false;
   // Shown, unless they signed out meanwhile.
   if (who?.account === k.account) await readHere(who.profile, who.account);
+  return true;
 }
 
 /**
@@ -839,8 +947,9 @@ export async function finish(profile: string, k: Kept, file: FileToCollect) {
  * needs, this profile not being told its title; its own fills in the rest
  * at its next check-in here (`describeAgain`).
  */
-async function describe(mine: Who, entry: Collecting, file: FileToCollect): Promise<Kept> {
+async function describe(mine: Who, entry: Collecting, prior?: Kept): Promise<Kept | undefined> {
   const d = entry.download;
+  const file = entry.file;
   const k: Kept = {
     id: d.id,
     account: mine.account,
@@ -851,7 +960,9 @@ async function describe(mine: Who, entry: Collecting, file: FileToCollect): Prom
     bytes: file.bytes,
     chunkBytes: file.chunk_bytes,
     chunks: file.chunks,
-    have: 0,
+    have: prior?.have ?? 0,
+    attempt: file.attempt,
+    partial: entry.partial,
     state: "collecting",
     asked: d.asked,
     keepUntil: entry.limit.until,
@@ -866,13 +977,14 @@ async function describe(mine: Who, entry: Collecting, file: FileToCollect): Prom
     art: false,
     showArt: false,
   };
-  if (entry.own) await fillIn(k, entry.told);
+  if (!entry.partial && entry.own) await fillIn(k, entry.told);
   // Someone else's page meanwhile: nothing of it is kept.
-  if (who !== mine) {
+  if (who !== mine || removedHere.has(k.id)) {
     // Its files too, unless another tab keeps it.
     if (!(await keptById(k.id))) await removeFiles(k.id);
-    throw new Error("no longer collecting");
+    return;
   }
+  if (prior) return (await keepIfHere(k)) ? k : undefined;
   await keep(k);
   return k;
 }
@@ -1043,10 +1155,12 @@ export function forgetCollecting() {
   again = soon = leaving = false;
   here = empty;
   removedHere.clear();
+  handedOver.clear();
   telling.clear();
   notTheirs.clear();
   aloneHere = null;
   noted = null;
   showing = null;
   clearTimeout(retry);
+  clearTimeout(refresh);
 }

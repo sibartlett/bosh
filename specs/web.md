@@ -118,7 +118,7 @@ Playlists; the rule builder; pinned rows on Home and a library's home;
 moving in from Plex, in Settings; Settings → Logs; Background work and
 quiet hours; and places beside addresses.
 
-The client also supports [offline downloads](#offline-downloads), [two-step sign-in,
+The client also supports [offline downloads](#offline-downloads) during and after conversion, [two-step sign-in,
 passkeys and single sign-on](#signing-in), and [address checks](remote.md#the-check).
 [Requests](#requests-and-the-calendar) includes Search everywhere, titles outside the
 library, request rows and lists. The [notification bell](notifications.md#the-bell) links to history and
@@ -679,22 +679,37 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   "Waiting" and does not ask the viewer to remove a download.
   An episode outside its show's group, and the dialog that removes one,
   name it by its show and code ("Slow Horses S5 E1").
+- **During conversion**, the device checks in every three seconds while
+  downloads wait. It can start taking complete chunks before it knows the
+  final size. Each check-in gives the hashes in order and identifies the
+  conversion attempt. The page keeps showing conversion progress. A partial
+  file never plays or appears as a finished download. Without a storage
+  estimate, room for the available chunks or a browser lock to keep tabs
+  from writing over one another, the page waits for a finished file.
+  An interruption leaves the checked chunks in place. Reopening or
+  reconnecting resumes where they end. If the attempt changes, the device
+  discards its chunks even when the first ones have the same hashes.
 - **Collecting**: in `Range` requests of the check-in's chunk size at the
   keyed address, each chunk checked against its SHA-256 before it's
   written, one stored file per chunk, so a cut resumes from the last
   whole chunk and nothing is written twice. A chunk that doesn't match
   is asked for again, three times at most; then the download is reported
-  `failed`. Then its WebVTT subtitles, and it's reported `on_device`. The
+  `failed` for a finished file. A bad early chunk can still be collected
+  from the finished file. Only the final manifest gives the device the
+  length and all the hashes. It checks stored chunks against these, takes
+  any missing bytes, collects the WebVTT subtitles, then reports the
+  attempt `on_device`. It waits for acceptance or a subsequent `keep`
+  before allowing offline play. The
   film's poster, or the episode's still and the show's poster, are kept
   with it, with its title, show, season and number, length
   and resume point, for the page and the player offline.
 - **Background Fetch** where the browser has it (Chrome and Edge, on
-  computers and Android): a file not begun is handed to the browser,
-  which carries on with the app closed and shows its own progress; the
+  computers and Android): the page gives the browser the finished file
+  or a range starting after the chunks it has. The browser carries on with the app closed and shows its own progress; the
   service worker files what came as checked chunks, and the next
   check-in finishes it. The browser holds what it fetched in the site's
-  storage until then, so it's used only where there's room for the file
-  twice. Elsewhere, and on iPhone and iPad, files come only while the
+  storage until then, so it's used only where there's room for the
+  remaining bytes twice. If the browser refuses, the page resumes itself. Elsewhere, and on iPhone and iPad, files come only while the
   app is open.
 - **Room first**: before fetching, the file's size against what the
   browser says is free (`navigator.storage.estimate()`); short of room,

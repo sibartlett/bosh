@@ -59,7 +59,7 @@ chapters, in the play answer, with Skip intro, and watched and Up next
 at the credits ([Progress and markers](#progress-and-markers)).
 [Downloads](#downloads) include original files through the Jellyfin-compatible API
 and converted copies for offline playback. [Moonfin](jellyfin.md#smaller-copies-in-moonfin)
-receives a copy as it converts. The web client collects finished files.
+receives a copy as it converts. The web client collects verified chunks during conversion or the finished file later.
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -2027,8 +2027,8 @@ queue and cache but takes the bytes on its own request, without collection.
   The server publishes the flushed byte count and a SHA-256 for each
   complete 8 MiB chunk. It commits the last short chunk, final size,
   subtitle list and attempt id together after success. A late reader sees
-  the same bytes and hashes. The existing device check-in waits for this
-  commit before offering a file. Moonfin receives the early bytes directly.
+  the same bytes and hashes. The device check-in offers complete chunks
+  while the download waits for that commit. Moonfin receives the early bytes directly.
   - For one response, call `Downloads::progressive` with the authorized
     work, exact copy and absolute audio stream index (absent only for a
     silent copy). Ask for a ladder size or a width ceiling and video
@@ -2082,7 +2082,12 @@ queue and cache but takes the bytes on its own request, without collection.
 - **Collecting**: a device checks in
   (`GET /api/v1/devices/{id}/downloads`) and is told, for each of its
   downloads, to collect it, wait, keep it (until when), remove it, or
-  nothing. To collect, it gets the file's size, its chunk size, each
+  nothing. While waiting it can fetch [hash-covered ranges](api.md#media-addresses)
+  at a key bound to the attempt and prefix length. Reading them leaves
+  the conversion and its progress alone. Each piece checks the live key,
+  sign-in, device, profile, work and copy again. A device unable to take
+  early chunks follows the same finished-file path as a late arrival.
+  To collect, it gets the file's size, its chunk size, each
   chunk's SHA-256, and its subtitles, at keyed addresses
   ([api.md](api.md#media-addresses)): a random key, stored only as its
   hash, a new one at each check-in, each lasting 24 hours, the last 32

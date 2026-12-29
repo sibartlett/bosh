@@ -6,7 +6,7 @@
 // browser holds what it fetched in the site's storage until then, so it's
 // used only when there's room for the file twice; elsewhere, and on
 // iPhone and iPad, files come only while the app is open.
-import { fileChunk, span } from "./chunks";
+import { chunkLength, downloadLock, fileChunk } from "./chunks";
 import { keptById, type Kept } from "./kept";
 
 /** What the worker tells the pages open once it filed what the browser fetched: they check in. */
@@ -15,9 +15,8 @@ export const FILED = "bosh-download-filed";
 export const ASK_FILES = "bosh-files-downloads";
 
 /** Its id for the browser, from the download's. */
-const tag = (id: string) => `bosh-download:${id}`;
-export const downloadOf = (fetchId: string) =>
-  fetchId.startsWith("bosh-download:") ? fetchId.slice("bosh-download:".length) : null;
+const tag = (id: string, attempt?: string) => `${downloadLock(id)}${attempt ? `:${attempt}` : ""}`;
+export const downloadOf = (fetchId: string) => (fetchId.startsWith("bosh-download:") ? fetchId.split(":")[1] : null);
 
 export interface BackgroundFetchRegistrationLike {
   id: string;
@@ -25,7 +24,11 @@ export interface BackgroundFetchRegistrationLike {
   matchAll(): Promise<{ responseReady: Promise<Response> }[]>;
 }
 interface BackgroundFetchManagerLike {
-  fetch(id: string, requests: string[], options: { title: string; downloadTotal: number }): Promise<unknown>;
+  fetch(
+    id: string,
+    requests: (Request | string)[],
+    options: { title: string; downloadTotal: number },
+  ): Promise<unknown>;
   get(id: string): Promise<BackgroundFetchRegistrationLike | undefined>;
 }
 
@@ -74,35 +77,41 @@ function ask(worker: ServiceWorker): Promise<boolean | null> {
 }
 
 /** Stops the browser fetching this download in the background, where it is. */
-export async function stopBackground(id: string): Promise<void> {
+export async function stopBackground(id: string, attempt?: string): Promise<void> {
   try {
     const registration = await navigator.serviceWorker?.getRegistration("/");
     const fetches = (registration as { backgroundFetch?: BackgroundFetchManagerLike } | undefined)?.backgroundFetch;
-    await (await fetches?.get(tag(id)))?.abort();
+    await (await fetches?.get(tag(id, attempt)))?.abort();
   } catch {
     // None, or already done.
   }
 }
 
 /** Whether the browser is fetching this download in the background, or the worker filing what it fetched. */
-export async function inBackground(id: string): Promise<boolean> {
+export async function inBackground(id: string, attempt?: string): Promise<boolean> {
   const fetches = await manager();
-  return !!(await fetches?.get(tag(id)).catch(() => undefined));
+  return !!(await fetches?.get(tag(id, attempt)).catch(() => undefined));
 }
 
 /**
- * Hands a whole file to the browser to fetch in the background, where it
+ * Hands the rest of a finished file to the browser to fetch in the background, where it
  * can and there's room for it twice. False where it can't: the page
  * fetches it itself.
  */
-export async function handOver(kept: Kept, url: string, bytes: number): Promise<boolean> {
+export async function handOver(kept: Kept, url: string, profile: string): Promise<boolean> {
   const fetches = await manager();
   if (!fetches) return false;
   try {
     const { quota, usage } = await navigator.storage.estimate();
-    if (quota === undefined || usage === undefined || quota - usage < bytes * 2) return false;
-    const name = kept.show ? `${kept.show.title} · ${kept.title}` : kept.title;
-    await fetches.fetch(tag(kept.id), [url], { title: name, downloadTotal: bytes });
+    const start = kept.have * kept.chunkBytes;
+    const left = kept.bytes - start;
+    if (left <= 0 || quota === undefined || usage === undefined || quota - usage < left * 2) return false;
+    // A resumed transfer may still have the owner's titles from an earlier session.
+    const name = kept.profile !== profile ? "" : kept.show ? `${kept.show.title} · ${kept.title}` : kept.title;
+    const request = start
+      ? new Request(url, { headers: { Range: `bytes=${start}-` }, credentials: "omit", cache: "no-store" })
+      : url;
+    await fetches.fetch(tag(kept.id, kept.attempt), [request], { title: name, downloadTotal: left });
     return true;
   } catch {
     // Refused (no permission, a duplicate, the quota): the page fetches it.
@@ -119,8 +128,15 @@ export async function handOver(kept: Kept, url: string, bytes: number): Promise<
 export async function fileBackground(fetchId: string, registration: BackgroundFetchRegistrationLike): Promise<boolean> {
   const id = downloadOf(fetchId);
   if (!id) return false;
+  const file = () => fileResponse(id, registration);
+  return navigator.locks ? navigator.locks.request(downloadLock(id), file) : file();
+}
+
+async function fileResponse(id: string, registration: BackgroundFetchRegistrationLike): Promise<boolean> {
   const kept = await keptById(id);
-  if (!kept || kept.state !== "collecting") return false;
+  if (!kept || kept.partial || kept.state !== "collecting" || kept.have >= kept.chunks.length) return false;
+  // An old event can arrive after a replacement started, even after abort.
+  if (registration.id !== tag(id, kept.attempt)) return false;
   const records = await registration.matchAll();
   const response = await records[0]?.responseReady;
   if (!response?.ok || !response.body) return false;
@@ -128,6 +144,11 @@ export async function fileBackground(fetchId: string, registration: BackgroundFe
   let n = kept.have;
   // What's here already (a page that went on meanwhile) is passed over.
   let skip = n * kept.chunkBytes;
+  if (response.status === 206) {
+    const start = /^bytes (\d+)-/.exec(response.headers.get("Content-Range") ?? "");
+    if (!start || Number(start[1]) > skip) return false;
+    skip -= Number(start[1]);
+  }
   // One chunk's room, filled as the stream comes, handed over whole.
   let chunk = new Uint8Array(chunkLength(kept, n));
   let filled = 0;
@@ -156,10 +177,4 @@ export async function fileBackground(fetchId: string, registration: BackgroundFe
     }
     if (done) return n === kept.chunks.length;
   }
-}
-
-/** Chunk `n`'s length, in bytes. */
-function chunkLength(kept: Kept, n: number): number {
-  const [start, end] = span(kept, n);
-  return end - start + 1;
 }

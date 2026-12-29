@@ -113,7 +113,8 @@ and resuming a kind, run now, cancel; what background work did:
 `/api/v1/jobs/kinds`, `/runs`, `/stats` and `/busy`) and how long plays are kept
 (`/api/v1/server/history`); app passwords and the apps signed in
 (`/api/v1/account/…`), Quick Connect's approval (`/api/v1/quick-connect/…`)
-and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV
+and Settings → Other apps (`/api/v1/other-apps/settings`); collecting
+[verified chunks](#media-addresses) during conversion; and Live TV
 (`/api/v1/live/…`: providers, guides, the lineup, groups, channels, the
 guide, watching, rules, the schedule and recordings,
 [live.md](live.md#as-built); a channel's `logo_plate`, `dark`, `light`,
@@ -662,6 +663,21 @@ what they fetch is reached by **keyed addresses**:
   hours. Each fetch checks again that the profile
   may see the work and the copy's library, and download; one that may not gets `not_found`
   ([playback.md](playback.md#converted-downloads)).
+
+At `GET /devices/{id}/downloads`, a `wait` entry in `downloads` or
+`others` may include `prefix`. Older clients still wait for `collect`.
+The prefix has the shape of `file`. Its `bytes` is the length covered by
+`chunks`, one SHA-256 per full `chunk_bytes` bytes, with no subtitles.
+Its URL takes ranges relative to byte zero and stops at this length even
+after the file grows. The key covers that download, attempt and length.
+A replaced attempt gives 404 or interrupts a response already started.
+
+Only `collect` supplies `file`, including its final size, any last short
+chunk and subtitles. Both objects identify the conversion as `attempt`
+(a UUID). Discard partial data from another attempt. After checking the
+whole file, include `attempt` with `state: on_device` in
+`PUT /devices/{id}/downloads/{download}`. A different attempt at the
+transition returns 409. Older clients may omit the field.
 
 **Pictures** aren't keyed: a work's, a person's, a profile's, a box set's
 or a collection's picture, or a channel's logo, is fetched with the

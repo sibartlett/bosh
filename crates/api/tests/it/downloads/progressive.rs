@@ -613,3 +613,88 @@ async fn a_progress_check_in_flight_cannot_follow_a_replacement_after_the_first_
     gate.notify_one();
     assert!(checking.await.is_err());
 }
+
+#[tokio::test]
+async fn check_in_offers_only_hash_covered_ranges_for_one_device_and_attempt() {
+    let chunk = CHUNK_BYTES as usize;
+    let s = growing(THREE_CHUNKS, chunk + 9).await;
+    s.device("sam", SAMS_PHONE, "Phone").await;
+    s.device("sam", SAMS_LAPTOP, "Laptop").await;
+    s.add_kid().await;
+    let id = s.ask_size("720p").await;
+    let reader = s.downloads.device_reader(access(&s, SAMS_PHONE), id.parse().unwrap()).await.unwrap();
+    let early = until(&reader, |m| !m.hashes.is_empty()).await;
+    let entry = &s.check_in("sam", SAMS_PHONE).await["downloads"][0];
+    assert_eq!(entry["action"], "wait");
+    assert!(entry["file"].is_null());
+    let prefix = &entry["prefix"];
+    assert_eq!(prefix["attempt"], json!(early.attempt));
+    assert_eq!(prefix["bytes"], CHUNK_BYTES);
+    assert_eq!(prefix["chunks"], json!(early.hashes));
+    assert_eq!(s.collect(prefix).await, s.fake.converted()[..chunk]);
+    assert_eq!(s.check_in("sam", SAMS_LAPTOP).await["downloads"], json!([]));
+    let other = &s.check_in("kid", SAMS_PHONE).await["others"][0];
+    assert_eq!(other["prefix"]["attempt"], prefix["attempt"]);
+    assert!(other.get("title").is_none());
+    assert_eq!(s.report("sam", SAMS_PHONE, &id, "on_device").await, StatusCode::CONFLICT);
+
+    let url = prefix["url"].as_str().unwrap();
+    let get = async |url: &str, range: &str| s.send("nobody", Method::GET, url, None, Some(range)).await;
+    assert_eq!(get(url, "bytes=8388608-").await.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(get(&url.replace(".8388608/", ".8388609/"), "bytes=0-1").await.status(), StatusCode::NOT_FOUND);
+    let mut body = get(url, "bytes=0-").await.into_body();
+    assert!(body.frame().await.unwrap().unwrap().into_data().unwrap().len() <= 256 * 1024);
+    *s.fake.prefix.lock().unwrap() = Some(("second".into(), chunk + 10));
+    let second = until(&reader, |m| m.available == CHUNK_BYTES + 10).await;
+    assert_ne!(second.attempt, early.attempt);
+    assert!(body.frame().await.unwrap().is_err());
+    assert_eq!(get(url, "bytes=0-1").await.status(), StatusCode::NOT_FOUND);
+    let fresh = s.check_in("sam", SAMS_PHONE).await;
+    let new = fresh["downloads"][0]["prefix"]["url"].as_str().unwrap();
+    assert_eq!(get(new, "bytes=0-1").await.status(), StatusCode::PARTIAL_CONTENT);
+    s.clock.advance(DAY);
+    assert_eq!(get(new, "bytes=0-1").await.status(), StatusCode::NOT_FOUND);
+
+    s.fake.busy.store(false, Ordering::SeqCst);
+    until(&reader, |m| m.size.is_some()).await;
+    let check = s.check_in("sam", SAMS_PHONE).await;
+    let file = &check["downloads"][0]["file"];
+    assert_eq!(file["attempt"], json!(second.attempt));
+    assert_eq!(s.collect(file).await, vec![17; THREE_CHUNKS]);
+    let report = async |attempt| {
+        let path = format!("/api/v1/devices/{SAMS_PHONE}/downloads/{id}");
+        s.send("sam", Method::PUT, &path, Some(json!({"state":"on_device","attempt":attempt})), None).await.status()
+    };
+    assert_eq!(report(early.attempt).await, StatusCode::CONFLICT);
+    assert_eq!(report(second.attempt).await, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_prefix_stops_when_access_is_revoked_or_the_device_removed() {
+    for remove in [false, true] {
+        let s = growing(THREE_CHUNKS, CHUNK_BYTES as usize).await;
+        s.device("sam", SAMS_PHONE, "Phone").await;
+        let id = s.ask_size("720p").await;
+        let reader = s.downloads.device_reader(access(&s, SAMS_PHONE), id.parse().unwrap()).await.unwrap();
+        until(&reader, |m| !m.hashes.is_empty()).await;
+        let check = s.check_in("sam", SAMS_PHONE).await;
+        let url = check["downloads"][0]["prefix"]["url"].as_str().unwrap();
+        let mut body = s.send("nobody", Method::GET, url, None, None).await.into_body();
+        assert!(body.frame().await.unwrap().is_ok());
+        if remove {
+            let mut tx = s.db.write().await.unwrap();
+            let removed = s.downloads.remove_device(&mut tx, SAM.account, SAMS_PHONE).await.unwrap();
+            tx.commit().await.unwrap();
+            s.downloads.device_removed(removed).await;
+        } else {
+            s.api
+                .seer()
+                .limits()
+                .set(SAM.profile, limits::Limits { downloads: false, ..Default::default() })
+                .await
+                .unwrap();
+        }
+        assert!(body.frame().await.unwrap().is_err());
+        assert_eq!(s.send("nobody", Method::GET, url, None, None).await.status(), StatusCode::NOT_FOUND);
+    }
+}

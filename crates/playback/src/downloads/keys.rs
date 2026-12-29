@@ -2,11 +2,57 @@
 //! given at a check-in, for a day, and only as long as the sign-in that
 //! checked in lasts. Only a key's hash is kept.
 
+use std::path::PathBuf;
+
 use db::DbError;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Downloads, Keyed, Size, parse_tracks};
+use super::progressive::ReaderAccess;
+use super::{CHUNK_BYTES, Collect, Downloads, Size, parse_tracks};
+
+/// A download reached by its key, for its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keyed {
+    pub id: Uuid,
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub work: Uuid,
+    pub copy: Uuid,
+    pub title: String,
+    pub size: Size,
+    /// The MP4.
+    pub path: PathBuf,
+    pub bytes: u64,
+    /// The text subtitles beside it asked for, by track.
+    pub subtitles: Vec<i64>,
+    pub(super) file: Uuid,
+    /// Its device has fetched from it before.
+    pub(super) collecting: bool,
+    /// The sign-in that checked in for the key: it opens nothing once that
+    /// ends.
+    pub sign_in: Option<Uuid>,
+}
+
+impl Keyed {
+    /// A text subtitle track's WebVTT, when it's one the download asked for.
+    pub fn subtitle_path(&self, downloads: &Downloads, track: i64) -> Option<PathBuf> {
+        self.subtitles.contains(&track).then(|| downloads.subtitle_path(self.file, track))
+    }
+}
+
+/// A prefix key names one immutable range of one device's attempt.
+/// The hash covers the suffixes too. No raw credential is stored.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PrefixKey {
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub device: Uuid,
+    pub download: Uuid,
+    pub sign_in: Option<Uuid>,
+    pub attempt: Uuid,
+    pub bytes: u64,
+}
 
 /// How long a file's keyed address lasts, renewed by each check-in.
 pub const KEY_LASTS_MS: i64 = 24 * 60 * 60 * 1000;
@@ -41,10 +87,23 @@ impl Downloads {
     /// A new key for a download's file, lasting [`KEY_LASTS_MS`] and no
     /// longer than `sign_in`; the newest [`KEYS_KEPT`] given before stay
     /// good as they were, so a fetch under way goes on, and the rest go.
-    pub(super) async fn new_key(&self, download: Uuid, sign_in: Option<Uuid>, now: i64) -> Result<String, DbError> {
+    pub(super) async fn new_key(
+        &self,
+        download: Uuid,
+        sign_in: Option<Uuid>,
+        now: i64,
+        attempt: Uuid,
+        prefix: Option<u64>,
+    ) -> Result<String, DbError> {
         let mut key = self.inner.playback.new_key();
         if let Some(sign_in) = sign_in {
             key.push_str(&sign_in.simple().to_string());
+        }
+        key.push('.');
+        key.push_str(&attempt.simple().to_string());
+        if let Some(bytes) = prefix {
+            key.push('.');
+            key.push_str(&bytes.to_string());
         }
         let hash = hash(&key);
         let expires = now.saturating_add(KEY_LASTS_MS);
@@ -72,12 +131,74 @@ impl Downloads {
         Ok(key)
     }
 
+    /// Optional alongside wait. If finalization wins the race, let the
+    /// next check-in supply the complete file and its subtitles together.
+    pub(super) async fn prefix(&self, access: ReaderAccess, download: Uuid, sign_in: Option<Uuid>) -> Option<Collect> {
+        let reader = self.device_reader(access, download).await.ok()?;
+        let manifest = reader.manifest().await.ok()?;
+        let attempt = manifest.attempt?;
+        let bytes = u64::try_from(manifest.hashes.len()).ok()?.checked_mul(CHUNK_BYTES)?;
+        if manifest.size.is_some() || bytes == 0 || bytes > manifest.available {
+            return None;
+        }
+        let now = self.now();
+        Some(Collect {
+            attempt,
+            key: self.new_key(download, sign_in, now, attempt, Some(bytes)).await.ok()?,
+            key_expires: now.saturating_add(KEY_LASTS_MS),
+            bytes,
+            chunk_bytes: CHUNK_BYTES,
+            chunks: manifest.hashes,
+            subtitles: Vec::new(),
+        })
+    }
+
+    /// Checked again by the device reader on every piece. The download
+    /// owns the destination for its lifetime, even across retries.
+    pub async fn prefix_key(&self, key: &str) -> Option<PrefixKey> {
+        let (credential, scope) = key.split_once('.')?;
+        let sign_in = sign_in_of(credential).ok()?;
+        let (attempt, bytes) = scope.split_once('.')?;
+        let attempt = Uuid::try_parse(attempt).ok()?;
+        let bytes = bytes.parse().ok()?;
+        let hash = hash(key);
+        let now = self.now();
+        let row = sqlx::query!(
+            r#"SELECT d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid",
+                      d.device_id AS "device!: Uuid", d.id AS "download!: Uuid"
+               FROM download_keys k JOIN downloads d ON d.id = k.download_id
+               WHERE k.hash = ?1 AND k.expires > ?2 AND d.device_id IS NOT NULL"#,
+            hash,
+            now
+        )
+        .fetch_optional(self.db().read())
+        .await
+        .ok()??;
+        Some(PrefixKey {
+            account: row.account,
+            profile: row.profile,
+            device: row.device,
+            download: row.download,
+            sign_in,
+            attempt,
+            bytes,
+        })
+    }
+
     /// The download a key opens, while it lasts, with its file ready and
     /// its account enabled. Access isn't checked here: the caller checks
     /// that its sign-in holds, and the profile's access, and
     /// [`Downloads::refuse`]s it for that.
     pub async fn by_key(&self, key: &str) -> Result<Option<Keyed>, DbError> {
-        let Ok(sign_in) = sign_in_of(key) else { return Ok(None) };
+        // A key issued before attempt binding still opens its finished file.
+        let (credential, attempt) = match key.split_once('.') {
+            None => (key, None),
+            Some((credential, id)) => {
+                let Ok(id) = Uuid::try_parse(id) else { return Ok(None) };
+                (credential, Some(id))
+            }
+        };
+        let Ok(sign_in) = sign_in_of(credential) else { return Ok(None) };
         let hash = hash(key);
         let now = self.now();
         let row = sqlx::query!(
@@ -92,9 +213,11 @@ impl Downloads {
                JOIN accounts a ON a.id = d.account_id
                LEFT JOIN works w ON w.id = d.work_id
                WHERE k.hash = ?1 AND k.expires > ?2 AND a.disabled = 0 AND f.state = 'ready' AND f.bytes IS NOT NULL
-                 AND d.state IN ('ready', 'collecting') AND d.remove = 0"#,
+                 AND d.state IN ('ready', 'collecting') AND d.remove = 0
+                 AND (?3 IS NULL OR COALESCE(f.attempt, f.id) = ?3)"#,
             hash,
-            now
+            now,
+            attempt
         )
         .fetch_optional(self.db().read())
         .await?;

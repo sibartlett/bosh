@@ -35088,6 +35088,17 @@
               }
             ]
           },
+          "prefix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadFileView",
+                "description": "During `wait`, complete chunks to verify now. Never playable until `collect`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "viewing": {
             "oneOf": [
               {
@@ -37256,6 +37267,7 @@
         "type": "object",
         "description": "A download's file, to collect.",
         "required": [
+          "attempt",
           "url",
           "expires",
           "bytes",
@@ -37264,10 +37276,15 @@
           "subtitles"
         ],
         "properties": {
+          "attempt": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Discard partial data when this changes, even for the same download."
+          },
           "bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Its size, checked once it's all there.",
+            "description": "Bytes covered by these hashes. Final size only for `collect`.",
             "minimum": 0
           },
           "chunk_bytes": {
@@ -37363,6 +37380,14 @@
           "state"
         ],
         "properties": {
+          "attempt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For `on_device`, the finished file verified by this device. Older clients omit it."
+          },
           "state": {
             "$ref": "#/components/schemas/DownloadReported"
           }
@@ -43865,6 +43890,17 @@
             ],
             "format": "int64",
             "description": "Its profile's offline limit, as `play_until` is the asker's."
+          },
+          "prefix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadFileView",
+                "description": "During `wait`, complete chunks to verify now. Never playable until `collect`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "profile": {
             "type": "string",

@@ -323,6 +323,7 @@ describe("checking in", () => {
             { download: download({ id: "d1", state: "on_device" }), action: "keep" },
             { download: download({ id: "d2", state: "on_device" }), action: "remove" },
           ],
+          others: [],
           play_until: until,
           offline_days: 30,
           remove_watched: false,
@@ -375,8 +376,22 @@ describe("checking in", () => {
     ["kept here", "keep", "on_device"],
     ["still coming in", "collect", "ready"],
   ] as const)("%s, follows what was played elsewhere since, at every check-in", async (_, action, state) => {
-    store.kept.set("d1", kept({ resumeMs: 5_000, watched: false, state: action === "keep" ? state : "collecting" }));
-    const file = { bytes: 10, chunk_bytes: 4, chunks: [], url: "/api/v1/downloads/key/file", subtitles: [] };
+    store.kept.set(
+      "d1",
+      kept({
+        resumeMs: 5_000,
+        chunks: ["a", "b", "c"],
+        watched: false,
+        state: action === "keep" ? state : "collecting",
+      }),
+    );
+    const file = {
+      bytes: 10,
+      chunk_bytes: 4,
+      chunks: ["a", "b", "c"],
+      url: "/api/v1/downloads/key/file",
+      subtitles: [],
+    };
     const viewing = { resume_ms: null, watched_from_ms: 50_000, watched: true, begins_in_turn: false };
     serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
@@ -441,6 +456,7 @@ describe("checking in", () => {
         status: 200,
         body: {
           downloads: [{ download: download({ state: "on_device" }), action: "keep" }],
+          others: [],
           play_until: 0,
           remove_watched: false,
         },
@@ -778,7 +794,8 @@ describe("checking in", () => {
     const stopSam = startCollecting(sam);
     const filed = vi.spyOn(store.files, "set");
     arrive(new Response(bytes.slice(0, 4), { status: 206 }));
-    await vi.waitFor(() => expect(filed).toHaveBeenCalledWith("d1/000000.part", expect.anything()));
+    await checkIn();
+    expect(filed).not.toHaveBeenCalled();
     await vi.waitFor(() => expect([store.kept.size, store.files.size]).toEqual([0, 0]));
     stop();
     stopSam();
@@ -916,5 +933,253 @@ describe("checking in", () => {
     await checkIn();
     stop();
     expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(false);
+  });
+});
+
+describe("while converting", () => {
+  const bytes = new TextEncoder().encode("0123456789");
+  let chunks: string[];
+  let quota: number | undefined;
+  let until: number;
+  let active: unknown;
+  let others: unknown[];
+  let failReport = false;
+  const ranges: string[] = [];
+  let lose = "";
+  let spoil = false;
+  let handed = 0;
+  const manifest = (length: number, attempt: string) => ({
+    url: "/movie",
+    attempt,
+    bytes: length,
+    chunk_bytes: 4,
+    chunks: chunks.slice(0, Math.ceil(length / 4)),
+    subtitles: [],
+  });
+  const wait = (length: number, attempt = "first") => ({
+    download: download({ state: "converting" }),
+    action: "wait",
+    prefix: manifest(length, attempt),
+  });
+  const ready = (attempt = "first") => ({
+    download: download({ state: "ready" }),
+    action: "collect",
+    file: { ...manifest(10, attempt), subtitles: [{ url: "/captions", track: 1, language: "eng" }] },
+    about: { duration_ms: 60000 },
+  });
+  beforeEach(async () => {
+    chunks = await fileOf(bytes, 4);
+    until = 12345;
+    active = wait(8);
+    others = [];
+    ranges.length = handed = 0;
+    quota = 20;
+    lose = "";
+    failReport = spoil = false;
+    handedOver = async () => {
+      handed++;
+      return false;
+    };
+    vi.stubGlobal(
+      "navigator",
+      Object.assign(
+        { userAgent: navigator.userAgent },
+        {
+          locks: { request: async (_id: string, _options: unknown, run: (lock: object) => Promise<void>) => run({}) },
+          storage: { estimate: async () => ({ quota, usage: 0 }) },
+        },
+      ),
+    );
+  });
+  function fixture() {
+    const device = "/api/v1/devices/" + deviceId();
+    const sent = serveMe({
+      ["PUT " + device]: () => ({ status: 200, body: {} }),
+      ["GET " + device + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: active ? [active] : [], others, play_until: until, offline_days: 1 },
+      }),
+      ["PUT " + device + "/downloads/d1"]: () => ({ status: failReport ? 409 : 204 }),
+      ["PUT " + device + "/downloads/d2"]: () => ({ status: 204 }),
+      "GET /api/v1/works/w1": () => ({ status: 503, body: { code: "unavailable", message: "offline" } }),
+    });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", (request: Request | string, init?: RequestInit) => {
+      if (request === "/captions") return Promise.resolve(new Response("WEBVTT"));
+      if (request !== "/movie") return answer(request, init);
+      const range = new Headers(init?.headers).get("Range")!;
+      ranges.push(range);
+      if (range === lose) return Promise.reject(new Error("offline"));
+      return fileAt(bytes, { spoil: spoil ? new Set([0]) : undefined }).get(request, init);
+    });
+    return sent;
+  }
+  it("resumes after a cut and reopening, verifies the final size, subtitles and hashes, and waits for acceptance", async () => {
+    lose = "bytes=4-7";
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(ranges).toHaveLength(2));
+    stop();
+    expect(store.kept.get("d1")).toMatchObject({ state: "collecting", have: 1, partial: true });
+    expect(handed).toBe(0);
+    expect(sent.some((s) => s.route.endsWith("/d1"))).toBe(false);
+    lose = "";
+    const close = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.get("d1")?.have).toBe(2));
+    await checkIn();
+    expect(ranges).toEqual(["bytes=0-3", "bytes=4-7", "bytes=4-7"]);
+    active = ready();
+    failReport = true;
+    await checkIn();
+    expect(store.files.has("d1/subtitles-1.vtt")).toBe(true);
+    expect(store.kept.get("d1")).toMatchObject({ state: "collecting", have: 3, verified: true, partial: false });
+    expect(sent.at(-1)?.body).toEqual({ state: "on_device", attempt: "first" });
+    failReport = false;
+    until = 11111;
+    await checkIn();
+    expect(store.kept.get("d1")).toMatchObject({
+      state: "on_device",
+      bytes: 10,
+      keepUntil: until,
+      durationMs: 60000,
+      subtitles: [{ track: 1, language: "eng" }],
+    });
+    expect(ranges.slice(3)).toEqual(["bytes=8-9"]);
+    close();
+  });
+  it("collects the active profile first, then an untitled send with its own limit, and signs out of both", async () => {
+    const other = { id: "d2", profile: "p2", work: "w2", size: "720p", play_until: 67890, offline_days: 2 };
+    others = [{ ...other, action: "wait", prefix: manifest(4, "second") }];
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.get("d2")?.have).toBe(1));
+    expect(ranges).toEqual(["bytes=0-3", "bytes=4-7", "bytes=0-3"]);
+    expect(store.kept.get("d2")).toMatchObject({ profile: "p2", title: "", partial: true, keepUntil: 67890 });
+    others = [{ ...other, action: "collect", file: manifest(10, "second") }];
+    await checkIn();
+    expect(store.kept.get("d2")).toMatchObject({ title: "", state: "on_device", limitDays: 2, keepUntil: 67890 });
+    expect(sent.at(-1)?.body).toEqual({ state: "on_device", attempt: "second" });
+    expect(store.kept.get("d1")?.partial).toBe(true);
+    await leaveHere("a1", async () => {});
+    expect(store.kept.size).toBe(0);
+    expect(store.files.size).toBe(0);
+    stop();
+  });
+  it("accepts a lost acknowledgement on keep without playing the file before then", async () => {
+    active = ready();
+    failReport = true;
+    fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.get("d1")?.verified).toBe(true));
+    expect(store.kept.get("d1")?.state).toBe("collecting");
+    active = { download: download({ state: "on_device" }), action: "keep" };
+    await checkIn();
+    expect(store.kept.get("d1")?.state).toBe("on_device");
+    expect(ranges).toHaveLength(3);
+    stop();
+  });
+  it("discards a replaced attempt even with identical hashes, repairs missing files and clears canceled work", async () => {
+    fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.get("d1")?.have).toBe(2));
+    active = wait(4, "next");
+    await checkIn();
+    expect(ranges.at(-1)).toBe("bytes=0-3");
+    expect(store.files.size).toBe(1);
+    store.files.delete("d1/000000.part");
+    active = ready("next");
+    await checkIn();
+    expect(ranges.slice(-3)).toEqual(["bytes=0-3", "bytes=4-7", "bytes=8-9"]);
+    expect(store.kept.get("d1")?.state).toBe("on_device");
+    active = null;
+    await checkIn();
+    expect(store.files.size).toBe(0);
+    stop();
+  });
+  it.each([3, undefined])("waits without safe space (%s), then uses the finished-file path", async (room) => {
+    quota = room;
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(true));
+    await checkIn();
+    expect(ranges).toEqual([]);
+    active = ready();
+    quota = 8;
+    await checkIn();
+    expect(ranges).toEqual([]);
+    quota = 10;
+    await checkIn();
+    expect(handed).toBe(1);
+    expect(store.kept.get("d1")?.state).toBe("on_device");
+    stop();
+  });
+  it("waits for a busy writer and removes the checked prefix on cancellation", async () => {
+    let busy = true;
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      locks: {
+        request: async (_id: string, _options: unknown, run: (lock: object | null) => Promise<boolean>) =>
+          run(busy ? null : {}),
+      },
+    });
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(true));
+    await checkIn();
+    expect(ranges).toHaveLength(0);
+    busy = false;
+    await checkIn();
+    expect(store.files.size).toBe(2);
+    active = null;
+    await checkIn();
+    expect(store.files.size).toBe(0);
+    expect(store.kept.size).toBe(0);
+    stop();
+  });
+  it("falls back to a finished file when the browser rejects lock requests", async () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      locks: {
+        request: async () => {
+          throw new DOMException("blocked", "SecurityError");
+        },
+      },
+    });
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(true));
+    await checkIn();
+    expect(ranges).toHaveLength(0);
+    active = ready();
+    await checkIn();
+    expect(store.kept.get("d1")?.state).toBe("on_device");
+    stop();
+  });
+  it("continues with a later send when the first download cannot be described", async () => {
+    active = { ...ready(), about: null };
+    others = [{ id: "d2", profile: "p2", work: "w2", size: "720p", action: "wait", prefix: manifest(4, "other") }];
+    fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.get("d2")?.have).toBe(1));
+    expect(store.kept.has("d1")).toBe(false);
+    stop();
+  });
+  it("waits for the finished file after three bad copies of a chunk", async () => {
+    spoil = true;
+    const sent = fixture();
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(ranges).toHaveLength(3));
+    expect(store.files.size).toBe(0);
+    expect(sent.some((s) => s.route.endsWith("/d1"))).toBe(false);
+    spoil = false;
+    await checkIn();
+    expect(ranges).toHaveLength(3);
+    active = ready();
+    await checkIn();
+    expect(store.kept.get("d1")?.state).toBe("on_device");
+    active = null;
+    await checkIn();
+    expect(store.files.size).toBe(0);
+    stop();
   });
 });

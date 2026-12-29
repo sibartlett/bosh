@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
+mod prefix;
 
 use axum::Json;
 use axum::body::Body;
@@ -1262,6 +1263,7 @@ impl DownloadAction {
 impl DownloadFileView {
     fn of(f: Collect) -> Self {
         Self {
+            attempt: f.attempt,
             url: format!("{FILES}/{}/file", f.key),
             expires: f.key_expires,
             bytes: f.bytes,
@@ -1283,12 +1285,14 @@ impl DownloadFileView {
 /// A download's file, to collect.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DownloadFileView {
+    /// Discard partial data when this changes, even for the same download.
+    attempt: Uuid,
     /// The file, at a keyed address that takes `Range`: no cookie needed.
     url: String,
     /// When the address ends, in milliseconds since 1970; the next
     /// check-in gives a new one.
     expires: i64,
-    /// Its size, checked once it's all there.
+    /// Bytes covered by these hashes. Final size only for `collect`.
     bytes: u64,
     /// The chunks it's fetched and checked in.
     chunk_bytes: u64,
@@ -1317,6 +1321,9 @@ pub(crate) struct CheckedInDownloadView {
     action: DownloadAction,
     /// For `collect`.
     file: Option<DownloadFileView>,
+    /// During `wait`, complete chunks to verify now. Never playable until `collect`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefix: Option<DownloadFileView>,
     /// Where this device removes downloads once watched: the position, in
     /// milliseconds, past which it counts as watched (the credits, or most
     /// of its length). Played there past it, it's removed and reported so.
@@ -1463,6 +1470,9 @@ pub(crate) struct OtherCheckedInView {
     action: DownloadAction,
     /// For `collect`.
     file: Option<DownloadFileView>,
+    /// During `wait`, complete chunks to verify now. Never playable until `collect`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefix: Option<DownloadFileView>,
     /// As for the profile's own (`watched_from`).
     watched_from: Option<i64>,
     /// Its profile's offline limit, as `play_until` is the asker's.
@@ -1519,6 +1529,7 @@ impl CheckInView {
                         .get(&c.download.work)
                         .filter(|_| matches!(c.action, Action::Collect | Action::Keep))
                         .map(|v| OfflineViewingView { watched_from_ms: c.watched_from, ..v.clone() }),
+                    prefix: c.prefix.map(DownloadFileView::of),
                     download: DownloadView::of(c.download),
                     action: DownloadAction::of(c.action),
                     file: c.collect.map(DownloadFileView::of),
@@ -1534,6 +1545,7 @@ impl CheckInView {
                     work: o.work,
                     size: DownloadSize::of(o.size),
                     action: DownloadAction::of(o.action),
+                    prefix: o.prefix.map(DownloadFileView::of),
                     file: o.collect.map(DownloadFileView::of),
                     watched_from: o.watched_from,
                     play_until: o.play_until,
@@ -1595,7 +1607,8 @@ pub(crate) async fn check_in(
         );
         holders.insert(other, holder(effective, &apps));
     }
-    match downloads.check_in(session, viewer.account, viewer.profile, device, &holders).await {
+    let reader = |profile| prefix::reader_access(&state, viewer.account, profile, device, session, None);
+    match downloads.check_in(session, viewer.account, viewer.profile, device, &holders, reader).await {
         Ok(check_in) => {
             // What was waiting here is told no more, to whichever of the
             // account's profiles is subscribed: the device collects for each
@@ -1643,6 +1656,8 @@ fn holder(effective: limits::Effective, apps: &HashSet<Uuid>) -> Holder {
 #[serde(deny_unknown_fields)]
 pub(crate) struct DownloadReportBody {
     state: DownloadReported,
+    /// For `on_device`, the finished file verified by this device. Older clients omit it.
+    attempt: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -1691,7 +1706,7 @@ pub(crate) async fn report(
     };
     let downloads = take!(downloads_of(&state));
     let reported = match body.state {
-        DownloadReported::OnDevice => Reported::OnDevice,
+        DownloadReported::OnDevice => Reported::OnDevice(body.attempt),
         DownloadReported::Removed => Reported::Removed,
         DownloadReported::Failed => Reported::Failed,
     };
@@ -1868,6 +1883,9 @@ pub(crate) async fn file(
 }
 
 async fn serve_file(state: &AppState, method: &Method, headers: &HeaderMap, key: &str) -> Response {
+    if key.matches('.').count() == 2 {
+        return prefix::serve(state, method, headers, key).await;
+    }
     let (downloads, keyed, cut) = take!(keyed(state, key).await);
     let size = keyed.bytes;
     let part = match wanted(headers, size) {

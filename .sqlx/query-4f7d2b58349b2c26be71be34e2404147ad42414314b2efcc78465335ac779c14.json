@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.account_id AS \"account!: Uuid\", d.profile_id AS \"profile!: Uuid\",\n                      d.device_id AS \"device!: Uuid\", d.id AS \"download!: Uuid\"\n               FROM download_keys k JOIN downloads d ON d.id = k.download_id\n               WHERE k.hash = ?1 AND k.expires > ?2 AND d.device_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "download!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "4f7d2b58349b2c26be71be34e2404147ad42414314b2efcc78465335ac779c14"
+}
