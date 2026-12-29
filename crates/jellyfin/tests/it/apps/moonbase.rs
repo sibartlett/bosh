@@ -13,6 +13,14 @@ const STREAM: &str = "/Moonfin/Settings/Stream";
 const MOBILE: &str = "/Moonfin/Settings/Profile/mobile";
 const EVENT: &[u8] = b"data: {\"type\":\"settingsUpdated\"}\n\n";
 
+async fn saved_after_restart(s: &Server, token: &str) -> accounts::moonbase::Saved {
+    s.db.close().await;
+    let db = db::Db::open(&s._dir.path().join("bosh.db")).await.unwrap();
+    let accounts = accounts::Accounts::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))), db);
+    let viewer = accounts.jellyfin_token(token).await.unwrap().unwrap();
+    accounts.moonbase_settings(&viewer).await.unwrap().unwrap()
+}
+
 async fn event(body: &mut Body) -> Option<bytes::Bytes> {
     timeout(Duration::from_secs(3), body.frame()).await.unwrap().map(|frame| frame.unwrap().into_data().unwrap())
 }
@@ -103,11 +111,7 @@ async fn projected_envelope_survives_restart_and_leaves_display_preferences_alon
     });
     assert_eq!(json(s.app(Method::GET, SETTINGS, None, &token).await).await, expected);
     assert_eq!(json(s.app(Method::GET, display, None, &token).await).await["CustomPrefs"]["choice"], "keep");
-    s.db.close().await;
-    let db = db::Db::open(&s._dir.path().join("bosh.db")).await.unwrap();
-    let accounts = accounts::Accounts::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))), db);
-    let viewer = accounts.jellyfin_token(&token).await.unwrap().unwrap();
-    let saved = accounts.moonbase_settings(&viewer).await.unwrap().unwrap();
+    let saved = saved_after_restart(&s, &token).await;
     assert_eq!(saved.settings.desktop["autoplayNextEpisode"], false);
     assert_eq!(saved.settings.mobile["use24HourClock"], false);
 }

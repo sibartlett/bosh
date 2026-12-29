@@ -41,10 +41,10 @@ impl<'de> Visitor<'de> for Depth {
         let child = self.child()?;
         let mut result = Map::new();
         while let Some(name) = map.next_key::<String>()? {
-            if result.contains_key(&name) {
+            let serde_json::map::Entry::Vacant(slot) = result.entry(name) else {
                 return Err(Error::custom("duplicate key"));
-            }
-            result.insert(name, map.next_value_seed(child)?);
+            };
+            slot.insert(map.next_value_seed(child)?);
         }
         Ok(Value::Object(result))
     }

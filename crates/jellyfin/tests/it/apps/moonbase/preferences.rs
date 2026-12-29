@@ -74,11 +74,7 @@ async fn full_uploads_project_every_ordinary_field_and_survive_restart() {
     assert!(timeout(Duration::from_millis(50), theirs.frame()).await.is_err());
     assert_eq!(s.app(Method::GET, RESOLVED, None, &other).await.status(), 404);
     drop((events, theirs));
-    s.db.close().await;
-    let db = db::Db::open(&s._dir.path().join("bosh.db")).await.unwrap();
-    let accounts = accounts::Accounts::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))), db);
-    let viewer = accounts.jellyfin_token(peer).await.unwrap().unwrap();
-    let saved = accounts.moonbase_settings(&viewer).await.unwrap().unwrap();
+    let saved = saved_after_restart(&s, peer).await;
     assert_eq!(Value::Object(saved.settings.desktop), last);
 }
 

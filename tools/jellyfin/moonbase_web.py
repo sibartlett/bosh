@@ -9,6 +9,7 @@ from clients import home_movie, open_server, pair, report
 from item_queries import check
 from moonbase_similar_progress import controlled_similar, fallback
 from servers import Client
+from session_events import sign_in
 
 # Only fixed labels leave the browser harness. Never print a path supplied by a client.
 ROUTES = {
@@ -292,10 +293,7 @@ async def controlled(browser, owner, origin, user, password):
     # Replay the release's blocked Save only after closing the disposable
     # browser. Use a separate sign-in to verify what a second device gets.
     peer.setup("POST", "/Moonfin/Settings/Profile/desktop", upload)
-    second = Client(owner.port, True, owner.name)
-    second.password = password
-    second.device = "verify"
-    second.login()
+    second = sign_in(peer, "verify")
     check(second.user == user, "verification profile")
     saved = second.setup("GET", "/Moonfin/Settings/Resolved/desktop")
     check(not markers.keys() & saved.keys(), "keys omitted")

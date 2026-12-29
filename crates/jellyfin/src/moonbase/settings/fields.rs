@@ -252,14 +252,6 @@ pub(super) fn project(source: &Layer) -> Result<Layer, StatusCode> {
             "browsingBlur" | "detailsScreenBlur" => blur(v)?,
             "calendarColorBy" => choice(v, &["type", "status"])?,
             "calendarImageType" => choice(v, &["poster", "thumb"])?,
-            "calendarLibraryIds"
-            | "mediaBarCollectionIds"
-            | "mediaBarExcludedGenres"
-            | "mediaBarLibraryIds"
-            | "screensaverCollectionIds"
-            | "screensaverExcludedGenres"
-            | "screensaverLibraryIds"
-            | "studiosRowSelectedIds" => references::parse(name, v)?,
             "calendarScope" => choice(v, &["everything", "myShows"])?,
             "calendarSelectAction" | "continueWatchingDefaultAction" => choice(v, &["details", "play"])?,
             "calendarStyle" => choice(v, &["agenda", "countdown"])?,
@@ -499,21 +491,6 @@ pub(super) fn project(source: &Layer) -> Result<Layer, StatusCode> {
                 v,
                 &["none", "moonfinLogo", "spinner", "runner", "moonPhases", "moonfinPhases", "neonfinPhases"],
             )?,
-            "loadingAnimationPosition" => choice(
-                v,
-                &[
-                    "topLeft",
-                    "topCenter",
-                    "topRight",
-                    "middleLeft",
-                    "middle",
-                    "middleRight",
-                    "bottomLeft",
-                    "bottomCenter",
-                    "bottomRight",
-                    "bouncing",
-                ],
-            )?,
             "loadingAnimationSize" | "screensaverSize" => choice(v, &["thumbnail", "small", "medium", "large"])?,
             "loadingAnimationSpeed" => choice(v, &["slow", "moderate", "fast", "ultra"])?,
             "maxBitrate" => choice(v, &["auto", "200", "120", "80", "40", "20", "10", "5", "2", "1"])?,
@@ -593,7 +570,8 @@ pub(super) fn project(source: &Layer) -> Result<Layer, StatusCode> {
             "screensaverMaxAgeRating" => choice(v, &["any", "0", "6", "12", "16", "18"])?,
             "screensaverMode" => choice(v, &["library", "logo"])?,
             "screensaverMovement" => choice(v, &["staticCorner", "slow", "moderate", "fast", "ultra"])?,
-            "screensaverPosition" => choice(
+            "loadingAnimationPosition" if v == "bouncing" => Value::from("bouncing"),
+            "loadingAnimationPosition" | "screensaverPosition" => choice(
                 v,
                 &[
                     "topLeft",
@@ -698,7 +676,10 @@ pub(super) fn project(source: &Layer) -> Result<Layer, StatusCode> {
             "visualTheme" => choice(v, &["moonfin", "neonPulse", "glass", "eightbitHero", "neon_pulse", "8bit_hero"])?,
             "watchPartyService" => choice(v, &["moonbase", "syncplay"])?,
             "watchedIndicator" => choice(v, &["always", "hideUnwatched", "episodesOnly", "never"])?,
-            _ => continue,
+            _ => match references::kind(name) {
+                Some(kind) => references::parse(kind, v)?,
+                None => continue,
+            },
         };
         output.insert(key.clone(), value);
     }

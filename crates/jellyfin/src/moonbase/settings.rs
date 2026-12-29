@@ -86,7 +86,7 @@ fn failure(err: accounts::AccountsError) -> StatusCode {
 
 async fn load(
     jf: &Jellyfin,
-    caller: &Caller,
+    mut caller: Caller,
     presented: &str,
 ) -> Result<Option<accounts::moonbase::Saved>, StatusCode> {
     let accounts = &jf.inner.accounts;
@@ -95,7 +95,7 @@ async fn load(
         let slot = device.slot(&mut saved.settings);
         *slot = fields::project(slot).map_err(|_| INTERNAL)?;
     }
-    references::filter(jf, caller, &mut saved.settings, false).await?;
+    references::filter(jf, &mut caller, &mut saved.settings, false).await?;
     accounts.moonbase_viewer(&caller.token, presented).await.map_err(failure)?;
     Ok(Some(saved))
 }
@@ -107,7 +107,7 @@ pub(super) async fn resolved(
     device: Device,
 ) -> Result<Json<Layer>, StatusCode> {
     let mut resolved = device.resolve(jf.inner.moonbase.policy.defaults.clone());
-    if let Some(saved) = load(&jf, &caller, &presented).await? {
+    if let Some(saved) = load(&jf, caller, &presented).await? {
         merge(&mut resolved, device.resolve(saved.settings));
     }
     if resolved.is_empty() {
@@ -121,7 +121,7 @@ pub(super) async fn read(
     SignedIn(caller): SignedIn,
     Presented(presented): Presented,
 ) -> Answer {
-    let mut saved = load(&jf, &caller, &presented).await?.ok_or(StatusCode::NOT_FOUND)?;
+    let mut saved = load(&jf, caller, &presented).await?.ok_or(StatusCode::NOT_FOUND)?;
     let mut body = json!({
         "schemaVersion": 2, "lastUpdated": saved.updated, "lastUpdatedBy": "unknown",
         "syncEnabled": true,
@@ -185,6 +185,9 @@ impl FromRequest<Jellyfin> for Patch {
 fn apply(mut saved: Settings, mut patch: Patch) -> Result<Settings, StatusCode> {
     for (_, device) in Device::ALL {
         let incoming = std::mem::take(device.slot(&mut patch.values));
+        if incoming.is_empty() {
+            continue;
+        }
         let layer = device.slot(&mut saved);
         merge(layer, incoming);
         if serde_json::to_vec(layer).map_err(|_| INTERNAL)?.len() > 48 * 1024 {
@@ -205,8 +208,7 @@ async fn edit(jf: &Jellyfin, mut caller: Caller, presented: &str, operation: Ope
     let after = match operation {
         Operation::Save(mut patch) => {
             caller.token = edit.viewer().clone();
-            caller.limits = jf.limits_of(&caller.token).await.map_err(|_| INTERNAL)?;
-            references::filter(jf, &caller, &mut patch.values, true).await?;
+            references::filter(jf, &mut caller, &mut patch.values, true).await?;
             let saved = if patch.replace { Settings::default() } else { edit.settings() };
             apply(saved, patch)?
         }

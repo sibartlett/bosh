@@ -7,28 +7,41 @@ use super::{BAD, Device, Settings, StatusCode, Value, fields};
 use crate::ids::hex;
 use crate::{Caller, Jellyfin, JfResult};
 
-const LIBRARIES: &[&str] = &["calendarLibraryIds", "mediaBarLibraryIds", "screensaverLibraryIds"];
-const COLLECTIONS: &[&str] = &["mediaBarCollectionIds", "screensaverCollectionIds"];
-const GENRES: &[&str] = &["mediaBarExcludedGenres", "screensaverExcludedGenres"];
-const STUDIOS: &str = "studiosRowSelectedIds";
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Library,
+    Collection,
+    Genre,
+    Studio,
+}
 
-fn entries<'a>(name: &str, v: &'a Value) -> Result<Vec<&'a str>, StatusCode> {
-    if name == STUDIOS {
+pub(super) fn kind(name: &str) -> Option<Kind> {
+    match name {
+        "calendarLibraryIds" | "mediaBarLibraryIds" | "screensaverLibraryIds" => Some(Kind::Library),
+        "mediaBarCollectionIds" | "screensaverCollectionIds" => Some(Kind::Collection),
+        "mediaBarExcludedGenres" | "screensaverExcludedGenres" => Some(Kind::Genre),
+        "studiosRowSelectedIds" => Some(Kind::Studio),
+        _ => None,
+    }
+}
+
+fn entries(kind: Kind, v: &Value) -> Result<Vec<&str>, StatusCode> {
+    if kind == Kind::Studio {
         let s = v.as_str().ok_or(BAD)?;
         let parts: Vec<_> = if s.is_empty() { Vec::new() } else { s.split(',').take(129).collect() };
         return (parts.len() <= 128).then_some(parts).ok_or(BAD);
     }
-    fields::array(v, if GENRES.contains(&name) { 64 } else { 128 })?.iter().map(|s| s.as_str().ok_or(BAD)).collect()
+    fields::array(v, if kind == Kind::Genre { 64 } else { 128 })?.iter().map(|s| s.as_str().ok_or(BAD)).collect()
 }
 
-fn encode(name: &str, list: Vec<String>) -> Value {
-    if name == STUDIOS { Value::String(list.join(",")) } else { Value::from(list) }
+fn encode(kind: Kind, list: Vec<String>) -> Value {
+    if kind == Kind::Studio { Value::String(list.join(",")) } else { Value::from(list) }
 }
 
-pub(super) fn parse(name: &str, v: &Value) -> Result<Value, StatusCode> {
+pub(super) fn parse(kind: Kind, v: &Value) -> Result<Value, StatusCode> {
     let mut list = Vec::new();
-    for entry in entries(name, v)? {
-        let item = if GENRES.contains(&name) {
+    for entry in entries(kind, v)? {
+        let item = if kind == Kind::Genre {
             if entry.is_empty() || entry.len() > 128 || entry.contains(',') || entry.chars().any(char::is_control) {
                 return Err(BAD);
             }
@@ -43,7 +56,7 @@ pub(super) fn parse(name: &str, v: &Value) -> Result<Value, StatusCode> {
             list.push(item);
         }
     }
-    Ok(encode(name, list))
+    Ok(encode(kind, list))
 }
 
 // Cache only for this request. A normal full upload has eight empty filters
@@ -57,17 +70,12 @@ struct Visible {
 }
 
 impl Visible {
-    fn set(&mut self, name: &str) -> Option<&mut HashSet<String>> {
-        if LIBRARIES.contains(&name) {
-            Some(&mut self.libraries)
-        } else if COLLECTIONS.contains(&name) {
-            Some(&mut self.collections)
-        } else if name == STUDIOS {
-            Some(&mut self.studios)
-        } else if GENRES.contains(&name) {
-            Some(&mut self.genres)
-        } else {
-            None
+    fn set(&mut self, kind: Kind) -> &mut HashSet<String> {
+        match kind {
+            Kind::Library => &mut self.libraries,
+            Kind::Collection => &mut self.collections,
+            Kind::Studio => &mut self.studios,
+            Kind::Genre => &mut self.genres,
         }
     }
 
@@ -101,30 +109,42 @@ impl Visible {
 
 pub(super) async fn filter(
     jf: &Jellyfin,
-    caller: &Caller,
+    caller: &mut Caller,
     settings: &mut Settings,
     writing: bool,
 ) -> Result<(), StatusCode> {
     let mut visible = Visible::default();
     for (_, device) in Device::ALL {
         for (name, value) in device.slot(settings) {
-            if let Some(set) = visible.set(name) {
-                set.extend(entries(name, value)?.into_iter().map(str::to_owned));
+            if let Some(kind) = kind(name) {
+                visible.set(kind).extend(entries(kind, value)?.into_iter().map(str::to_owned));
             }
         }
+    }
+    if visible.libraries.is_empty()
+        && visible.collections.is_empty()
+        && visible.genres.is_empty()
+        && visible.studios.is_empty()
+    {
+        return Ok(());
+    }
+    if writing {
+        // Refresh the limits after acquiring the writer, even for a slow upload.
+        caller.limits = jf.limits_of(&caller.token).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     visible.restrict(jf, caller).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     for (_, device) in Device::ALL {
         for (name, value) in device.slot(settings) {
-            let Some(set) = visible.set(name) else { continue };
-            let items = entries(name, value)?;
+            let Some(kind) = kind(name) else { continue };
+            let set = visible.set(kind);
+            let items = entries(kind, value)?;
             if items.iter().all(|s| set.contains(*s)) {
                 continue;
             }
             if writing {
                 return Err(BAD);
             }
-            *value = encode(name, items.into_iter().filter(|s| set.contains(*s)).map(str::to_owned).collect());
+            *value = encode(kind, items.into_iter().filter(|s| set.contains(*s)).map(str::to_owned).collect());
         }
     }
     Ok(())
