@@ -32,9 +32,27 @@ beforeEach(openForms);
 afterEach(closeForms);
 
 const film = { id: "l2", name: "Films", kind: "movies", language: "en", country: "GB", locations: [] };
-const provider = { id: "c-xt", integration: "m3u", name: "Northwind", channels: 12, groups: 2, choosing: false };
+const provider = {
+  id: "c-xt",
+  integration: "m3u",
+  name: "Northwind",
+  channels: 12,
+  groups: 2,
+  choosing: false,
+  in_use: [],
+  refresh_hours: 24,
+};
 const uk = { id: "g1", name: "UK Sport", channels: 12, chosen: true, suggested: true };
-const tuner = { id: "t1", integration: "hdhomerun", name: "Den tuner", tuner: true, channels: 1, groups: 0 };
+const tuner = {
+  id: "t1",
+  integration: "hdhomerun",
+  name: "Den tuner",
+  tuner: true,
+  channels: 1,
+  groups: 0,
+  in_use: [],
+  refresh_hours: 24,
+};
 const bbc = { id: "ch1", name: "BBC One", number: "1.1", group: null, guide: null, guide_channel: null, set: [] };
 const ntfy = { service: "ntfy", revision: 1, connected: false, configured: true, paused: false, audience: "off" };
 const plexSignedIn = { signed_in: true, account: "sam@plex" };

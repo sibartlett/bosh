@@ -3,8 +3,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { describedAs, focused, held } from "../forms/testing";
+import { describedAs, focused, held, paste } from "../forms/testing";
 import { me, serve, start, type Route } from "../testing";
+import { editFocused } from "../ui/testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -83,15 +84,15 @@ const upload = (part: HTMLElement) =>
     target: { files: [new File(["x"], "poster.png", { type: "image/png" })] },
   });
 /** Opens the field and puts a link in it. */
-async function typeLink(part: HTMLElement) {
+async function typeLink(part: HTMLElement, enter = editFocused) {
   await userEvent.click(linkTile(part));
-  await userEvent.click(within(part).getByLabelText("A link to the picture"));
-  await userEvent.paste(LINK);
-  return within(part).getByLabelText("A link to the picture");
+  const field = within(part).getByLabelText("A link to the picture");
+  await enter(field, LINK);
+  return field;
 }
 /** Types a link and presses Fetch it. */
 async function pressFetch(part: HTMLElement) {
-  const field = await typeLink(part);
+  const field = await typeLink(part, paste);
   await userEvent.click(fetchIt(part));
   return field;
 }

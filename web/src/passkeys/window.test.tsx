@@ -295,12 +295,8 @@ describe("canceled while the browser's window is open", () => {
       const it = held();
       const { dialog, forgotten } = await naming(it);
       await press("Save", dialog);
-      await it.sent();
-      await act(async () => {
-        // Answered before the page is drawn again as theirs.
-        nowWatching(client, alex as never);
-        await it.answer({ status: 200, body: { passkey: macBook } });
-      });
+      // Answered before the page is drawn again as theirs.
+      await it.answer({ status: 200, body: { passkey: macBook } }, () => nowWatching(client, alex as never));
       await settled(client);
       expect(dialog.isConnected).toBe(false);
       expect(forgotten).not.toHaveBeenCalled();

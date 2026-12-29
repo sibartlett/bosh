@@ -27,6 +27,7 @@ import {
   type Handler,
   type Route,
 } from "../testing";
+import { editFocused } from "../ui/testing";
 import { DROPPED_WITHIN_MS, forgetCastStops, noteCastStopped } from "./cast";
 import { playHls } from "./player/stream";
 import { LIST_WITHIN_MS } from "../player/layer";
@@ -292,10 +293,7 @@ const busy = (on = seven) => ({
 });
 
 beforeEach(() => {
-  vi.stubGlobal("scrollTo", vi.fn());
   playsStreams();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });
 
 afterEach(() => {
@@ -1022,7 +1020,7 @@ test("a small channel sent to a device from the cast menu asks before leaving un
   await connected(sockets, [kitchen, den]);
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   act(() => at.navigate("/playlists/new"));
-  await userEvent.type(await screen.findByLabelText("Name"), "Picks");
+  editFocused(await screen.findByLabelText("Name"), "Picks");
   playGoesTo(kitchen);
   const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
   expect(at.current).toBe("/playlists/new");

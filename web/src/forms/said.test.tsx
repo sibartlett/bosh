@@ -1,9 +1,8 @@
 // What a form says as it goes on to another page (specs/web.md#administration):
 // heard there, once, and nothing new is shown for it.
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { act } from "react";
 import { pages } from "../ahead";
 import { closeForms, heard, held, mail, ok, openForms, plexServer, press, sd, signedIn, smtp, type } from "./testing";
 import { minutes, move, run } from "../movingIn/testing";

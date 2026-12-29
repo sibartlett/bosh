@@ -118,10 +118,13 @@ export function held() {
     route,
     sent,
     /** Answers it, and draws what comes of that. */
-    answer: async (it: Answer) => {
+    answer: async (it: Answer, beforeAnswer?: () => void) => {
       await sent();
       answered += 1;
-      await act(async () => waiting.shift()!(it));
+      await act(async () => {
+        beforeAnswer?.();
+        waiting.shift()!(it);
+      });
     },
     answered: () => answered,
   };

@@ -16,6 +16,14 @@ import { forgetAnnounced } from "./ui/backOut";
 /** How long a wait for the page to show something may take, in ms. */
 export const WAIT_MS = 5000;
 
+// jsdom has these methods but can't scroll or play media. Tests that model
+// scrolling, playback or a refusal replace these defaults with their own.
+window.scrollTo = () => {};
+window.scrollBy = () => {};
+HTMLMediaElement.prototype.load = () => {};
+HTMLMediaElement.prototype.play = async () => {};
+HTMLMediaElement.prototype.pause = () => {};
+
 // findBy… and waitFor from Testing Library.
 configure({ asyncUtilTimeout: WAIT_MS });
 

@@ -232,8 +232,6 @@ describe("Play on a work's page", () => {
 
 describe("what plays after an episode played from its download", () => {
   beforeEach(() => {
-    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
-    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
     URL.createObjectURL ??= () => "";
     URL.revokeObjectURL ??= () => undefined;
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
@@ -260,8 +258,8 @@ describe("what plays after an episode played from its download", () => {
       for (answers of [true, false, true]) {
         await act(async () => {
           window.dispatchEvent(new Event(answers ? "online" : "offline"));
-          await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(answers));
         });
+        await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(answers));
         expect(document.querySelector("video")).toBe(video);
         expect(reconnect).not.toHaveBeenCalled();
       }

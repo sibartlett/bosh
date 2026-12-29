@@ -1,7 +1,7 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
 import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, type RenderOptions } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, onTestFinished, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate, type NavigateOptions } from "react-router";
@@ -91,7 +91,17 @@ function Where() {
  */
 export function start(
   path = "/",
-  { strict = false, state, reloaded }: { strict?: boolean; state?: unknown; reloaded?: string } = {},
+  {
+    strict = false,
+    state,
+    reloaded,
+    onCaughtError,
+  }: {
+    strict?: boolean;
+    state?: unknown;
+    reloaded?: string;
+    onCaughtError?: RenderOptions["onCaughtError"];
+  } = {},
 ) {
   // A page newly loaded: no socket from a test before, and a stand-in for
   // one unless the test set its own (`remoteSockets`).
@@ -118,6 +128,7 @@ export function start(
         </MemoryRouter>
       </QueryClientProvider>
     </Wrap>,
+    { onCaughtError },
   );
   return { client };
 }
