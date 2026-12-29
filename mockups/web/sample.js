@@ -12,11 +12,11 @@
 //   signedout signed out elsewhere (goes back to sign-in, saying why)
 //   newer     a newer server, offering to reload
 // The account's profiles, as signin.html's "Who's watching?" lists them.
-// Roles are the profile's (accounts.md → Roles): Simon's is Owner. limited: it has limits on what it sees.
+// Roles are the profile's (accounts.md → Roles): Simon's is Owner. limited: it has limits on what it sees (household.js).
 const sampleProfiles = {
   simon: { id: "simon", name: "Simon", role: "Owner", admin: true, tone: 1 },
   alex: { id: "alex", name: "Alex", role: "Member", admin: false, tone: 2 },
-  robin: { id: "robin", name: "Robin", role: "Member", admin: false, tone: 3 },
+  robin: { id: "robin", name: "Robin", role: "Member", admin: false, limited: true, tone: 3 },
   kids: { id: "kids", name: "Kids", role: "Member, with limits for children", admin: false, limited: true, tone: 4 },
 };
 // A bigger household, to show the user menu with more profiles than it
