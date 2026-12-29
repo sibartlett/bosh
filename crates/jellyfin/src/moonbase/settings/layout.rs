@@ -182,8 +182,9 @@ fn names(v: &Value, keep: impl Fn(&str) -> bool) -> Projected {
 
 pub(super) fn reconcile(layer: &mut Layer, source: &Layer) {
     if let Some(rows) = layer.get("homeSections").and_then(Value::as_array) {
-        if rows.is_empty() && layer.get("homeRowOrder").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-            // Core falls back to the legacy order when no sections apply.
+        if rows.is_empty() && source.get("homeRowOrder").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+            // Core falls back to a supplied order. If all its rows were
+            // discarded, neither representation should clear the layout.
             layer.remove("homeSections");
         } else {
             let order = Value::from_iter(rows.iter().filter(|r| r["enabled"] == true).map(|r| r["type"].clone()));

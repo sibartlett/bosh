@@ -141,6 +141,13 @@ async fn partial_layout_writes_preserve_other_devices_and_reset_restores_inherit
         "homeRowOrder":[],"seerrRows":{"token":"synthetic"},"mediaBarExternalLists":["synthetic"],"mediaBarEnabled":false}});
     assert_eq!(s.app(Method::POST, DESKTOP, Some(ignored), &token).await.status(), 200);
     assert_eq!(get(&s, &token, RESOLVED).await, expected);
+    save(
+        &s,
+        &token,
+        json!({"settings":{"desktop":{"homeSections":[],"homeRowOrder":["none"],"mediaBarEnabled":false}}}),
+    )
+    .await;
+    assert_eq!(get(&s, &token, RESOLVED).await, expected);
     let rows = json!([{"type":"genres","order":4,"enabled":true},{"type":"nextup","order":4,"enabled":true},
                     {"type":"resume","order":0,"enabled":false}]);
     save(&s, &token, json!({"settings":{"desktop":{"homeSections":rows,"homeRowOrder":["resume"]}}})).await;
@@ -230,6 +237,8 @@ async fn invalid_supported_values_and_failed_commits_never_change_a_layer_or_sen
         json!({"nextUpTimeout":1.5}),
         json!({"detailsScreenBlur":"01"}),
         json!({"defaultAudioLanguage":"synthetic"}),
+        json!({"defaultSubtitleLanguage":"zzz"}),
+        json!({"fallbackSubtitleLanguage":" en"}),
         json!({"visualTheme":null}),
         json!({"customThemeId":"synthetic"}),
         json!({"mediaBarExternalLists":[{"id":"synthetic"}]}),
@@ -410,4 +419,30 @@ async fn non_default_choices_round_trip_without_changing_bosh_playback() {
     save(&s, &token, json!({"settings":{"global":input}})).await;
     assert_eq!(get(&s, &token, RESOLVED).await, choices);
     assert_eq!(get(&s, &token, &path).await["Configuration"], before);
+}
+
+#[tokio::test]
+async fn device_only_envelopes_round_trip_with_language_codes_seeded_by_the_server() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let (mut upload, mut expected) = desktop(false, false);
+    for (name, code) in [
+        ("defaultAudioLanguage", "fre"),
+        ("defaultSubtitleLanguage", "ger"),
+        ("fallbackAudioLanguage", "deu"),
+        ("fallbackSubtitleLanguage", "fra"),
+    ] {
+        upload["profile"][name] = json!(code);
+        expected[name] = json!(code);
+    }
+    assert_eq!(s.app(Method::POST, DESKTOP, Some(upload), &token).await.status(), 200);
+    let envelope = get(&s, &token, SETTINGS).await;
+    assert_eq!(envelope["global"], json!({}));
+    assert_eq!(envelope["desktop"], expected);
+    save(&s, &token, json!({"settings":{"global":{"use24HourClock":true}}})).await;
+    save(&s, &token, json!({"mergeMode":"replace","settings":envelope})).await;
+    assert_eq!(get(&s, &token, SETTINGS).await, envelope);
+    let empty = json!({"mergeMode":"replace","settings":{"global":{},"tv":{}}});
+    assert_eq!(s.app(Method::POST, SETTINGS, Some(empty), &token).await.status(), 400);
+    assert_eq!(get(&s, &token, RESOLVED).await, expected);
 }

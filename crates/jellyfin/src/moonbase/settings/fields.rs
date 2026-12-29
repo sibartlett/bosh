@@ -5,13 +5,6 @@
 use super::{BAD, Layer, StatusCode, Value, layout, references};
 use std::ops::RangeInclusive;
 
-const TRACKS: &[&str] = &[
-    "afr", "ara", "bel", "ben", "bul", "cat", "ces", "cym", "dan", "deu", "ell", "eng", "est", "fas", "fin", "fra",
-    "glg", "heb", "hin", "hrv", "hun", "ind", "ita", "jpn", "kan", "kaz", "kor", "lav", "lit", "mal", "mkd", "mon",
-    "nld", "nob", "pan", "pol", "por", "ron", "rus", "sin", "slk", "slv", "spa", "sqi", "srp", "swa", "swe", "tam",
-    "tel", "tgl", "tha", "tur", "uig", "ukr", "vie", "zho",
-];
-
 pub(super) fn project(source: &Layer) -> Result<Layer, StatusCode> {
     let mut output = Layer::new();
     for (key, v) in source {
@@ -720,7 +713,17 @@ fn track(v: &Value, audio: bool) -> Result<Value, StatusCode> {
     match v.as_str() {
         Some("auto" | "originallanguage") if audio => Ok(v.clone()),
         Some("" | "anyLanguage") if !audio => Ok(Value::from("")),
-        _ => choice(v, TRACKS),
+        // Core also seeds these from Jellyfin user configuration, which
+        // uses bibliographic codes (fre) alongside the picker's codes (fra).
+        Some(s)
+            if s.len() == 3
+                && s.bytes().all(|b| b.is_ascii_lowercase())
+                && s != "und"
+                && crate::languages::name_of(s).is_some() =>
+        {
+            Ok(v.clone())
+        }
+        _ => Err(BAD),
     }
 }
 

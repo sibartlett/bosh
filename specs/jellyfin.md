@@ -454,7 +454,8 @@ Home, library access or Jellyfin display preferences.
   choices on the named layers. False, zero and allowed empty lists count.
   Lists and encoded preferences replace their previous value. In `seerrRows`
   only `rowOrder` counts. Explicit `replace` replaces all four layers,
-  dropping omitted devices. Each supplied layer must then have a supported
+  dropping omitted devices. A replacement can include empty objects, as
+  in a device-only read. Each nonempty layer must then have a supported
   value. Concurrent saves apply in database write order.
 - `POST Settings/Profile/{profile}` merges `profile` into one layer. Both
   saves give 200 with `Success`, `Created` and the caller's `UserId`. A full

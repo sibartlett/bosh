@@ -167,8 +167,10 @@ impl FromRequest<Jellyfin> for Patch {
             }
             for (name, device) in Device::ALL {
                 if let Some(value) = settings.get(name) {
-                    let layer = fields::project(value.as_object().ok_or(BAD)?)?;
-                    if replace && layer.is_empty() {
+                    let source = value.as_object().ok_or(BAD)?;
+                    let layer = fields::project(source)?;
+                    // GET includes an empty global object for a device-only save.
+                    if replace && !source.is_empty() && layer.is_empty() {
                         return Err(BAD);
                     }
                     *device.slot(&mut values) = layer;
