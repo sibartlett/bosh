@@ -135,6 +135,7 @@
   }
   const prefsOf = (id) =>
     (S.prefs[id] ||= {
+      keySync: new Set(),
       language: "The server’s (English)",
       // Kept as which it is ("yours"), so its words follow Your language.
       audio: "yours",
@@ -500,6 +501,117 @@
 
   /* ---------- Apps and devices ---------- */
 
+  const keyExample = new URLSearchParams(location.search).get("keySync");
+  let refuseChange = keyExample === "error";
+
+  function personalKeys() {
+    const sync = prefsOf(mock.profile.id).keySync;
+    const row = (provider) => {
+      const on = sync.has(provider);
+      const action = on ? "Turn off" : "Turn on";
+      return `<li><span class="app-icon">${svg("key")}</span>
+        <span class="sess-text"><strong>${provider}</strong><small id="sync-${provider}">Sync ${on ? "on" : "off"}</small></span>
+        <button type="button" class="btn ${on ? "danger" : "secondary"} small" data-key-sync="${provider}" aria-label="${action} ${provider} key sync" aria-describedby="sync-${provider}"${!on && keyExample === "http" ? ' disabled aria-disabled="true"' : ""}>${action}…</button></li>`;
+    };
+    return `<section class="pb-section" aria-labelledby="ad-keys-h">
+      <div class="pb-head"><h2 id="ad-keys-h">Personal key sync</h2></div>
+      <p class="area-sub">Sync personal keys for the <strong>${esc(me().name)}</strong> profile across devices. Even with sync off, Moonfin may send keys to Bosh, which discards them.</p>
+      ${keyExample === "http" ? `<div class="notice trouble">${svg("lock")}<p>Open Bosh over a trusted HTTPS connection to turn on sync.</p></div>` : ""}
+      <ul class="sess-list">${row("TMDB")}${row("MDBList")}</ul></section>`;
+  }
+
+  function changeKeySync(button) {
+    const profile = mock.profile.id;
+    const sync = prefsOf(profile).keySync;
+    const provider = button.dataset.keySync;
+    const removing = sync.has(provider);
+    const name = esc(me().name);
+    const dialog = A.dialogEl();
+    // Browser Back also dismisses the sign-in prompt or question it leaves behind.
+    function closeOnLeave() {
+      const leave = () => {
+        if (!dialog.querySelector("[data-change-sync][aria-busy]")) dialog.close();
+      };
+      addEventListener("hashchange", leave);
+      dialog.addEventListener("close", () => removeEventListener("hashchange", leave), { once: true });
+    }
+    button.focus();
+    if (!removing && keyExample === "signin") {
+      window.boshSignOn.confirmAccount(
+        myAccount(),
+        "Confirm it's you",
+        `Sign in again before turning on ${provider} key sync for ${name}.`,
+        "Continue",
+        () => {
+          // Let the sign-in dialog return focus before opening the question.
+          dialog.addEventListener("close", ask, { once: true });
+        },
+      );
+      closeOnLeave();
+    } else ask();
+
+    function ask() {
+      if (!button.isConnected || profile !== mock.profile.id) return;
+      const title = removing ? `Turn off ${provider} key sync?` : `Sync your ${provider} key?`;
+      const body = removing
+        ? `<p>Bosh will stop syncing and delete all saved ${provider} keys for <strong>${name}</strong>, including copies saved for individual devices. This won’t revoke your key at ${provider}.</p>
+           <p>Older backups may still contain encrypted keys. Remove local copies from each device, or Moonfin could upload them again if you turn sync back on.</p>`
+        : `<p><strong>Any app authorized for the ${name} profile can read your key</strong>, even on another device.</p>
+           <p>Bosh encrypts keys when it saves them and can read them again. Use trusted HTTPS. A proxy that handles HTTPS for Bosh can read keys in transit.</p>
+           <p>Moonfin may send keys automatically, even with sync off. Turning it on can save keys from old devices in Bosh and its backups.</p>`;
+      const label = removing ? "Turn off and delete" : "Turn on sync";
+      A.openDialog(
+        `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede" id="key-details">${body}</div>
+        <div class="notice problem dialog-lede" role="alert"></div>
+        <div class="dialog-foot end dialog-save"><button type="button" class="btn quiet" data-close aria-describedby="key-details">Cancel</button>
+        <button type="button" class="btn ${removing ? "danger-fill" : "primary"}" data-change-sync aria-live="polite">${label}</button></div>`,
+        false,
+      );
+      closeOnLeave();
+      const cancel = dialog.querySelector("[data-close]");
+      const apply = dialog.querySelector("[data-change-sync]");
+      const error = dialog.querySelector("[role=alert]");
+      cancel.focus();
+      apply.onclick = () => {
+        if (cancel.disabled) return;
+        cancel.disabled = true;
+        cancel.setAttribute("aria-disabled", "true");
+        apply.setAttribute("aria-busy", "true");
+        apply.setAttribute("aria-disabled", "true");
+        apply.innerHTML = `${svg("busy", "spin")}Saving…`;
+        error.replaceChildren();
+        // Chrome can force a second Escape through a canceled dialog event.
+        const wait = (e) => {
+          if (e.type === "cancel" || e.key === "Escape") e.preventDefault();
+        };
+        dialog.addEventListener("keydown", wait);
+        dialog.addEventListener("cancel", wait);
+        setTimeout(() => {
+          dialog.removeEventListener("keydown", wait);
+          dialog.removeEventListener("cancel", wait);
+          if (!dialog.open || !dialog.contains(apply)) return;
+          if (profile !== mock.profile.id) return A.closeDialog();
+          if (refuseChange) {
+            refuseChange = false;
+            cancel.disabled = false;
+            cancel.removeAttribute("aria-disabled");
+            apply.removeAttribute("aria-busy");
+            apply.removeAttribute("aria-disabled");
+            apply.textContent = label;
+            error.innerHTML = `${svg("alert")}<p>Bosh couldn't save this change. ${provider} key sync is still off. Try again.</p>`;
+            return;
+          }
+          if (removing) sync.delete(provider);
+          else sync.add(provider);
+          A.closeDialog();
+          const row = `[data-key-sync="${provider}"]`;
+          if (view.querySelector(row)) rerender(row);
+          A.say(`${provider} key sync ${removing ? "off. Saved keys deleted." : "on."}`);
+        }, 1000);
+      };
+    }
+  }
+
   function appsPage() {
     const groups = [
       ["grant", "Apps", "Apps that asked to use your account, and you approved."],
@@ -532,7 +644,8 @@
           const items = S.apps.filter((x) => x.kind === k && (isMain() || x.profile === mock.profile.id));
           return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
         ${items.length ? `<ul class="sess-list">${items.map(row).join("")}</ul>` : '<p class="empty-line">None.</p>'}
-        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}</section>`;
+        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}</section>
+        ${k === "jellyfin" ? personalKeys() : ""}`;
         })
         .join("")}
       ${PL().credit(S.apps.filter((x) => isMain() || x.profile === mock.profile.id).map((x) => x.addr))}`;
@@ -1072,6 +1185,8 @@
           rerender("h1");
         },
       });
+    const keySync = t.closest("[data-key-sync]");
+    if (keySync) return changeKeySync(keySync);
     const ae = t.closest("[data-app-end]");
     if (ae) {
       const x = S.apps.find((a) => a.id === ae.dataset.appEnd);
@@ -1189,6 +1304,9 @@
     <a href="#account/email">Email</a>
     <a href="#account/sessions">Sessions</a>
     <a href="#account/apps">Apps and devices</a>
+    <a href="?keySync=signin#account/apps">Personal key sync: sign in again</a>
+    <a href="?keySync=http#account/apps">Personal key sync: without HTTPS</a>
+    <a href="?keySync=error#account/apps">Personal key sync: first save fails</a>
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`,
   );
   // A new app password is shown once: leaving its page forgets it.

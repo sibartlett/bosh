@@ -846,8 +846,10 @@
       else if (picker)
         picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       // As Escape does: a dialog with changes asks before it closes.
-      else if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
-      else history.back();
+      else if (dialog) {
+        // A dialog waiting for a save can refuse Back without leaving the page.
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+      } else history.back();
       return;
     }
     if (!arrows.includes(e.key)) return;

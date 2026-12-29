@@ -4036,6 +4036,54 @@ else signed in as you."). Sessions' rows, grouped, at the list's measure
 - **Sign out everywhere else** stays on Sessions; it ends Jellyfin apps
   and app passwords too, and its dialog says so.
 
+#### Personal key sync (proposal)
+
+After **Jellyfin apps**, a section for the **current profile** even when
+the surrounding lists cover the account. Name the profile. Moonfin may
+send personal keys automatically even when sync is off. Off means Bosh
+discards them. Only name Moonfin here because the person needs to know
+which app may still send keys.
+
+- Two [session rows](#apps-and-devices) with the key icon, **TMDB** and
+  **MDBList**. Each says **Sync off** by default, with **Turn on…**, or
+  **Sync on** with **Turn off…** in danger text. This is permission, never
+  evidence a key arrived. No value, preview, entry field, account switch or device picker.
+  Only personal keys from Moonfin qualify. Server keys and sign-in tokens
+  stay out. Switching profiles loads that profile's choices from the server.
+- **Turn on…** requires trusted HTTPS and a freshly authenticated Bosh web
+  session for this profile. Without HTTPS, explain how to connect and
+  disable turning on. If sign-in is stale, [confirm it's you](#signing-in-safely)
+  first. Returning from sign-in still asks the question. A PIN, an upload
+  or an app's own sync preference never grants permission.
+- **Sync your TMDB key?** Name the profile and make the reach explicit.
+  Any client authorized for that profile can read the key, regardless of
+  device. Bosh encrypts saved keys at rest and can decrypt them. A proxy
+  that ends the HTTPS connection can read them in transit. Old devices
+  may send local copies again. **Cancel**, primary **Turn on sync**.
+- **Turn off TMDB key sync?** **Cancel**, filled danger **Turn off and
+  delete**. Together, revoke permission and delete all this profile's
+  saved TMDB keys, including device overrides. Pending uploads mustn't
+  bring them back. Leave the other service and other profiles alone.
+  Explain that older backups may retain encrypted keys and to remove
+  local copies before opting back in. This doesn't revoke the key at its
+  provider. Say so in the question. After recovery require fresh consent
+  before syncing again.
+- Use [dialog focus and button order](#a-dialogs-buttons) and
+  [saving in a dialog](#saving-in-a-dialog). Include service and state
+  in what the row button announces. Start on Cancel and read the explanation.
+  Hold the question open on **Saving…**. A refusal keeps the last confirmed
+  state, explains it above the buttons and lets the person retry. If the
+  outcome is unknown, check again before reporting success or offering a
+  change. On success announce the result, including deletion, and return
+  focus to the same row. Discard a question on profile change.
+- On phones the row action wraps beneath the name when needed. Keep the
+  foot visible when the body scrolls. TV arrows reach both rows and the
+  dialog buttons in order. Back or Escape cancels before saving.
+  Try either row in `#account/apps`, or open `?keySync=signin`,
+  `?keySync=http` or `?keySync=error` there for a fresh sign-in, a connection
+  without HTTPS or a refused first save. The mockup keeps only permissions
+  in memory until reload.
+
 ### Quick Connect
 
 Account → Quick Connect (`index.html#account/quick-connect`), for every
