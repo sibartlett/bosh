@@ -66,10 +66,10 @@ filters now exclude both bare movies. Legacy Filters gives no years without a pa
 and 2026 for Movies. The [populated results](jellyfin-comparison.md#populated-items-and-pictures)
 separate imported facts from filtering on stored facts.
 
-Two paging differences remain. Both servers return the same movies for `StartIndex=-1`, but Bosh
-[reports 0](../crates/jellyfin/src/items/asked.rs#L406) and Jellyfin echoes −1 (`b26.v-StartIndex=-1`, `b27.v-StartIndex=-1`). The empty
-[artist pages](../crates/jellyfin/src/browse.rs#L1117) report 0 versus 1 for `startIndex=1` (`b6.v-page`, `b7.v-page`). These are
-observations, outside the approved exceptions. No missed titles appeared in these cases.
+[JF17](jellyfin-comparison.md#movie-pages-and-audio-languages) closed two differences
+after this audit. Bosh now reports −1 on both movie routes (`b26.v-StartIndex=-1`,
+`b27.v-StartIndex=-1`) and 1 on both empty artist pages (`b6.v-page`, `b7.v-page`).
+Membership and totals stayed the same. Movie rows still differ on permission fields.
 
 ### B3. Request binding
 
@@ -206,9 +206,10 @@ The comparison now exercises [episodes and restart](jellyfin-comparison.md#watch
 and [connected players](jellyfin-comparison.md#sessions-and-remote-control). No new owner decision
 is required to record these results. The following limits remain separate from the pass count.
 
-- **Observed differences needing follow-up.** The paging values in B2, NFO cast, tags and episode
-  rating, untagged audio and the intermittent playlist rename are separate from the approved changes.
-  Reproduce the rename with the first response and the later scan result before attributing a cause.
+- **Playlist rename.** The [first and post-scan reads](jellyfin-comparison.md#libraries-and-lists)
+  still haven't reproduced the earlier difference. Its cause is unknown. See the follow-ups on
+  [NFO imports](jellyfin-comparison.md#populated-items-and-pictures) and
+  [paging and audio](jellyfin-comparison.md#movie-pages-and-audio-languages).
 - **Missing fixtures.** No matched person photo, actual theme extras, provider box sets, smart lists,
   music library, installed marker provider, populated SyncPlay group or external package service.
   A local source and simulated network addresses don't exercise real routing or discovery.

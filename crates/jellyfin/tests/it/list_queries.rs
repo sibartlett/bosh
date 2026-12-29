@@ -905,6 +905,37 @@ async fn movie_filters_match_the_catalog_before_counting_and_paging() {
 }
 
 #[tokio::test]
+async fn movie_and_artist_pages_report_the_signed_index_even_when_they_skip_nothing() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let movies = films(&s, &[(90, "Alpha", 2025), (91, "Beta", 2026)]).await;
+    for path in ["/Items".to_owned(), format!("/Users/{user}/Items")] {
+        let uri = format!("{path}?Recursive=true&IncludeItemTypes=Movie&Limit=1");
+        for (start, expected) in [
+            (i32::MIN, Some(movies[0])),
+            (-1, Some(movies[0])),
+            (0, Some(movies[0])),
+            (1, Some(movies[1])),
+            (9, None),
+            (i32::MAX, None),
+        ] {
+            let page = s.get(&token, &format!("{uri}&StartIndex={start}")).await;
+            assert_eq!(page["StartIndex"], start);
+            assert_eq!(page["TotalRecordCount"], 2);
+            let ids: Vec<_> =
+                page["Items"].as_array().unwrap().iter().map(|item| item["Id"].as_str().unwrap()).collect();
+            assert_eq!(ids, expected.map(hex).into_iter().collect::<Vec<_>>());
+        }
+    }
+    for path in ["/Artists", "/Artists/AlbumArtists"] {
+        for start in [-1, 0, 1, 9] {
+            let page = s.get(&token, &format!("{path}?limit=1&startIndex={start}")).await;
+            assert_eq!(page, json!({"Items":[],"TotalRecordCount":0,"StartIndex":start}));
+        }
+    }
+}
+
+#[tokio::test]
 async fn list_options_omit_fields_and_count_the_requested_page_only_on_items() {
     let s = server().await;
     let (token, user) = s.sign_in().await;

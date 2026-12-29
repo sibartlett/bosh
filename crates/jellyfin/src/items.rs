@@ -103,12 +103,12 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 pub(crate) struct QueryResult<T> {
     items: Vec<T>,
     total_record_count: usize,
-    start_index: usize,
+    start_index: i64,
 }
 
 impl<T> QueryResult<T> {
-    pub(crate) fn new(items: Vec<T>, total_record_count: usize, start_index: usize) -> Self {
-        Self { items, total_record_count, start_index }
+    pub(crate) fn new(items: Vec<T>, total_record_count: usize, start_index: impl TryInto<i64>) -> Self {
+        Self { items, total_record_count, start_index: start_index.try_into().unwrap_or(i64::MAX) }
     }
 
     /// The same page, of what `to` makes of each item.
@@ -390,6 +390,14 @@ pub(crate) fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
     if parse(user) == Some(caller.token.profile) { Ok(()) } else { Err(JfError::NotFound) }
 }
 
+/// Jellyfin reports the signed index even when the page skips no items.
+pub(crate) fn reported_start(q: &Q) -> JfResult<i32> {
+    match q.get("StartIndex").map(str::trim) {
+        None | Some("") => Ok(0),
+        Some(value) => value.parse().map_err(|_| JfError::Validation(&["startIndex"])),
+    }
+}
+
 /// `/Items`: what a library holds (`ParentId`), a show's seasons or a
 /// season's episodes (`ParentId` too), every library's (`Recursive`, or a
 /// filter: [`asked::searches`]), a genre's, a studio's or a person's (`ParentId`,
@@ -418,10 +426,23 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(answer) = crate::lists::items(&jellyfin, &caller, &q).await? {
         return Ok(answer);
     }
+    // Explicit movie lists bind a signed 32-bit index. Parent-only and mixed
+    // requests still accept larger offsets.
+    let movie_start = if q.get("StartIndex").is_some()
+        && let [kind] = q.list("IncludeItemTypes").as_slice()
+        && kind.eq_ignore_ascii_case("Movie")
+    {
+        Some(reported_start(&q)?)
+    } else {
+        None
+    };
     let mut page = match crate::mixed::search(&jellyfin, &caller, &q).await? {
         Some(found) => found,
         None => found(&jellyfin, &caller, &q).await?,
     };
+    if let Some(start) = movie_start {
+        page.start_index = i64::from(start);
+    }
     // Mixed searches still need full counts to allocate the page.
     if q.flag("EnableTotalRecordCount") == Some(false) {
         page.total_record_count = page.items.len();

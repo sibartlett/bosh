@@ -403,6 +403,43 @@ async fn tag_track(s: &Server, work: Uuid, kind: &str, language: &str) {
 }
 
 #[tokio::test]
+async fn undetermined_audio_is_listed_and_selected_only_for_visible_tracks() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // Keep the tagged track too. An untagged subtitle must not supply an audio match.
+    run(
+        &s.db,
+        "INSERT INTO file_tracks (file_id, stream, kind)
+         SELECT id, 9, CASE WHEN id IN (
+             SELECT cp.file_id FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id WHERE c.work_id = ?1
+         ) THEN 'audio' ELSE 'subtitle' END FROM files",
+        first,
+    )
+    .await;
+    for kind in ["Episode", "Series"] {
+        let query = format!("ParentId={}&IncludeItemTypes={kind}", hex(s.library));
+        let filters = s.get(&token, &format!("/Items/Filters2?{query}")).await;
+        let audio = filters["AudioLanguages"].as_array().unwrap();
+        assert_eq!(
+            audio,
+            &[json!({"Name":"English","Value":"eng"}), json!({"Name":"Undetermined (und)","Value":"und"}),]
+        );
+        let code = audio[1]["Value"].as_str().unwrap();
+        let title = if kind == "Episode" { "Good News About Hell" } else { "Severance" };
+        finds(&s, &token, &[(format!("/Items?Recursive=true&{query}&AudioLanguages={code}"), &[title])]).await;
+    }
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Private')", first).await;
+    limit(&s, &user, hiding("Private")).await;
+    for kind in ["Episode", "Series"] {
+        let query = format!("IncludeItemTypes={kind}");
+        let filters = s.get(&token, &format!("/Items/Filters2?{query}")).await;
+        assert_eq!(filters["AudioLanguages"], json!([{"Name":"English","Value":"eng"}]));
+        finds(&s, &token, &[(format!("/Items?Recursive=true&{query}&AudioLanguages=und"), &[])]).await;
+    }
+}
+
+#[tokio::test]
 async fn tracks_are_found_by_any_code_of_their_language() {
     let s = server().await;
     let (token, user) = s.sign_in().await;

@@ -125,3 +125,38 @@ maps PlayNext and PlayLast to next and previous track. Verify the effect on a de
 The owner still runs [CLI-31 to CLI-33](../specs/hand-checks.md#clients). Keep
 [Live TV and recording](https://github.com/sibartlett/bosh/issues/487) separate.
 No Swiftfin or Infuse result is inferred from the crate tests.
+
+## Movie pages and the audio filter
+
+For JF17 we repeated the Moonfin Web 3.2.0 check on the same platform, with
+Bosh based on `56c350109` and the pinned Jellyfin 12.4. Use the same archive,
+Caddy and Quick Connect setup above. In a disposable Movies folder add 123
+numbered MP4s, Page Film 001 through 123 (2025). Remux Alpha with FFmpeg
+`-c copy -t N -metadata:s:a:0 language=eng`, using durations 131 through 253
+seconds. Identical copies of Alpha in an earlier setup left Bosh with only
+two titles. Rescan, check that Movies has 125 titles and the restricted
+account sees none, then open Movies and scroll to the end.
+
+Moonfin asked for `/Items` sorted by `SortName`. On each server all three
+requests returned 200 and total 125. Each response echoed its requested start.
+The three pages held 125 distinct IDs and Moonfin showed Page Film 123.
+
+| StartIndex | Limit | Count | First and last |
+| ---: | ---: | ---: | --- |
+| 0 | 75 | 75 | Audit Alpha to Page Film 073 |
+| 75 | 48 | 48 | Page Film 074 to 121 |
+| 123 | 48 | 2 | Page Film 122 to 123 |
+
+In a separate control on Bosh we changed only the second response's
+`StartIndex` from 75 to zero in the browser. Moonfin still requested 123
+next and displayed the last movie. This build didn't depend on that echo
+to advance. No such conclusion is possible for artist pages or other apps.
+
+For a shorter run keep just the first five added films alongside Alpha
+and Beta. Once all seven are probed, open Movies, then Sort & Filter,
+Audio Language and Undetermined (und). On both servers Moonfin requested
+`/Items/Filters2` with `IncludeItemTypes=Movie` and the library ID. It sent
+`AudioLanguages=und` with the same parent, `StartIndex=0` and `Limit=75`.
+The response and the grid both went from seven titles to just Alpha and Beta.
+See the [paired controls](jellyfin-comparison.md#movie-pages-and-audio-languages)
+for library restrictions. No artist page or negative offset was requested.

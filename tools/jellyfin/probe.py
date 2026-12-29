@@ -336,7 +336,7 @@ def problem(response):
     }
     if "errors" in data:
         result["errors"] = {
-            field if field in ("limit", "size", "isPlayed", "itemId", "$", "$.Key", "$.ItemId", "userDataDto") else "other":
+            field if field in ("limit", "startIndex", "size", "isPlayed", "itemId", "$", "$.Key", "$.ItemId", "userDataDto") else "other":
                 isinstance(messages, list) and bool(messages) and all(isinstance(m, str) and m.strip() for m in messages)
             for field, messages in data["errors"].items()
         }
@@ -428,6 +428,8 @@ WORDS = {
     "Audio",
     "h264",
     "aac",
+    "English",
+    "English (eng)",
     "Undetermined (und)",
     "und",
     "mp4",
