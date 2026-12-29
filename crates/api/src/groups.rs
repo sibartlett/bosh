@@ -107,6 +107,7 @@ async fn check_editor(state: &AppState, viewer: Viewer) -> Result<(), ApiError> 
 /// forward a target's state, profile, pairing data or network address.
 struct Devices {
     by_id: HashMap<Uuid, GroupDevice>,
+    chosen: HashMap<Uuid, String>,
     sees_tvs: bool,
 }
 
@@ -121,18 +122,18 @@ impl Devices {
         };
         let sees_tvs = known.is_some();
         let tvs = known.unwrap_or_default();
-        let mut by_id = HashMap::new();
+        let mut chosen = HashMap::new();
         // An unnamed browser keeps its remote label when offline. Its own
         // name for downloads may differ. Only a chosen name overrides it.
         if let Some(downloads) = state.downloads.get() {
             for ((device, app), name) in downloads.chosen_names(account).await.map_err(failed)? {
                 if !app {
-                    let id = browser_id(account, device);
-                    by_id.insert(id, GroupDevice { id, name, apple_tv: false, available: false });
+                    chosen.insert(browser_id(account, device), name);
                 }
             }
         }
-        for target in state.targets.list(&Who { account, profile: viewer.profile }) {
+        let mut by_id = HashMap::new();
+        for target in state.targets.list_with_own_names(&Who { account, profile: viewer.profile }) {
             let id = target.id;
             let description = target.description;
             let paired = match description.kind {
@@ -154,7 +155,14 @@ impl Devices {
                 },
             );
         }
-        Ok(Self { by_id, sees_tvs })
+        Ok(Self { by_id, chosen, sees_tvs })
+    }
+
+    fn named(&self, mut device: GroupDevice) -> GroupDevice {
+        if let Some(name) = self.chosen.get(&device.id) {
+            device.name.clone_from(name);
+        }
+        device
     }
 
     fn visible(&self, member: &Member) -> bool {
@@ -162,12 +170,12 @@ impl Devices {
     }
 
     fn device(&self, member: &Member) -> GroupDevice {
-        self.by_id.get(&member.id).cloned().unwrap_or_else(|| GroupDevice {
+        self.named(self.by_id.get(&member.id).cloned().unwrap_or_else(|| GroupDevice {
             id: member.id,
             name: member.name.clone(),
             apple_tv: member.apple_tv,
             available: false,
-        })
+        }))
     }
 
     fn show(&self, group: Group) -> DeviceGroup {
@@ -219,8 +227,8 @@ impl Devices {
     }
 }
 
-/// Lists saved groups and devices that can be added now. Uses the cast
-/// menu's last discovery. Does not contact a device.
+/// Lists saved groups and available devices, including TVs still in
+/// the cast menu while a cast starts or plays. Contacts no device.
 #[utoipa::path(
     get, path = "/together/groups", operation_id = "list_device_groups", tag = "remote",
     responses(
@@ -239,7 +247,8 @@ pub(crate) async fn list(
     let can_edit = !state.seer.limits_seeing(viewer.profile).await.map_err(failed)?;
     let devices = Devices::read(&state, viewer, language).await?;
     let groups = groups.into_iter().map(|g| devices.show(g)).collect();
-    let mut devices: Vec<_> = devices.by_id.into_values().filter(|d| d.available).collect();
+    let mut devices: Vec<_> =
+        devices.by_id.values().filter(|d| d.available).map(|d| devices.named(d.clone())).collect();
     devices.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     Ok(Json(DeviceGroups { can_edit, groups, devices }))
 }
@@ -253,7 +262,7 @@ pub(crate) async fn list(
         (status = 400, description = "Malformed request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile has viewing limits", body = ApiError),
-        (status = 422, description = "Invalid or taken name, or invalid selection", body = ApiError),
+        (status = 422, description = "Invalid or taken name, invalid selection or 500 groups already saved", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

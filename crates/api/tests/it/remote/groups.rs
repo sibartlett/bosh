@@ -61,6 +61,9 @@ async fn groups_keep_browsers_across_tabs_renames_and_disconnects() {
     let (status, renamed) = call(&server, "sam", "PATCH", &uri, Some(rename.clone())).await;
     assert_eq!(status, 200, "{renamed}");
     assert_eq!(renamed["members"][1], *offline);
+    // Saving while disconnected must not keep a custom name after it is cleared.
+    assert_eq!(call(&server, "sam", "PATCH", &device, Some(json!({"name":null}))).await.0, 200);
+    assert_eq!(list(&server, "sam").await["groups"][0]["members"][1]["name"], "Safari on Mac");
     assert_eq!(call(&server, "sam", "PATCH", &uri, Some(rename)).await.0, 409);
     let change = json!({"remove":[ids[1]], "add":[other], "version":2});
     let (status, changed) = call(&server, "sam", "PATCH", &uri, Some(change)).await;
@@ -155,10 +158,14 @@ async fn a_browsers_remote_name_survives_going_offline_after_an_edit() {
     assert_eq!(next_of(&mut changed, "announced").await["id"], ids[1]);
     let listed = list(&server, "sam").await;
     assert_eq!(listed["devices"][0]["name"], "Desk");
+    let device = format!("/api/v1/devices/{}", Uuid::from_u128(2));
+    assert_eq!(call(&server, "sam", "PATCH", &device, Some(json!({"name":"Office"}))).await.0, 200);
     let edit = json!({"version":1, "name":"Renamed"});
     assert_eq!(call(&server, "sam", "PATCH", &path(&group), Some(edit)).await.0, 200);
     drop(changed);
     next_of(&mut sockets[0], "target_gone").await;
+    assert_eq!(list(&server, "sam").await["groups"][0]["members"][1]["name"], "Office");
+    assert_eq!(call(&server, "sam", "PATCH", &device, Some(json!({"name":null}))).await.0, 200);
     let listed = list(&server, "sam").await;
     assert_eq!(listed["groups"][0]["members"][1]["name"], "Desk");
     assert_eq!(listed["groups"][0]["members"][1]["available"], false);

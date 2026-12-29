@@ -28411,7 +28411,7 @@
         "tags": [
           "remote"
         ],
-        "summary": "Lists saved groups and devices that can be added now. Uses the cast\nmenu's last discovery. Does not contact a device.",
+        "summary": "Lists saved groups and available devices, including TVs still in\nthe cast menu while a cast starts or plays. Contacts no device.",
         "operationId": "list_device_groups",
         "responses": {
           "200": {
@@ -28495,7 +28495,7 @@
             }
           },
           "422": {
-            "description": "Invalid or taken name, or invalid selection",
+            "description": "Invalid or taken name, invalid selection or 500 groups already saved",
             "content": {
               "application/json": {
                 "schema": {

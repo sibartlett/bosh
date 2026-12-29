@@ -999,14 +999,17 @@ impl Targets {
     }
 
     /// `id` as `who` sees it, from what it resolved to: a browser's, from
-    /// its tab chosen, with its tabs' latest use; by the name the person
-    /// gave its device, if they gave one.
-    fn listed_of(&self, id: Uuid, resolved: &Resolved, who: &Who) -> Option<Listed> {
+    /// its tab chosen, with its tabs' latest use. Apply the person's
+    /// name for the device unless the caller needs the device's own.
+    fn listed_of(&self, id: Uuid, resolved: &Resolved, who: &Who, own_names: bool) -> Option<Listed> {
         let (target, used) = match resolved {
             Resolved::One(target) => (target, target.used()),
             Resolved::Browser(tabs) => (Self::chosen_tab(tabs, who)?, tabs.iter().filter_map(|t| t.used()).max()),
         };
         let listed = Listed { used, ..Self::listed(id, target.as_ref(), who)? };
+        if own_names {
+            return Some(listed);
+        }
         let name = target.on().and_then(|device| self.registered().names.get(&device)?.name.clone());
         Some(listed.called(name))
     }
@@ -1022,6 +1025,16 @@ impl Targets {
 
     /// The targets `who` sees, by name.
     pub fn list(&self, who: &Who) -> Vec<Listed> {
+        self.list_for(who, false)
+    }
+
+    /// The same targets, with their own names. A saved group keeps these
+    /// as fallbacks and applies the account's current names even offline.
+    pub fn list_with_own_names(&self, who: &Who) -> Vec<Listed> {
+        self.list_for(who, true)
+    }
+
+    fn list_for(&self, who: &Who, own_names: bool) -> Vec<Listed> {
         let resolved: Vec<_> = {
             let registered = self.registered();
             let ones = registered.all.iter().filter(|(_, t)| t.browser().is_none()).map(|(id, _)| *id);
@@ -1029,7 +1042,7 @@ impl Targets {
             ids.into_iter().filter_map(|id| Some((id, registered.resolve(id)?))).collect()
         };
         let mut listed: Vec<_> =
-            resolved.iter().filter_map(|(id, resolved)| self.listed_of(*id, resolved, who)).collect();
+            resolved.iter().filter_map(|(id, resolved)| self.listed_of(*id, resolved, who, own_names)).collect();
         listed.sort_by(|a, b| a.description.name.cmp(&b.description.name).then(a.id.cmp(&b.id)));
         listed
     }
@@ -1037,7 +1050,7 @@ impl Targets {
     /// `id` as `who` sees it; `None` when it's gone or isn't theirs to see.
     pub fn find(&self, who: &Who, id: Uuid) -> Option<Listed> {
         let resolved = self.registered().resolve(id)?;
-        self.listed_of(id, &resolved, who)
+        self.listed_of(id, &resolved, who, false)
     }
 
     /// The playback session `id` plays now ([`Target::session`]), if it's
