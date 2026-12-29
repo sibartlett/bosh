@@ -338,8 +338,8 @@ say what each profile may do with them:
   are. A list of only Jellyfin apps counts as off for Bosh's own
   downloads (no Download, no Downloads page, neither sending nor
   managing, no offline limit). An allowed app can download for itself,
-  including through the internal conversion reader if conversion is
-  also allowed (owner decision 389 in #492). The profile's
+  including a smaller copy [requested in Moonfin](jellyfin.md#smaller-copies-in-moonfin)
+  if conversion is also allowed (owner decision 389 in #492). The profile's
   limits say so: "Only Jellyfin apps: no downloads in Bosh." The server
   holds it so (decided by the owner, #567): Bosh downloads asked are
   refused, check-ins collect nothing for it, and the sending and

@@ -26,6 +26,17 @@ same account. If downloads are off for everyone on that account, ask an
 administrator to open **Settings → Users**, select the main profile
 and check **Can do → Downloads**.
 
+### Allow downloads in Moonfin
+
+For [downloads in Moonfin](/docs/integrations/jellyfin/#download-a-smaller-copy-in-moonfin),
+sign in to the app with Maya’s profile on the device she’ll use. Follow
+steps 2 and 3 and select the Moonfin entry. For smaller copies, turn on
+**Convert video when a device needs it** under **Can do → Playing**.
+
+If you select only Jellyfin apps, Maya can download in those apps but
+can’t download, send or manage copies in Bosh. The settings below apply
+to Bosh downloads.
+
 ## Start a download from another device
 
 To let Maya pick a movie on a computer and send it to the tablet, turn on

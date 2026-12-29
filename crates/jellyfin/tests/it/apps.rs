@@ -7,6 +7,7 @@
 mod moonbase;
 mod moonbase_tmdb;
 mod playback_users;
+mod progressive;
 mod validation;
 
 use crate::shapes;
@@ -156,12 +157,13 @@ async fn server_with_files(names: &[&str], distinct: bool) -> Server {
         accounts.clone(),
         catalog.clone(),
         connections,
-        jobs,
+        jobs.clone(),
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_playback(playback.clone());
     // Apps' devices are among the account's (jellyfin.md#downloads).
     let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+    downloads.set_jobs(jobs);
     let api = api.with_downloads(downloads.clone());
     let jellyfin = jellyfin::Jellyfin::new(
         context,
@@ -1426,6 +1428,23 @@ async fn a_users_name_is_the_name_it_signs_in_with() {
     assert_eq!(mine["Name"], "Kids");
 }
 
+async fn sign_apps_in_as_robin(s: &Server) -> Uuid {
+    // Robin, another profile of the account, signed in on the app.
+    let account: Uuid =
+        sqlx::query_scalar("SELECT account_id FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    let robin = Uuid::from_u128(0x5);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Robin', 3, 0, 0)")
+        .bind(robin)
+        .bind(account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE jellyfin_tokens SET profile_id = ?1").bind(robin).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    robin
+}
+
 #[tokio::test]
 async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_its_devices_say() {
     let s = server().await;
@@ -1441,19 +1460,7 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     );
     let tv: Uuid = listed[0]["id"].as_str().unwrap().parse().unwrap();
 
-    // Robin, another profile of the account, signed in on the app.
-    let account: Uuid =
-        sqlx::query_scalar("SELECT account_id FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
-    let robin = Uuid::from_u128(0x5);
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Robin', 3, 0, 0)")
-        .bind(robin)
-        .bind(account)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE jellyfin_tokens SET profile_id = ?1").bind(robin).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
+    let robin = sign_apps_in_as_robin(&s).await;
     let download = format!("/Items/{}/Download", s.id());
     let downloads = |limits: limits::Limits| {
         let s = &s;

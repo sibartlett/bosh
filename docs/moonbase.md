@@ -1,7 +1,8 @@
 # Moonbase on Jellyfin 12.4
 
 **Bosh enables discovery by default.** A signed-in Moonfin client gets
-settings sync, My Rating, personal collection order and similar titles.
+settings sync, My Rating, personal collection order, similar titles and
+[download progress](#similar-titles-and-download-progress-on-bosh).
 The [release checks](moonbase-compatibility.md) explain the trade-off.
 Moonfin Web 3.2.0 can upload a full profile automatically and include
 personal API keys. Bosh [syncs personal TMDB and MDBList keys](moonfin-settings.md#jf30-personal-credentials)
@@ -343,23 +344,41 @@ with the other Moonbase registrations, outside the standard inventory.
   and negative limits as the default. Bosh uses its existing 60-title
   ranking. The plugin caps the limit at 200.
 
-The JF18 probes below checked idle sessions. The new
-[progress probe](../tools/jellyfin/moonbase_similar_progress.py) gives
-Alpha enough frames to poll during a real encode. It sends the
-[native request shape][stream-request] with a fresh `PlaySessionId` and
-`Static=false` to both servers. With the plugin, `Transcodes/Mine`
-returns the same ID, a percentage, the current position and duration
-in ticks and a start time. A second device on the same profile gets
-nothing. The job disappears after completion.
+The [progress probe](../tools/jellyfin/moonbase_similar_progress.py)
+replays the [native request][stream-request] against Bosh, plain
+Jellyfin and the fresh plugin. Alpha is 960 × 720 at 24 frames/s for
+600 seconds. Its width forces conversion at the smallest
+[released preset](https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/models/download_quality.dart).
+The earlier 100 kbit/s stress request falls below Bosh's minimum.
 
-Bosh returns the original bytes. A separate real conversion for a Bosh
-browser under the same profile stays out of both app sessions' responses,
-even when the request supplies its device and job IDs. The app cannot
-start a progressive conversion under [current delivery rules](../specs/jellyfin.md#downloads).
-There is no Bosh job to associate with that play session. The [native
-poller][download] waits on an empty list and stops on an error, leaving
-progress indeterminate. This is a protocol replay and a source reading.
-No native app, displayed estimate or physical device was verified.
+| Maximum width | Video kbit/s | Stereo AAC kbit/s |
+| ---: | ---: | ---: |
+| 640 | 500 | 64 |
+| 854 | 1000 | 96 |
+| 1280 | 2000 | 128 |
+| 1920 | 4000 | 192 |
+
+All three servers delivered 640 × 480 H.264 and AAC. The fixture
+offers HEVC first, permits 8-bit SDR H.264 through level 5.2 and
+selects audio stream 1. It checks the tracks, width and duration
+and decodes the whole file. Bosh always encodes this format within
+the width ceiling. Jellyfin may copy compatible streams or choose
+a smaller picture. See [supported requests](../specs/jellyfin.md#smaller-copies-in-moonfin).
+
+On Bosh and the plugin, the initiating device received the matching
+`PlaySessionId`, percentage, position and duration in ticks and a
+start time during conversion. Plain Jellyfin returned 404 for the
+poll. A second device on the same profile saw no job. The job
+disappeared after completion. On Bosh the fixture polls after reading
+the first byte, joins and disconnects a second reader, then checks
+that the first finishes. A fresh ID gets identical cached bytes. A
+separate browser conversion stays private, even with its device and
+job IDs in the query.
+
+The [native poller][download] waits on an empty list and stops on an
+error. It estimates time from the encode clock. The [compatibility
+report](moonbase-compatibility.md#jf25b-download-replay) separates
+these protocol checks from the device checks still due.
 
 [stream-request]: https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/data/services/download_service.dart#L2263-L2314
 
