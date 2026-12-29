@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM moonbase_keys WHERE profile_id = ?1 AND (?2 IS NULL OR target = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ecf7b0ada03f583a9fde9158a6f7ccec43f88a6051142e76da338024beb6d96d"
+}

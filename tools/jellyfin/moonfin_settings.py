@@ -133,7 +133,7 @@ def manual_fields(core, sync):
 
 def policy(name, field):
     if name in KEYS:
-        return "credential", "opt-in"
+        return "credential", "sealed"
     if name in KIDS or name in {"blockedRatings", "recommendationsApplyParentalRatingCap", "seerrHideNsfw"}:
         return "server", "drop"
     if name in DEVICE:

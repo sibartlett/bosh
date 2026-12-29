@@ -182,7 +182,7 @@
 {"name":"loadingAnimationSpeed","pref":"loadingAnimationSpeed","codec":"enumName","default":"fast","post":"always","apply":"table","reset":"clear","options":"enumValues: prefs.LoadingAnimationSpeed.values","plugin":"string","merge":"set","scope":"ordinary","rule":"enumName"}
 {"name":"maxBitrate","pref":"maxBitrate","codec":"text","default":"120","post":"always","apply":"table","reset":"clear","plugin":"string","merge":"set","scope":"ordinary","rule":"text"}
 {"name":"maxVideoResolution","pref":"maxVideoResolution","codec":"enumName","default":"auto","post":"always","apply":"table","reset":"clear","options":"enumValues: prefs.MaxVideoResolution.values","plugin":"string","merge":"set","scope":"ordinary","rule":"enumName"}
-{"name":"mdblistApiKey","pref":"mdblistApiKey","codec":"text","default":"","post":"key","apply":"table","reset":"keep","options":"receiveOnly: true","plugin":"string","merge":"key","scope":"credential","rule":"opt-in"}
+{"name":"mdblistApiKey","pref":"mdblistApiKey","codec":"text","default":"","post":"key","apply":"table","reset":"keep","options":"receiveOnly: true","plugin":"string","merge":"key","scope":"credential","rule":"sealed"}
 {"name":"mdblistEnabled","pref":"enableAdditionalRatings","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
 {"name":"mdblistRatingSources","codec":"manual","default":["stars","imdb","tmdb","tomatoes","metacritic"],"post":"always","apply":"manual","reset":"clear","plugin":"List<string>","merge":"set","scope":"ordinary","rule":"ratings"}
 {"name":"mdblistShowRatingBadges","pref":"showRatingBadges","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
@@ -402,7 +402,7 @@
 {"name":"themeMusicOnHomeRows","pref":"themeMusicOnHomeRows","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
 {"name":"themeMusicVolume","pref":"themeMusicVolume","codec":"integer","default":30,"post":"always","apply":"table","reset":"clear","plugin":"int","merge":"set","scope":"ordinary","rule":"integer"}
 {"name":"tmdbAiringTodayTvEnabled","pref":"tmdbAiringTodayTvEnabled","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
-{"name":"tmdbApiKey","pref":"tmdbApiKey","codec":"text","default":"","post":"key","apply":"table","reset":"keep","options":"receiveOnly: true","plugin":"string","merge":"key","scope":"credential","rule":"opt-in"}
+{"name":"tmdbApiKey","pref":"tmdbApiKey","codec":"text","default":"","post":"key","apply":"table","reset":"keep","options":"receiveOnly: true","plugin":"string","merge":"key","scope":"credential","rule":"sealed"}
 {"name":"tmdbEpisodeRatingsEnabled","pref":"enableEpisodeRatings","codec":"boolean","default":true,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
 {"name":"tmdbNowPlayingMoviesEnabled","pref":"tmdbNowPlayingMoviesEnabled","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}
 {"name":"tmdbOnTheAirTvEnabled","pref":"tmdbOnTheAirTvEnabled","codec":"boolean","default":false,"post":"always","apply":"table","reset":"clear","plugin":"bool","merge":"set","scope":"ordinary","rule":"boolean"}

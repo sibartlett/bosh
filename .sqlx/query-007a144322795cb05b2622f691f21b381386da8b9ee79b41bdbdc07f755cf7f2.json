@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT target, generation FROM moonbase_resets WHERE profile_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "target",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moonbase_resets",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "name": "generation",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moonbase_resets",
+            "name": "generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "007a144322795cb05b2622f691f21b381386da8b9ee79b41bdbdc07f755cf7f2"
+}

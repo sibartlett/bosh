@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moonbase_resets (profile_id, target, generation) VALUES (?1, ?2, 1)\n             ON CONFLICT(profile_id, target) DO UPDATE SET generation = generation + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8a5324df8889775de511f8730818aa796c3d2a16384be42e423f38c39785e205"
+}

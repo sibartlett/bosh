@@ -3,7 +3,8 @@
 **Bosh now enables [authenticated discovery](../specs/jellyfin.md#moonbase-settings)
 by default.** The JF23 results below describe the earlier build, when
 Bosh returned 404 for Ping. Moonfin can send a full settings upload,
-including personal keys. Bosh drops those keys, but still receives them.
+including personal keys. Bosh now [syncs personal TMDB and MDBList
+keys automatically](moonfin-settings.md#jf30-personal-credentials).
 Use HTTPS with a trusted server. A reverse proxy that terminates TLS
 can also read the request body.
 
@@ -123,8 +124,8 @@ until reload in [#486](https://github.com/sibartlett/bosh/issues/486).
 [JF26](https://github.com/sibartlett/bosh/issues/1150) tracks the three
 release gaps for the next relevant client fix.
 
-- **High priority for settings sync.** Require a released client that keeps
-  personal keys local. Recheck the [unflagged controls](moonbase.md#what-a-successful-ping-means),
+- **High priority for settings sync.** JF30 supersedes the proposal to
+  keep keys local. Recheck the [unflagged controls](moonbase.md#what-a-successful-ping-means),
   including external rows and legacy notification settings. Minimal Ping
   still unlocked My Rating and order. No external service was configured.
 - **Medium priority for settings sync.** Require a failed settings save

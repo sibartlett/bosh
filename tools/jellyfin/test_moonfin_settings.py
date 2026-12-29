@@ -120,7 +120,7 @@ class MoonfinSettings(unittest.TestCase):
         self.assertEqual(unsafe.keys() - FIELDS.keys(), {"unknown"})
         for name, value in unsafe.items():
             if "synthetic-" in json.dumps(value) and name in FIELDS:
-                self.assertIn(FIELDS[name]["rule"], {"drop", "opt-in", "seerrRows", "homeSections",
+                self.assertIn(FIELDS[name]["rule"], {"drop", "sealed", "seerrRows", "homeSections",
                                                      "homeRowTypes", "mediaBarExternalLists"})
 
     def test_table_parser_rejects_unaccounted_fields(self):

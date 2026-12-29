@@ -4,8 +4,8 @@
 settings sync, My Rating, personal collection order and similar titles.
 The [release checks](moonbase-compatibility.md) explain the trade-off.
 Moonfin Web 3.2.0 can upload a full profile automatically and include
-personal API keys. Bosh receives and drops those keys. It cannot keep
-them on the device. A new profile has no defaults or saved preferences,
+personal API keys. Bosh [syncs personal TMDB and MDBList keys](moonfin-settings.md#jf30-personal-credentials)
+separately from ordinary preferences. A new profile has no defaults or saved preferences,
 so its first resolved settings read returns 404.
 
 This extends the [JF18 experiment](https://github.com/sibartlett/bosh/issues/1128),
@@ -61,10 +61,19 @@ Differences from the plugin below apply even to the owner.
   and markers after the desktop pull, changes the clock on the second
   device and checks them again after the event. Clearing the override
   restores the inherited clock in Web. A separate direct request checks
-  that the plugin returns synthetic keys and Bosh omits them. Never use
+  that Bosh returns only the two personal keys on a resolved read,
+  while the plugin also returns a Seerr key. Never use
   personal profiles or remote servers. After closing the disposable
   browser, the harness replays its blocked Save against Bosh and checks
-  the projection from a separate sign-in, including absence of both keys.
+  the projection from a separate sign-in. Expect both markers on the
+  resolved read and neither on the raw read.
+
+In a Bosh-only JF30 run with Moonfin Web 3.2.0 and loopback traffic,
+the blocked Save included both synthetic keys. Replaying it after closing
+the browser returned both keys to a second sign-in on the resolved read
+and neither in the raw envelope. After shutdown, neither the direct
+marker nor the Web markers appeared in plaintext in the database files,
+server output or logs.
 
 Before discovery opened, two clean JF19 runs passed on all five servers with Moonfin Web 3.2.0.
 On Bosh only the controlled browser opened a settings stream. Both markers

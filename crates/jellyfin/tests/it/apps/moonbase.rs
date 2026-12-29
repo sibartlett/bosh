@@ -1,4 +1,5 @@
 //! The extension on the real front router, including open response bodies.
+mod credentials;
 mod preferences;
 mod ratings_order;
 mod similar_progress;
@@ -12,6 +13,14 @@ const SETTINGS: &str = "/Moonfin/Settings";
 const STREAM: &str = "/Moonfin/Settings/Stream";
 const MOBILE: &str = "/Moonfin/Settings/Profile/mobile";
 const EVENT: &[u8] = b"data: {\"type\":\"settingsUpdated\"}\n\n";
+
+const SECRET: [u8; 32] = [53; 32];
+
+async fn keyed_server() -> Server {
+    let s = server().await;
+    s.accounts.clone().with_secret_key(&SECRET);
+    s
+}
 
 async fn saved_after_restart(s: &Server, token: &str) -> accounts::moonbase::Saved {
     s.db.close().await;
@@ -84,7 +93,7 @@ async fn discovery_and_settings_require_authentication() {
 
 #[tokio::test]
 async fn projected_envelope_survives_restart_and_leaves_display_preferences_alone() {
-    let s = server().await;
+    let s = keyed_server().await;
     let (token, user) = s.sign_in().await;
     let display = "/DisplayPreferences/usersettings?client=moonfin";
     let prefs = json!({"CustomPrefs":{"choice":"keep"}});

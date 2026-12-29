@@ -3,7 +3,7 @@
 [JF27](https://github.com/sibartlett/bosh/issues/1153) audits Moonfin Core
 3.2.0 with the Jellyfin build of Moonbase 3.2.0.0. Bosh now syncs the 396
 ordinary preferences identified below. [Current behavior](../specs/jellyfin.md#moonbase-settings)
-includes discovery by default and discarding personal keys on receipt.
+includes discovery by default and automatic sync of personal TMDB and MDBList keys.
 The JF28 recommendations below informed that implementation.
 
 ## Reproduce the inventory
@@ -218,7 +218,7 @@ Jellyfin display preferences independent.
 | ordinary | 396 | Sync typed preferences on global and each device, including appearance, playback, subtitles and validated layouts. |
 | device | 15 | Discard local storage, download automation, activity reporting, diagnostics, notification opt-ins, cross-server and Seerr activation switches. A remote save mustn't turn these on. |
 | server | 7 | Discard Kids Mode lists, blocked ratings and client safety switches. Enforce Bosh restrictions independently. |
-| credential | 2 | Drop until separate, informed consent under JF30. |
+| credential | 2 | Sync separately under [JF30](#jf30-personal-credentials). |
 | unsupported | 13 | Drop other plugin-only fields and hidden viewing-history maps. Those maps need deletion baselines and carry viewing activity. |
 
 ### Validation rules
@@ -434,41 +434,31 @@ connection is approved. Credential replication alone grants no such use.
 
 ## JF30 personal credentials
 
-[JF30](https://github.com/sibartlett/bosh/issues/1156) needs an approved
-Bosh control. Core has no signal distinguishing a deliberate secret save
-from an automatic upload. Recommend the following boundary.
+[Decision 384](https://github.com/sibartlett/bosh/issues/492) superseded
+JF27's proposed per-provider opt-in. [JF30](https://github.com/sibartlett/bosh/issues/1156)
+syncs both personal keys automatically with settings. The [proposed
+control](https://github.com/sibartlett/bosh/pull/1160) closed without merging.
+Core makes no distinction between a deliberate key save and an automatic
+upload. Its receive-only flags and local reset behavior above still matter.
 
-- Default off per Bosh profile. Only that profile in a fresh, authenticated
-  Bosh web session can opt in, separately for TMDB and MDBList. Explain
-  that Moonfin may already transmit both, a TLS terminator can read them,
-  Bosh can decrypt retained keys and other authorized Moonfin devices can
-  read them. Require trusted HTTPS. Never infer consent from discovery,
-  clientId, syncEnabled, a key field or a previous upload.
-- With consent, accept only the exact top-level profile fields, as single
-  bounded strings (up to 2 KiB each, no controls or whitespace). Omission,
-  null, blank and the string `null` preserve existing secrets even on
-  ordinary replacement. Never accept Seerr keys, session or sign-in
-  tokens, PINs, cookies, service URLs or nested credentials. Keep device
-  overrides separate, inheriting global only within the same Bosh profile.
-- Use [seal](../crates/seal/src/lib.rs) separately from ordinary settings,
-  with a dedicated versioned purpose and associated data binding profile,
-  provider and target. Recheck consent and authorization atomically at
-  write and read. Return only opted-in personal values on that profile's
-  authenticated resolved read. Keep them out of raw envelopes, defaults,
-  Ping, logs, errors, events and shared caches. Never return Bosh's key.
-- Device reset clears just that device's sealed values. Full reset removes
-  all and turns consent off. Offer removal with opt-out per provider,
-  clearing all its layers and invalidating pending writes. Core can retain
-  local keys and upload again while consent is on. A pending old upload
-  mustn't restore a deleted secret after opt-out. Bind pending work to
-  the consent version. Core sends no version, so a later upload after a
-  fresh opt-in can restore an old local key. Explain the need to remove
-  local copies.
-- Test two profiles on one account, token revocation, reset races, key
-  loss and [backup recovery](../specs/ops.md#keys). Fail closed on a missing
-  or wrong key, require fresh consent before resuming after recovery and
-  explain that older backups may still hold sealed values. JF32 should
-  check actual reads on a second device and use disposable markers only.
+- [Bosh's settings rules](../specs/jellyfin.md#moonbase-settings) cover the
+  two direct profile properties, partial writes, inheritance, resets and
+  recovery. The inventory's `sealed` annotation replaces `opt-in`. The
+  pinned source evidence hasn't changed.
+- Any app with a current Jellyfin sign-in for that profile can request its
+  resolved keys. A target identifies a device class. It never selects a
+  user or proves which device made the request. Use a trusted server and
+  HTTPS. Both Bosh and a proxy terminating TLS can read the keys.
+- [The store](../crates/accounts/src/moonbase/keys.rs) uses a separate
+  [seal](../crates/seal/src/lib.rs) purpose. Device and full resets advance
+  counters even for empty targets so a pending upload cannot undo a reset.
+  A device retaining local keys can still send them in a new request.
+  Older [backups](../specs/ops.md#keys) can restore encrypted copies.
+  Sync grants no permission for server-side provider calls.
+- [Router tests](../crates/jellyfin/tests/it/apps/moonbase/credentials.rs)
+  exercise these boundaries. For [CLI-34](../specs/hand-checks.md#clients)
+  use only disposable markers on an isolated network. Check the second
+  device's read, including after switching users.
 
 [core]: https://github.com/Moonfin-Client/Moonfin-Core/tree/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/
 [plugin]: https://github.com/Moonfin-Client/Plugin/tree/6d9a6c4e862717b3e841cd34733ad40fd1d3c65a/

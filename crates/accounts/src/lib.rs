@@ -308,8 +308,7 @@ pub enum AccountsError {
     /// expired, taken, or the server restarted.
     #[error("no sign-in waits for its second step: sign in again")]
     SecondStepGone,
-    /// The server has no `secret.key` to seal an authenticator app's
-    /// secret with.
+    /// The server lacks the key needed to seal or open this secret.
     #[error("the server has no secret.key")]
     NoSecretKey,
     /// Password sign-in can't go off: these accounts sign in only with a
@@ -651,6 +650,7 @@ struct Inner {
     removing: Mutex<HashSet<Uuid>>,
     /// Two-step sign-in's key, and sign-ins waiting for their second step.
     two_step: two_step::TwoStep,
+    moonbase_sealer: OnceLock<seal::Sealer>,
     /// Passkeys' challenges waiting for their answers.
     passkeys: passkeys::Ceremonies,
 }
@@ -757,6 +757,7 @@ impl Accounts {
                 touched: Mutex::default(),
                 removing: Mutex::new(HashSet::new()),
                 two_step: two_step::TwoStep::default(),
+                moonbase_sealer: OnceLock::new(),
                 passkeys: passkeys::Ceremonies::default(),
             }),
         }
