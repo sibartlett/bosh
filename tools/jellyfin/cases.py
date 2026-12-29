@@ -9,6 +9,7 @@ from list_cases import (
     collection_contents, collection_libraries, empty_library, navigation, owned, playlist_access, playlist_edits, refresh,
 )
 from live import configured
+from playback_users import playback_users
 from servers import LOCAL, MISSING, MOVIES, member, packages, restrict, scan_idle, server, wait
 from session_events import session_events
 from watch_history import watch_history
@@ -515,6 +516,7 @@ AREAS = [
     history,
     playback,
     watch_history,
+    playback_users,
     sorting,
     settings,
     lists,
