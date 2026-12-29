@@ -276,14 +276,62 @@ pub fn set_age(path: &Path, age: Duration) {
     file.set_modified(std::time::SystemTime::now() - age).unwrap();
 }
 
-/// A stand-in for FFmpeg in `dir` that runs on for ten seconds over a file in a
-/// folder `hung`, and fails at once over others.
-pub fn hanging(dir: &Path) -> PathBuf {
-    program(
-        dir,
-        "case \"$*\" in */hung/*) exec sleep 10;; esac\nexit 1",
-        "echo %*| findstr \\hung\\ >nul && ping -n 11 127.0.0.1 >nul\nexit /b 1",
-    )
+/// A stand-in for FFmpeg that hangs over files in the folder `hung` and
+/// fails at once over others.
+pub struct Hanging {
+    pub program: PathBuf,
+    #[cfg(windows)]
+    pipes: Vec<tokio::net::windows::named_pipe::NamedPipeServer>,
+}
+
+pub fn hanging(dir: &Path, slots: usize) -> Hanging {
+    std::fs::create_dir(dir.join("hung")).unwrap();
+    // The shell itself must block. Killing cmd.exe leaves a ping it
+    // started running, with the log pipe open until the last reply.
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let name = format!(r"\\.\pipe\bosh-{}", uuid::Uuid::new_v4());
+        let pipes = (0..slots).map(|_| ServerOptions::new().create(&name).unwrap()).collect();
+        let script = format!(
+            r#":next
+if "%~1"=="" exit /b 1
+if "%~1"=="-i" goto input
+shift
+goto next
+:input
+set "file=%~2"
+if not "%file:\hung\=%"=="%file%" set /p "wait=" <"{name}"
+exit /b 1"#
+        );
+        Hanging { program: program(dir, "", &script), pipes }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = slots;
+        Hanging { program: program(dir, "case \"$*\" in */hung/*) exec sleep 10;; esac\nexit 1", "") }
+    }
+}
+
+impl Hanging {
+    /// On Windows each shell must have opened its pipe before the test
+    /// asks the other drive. The test writes nothing to any of them.
+    pub async fn waiting(&self) {
+        #[cfg(windows)]
+        for pipe in &self.pipes {
+            tokio::time::timeout(GRACE, pipe.connect()).await.expect("the fake FFmpeg never read").unwrap();
+        }
+    }
+
+    /// Cancel queued requests too before any running one frees its turn.
+    pub async fn cancel<T>(self, stuck: &mut [tokio::task::JoinHandle<T>]) {
+        for task in stuck.iter() {
+            task.abort();
+        }
+        for task in stuck {
+            assert!(task.await.is_err_and(|err| err.is_cancelled()), "a hung read ended on its own");
+        }
+    }
 }
 
 /// Serves `served` as a file of `len` bytes, once: its address. With
