@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from inventory import MOONBASE, audit_coverage, mounted
 from probe import ROUTES
 from moonbase import install, rating_scores, updated
-from moonbase_web import check_switches, label, profile_shape, settings_write, verify
+from moonbase_web import WEB_KEYS, carries_marker, check_switches, label, profile_shape, settings_write, verify
 from servers import FixtureError
 
 
@@ -74,6 +74,17 @@ class Moonbase(unittest.TestCase):
         self.assertFalse(blocked("GET", "/Moonfin/Settings/Stream"))
         self.assertFalse(blocked("HEAD", "/Moonfin/Settings"))
         self.assertFalse(blocked("POST", "/Moonfin/Collections/example/Order"))
+
+    def test_browser_markers_are_blocked_even_outside_settings(self):
+        request = SimpleNamespace(url="http://127.0.0.1/Items", headers={}, post_data_buffer=None)
+        self.assertFalse(carries_marker(request))
+        for value in WEB_KEYS.values():
+            for field, data in (
+                ("url", request.url + "?key=" + value),
+                ("headers", {"authorization": "Bearer " + value}),
+                ("post_data_buffer", b"key=" + value.encode()),
+            ):
+                self.assertTrue(carries_marker(SimpleNamespace(**(vars(request) | {field: data}))))
 
     def test_controlled_discovery_requires_an_attempt_but_no_upload_response(self):
         calls = {(name, "GET", 200, True) for name in (

@@ -22,12 +22,11 @@ from moonbase_messages_avatars import controls, messages
 from moonbase_ratings_order import compare as ratings_order
 import moonbase_similar_progress as similar_progress
 from moonbase_switch import running
-from moonbase_web import check_switches, chrome, controlled, exercise, isolated
+from moonbase_web import MARKER, MARKER_BYTES, check_switches, chrome, controlled, exercise, isolated
 from servers import LOCAL, MISSING, MOVIES, Client, library, member, movies, restrict, server, wait
 from session_events import sign_in
 
 PLUGIN = "1483801e320b1bcbe91420e92cb2e903591856329a1c3df8a5f169c554fc712d"
-MARKER = "synthetic-moonbase-marker"
 CONFIG = {
     "fresh": "",
     "disabled": "<EnableSettingsSync>false</EnableSettingsSync>",
@@ -338,7 +337,7 @@ def compare(root, mode, plugin):
         folder = root / mode
         check((folder / "bosh.db").is_file(), "settings database")
         for file in [folder / "output", *folder.rglob("*.log"), *folder.glob("bosh.db*")]:
-            check(MARKER.encode() not in file.read_bytes(), "marker retained")
+            check(MARKER_BYTES not in file.read_bytes(), "marker retained")
     report("PASS", mode)
 
 

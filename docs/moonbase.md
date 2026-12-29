@@ -64,9 +64,12 @@ Differences from the plugin below apply even to the owner.
   that Bosh returns only the two personal keys on a resolved read,
   while the plugin also returns a Seerr key. Never use
   personal profiles or remote servers. After closing the disposable
-  browser, the harness replays its blocked Save against Bosh and checks
-  the projection from a separate sign-in. Expect both markers on the
-  resolved read and neither on the raw read.
+  browser, the harness replays its blocked Desktop Save against Bosh.
+  It resets that device, saves again and resets everything. A new
+  request replaying the push from enabling sync restores both keys.
+  Expect both markers on the resolved read and neither on the raw
+  read. See the [combined check](moonbase-compatibility.md#jf32-combined-check)
+  for the separate browser failures and server responses.
 
 In a Bosh-only JF30 run with Moonfin Web 3.2.0 and loopback traffic,
 the blocked Save included both synthetic keys. Replaying it after closing
