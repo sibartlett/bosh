@@ -59,7 +59,7 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   listed for video. Music to AirPlay and Cast speakers, and to speaker
   groups, comes with the music phase.
 - The computer the server runs on isn't listed.
-- **Planned**. [Play together](playback.md#watching-together) lets an
+- **Planned**. [Device groups](playback.md#saved-device-groups) let an
   account save and reuse a selection of devices. The experimental
   on-demand video group can include Apple TVs over AirPlay and Bosh web
   players. Each TV still needs its own permission, pairing and stream

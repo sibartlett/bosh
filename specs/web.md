@@ -2387,12 +2387,14 @@ the device name and playback protocol.
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
-- **Playing together** (planned, [playback.md](playback.md#watching-together)).
-  In Casting, **Play together** opens a checklist of eligible devices,
-  including This browser. Choose **Use 2 devices** for one session or
-  **Save group** to name the selection for the account. The count
-  follows the selection. Back discards unfinished changes.
-  - Saved groups appear between This browser and individual devices.
+- **Device groups** (planned, [synchronized playback](playback.md#synchronized-playback)).
+  In Casting, **Select multiple** opens a checklist headed **Select
+  multiple devices**. It includes This browser and other eligible
+  devices. Choose **Use 2 devices** for one session or **Save group**
+  to name the selection for the account. The count follows the
+  selection. Back discards unfinished changes.
+  - **Device groups** lists saved groups between This browser and
+    **Other devices**. Hide both headings when no groups are listed.
     Choosing one sets where Play goes. If some are offline, show the
     available count and review the selection before using it. Keep
     offline devices visible when editing. **Edit** changes the name or

@@ -2461,10 +2461,13 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   checked, then each device with its kind and what plays there, in the cast
   menu's order without the browsers under its More. Focus opens on the
   checked row, and goes back to the button when the panel is closed.
-- **Play together** (planned, [watching together](specs/playback.md#watching-together)).
-  The link sits opposite **Play goes to** in Casting. Keep This browser
-  first, then saved groups with an overlapping screens icon, the available
-  count and a separate **Edit** button, then the individual devices.
+- **Device groups** (planned, [synchronized playback](specs/playback.md#synchronized-playback)).
+  In Casting, **Select multiple** sits opposite **Play goes to**. Its
+  accessible name and the checklist heading are **Select multiple devices**.
+  Keep This browser first. When groups exist, list them under **Device
+  groups** with an overlapping screens icon, the available count and a
+  separate **Edit** button. Follow with **Other devices**. Omit both
+  headings when there are no groups.
   A selected group has the same check and tint as a selected device.
   Show fully available groups in the work's one-time menu and the
   player's destination list too.
@@ -2482,7 +2485,7 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
     session only. Keep TV sound controls on the TV.
   - Back or Escape restores focus to the opener. Name the group in
     each Edit button's accessible name. Announce changes and return
-    focus to the affected row, or Play together after deletion.
+    focus to the affected row, or **Select multiple** after deletion.
 - **Moving to a device** (`state-cast-starting`): the picture pauses under a
   starting card, "Starting Tenet on Kitchen TV", with the place it goes
   on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to
@@ -3505,8 +3508,8 @@ browser.
   here and Bosh out of reach, it stops: the picture gives way to the
   offline icon and "Nothing more of Slow Horses is downloaded here, and
   Bosh can't be reached.", as the missing file's line is drawn, and the
-  controls stay. Casting, versions and watching together are already the
-  shell's, which offline hasn't.
+  controls stay. Casting, versions and synchronized playback need the
+  online shell.
 - **A PIN offline**: offline, downloads open with no PIN asked. Account →
   Profile → PIN, for a profile with one, adds a `muted` line with the
   download icon: "Your downloads play without the PIN when Bosh can't be

@@ -74,8 +74,8 @@ network it doesn't know, away or not), changing a stream's bitrate for
 players that go black between streams (Automatic takes no steps on them
 yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
-the server (the web client's hls.js keeps it to the player), watching
-together, music, copies on other servers and at
+the server (the web client's hls.js keeps it to the player), synchronized
+playback, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
@@ -100,7 +100,7 @@ Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
 [Copies on other servers](#copies-on-other-servers) ·
 [Copies at an address](#copies-at-an-address) ·
 [Progress and markers](#progress-and-markers) · [The queue](#the-queue) ·
-[Watching together](#watching-together) · [Downloads](#downloads) ·
+[Synchronized playback](#synchronized-playback) · [Downloads](#downloads) ·
 [Music](#music) ·
 [Live TV](#live-tv) · [Errors](#errors) · [Limits](#limits) ·
 [Security](#security) · [Open questions](#open-questions)
@@ -857,8 +857,8 @@ them:
 - **Limits**, checked before a session starts:
   - the profile's streams (default 3), and whether away from home
     ([accounts.md](accounts.md#limits)); a session the device replaces
-    doesn't count, and the profile's devices in one group for watching
-    together count as one ([below](#watching-together));
+    doesn't count, and the profile's devices in one [synchronized
+    session](#synchronized-playback) count as one;
   - the server's conversions: all streams the transcoder makes (remux,
     audio and transcode) by `max_streams`, those converting video by
     `max_video_transcodes` within it. A direct play counts against
@@ -1371,10 +1371,10 @@ all see and change the same one.
   replaced (the next title, a track or quality change, a step of
   Automatic), when what plays in a browser is moved to a cast device
   ([web.md](web.md#casting-and-remote-control)), and when a player
-  starts a group for watching together, where the group's queue is the
-  one it started with ([Watching together](#watching-together)). A cast
-  takes its queue only once it plays: until then the queue stays with the
-  session that has it, and one that never plays leaves it there.
+  starts [synchronized playback](#synchronized-playback). The group uses
+  that player's queue. A cast takes its queue only once it plays.
+  Until then the queue stays with the session that has it. A cast that
+  never plays leaves it there.
 - **Who may change it**: the session's own profile, from the player
   itself, any remote of that profile ([api.md](api.md#remote-control)),
   and a Jellyfin app of that profile through `/Sessions`. Another profile
@@ -1526,7 +1526,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   gone answers the queue as it is, and a move after an entry that's gone
   answers `conflict` with the queue, for the client to show it again.
 
-## Watching together
+<a id="watching-together"></a>
+
+## Synchronized playback
 
 Planned: none of this section is built.
 
@@ -1534,17 +1536,19 @@ Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. From phase 1e, in the web
 client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
-and in the native apps from phase 6. Groups across accounts (a movie
-night with friends) are [under consideration](../PLAN.md#under-consideration).
+and in the native apps from phase 6. **Watch together** is reserved for
+a separate idea [under consideration](../PLAN.md#under-consideration),
+where friends on other accounts join by invitation.
 
 ### Saved device groups
 
-In **Casting**, choose **Play together** and select 2 to 10 devices.
+In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
 Use them for one session or choose **Save group** and give the group a
 name. Saving alone starts nothing. Each account keeps its own named
-groups on the server. Its web clients can use, rename, change or delete
-them. Names must differ within the account, ignoring case and surrounding
-spaces. An empty name or one over 40 characters is refused.
+groups on the server. Under **Device groups**, choose a group to use
+it or **Edit** to rename it, change its devices or delete it. Names must
+differ within the account, ignoring case and surrounding spaces.
+An empty name or one over 40 characters is refused.
 
 - A saved group holds device identities. A browser's tabs count once,
   including the browser that creates the group. On another computer the
@@ -1576,7 +1580,7 @@ spaces. An empty name or one over 40 characters is refused.
   its own menu. A device plays in at most one session at a time. If an
   existing play is replaced, the [usual handoff](casting.md#casting-a-title)
   applies. Stop ends playback for all members. None of these actions
-  changes a saved group. At most 10 devices play together.
+  changes a saved group. A session can include up to 10 devices.
 - **Profiles**: a group's players can be on different profiles of the
   account. Each plays as its own profile, with its own access and limits,
   as playing would: a player whose profile can't see the work answers
@@ -2342,8 +2346,8 @@ In the API's shape ([api.md](api.md#errors)):
 - A queue is changed only by its session's profile (and cleared by an
   administrator); every title added is checked against that profile's
   access when it's added and again when it plays, and one it can no
-  longer see is never named to it. A watching-together group's queue
-  takes only titles every profile in the group can see.
+  longer see is never named to it. A shared queue in a synchronized
+  session takes only titles every participating profile can see.
 
 ## Open questions
 

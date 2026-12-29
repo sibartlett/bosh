@@ -2520,10 +2520,9 @@ checks setup and playback with Moonfin Web.
 
 Not built yet: until it is, `GET /SyncPlay/List` lists no groups.
 
-Jellyfin's SyncPlay is the server's watching together
-([playback.md](playback.md#watching-together)), from phase 1e: a group made
-in a Jellyfin app is the same group the web client sees, and either can
-join the other's.
+From phase 1e, Jellyfin's SyncPlay and the web client share the same
+[synchronized playback sessions](playback.md#synchronized-playback).
+Either can join a session the other started.
 
 - `GET /SyncPlay/List` lists only the groups of the profile's own
   account; `/SyncPlay/New` starts one, open to the account's players.

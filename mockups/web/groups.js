@@ -56,7 +56,8 @@
       options.delete(once.source);
       options.set(once.id, once);
     }
-    return [...options]
+    if (!options.size) return "";
+    const choices = [...options]
       .map(
         ([i, g]) =>
           `<div class="group-row">
@@ -66,6 +67,9 @@
       </div>`,
       )
       .join("");
+    return `<div role="group" aria-labelledby="dp-groups">
+      <p class="menu-head" id="dp-groups" aria-hidden="true">Device groups</p>${choices}
+    </div><p class="menu-head">Other devices</p>`;
   }
 
   // A shortcut skips the selection step only when every member is available.
@@ -189,7 +193,7 @@
       review = page === "choose";
     const naming = edit || page === "name";
     const heading = {
-      new: "Play together",
+      new: "Select multiple devices",
       edit: "Edit group",
       choose: name,
       session: "Playing devices",
@@ -197,7 +201,7 @@
       delete: "Delete group?",
     }[page];
     const hint = {
-      new: "Choose at least two devices.",
+      new: "Choose at least two to play in sync.",
       edit: "Choose at least two devices. Changes apply next time.",
       choose: "Only available devices will play. Your saved group stays the same.",
       session: "Apply changes to update devices and sound for this session only.",
