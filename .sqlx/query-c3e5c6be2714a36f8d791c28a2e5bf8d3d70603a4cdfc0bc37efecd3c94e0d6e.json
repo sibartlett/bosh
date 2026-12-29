@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '') AS \"source!: String\"\n               FROM copy_parts p JOIN files s ON s.id = p.file_id\n               JOIN download_files f ON f.copy_id = p.copy_id\n               JOIN profiles r ON r.id = ?2 AND r.account_id = ?3\n               JOIN accounts a ON a.id = r.account_id AND a.disabled = 0\n               JOIN account_devices v ON v.account_id = a.id AND v.id = ?4 AND v.app IS NOT NULL\n               WHERE f.id = ?1 AND (f.state = 'queued' OR f.source = hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, ''))",
+  "describe": {
+    "columns": [
+      {
+        "name": "source!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c3e5c6be2714a36f8d791c28a2e5bf8d3d70603a4cdfc0bc37efecd3c94e0d6e"
+}

@@ -58,7 +58,8 @@ credits markers from named chapters and from Plex, and the copy's
 chapters, in the play answer, with Skip intro, and watched and Up next
 at the credits ([Progress and markers](#progress-and-markers)).
 [Downloads](#downloads) include original files through the Jellyfin-compatible API
-and converted copies for offline playback in the web client.
+and converted copies for offline playback in the web client. The server
+can read a conversion as it runs. Client routes still collect finished files.
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -1924,15 +1925,60 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   Playback comes first: while sessions are
   at the stream or conversion limit, a conversion gives way and starts
   again after them (the transcoder can't yet go on from a checkpoint).
-  The transcoder makes the file in its work folder; the server takes it,
-  over HTTP when the transcoder is on another computer, into
-  `conversions/` in the data folder ([ops.md](ops.md#the-data-folder)),
-  hashing each 8 MiB chunk as it comes. Taking it doesn't give way, as
-  the conversion is done; one the server's stop cuts short is made again
-  after it.
+  The [transcoder](../docs/TRANSCODER.md#conversions) writes a fragmented
+  MP4 through a pipe, so it can only append. The server takes the new
+  bytes over HTTP as they arrive, in managed and external mode alike.
+  It keeps one growing file in `conversions/` in the
+  [data folder](ops.md#the-data-folder), checking disk space and the
+  budget as it grows. A transfer in progress also gives way to playback.
+- **Reading during conversion** (internal, [reader interfaces](../crates/playback/src/downloads/progressive.rs)).
+  The server publishes the flushed byte count and a SHA-256 for each
+  complete 8 MiB chunk. It commits the last short chunk, final size,
+  subtitle list and attempt id together after success. A late reader sees
+  the same bytes and hashes. The existing device check-in waits for this
+  commit before offering a file. No new public route uses early bytes yet.
+  - For one response, call `Downloads::progressive` with the authorized
+    work, exact copy and absolute audio stream index (absent only for a
+    silent copy). Ask for a ladder size or a width ceiling and video
+    and audio rates in decimal kbit/s. A budget allows even widths from
+    2 through 1920, video from 300 through 8000 and audio from 64 through
+    192. It preserves aspect ratio without enlarging the picture, makes
+    SDR H.264 and AAC with at most two channels, and burns no subtitles.
+    Reject incompatible requests before calling. The three numbers form a
+    separate file key. Activity groups widths by the smallest ladder size
+    that covers them. A reader also checks the source file's catalog id,
+    size and modification time, including for cached files.
+  - The connection counts as a request in the same queue, with the same
+    limits and turns, visible to administrators. It has no collection
+    destination, check-in, notification or browser controls. Keep the
+    reader in the response body. `next()` waits through queuing and
+    returns up to 256 KiB at a time, without waiting for a full chunk.
+    Only `Ok(None)` means success. Propagate errors through the body,
+    even after headers. Set the request timeout in the adapter. Keep
+    `observer()` with that session alone for progress while the body
+    waits. Omit unknown estimates and remove the observer when done.
+  - For a Bosh download call `device_reader` with its download id. Fetch
+    `manifest()`, then use `read_at(attempt, offset, limit)` in pieces of
+    at most 256 KiB. Collect only ranges covered by hashes, checking
+    each chunk before keeping it. Wait for the final size and verify
+    the whole collection before reporting it on the device. An older
+    complete file uses its file id as its attempt.
+  - Each adapter supplies `ReaderAccess` with the current account,
+    profile, device, limits service and a live credential check. Bind
+    it to that sign-in and request, including key scope and expiration
+    where applicable. Check for reuse of a session id in the adapter.
+    The server rechecks the credential, permissions, device, work and
+    copy on reads. A stalled connection is checked every second.
+    Dropping one reader releases only its own request. A device request
+    outlives its readers. Readers retain no open file or queue of bytes.
+  - A retry, fallback, preemption or restart can replace the attempt.
+    A response that already sent bytes fails. Start again at byte zero
+    and discard any chunks from the old attempt. On startup the server
+    drops disconnected requests and partial files and resumes device
+    work. A finished file at the transcoder can be taken again from zero.
 - **A copy that can't be read to its end** (its drive gone, its share
   dropped, a bad sector): nothing cut short is kept or offered. The text
-  subtitles are read out before the film is converted, so one whose
+  subtitles for device collection are read out before conversion, so one whose
   subtitles a read error cuts short isn't converted for nothing. The
   download is `queued` again, and tried again as any job that fails is, up to
   `gave_up`; the person's next goes on meanwhile, though not past a second such
@@ -2029,14 +2075,17 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   Off is off for downloads of any kind: a Jellyfin app's download of a
   file as it is is refused too. A Jellyfin app the account signs in to
   is one of the devices a profile may be allowed (known from its
-  sign-in, "Swiftfin · iPad"), for its own downloads, never converted
-  ones. A list of only Jellyfin apps is off for converted downloads
+  sign-in, "Swiftfin · iPad"), for its own downloads. A list of only
+  Jellyfin apps is off for Bosh device downloads
   (decided by the owner, #567): the server refuses an ask as from a
   profile that doesn't download (`not_found`), its check-ins collect
   nothing for it (its downloads end `not_allowed`), their files aren't
   served, it neither sends nor manages, and `/me` says it doesn't
-  download; those apps' files as they are still are. The web client
-  treats it as off.
+  download. The web client treats it as off. An explicitly allowed app
+  can download for itself. The internal reader allows its own conversion
+  even on an apps-only list when conversion is allowed too (owner
+  decision 389 in #492). An app cannot receive a download sent by Bosh.
+  Jellyfin request handling for conversions is still to come.
 - **Access** is checked when it's asked for, at each check-in and when
   each chunk or subtitle is fetched: a profile that can no longer see
   the work or the copy's library, or whose limits no longer allow

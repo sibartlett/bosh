@@ -190,6 +190,7 @@ Errors are `{"code": "...", "message": "..."}`:
 | POST | `/v1/conversions` | convert a whole file |
 | GET | `/v1/conversions/{id}` | `ConversionStatus` |
 | DELETE | `/v1/conversions/{id}` | `204`: stop its FFmpeg, delete the file |
+| GET | `/v1/conversions/{id}/prefix/{attempt}/{start}/{end}` | an immutable interval of one MP4 attempt |
 | GET | `/v1/conversions/{id}/file` | the converted file |
 | POST | `/v1/live` | `LiveRequest` → `201 LiveCreated {id}`: a live channel |
 | GET | `/v1/live` | every live channel's `LiveStatus` |
@@ -687,16 +688,30 @@ download for a device that can't play the original (sound it doesn't decode,
 a picture too big for it), in Matroska or MP4.
 
 - `POST /v1/conversions` returns `ConversionStatus {id, state, progress,
-  duration_ms, size?, error?, unread?, video?, audio?}`. The id comes from the input
+  duration_ms, attempt?, available, size?, error?, unread?, video?, audio?}`. The id comes from the input
   (path, size, modification time) and the request's video, audio and
-  subtitle parts, so asking again finds the same conversion (or its file); a
-  failed one starts again.
+  subtitle parts. MP4 also includes the fragmented format, media description,
+  options and segment duration. Asking again finds the same conversion or
+  its file. A failed one starts again.
 - `GET /v1/conversions/{id}`: `state` is `queued`, `running` (with
   `progress`, 0 to 1), `done` (with `size`) or `failed` (with `error`). One that
   failed because the input couldn't be read, or because a read error cut it
   short however near its end, has `unread: true`: worth asking for again
   later. One whose input is read but ends well before its length fails without
   it.
+- For MP4, `attempt` names one FFmpeg run. A fallback gets a new attempt
+  even with the same conversion id. `available` counts bytes flushed from
+  the pipe to disk, starting at zero. Ignore these fields on failure.
+  A file recovered after restart has only its final size and no attempt.
+- `GET /v1/conversions/{id}/prefix/{attempt}/{start}/{end}` reads
+  `[start, end)` in bytes, with `0 <= start < end <= available`. Use the
+  same bearer token in managed and external mode. A successful response
+  is `200`, `Cache-Control: no-store`, with exactly `end - start` bytes
+  and that `Content-Length`. An empty or reversed interval gives `400`.
+  An attempt or interval no longer available gives `409`. Poll status again
+  and discard any old prefix if the attempt changed. Never append a new
+  attempt or a whole-file response to an earlier one. Only `done` with a
+  matching size confirms the end, even if progress has reached 1.
 - `GET /v1/conversions/{id}/file`: `video/x-matroska` or `video/mp4`, once
   done. One range (`bytes=a-`, `bytes=a-b`) as asked; `416` past the end.
 
@@ -711,8 +726,11 @@ What is made:
   Vision converted, HDR10+ left out) has its video encoded instead.
 - **MP4** (`container: "mp4"`), for players that open no Matroska
   (QuickTime): text subtitles as `mov_text`; picture subtitles left out; HEVC
-  tagged `hvc1`; index first (`+faststart`). It is a separate conversion,
-  named `<id>.mp4`.
+  tagged `hvc1`. FFmpeg writes fragmented MP4 to a pipe. The first
+  fragment supplies the timing for the initial `moov`, followed by
+  `moof`/`mdat` pairs. Fragment at keyframes and about once a second
+  even with sparse keyframes. The pipe cannot seek back. Finalization
+  appends the trailer and renames the file to `<id>.mp4`.
 - An FFmpeg run that ends without error but short of the media's end (a
   share that went away) fails.
 
@@ -726,6 +744,22 @@ How it runs:
 - Files go in `conversions/` ([Work folder](#work-folder)); one deleted is
   made again when asked for. After a restart the transcoder finds its files
   by name and deletes half-made ones.
+
+### Checking progressive conversion
+
+From the repository root, with FFmpeg, ffprobe and libx264 on the path,
+run the [queue test](../crates/api/tests/it/downloads/progressive.rs).
+
+```sh
+cargo build -p transcoder
+BOSH_TEST_TRANSCODER="$PWD/target/debug/bosh-transcoder" cargo test -p api --test it downloads::progressive -- --include-ignored --nocapture
+```
+
+It creates disposable media and prints times from the ask to the first
+bytes, first full chunk and end of the response. It checks both local
+managed and separately started HTTP processes, compares the finished
+device collection, probes the streams and decodes at the start and after
+a seek. For the two server readers see [Converted downloads](../specs/playback.md#converted-downloads).
 
 ## Live channels
 

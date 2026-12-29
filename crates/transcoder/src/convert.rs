@@ -2,7 +2,7 @@
 // From Pley's apps/transcoder/src/convert.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; CUDA and Metal from commit 280997b26, #468), Copyright
 // (c) 2026 the Pley authors.
-//! Conversions: a [`JobRequest`] made into one Matroska file, in one FFmpeg
+//! Conversions: a [`JobRequest`] made into one file, in one FFmpeg
 //! run at full speed (a converted download, for a device that doesn't play
 //! the original as it is). One runs at a time, in a transcode slot like a
 //! job's process (hardware when a session is free), so playback keeps the
@@ -22,7 +22,7 @@ use std::time::Duration;
 use anyhow::{Context, anyhow, bail};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use transcoder_api::{
@@ -220,6 +220,26 @@ impl Conversions {
         Some(path)
     }
 
+    /// Open before checking the attempt. A rename during the open is
+    /// harmless, a replacement (including a GPU fallback) is not.
+    pub async fn prefix(&self, id: &str, attempt: &str, end: u64) -> ApiResult<tokio::fs::File> {
+        let changed = || ApiError::Conflict("conversion attempt changed".into());
+        let [_, path] = self.paths(id).ok_or_else(changed)?;
+        let attempt = uuid::Uuid::try_parse(attempt).map_err(|_| changed())?.simple().to_string();
+        let file = match tokio::fs::File::open(self.dir.join(format!("{attempt}.part"))).await {
+            Ok(file) => file,
+            Err(_) => tokio::fs::File::open(&path).await.map_err(|_| changed())?,
+        };
+        let status = self.status(id).ok_or_else(changed)?;
+        if status.attempt.as_deref() != Some(&attempt)
+            || status.available < end
+            || status.state == ConversionState::Failed
+        {
+            return Err(changed());
+        }
+        Ok(file)
+    }
+
     /// Stops conversion `id` and deletes what it made: whether there was one.
     pub async fn remove(&self, id: &str) -> bool {
         let Some(paths) = self.paths(id) else { return false };
@@ -304,6 +324,11 @@ impl Conversions {
             Some(media) => Arc::new(media),
             None => self.prober.probe(&input).await.context("probe failed")?,
         };
+        if let Some(index) = req.audio.as_ref().and_then(|a| a.stream_index)
+            && !media.streams.iter().any(|s| s.kind == StreamKind::Audio && s.index == index)
+        {
+            bail!("the requested audio track is missing");
+        }
         // A file has its tracks as they are, each as long as it is.
         let mut media = (*media).clone();
         media.streams.iter_mut().for_each(|s| s.ends_ms = None);
@@ -340,7 +365,7 @@ impl Conversions {
         } else {
             media
         };
-        let duration_ms = media.duration_ms.unwrap_or(0).max(1);
+        let duration_ms = media.duration_ms.unwrap_or(0).max(0);
         conversion.update(|s| {
             s.state = ConversionState::Running;
             s.duration_ms = duration_ms;
@@ -374,7 +399,7 @@ impl Conversions {
         tokio::fs::create_dir_all(&self.dir).await?;
         let container = req.container.unwrap_or_default();
         let path = self.dir.join(format!("{id}.{}", container.extension()));
-        let part = part_of(&path);
+        let mut part = part_of(&path);
         // What makes the video, the processor standing in where no hardware
         // session is free.
         let video_plan = plan.video_plan(&media, fallback);
@@ -394,18 +419,55 @@ impl Conversions {
             shader_cache: self.shader_cache.as_deref(),
         };
         loop {
+            let mp4 = container == FileContainer::Mp4;
+            if mp4 {
+                let attempt = uuid::Uuid::new_v4().simple().to_string();
+                part = self.dir.join(format!("{attempt}.part"));
+                conversion.update(|s| {
+                    s.attempt = Some(attempt);
+                    s.available = 0;
+                });
+            }
             let args = plan.file_args(&ctx, &media, &part, container);
             tracing::debug!(conversion = %id, "ffmpeg {}", args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
             let mut cmd = self.ff.command();
             // A file for later: never at the cost of a playback.
             background_priority(&mut cmd);
             cmd.args(&args).current_dir(&self.dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+            if mp4 {
+                cmd.stdout(Stdio::piped());
+            }
             let mut child = cmd.spawn().context("failed to start ffmpeg")?;
             let stderr = child.stderr.take().ok_or_else(|| anyhow!("ffmpeg's error output is unavailable"))?;
             let tail = Arc::new(Mutex::new(VecDeque::new()));
             let reader = tokio::spawn(read_progress(stderr, duration_ms, tail.clone(), conversion.clone()));
+            let stdout = child.stdout.take();
+            let run = async {
+                if let Some(mut pipe) = stdout {
+                    let mut out = tokio::fs::File::create_new(&part).await?;
+                    let mut buffer = vec![0; 256 * 1024];
+                    loop {
+                        let n = pipe.read(&mut buffer).await?;
+                        if n == 0 {
+                            break;
+                        }
+                        out.write_all(&buffer[..n]).await?;
+                        out.flush().await?;
+                        conversion.update(|s| s.available += n as u64);
+                    }
+                    out.sync_all().await?;
+                }
+                child.wait().await
+            };
             let (status, removed) = tokio::select! {
-                status = child.wait() => (status?, false),
+                status = run => match status {
+                    Ok(status) => (status, false),
+                    Err(err) => {
+                        let _ = child.kill().await;
+                        let _ = tokio::fs::remove_file(&part).await;
+                        return Err(err.into());
+                    }
+                },
                 () = conversion.stopped() => {
                     let _ = child.start_kill();
                     (child.wait().await?, true)
@@ -478,14 +540,21 @@ impl Conversions {
         // stream, a subtitle track whose last line ends long before the
         // credits do among them, so a file it says is short is measured too.
         let mut reached = conversion.status.lock().progress;
-        if reached < WHOLE {
+        if duration_ms > 0 && reached < WHOLE {
             reached = reached.max(share_made(&self.ff, &part, duration_ms).await);
         }
-        if reached < WHOLE {
+        if duration_ms > 0 && reached < WHOLE {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(self.failure(file, anyhow!("the file stopped at {:.0} % of the media", reached * 100.0)).await);
         }
-        tokio::fs::rename(&part, &path).await.context("couldn't keep the file")?;
+        if *conversion.stop.borrow() {
+            let _ = tokio::fs::remove_file(&part).await;
+            bail!("removed");
+        }
+        if let Err(err) = tokio::fs::rename(&part, &path).await {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(err).context("couldn't keep the file");
+        }
         let size = tokio::fs::metadata(&path).await?.len();
         Ok((size, speed(duration_ms, began.elapsed())))
     }
@@ -566,6 +635,10 @@ fn conversion_id(req: &JobRequest, size: u64, modified_ms: u128) -> String {
     // An MP4 is another file; Matroska ones keep the ids they had.
     if let Some(container) = req.container.filter(|c| *c != FileContainer::Matroska) {
         what["container"] = serde_json::json!(container);
+        what["fragmented"] = serde_json::json!(true);
+        what["options"] = serde_json::json!(req.options);
+        what["media"] = serde_json::json!(req.media);
+        what["segment_seconds"] = serde_json::json!(req.segment_seconds);
     }
     let digest = Sha256::digest(what.to_string().as_bytes());
     hex::encode(&digest[..16])
@@ -816,7 +889,15 @@ mod tests {
             .unwrap();
         let streams = String::from_utf8_lossy(&out.stdout).replace("\r", "");
         assert_eq!(streams.trim(), "hevc,hvc1\naac,mp4a\nmov_text,tx3g", "{streams}");
-        // Its index ahead of the media: it plays as soon as it opens.
+        // The same attempt remains readable across the final rename.
+        let attempt = status.attempt.as_deref().unwrap();
+        assert_eq!(status.size, Some(status.available));
+        let mut prefix = conversions.prefix(&id, attempt, status.available).await.unwrap();
+        assert!(conversions.prefix(&id, attempt, status.available + 1).await.is_err());
+        assert!(conversions.prefix(&id, &uuid::Uuid::nil().simple().to_string(), 1).await.is_err());
+        let mut collected = Vec::new();
+        prefix.read_to_end(&mut collected).await.unwrap();
+        drop(prefix);
         let bytes = std::fs::read(&file).unwrap();
         let mut boxes = Vec::new();
         let mut at = 0;
@@ -829,7 +910,8 @@ mod tests {
             at += size;
         }
         let place = |name: &str| boxes.iter().position(|b| b == name).unwrap();
-        assert!(place("moov") < place("mdat"), "{boxes:?}");
+        assert!(place("moov") < place("moof") && place("moof") < place("mdat"), "{boxes:?}");
+        assert_eq!(collected, bytes);
 
         assert!(conversions.remove(&id).await);
         assert!(!file.exists());

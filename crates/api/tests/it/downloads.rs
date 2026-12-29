@@ -16,6 +16,7 @@
 
 mod low_disk;
 mod original;
+mod progressive;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -97,6 +98,7 @@ struct Fake {
     wrong: Arc<Mutex<Vec<Wrong>>>,
     /// Conversions are still under way while this is set.
     busy: Arc<AtomicBool>,
+    prefix: Arc<Mutex<Option<(String, usize)>>>,
 }
 
 /// What can go wrong with a conversion.
@@ -110,8 +112,8 @@ enum Wrong {
     SubtitlesHang,
     /// The transcoder is stopping as its subtitles are asked for.
     SubtitlesBusy,
-    /// The transcoder can't make it.
     Film,
+    Restart,
 }
 
 impl Fake {
@@ -136,6 +138,7 @@ impl Fake {
             .route("/v1/conversions", post(convert))
             .route("/v1/conversions/{id}", get(status).delete(delete))
             .route("/v1/conversions/{id}/file", get(file))
+            .route("/v1/conversions/{id}/prefix/{attempt}/{start}/{end}", get(progressive::prefix))
             .route("/v1/subtitles", post(subtitles))
             .with_state(self);
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -173,6 +176,9 @@ async fn convert(State(fake): State<Fake>, Json(request): Json<JobRequest>) -> R
 }
 
 async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
+    if fake.goes_wrong(&[Wrong::Restart]).is_some() {
+        return (StatusCode::NOT_FOUND, Json(json!({"code":"not_found","message":"gone"}))).into_response();
+    }
     let reprobe = fake.reprobe.lock().unwrap().take();
     if let Some(db) = reprobe {
         let mut tx = db.write().await.unwrap();
@@ -191,6 +197,10 @@ async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
     let mut status = done(&id, fake.size);
     if fake.busy.load(Ordering::SeqCst) {
         status = ConversionStatus { state: ConversionState::Running, progress: 0.0, size: None, ..status };
+    }
+    if let Some((attempt, bytes)) = fake.prefix.lock().unwrap().clone() {
+        status.attempt = Some(attempt);
+        status.available = status.size.unwrap_or(bytes as u64);
     }
     Json(status).into_response()
 }
@@ -241,16 +251,17 @@ fn roomy() -> playback::downloads::DiskSpace {
     Arc::new(|_: &std::path::Path| Some((1_000_000_000_000, 2_000_000_000_000)))
 }
 
-/// A server with one film, an MKV of H.264 at 1080p with English and
-/// French audio and English subtitles in SubRip, scanned and probed; two
-/// accounts, Sam's and Alex's, both allowed downloads; and a fake
-/// transcoder.
+/// One film, English and French audio, English subtitles and two accounts.
 pub(crate) async fn server() -> Server {
     server_converting(CONVERTED).await
 }
 
 /// [`server`], whose converted files are `size` bytes.
 async fn server_converting(size: usize) -> Server {
+    server_with(size, None).await
+}
+
+async fn server_with(size: usize, real: Option<(&std::path::Path, playback::Transcoders)>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -286,7 +297,11 @@ async fn server_converting(size: usize) -> Server {
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
     let film = media.path().join("Heat (1995).mkv");
-    std::fs::write(&film, vec![7u8; 10_000]).unwrap();
+    if let Some((source, _)) = &real {
+        std::fs::copy(source, &film).unwrap();
+    } else {
+        std::fs::write(&film, vec![7u8; 10_000]).unwrap();
+    }
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
     let library = catalog
@@ -320,6 +335,19 @@ async fn server_converting(size: usize) -> Server {
         ],
         ..MediaInfo::default()
     };
+    let fake = Fake { size, ..Fake::default() };
+    let (transcoders, info) = match real {
+        Some((_, transcoders)) => {
+            let (info, _) = transcoders.current().unwrap().probe(film.to_str().unwrap()).await.unwrap();
+            (transcoders, info)
+        }
+        None => {
+            let addr = fake.clone().serve().await;
+            let transcoder =
+                playback::Transcoder::connect(format!("http://{addr}/").parse().unwrap(), TOKEN).await.unwrap();
+            (playback::Transcoders::fixed(transcoder), info)
+        }
+    };
     for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
         let probed =
             Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
@@ -327,16 +355,8 @@ async fn server_converting(size: usize) -> Server {
     }
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies").fetch_one(db.read()).await.unwrap();
-    let fake = Fake { size, ..Fake::default() };
-    let addr = fake.clone().serve().await;
-    let transcoder = playback::Transcoder::connect(format!("http://{addr}/").parse().unwrap(), TOKEN).await.unwrap();
-    let playback = playback::Playback::new(
-        context.clone(),
-        db.clone(),
-        catalog.clone(),
-        connections.clone(),
-        playback::Transcoders::fixed(transcoder),
-    );
+    let playback =
+        playback::Playback::new(context.clone(), db.clone(), catalog.clone(), connections.clone(), transcoders);
     let conversions = dir.path().join("conversions");
     let downloads = playback::Downloads::new(playback.clone(), conversions.clone());
     downloads.set_disk_space(roomy());

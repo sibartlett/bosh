@@ -201,8 +201,8 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         let evictable = sqlx::query_scalar!(
             r#"SELECT 1 AS "x!: i64" FROM download_files f WHERE id = ?1 AND state = 'ready'
-                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
-                     AND d.fetched >= ?2)"#,
+                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND (d.reader_device IS NOT NULL OR
+                     (d.state = 'collecting' AND d.fetched >= ?2)))"#,
             file,
             now.saturating_sub(FETCHING_MS)
         )
@@ -248,10 +248,13 @@ impl Downloads {
     pub(super) async fn make_room(&self, bytes: u64) -> Result<(bool, usize), DbError> {
         let budget = self.inner.playback.settings().conversions_budget();
         let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
+        if fits(self.held_bytes().await?) {
+            return Ok((true, 0));
+        }
         let files = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64", f.kept IS NOT NULL AS "kept!: bool",
-                      EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
-                          AND d.fetched >= ?1) AS "fetching!: bool"
+                      EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND (d.reader_device IS NOT NULL OR
+                          (d.state = 'collecting' AND d.fetched >= ?1))) AS "fetching!: bool"
                FROM download_files f WHERE f.state = 'ready'
                ORDER BY f.kept IS NULL, f.kept, IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
                                     AND d.state IN ('ready', 'collecting')), f.ready), f.id"#,

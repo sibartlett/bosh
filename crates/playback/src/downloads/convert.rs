@@ -2,7 +2,7 @@
 //! [`DOWNLOADS`](super::DOWNLOADS) job per file asks the transcoder for a
 //! whole-file conversion to an MP4 of H.264 and stereo AAC at the file's
 //! size, HDR tone mapped to SDR and a picture subtitle burned in, follows
-//! it, then takes the file, over HTTP whether the transcoder is beside the
+//! it, taking each new prefix, over HTTP whether the transcoder is beside the
 //! server or on another computer, into `conversions/`, with a SHA-256 of
 //! each 8 MiB chunk for devices to check what they fetch. The copy's text
 //! subtitles are read out beside it as WebVTT.
@@ -21,7 +21,6 @@ use catalog::Access;
 use jobs::{BoxFuture, Claim, Done, Handler, JobCx, JobError};
 use sha2::{Digest, Sha256};
 use sources_api::SourceError;
-use tokio::io::AsyncWriteExt;
 use transcoder_api::{
     AudioCodec, AudioMode, AudioRequest, ConversionState, FileContainer, JobRequest, MediaInfo, OutputRange,
     StreamKind, SubtitleBurnRequest, SubtitleRequest, TranscodeOptions, VideoCodec, VideoMode, VideoRequest,
@@ -29,6 +28,7 @@ use transcoder_api::{
 use uuid::Uuid;
 
 use super::clear::{Room, estimate};
+use super::progressive::{Budget, Taken, Transfer};
 use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLOT, why};
 use crate::sidecars;
 use crate::transcoder::{Transcoder, TranscoderError, Unlocated, WHOLE_SUBTITLES_TIMEOUT};
@@ -36,9 +36,8 @@ use crate::transcoder::{Transcoder, TranscoderError, Unlocated, WHOLE_SUBTITLES_
 /// How often a conversion is asked how far it has come, unless a test says
 /// otherwise ([`Downloads::set_look_every`]).
 pub(super) const LOOK_EVERY: Duration = Duration::from_secs(2);
-/// Looks between two reads of whether its downloads still need it, and
-/// two writes of its progress: about every 6 seconds, as the queue is
-/// shown, rather than at every look.
+/// Check whether work is still needed every three looks (6 seconds).
+/// Report progress every three prefix polls (750 ms) at most.
 const QUEUE_EVERY: u32 = 3;
 /// How often a download whose subtitles are read out looks whether to stop.
 const STOP_LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -46,8 +45,6 @@ const STOP_LOOK_EVERY: Duration = Duration::from_secs(1);
 const GIVE_WAY: Duration = Duration::from_secs(60);
 /// A share of progress worth telling.
 const PROGRESS_STEP: f64 = 0.01;
-/// How long taking a file waits for its next bytes before trying again.
-const QUIET_AT_MOST: Duration = Duration::from_secs(120);
 /// Looks at the transcoder that may fail in a row before the job does.
 const UNREACHABLE_AT_MOST: u32 = 5;
 /// Looks between two checks of the disk's room while converting: about
@@ -106,6 +103,7 @@ impl Handler for Converter {
 
 /// What a file is made of, as its row says.
 struct FileRow {
+    budget: Option<Budget>,
     copy: Uuid,
     work: Uuid,
     size: Size,
@@ -125,8 +123,7 @@ impl Downloads {
             }
             Err(err) => return Err(JobError::retry(err.to_string())),
         };
-        if !self.needed(file).await.map_err(retry)? {
-            self.release(file).await.map_err(retry)?;
+        if self.let_go_unneeded(file).await? {
             job.nothing_to_do();
             return Ok(Done::Finished);
         }
@@ -154,6 +151,7 @@ impl Downloads {
         let original = match row.size {
             Size::Original if row.burned < 0 => {
                 let plan = super::FilePlan {
+                    budget: None,
                     copy: row.copy,
                     size: row.size,
                     audio: row.audio,
@@ -175,7 +173,7 @@ impl Downloads {
             }
             tracing::info!(%file, size = row.size.as_str(), "a converted download's copy can no longer be copied as it is");
         }
-        let video_kbps = row.size.kbps().or(original).unwrap_or(0);
+        let video_kbps = row.budget.map(|b| b.video_kbps).or_else(|| row.size.kbps()).or(original).unwrap_or(0);
         let mut estimated = estimate(video_kbps, media.duration_ms);
         if source_bytes > 0 {
             estimated = estimated.min(source_bytes);
@@ -205,9 +203,14 @@ impl Downloads {
         }
         // Before the conversion, which takes far longer: one of a file that
         // can't be read to its end would be for nothing.
-        let subtitles = match self.read_out_subtitles(job, &transcoder, file, &input, &media).await? {
-            Ok(subtitles) => subtitles,
-            Err(stopped) => return Ok(stopped),
+        let subtitles = if row.budget.is_some() {
+            // Only device downloads need separate WebVTT files.
+            ReadOut::default()
+        } else {
+            match self.read_out_subtitles(job, &transcoder, file, &input, &media).await? {
+                Ok(subtitles) => subtitles,
+                Err(stopped) => return Ok(stopped),
+            }
         };
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
@@ -221,39 +224,37 @@ impl Downloads {
         let id = status.id;
         // Whatever comes of following it, it's never left running in the
         // transcoder: a database error on the way included.
-        let followed = self.follow(job, &transcoder, &id, file).await;
-        let taken = match followed {
-            Ok(None) => Some(self.take(&transcoder, &id, file).await),
-            _ => None,
-        };
+        let mut transfer = Transfer::new(self, file);
+        let followed = self.follow(job, &transcoder, &id, file, &mut transfer, estimated).await;
         let _ = transcoder.delete_conversion(&id).await;
-        let taken = match (followed, taken) {
-            (_, Some(taken)) => taken,
-            (Ok(stopped), None) => return Ok(stopped.unwrap_or(Done::Finished)),
-            (Err(err), None) => {
-                // Back in the queue, as one that gave way is.
-                if let Err(again) = self.queued_again(file).await {
-                    tracing::warn!(%file, "a converted download that stopped can't be queued again: {again}");
-                }
-                return Err(err);
-            }
-        };
-        let (bytes, chunks) = match taken {
-            Ok(taken) => taken,
+        match followed {
+            Ok(Some(stopped)) => return Ok(stopped),
+            Ok(None) => {}
             Err(err) => {
                 self.queued_again(file).await.map_err(retry)?;
-                return Err(JobError::retry(format!("the converted file can't be taken: {err}")));
+                return Err(err);
+            }
+        }
+        let (attempt, bytes, chunks) = match transfer.finish().await {
+            Ok(made) => made,
+            Err(err) => {
+                self.queued_again(file).await.map_err(retry)?;
+                return Err(retry(err));
             }
         };
         let subtitles = subtitles.keep().await;
-        self.ready(file, bytes, &chunks, &subtitles).await.map_err(retry)?;
+        if let Err(err) = self.ready(file, attempt, bytes, &chunks, &subtitles).await {
+            self.remove_files(file, &subtitles).await;
+            self.queued_again(file).await.map_err(retry)?;
+            return Err(retry(err));
+        }
         job.item_done(file);
         tracing::info!(%file, bytes, "a converted download was made");
         Ok(Done::Finished)
     }
 
     /// Follows conversion `id` of `file` until it's done (`None`: its
-    /// file is to be taken) or it stops (`Some`, how). The caller removes
+    /// file is whole) or it stops (`Some`, how). The caller removes
     /// it from the transcoder, however it ends.
     async fn follow(
         &self,
@@ -261,16 +262,23 @@ impl Downloads {
         transcoder: &Transcoder,
         id: &str,
         file: Uuid,
+        transfer: &mut Transfer<'_>,
+        mut reserved: u64,
     ) -> Result<Option<Done>, JobError> {
         self.converting(file, 0.0).await.map_err(retry)?;
         let mut told = 0.0;
         let mut unreachable = 0;
+        let mut conflicts = 0;
         let mut looks = 0u32;
         let look_every = *self.inner.look_every.read().unwrap_or_else(PoisonError::into_inner);
+        let every = look_every.min(Duration::from_millis(250));
+        let ticks = u32::try_from(look_every.as_nanos().checked_div(every.as_nanos()).unwrap_or(1)).unwrap_or(1);
         loop {
-            tokio::time::sleep(look_every).await;
+            // Take short looks for new bytes, keeping queue and disk work
+            // on the slower schedule.
+            tokio::time::sleep(every).await;
             looks = looks.wrapping_add(1);
-            let queue_look = looks.is_multiple_of(QUEUE_EVERY);
+            let queue_look = looks.is_multiple_of(QUEUE_EVERY * ticks);
             if queue_look && self.let_go_unneeded(file).await? {
                 return Ok(Some(Done::Finished));
             }
@@ -279,7 +287,7 @@ impl Downloads {
                 return Ok(Some(Done::GaveWay(GIVE_WAY)));
             }
             // The data folder's disk is nearly full: it stops.
-            if looks.is_multiple_of(ROOM_EVERY) && !self.room_for(0, Room::Low).await.map_err(retry)?.0 {
+            if looks.is_multiple_of(ROOM_EVERY * ticks) && !self.room_for(0, Room::Low).await.map_err(retry)?.0 {
                 return self.stopped_for_room(job, file).await.map(Some);
             }
             let status = match transcoder.conversion(id).await {
@@ -300,26 +308,12 @@ impl Downloads {
                     continue;
                 }
             };
+            if status.id != id {
+                return Err(JobError::retry("the transcoder answered for a different conversion"));
+            }
             match status.state {
-                ConversionState::Queued | ConversionState::Running => {
-                    if queue_look && status.progress - told >= PROGRESS_STEP {
-                        told = status.progress;
-                        self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
-                    }
-                }
-                ConversionState::Done => {
-                    // Not taken for no one.
-                    if self.let_go_unneeded(file).await? {
-                        return Ok(Some(Done::Finished));
-                    }
-                    // Taking it mustn't fill the disk: the transcoder's
-                    // copy is often on the same one.
-                    let adding = status.size.unwrap_or(0);
-                    if !self.room_for(adding, Room::Low).await.map_err(retry)?.0 {
-                        return self.stopped_for_room(job, file).await.map(Some);
-                    }
-                    return Ok(None);
-                }
+                ConversionState::Queued => continue,
+                ConversionState::Running | ConversionState::Done => {}
                 ConversionState::Failed => {
                     let message = status.error.unwrap_or_default();
                     if status.unread {
@@ -331,6 +325,68 @@ impl Downloads {
                     }
                     return self.cannot_make(job, file, why::CONVERSION, Some(&message)).await.map(Some);
                 }
+            }
+            let done = status.state == ConversionState::Done;
+            if done && self.let_go_unneeded(file).await? {
+                return Ok(Some(Done::Finished));
+            }
+            if transfer.changed(&status) {
+                transfer.reset();
+                told = 0.0;
+                self.converting(file, 0.0).await.map_err(retry)?;
+            }
+            let end = if done {
+                status.size.filter(|size| *size > 0).ok_or_else(|| JobError::retry("missing converted file size"))?
+            } else {
+                status.available
+            };
+            if done && status.attempt.is_some() && status.available != end {
+                return Err(JobError::retry("converted file size differs from its prefix"));
+            }
+            let adding = end.checked_sub(transfer.bytes()).ok_or_else(|| JobError::retry("shorter conversion"))?;
+            if adding > 0 {
+                if !self.room_for(adding, Room::Low).await.map_err(retry)?.0 {
+                    return self.stopped_for_room(job, file).await.map(Some);
+                }
+                if end > reserved {
+                    if !self.make_room(end).await.map_err(retry)?.0 {
+                        self.queued_again(file).await.map_err(retry)?;
+                        return Ok(Some(self.waits(job, file, "space_for_downloads")));
+                    }
+                    reserved = end;
+                }
+                let taking = transfer.take(job, transcoder, &status, end);
+                tokio::pin!(taking);
+                let taken = loop {
+                    tokio::select! {
+                        result = &mut taking => break result.map_err(retry)?,
+                        () = tokio::time::sleep(STOP_LOOK_EVERY) => {}
+                    }
+                    if self.let_go_unneeded(file).await? {
+                        return Ok(Some(Done::Finished));
+                    }
+                    if job.should_stop() || self.streams_need_it() {
+                        self.queued_again(file).await.map_err(retry)?;
+                        return Ok(Some(Done::GaveWay(GIVE_WAY)));
+                    }
+                };
+                // A fallback or restart can replace the attempt
+                // between the status and prefix requests.
+                if matches!(taken, Taken::Repoll) {
+                    conflicts += 1;
+                    if conflicts >= UNREACHABLE_AT_MOST {
+                        return Err(JobError::retry("conversion prefix unavailable"));
+                    }
+                    continue;
+                }
+                conflicts = 0;
+            }
+            if done {
+                return Ok(None);
+            }
+            if looks.is_multiple_of(QUEUE_EVERY) && status.duration_ms > 0 && status.progress - told >= PROGRESS_STEP {
+                told = status.progress;
+                self.converting(file, status.progress.clamp(0.0, 0.99)).await.map_err(retry)?;
             }
         }
     }
@@ -351,7 +407,8 @@ impl Downloads {
             return Ok(false);
         }
         self.release(file).await.map_err(retry)?;
-        Ok(true)
+        // A new request can join before release takes the writer.
+        Ok(!self.needed(file).await.map_err(retry)?)
     }
 
     /// The data folder's disk is nearly full: the conversion stops (the
@@ -506,10 +563,12 @@ impl Downloads {
         .fetch_optional(self.db().read())
         .await?;
         Ok(row.and_then(|r| {
+            let (size, budget) = super::progressive::from_key(&r.size)?;
             Some(FileRow {
                 copy: r.copy,
                 work: r.work?,
-                size: Size::of(&r.size)?,
+                budget,
+                size,
                 audio: r.audio,
                 burned: r.burned,
                 no_room_since: r.no_room_since,
@@ -548,41 +607,6 @@ impl Downloads {
         };
         let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
         Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
-    }
-
-    /// Takes a done conversion's file into `conversions/`, hashing each
-    /// chunk as it comes: its size and the chunks' hashes.
-    /// Not stopped when asked: the conversion is done, and only its copy
-    /// is left, which a stop would throw away.
-    async fn take(&self, transcoder: &Transcoder, id: &str, file: Uuid) -> std::io::Result<(u64, Vec<String>)> {
-        tokio::fs::create_dir_all(&self.inner.folder).await?;
-        let path = self.file_path(file);
-        let part = part(&path);
-        let result = async {
-            let mut response = transcoder.conversion_file(id).await.map_err(std::io::Error::other)?;
-            let mut out = tokio::fs::File::create(&part).await?;
-            let mut chunks = Chunks::default();
-            loop {
-                // A connection gone quiet doesn't hold the slot for ever.
-                let piece = tokio::time::timeout(QUIET_AT_MOST, response.chunk())
-                    .await
-                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "the transcoder went quiet"))?
-                    .map_err(|err| std::io::Error::other(err.without_url()))?;
-                let Some(bytes) = piece else { break };
-                chunks.add(&bytes);
-                out.write_all(&bytes).await?;
-            }
-            out.flush().await?;
-            out.sync_all().await?;
-            drop(out);
-            tokio::fs::rename(&part, &path).await?;
-            Ok(chunks.finish())
-        }
-        .await;
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&part).await;
-        }
-        result
     }
 
     /// Reads the copy's text subtitles out as WebVTT, each as streaming makes
@@ -745,7 +769,14 @@ impl Downloads {
     }
 
     /// The file is made: its downloads are ready for their devices.
-    async fn ready(&self, file: Uuid, bytes: u64, chunks: &[String], subtitles: &[i64]) -> Result<(), db::DbError> {
+    async fn ready(
+        &self,
+        file: Uuid,
+        attempt: Uuid,
+        bytes: u64,
+        chunks: &[String],
+        subtitles: &[i64],
+    ) -> Result<(), db::DbError> {
         let now = self.now();
         let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
         let made = super::json(subtitles);
@@ -753,13 +784,14 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         let kept = sqlx::query!(
             "UPDATE download_files SET state = 'ready', progress = 1, bytes = ?2, chunks = ?3, subtitles = ?4,
-                 ready = ?5, error = NULL
+                 ready = ?5, error = NULL, attempt = ?6
              WHERE id = ?1",
             file,
             bytes,
             chunks,
             made,
-            now
+            now,
+            attempt
         )
         .execute(&mut *tx)
         .await?
@@ -855,7 +887,7 @@ async fn move_downloads(
                ended = CASE WHEN ?2 = 'failed' THEN ?3 ELSE ended END,
                error = CASE WHEN ?2 = 'failed' THEN ?4 ELSE error END
            WHERE file_id = ?1 AND (state = 'converting' OR (state = 'queued' AND ?2 <> 'queued'))
-           RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
+           RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid", reader_device"#,
         file,
         to,
         now,
@@ -863,7 +895,7 @@ async fn move_downloads(
     )
     .fetch_all(&mut **tx)
     .await?;
-    Ok(moved.into_iter().map(|r| (r.profile, r.id)).collect())
+    Ok(moved.into_iter().filter(|r| r.reader_device.is_none()).map(|r| (r.profile, r.id)).collect())
 }
 
 /// The text subtitles read out for a file being made, by track, each beside its
@@ -915,7 +947,7 @@ impl Drop for ReadOut {
 }
 
 /// Where a file for `path` is until all of it is there.
-fn part(path: &Path) -> PathBuf {
+pub(super) fn part(path: &Path) -> PathBuf {
     path.with_added_extension("part")
 }
 
@@ -947,22 +979,18 @@ fn as_made(row: FileRow, media: &MediaInfo, original: Option<u32>) -> FileRow {
 /// bitrate, SDR, stereo AAC, a picture subtitle burned in, in an MP4, made
 /// at full speed. At [`Size::Original`], the video is copied as it is.
 fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
-    let video = match row.size {
-        Size::Original => VideoRequest {
-            mode: VideoMode::Copy,
-            codec: VideoCodec::H264,
-            dynamic_range: OutputRange::Sdr,
-            ..VideoRequest::default()
-        },
-        rung => VideoRequest {
-            mode: VideoMode::Transcode,
-            codec: VideoCodec::H264,
-            max_width: rung.width(),
-            max_height: rung.lines(),
-            max_bitrate_kbps: rung.kbps(),
-            dynamic_range: OutputRange::Sdr,
-            ..VideoRequest::default()
-        },
+    let (max_width, max_height, max_bitrate_kbps) = match row.budget {
+        Some(b) => (Some(b.max_width), None, Some(b.video_kbps)),
+        None => (row.size.width(), row.size.lines(), row.size.kbps()),
+    };
+    let video = VideoRequest {
+        mode: if row.size == Size::Original { VideoMode::Copy } else { VideoMode::Transcode },
+        codec: VideoCodec::H264,
+        max_width,
+        max_height,
+        max_bitrate_kbps,
+        dynamic_range: OutputRange::Sdr,
+        ..VideoRequest::default()
     };
     JobRequest {
         input: input.to_owned(),
@@ -973,6 +1001,7 @@ fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
             mode: AudioMode::Transcode,
             codec: AudioCodec::Aac,
             channels: Some(super::DOWNLOAD_CHANNELS),
+            bitrate_kbps: row.budget.map(|b| b.audio_kbps),
             ..AudioRequest::default()
         }),
         subtitle: (row.burned >= 0)
@@ -989,8 +1018,8 @@ fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
 pub(crate) struct Chunks {
     hash: Sha256,
     filled: u64,
-    bytes: u64,
-    done: Vec<String>,
+    pub(super) bytes: u64,
+    pub(super) done: Vec<String>,
 }
 
 impl Chunks {
@@ -1050,6 +1079,7 @@ mod tests {
     #[test]
     fn a_download_is_an_sdr_h264_mp4_with_stereo_aac() {
         let row = FileRow {
+            budget: None,
             copy: Uuid::nil(),
             work: Uuid::nil(),
             size: Size::P720,
@@ -1072,6 +1102,7 @@ mod tests {
     #[test]
     fn an_original_whose_copy_changed_is_made_at_the_largest_size_within_it() {
         let row = || FileRow {
+            budget: None,
             copy: Uuid::nil(),
             work: Uuid::nil(),
             size: Size::Original,
@@ -1101,6 +1132,7 @@ mod tests {
     #[test]
     fn an_original_copies_the_video_and_converts_the_audio() {
         let row = FileRow {
+            budget: None,
             copy: Uuid::nil(),
             work: Uuid::nil(),
             size: Size::Original,

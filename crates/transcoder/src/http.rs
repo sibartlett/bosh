@@ -188,6 +188,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/conversions", post(create_conversion))
         .route("/conversions/{id}", get(get_conversion).delete(delete_conversion))
         .route("/conversions/{id}/file", get(conversion_file))
+        .route("/conversions/{id}/prefix/{attempt}/{start}/{end}", get(conversion_prefix))
         .route("/live", get(list_live).post(create_live))
         .route("/live/{id}", get(get_live).delete(delete_live))
         .route("/live/{id}/input", axum::routing::put(live_input))
@@ -537,6 +538,26 @@ async fn delete_conversion(State(state): Shared, Path(id): Path<String>) -> ApiR
     } else {
         Err(ApiError::NotFound(format!("conversion {id} not found")))
     }
+}
+
+/// A half-open interval of one MP4 attempt. Its length is known even
+/// while the file's final size is not.
+async fn conversion_prefix(
+    State(state): Shared,
+    Path((id, attempt, start, end)): Path<(String, String, u64, u64)>,
+) -> ApiResult<Response> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    if start >= end {
+        return Err(ApiError::BadRequest("empty interval".into()));
+    }
+    let mut file = state.conversions.prefix(&id, &attempt, end).await?;
+    file.seek(std::io::SeekFrom::Start(start)).await?;
+    let length = end - start;
+    Ok((
+        [(header::CONTENT_LENGTH, length.to_string()), (header::CACHE_CONTROL, "no-store".into())],
+        Body::from_stream(ReaderStream::with_capacity(file.take(length), 256 * 1024)),
+    )
+        .into_response())
 }
 
 /// A conversion's file once whole, with ranges: a download cut short goes on.

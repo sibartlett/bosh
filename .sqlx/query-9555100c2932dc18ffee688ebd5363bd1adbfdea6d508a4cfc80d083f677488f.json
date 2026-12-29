@@ -1,0 +1,148 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.work_id AS \"work!: Uuid\", d.copy_id AS \"copy!: Uuid\",\n                      f.id AS \"file!: Uuid\", f.state, f.progress, f.started, f.started_progress,\n                      f.attempt AS \"attempt?: Uuid\", f.bytes, CASE WHEN ?6 THEN f.chunks END AS \"chunks?: String\",\n                      f.source, hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '') AS \"current!: String\"\n               FROM downloads d JOIN download_files f ON f.id = d.file_id\n               JOIN accounts a ON a.id = d.account_id AND a.disabled = 0\n               JOIN profiles r ON r.id = d.profile_id AND r.account_id = a.id\n               JOIN account_devices v ON v.account_id = a.id AND v.id = ?4\n               JOIN copy_parts p ON p.copy_id = d.copy_id JOIN files s ON s.id = p.file_id\n               WHERE d.id = ?1 AND d.account_id = ?2 AND d.profile_id = ?3 AND d.remove = 0\n                 AND d.state IN ('queued','converting','ready','collecting')\n                 AND ((?5 AND d.reader_device = v.id AND v.app IS NOT NULL)\n                    OR (NOT ?5 AND d.device_id = v.id AND v.keeps AND v.app IS NULL))\n                 AND d.copy_id = f.copy_id AND d.audio = f.audio AND d.size = f.size AND d.burned = f.burned",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "file!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "progress",
+        "ordinal": 4,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "started",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "started"
+          }
+        }
+      },
+      {
+        "name": "started_progress",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "started_progress"
+          }
+        }
+      },
+      {
+        "name": "attempt?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "attempt"
+          }
+        }
+      },
+      {
+        "name": "bytes",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "name": "chunks?: String",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "source",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "current!: String",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "9555100c2932dc18ffee688ebd5363bd1adbfdea6d508a4cfc80d083f677488f"
+}

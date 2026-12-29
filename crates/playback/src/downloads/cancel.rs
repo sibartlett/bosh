@@ -27,7 +27,7 @@ impl Downloads {
                       EXISTS (SELECT 1 FROM account_devices v
                           WHERE v.account_id = d.account_id AND v.id = d.device_id)
                           AS "live!: bool"
-               FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)"#,
+               FROM downloads d WHERE d.id = ?1 AND d.reader_device IS NULL AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)"#,
             download,
             account,
             profile,
