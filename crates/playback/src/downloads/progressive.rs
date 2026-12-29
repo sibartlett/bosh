@@ -271,6 +271,8 @@ pub struct Manifest {
     pub state: State,
     pub progress: Option<f64>,
     pub left_ms: Option<i64>,
+    /// First progress sample of this attempt, in Unix milliseconds.
+    pub started: Option<i64>,
     pub attempt: Option<Uuid>,
     pub available: u64,
     pub hashes: Vec<String>,
@@ -413,6 +415,13 @@ impl Downloads {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Inspect {
+    Read,
+    Progress,
+    Manifest,
+}
+
 impl Observer {
     async fn watch(self, mut closed: oneshot::Receiver<()>) {
         // A stalled connection doesn't get to keep revoked work alive.
@@ -421,7 +430,7 @@ impl Observer {
             () = async {
                 loop {
                     tokio::time::sleep(Duration::from_secs(1)).await;
-                    if self.inspect(false).await.is_err() {
+                    if self.inspect(Inspect::Read).await.is_err() {
                         break;
                     }
                 }
@@ -433,16 +442,22 @@ impl Observer {
     }
 
     pub async fn manifest(&self) -> Result<Manifest, ReadError> {
-        Ok(self.inspect(true).await?.1)
+        Ok(self.inspect(Inspect::Manifest).await?.1)
     }
 
-    async fn inspect(&self, hashes: bool) -> Result<(Uuid, Manifest), ReadError> {
+    /// Like manifest(), without fetching or copying chunk hashes.
+    pub async fn progress(&self) -> Result<Manifest, ReadError> {
+        Ok(self.inspect(Inspect::Progress).await?.1)
+    }
+
+    async fn inspect(&self, mode: Inspect) -> Result<(Uuid, Manifest), ReadError> {
+        let hashes = mode == Inspect::Manifest;
         let mut current = self.snapshot(hashes).await?;
         // The first read can pin the response while an observer checks
         // access. A commit can also retire a prefix just after the query.
         let pinned = self.pinned.get().copied();
         if (pinned.is_some() && pinned != current.1.attempt)
-            || (hashes && current.1.state == State::Converting && current.1.attempt.is_none())
+            || (mode != Inspect::Read && current.1.state == State::Converting && current.1.attempt.is_none())
         {
             current = self.snapshot(hashes).await?;
         }
@@ -498,6 +513,7 @@ impl Observer {
         let mut manifest = Manifest {
             state,
             progress,
+            started: row.started,
             left_ms: left_ms(progress, row.started.zip(row.started_progress), downloads.now()),
             attempt: None,
             available: 0,
@@ -547,7 +563,7 @@ impl Reader {
     /// attempt. For verified collection use only the ranges covered by
     /// manifest hashes and verify each assembled chunk.
     pub async fn read_at(&self, attempt: Uuid, offset: u64, limit: usize) -> Result<Bytes, ReadError> {
-        let (file, manifest) = self.binding.inspect(false).await?;
+        let (file, manifest) = self.binding.inspect(Inspect::Read).await?;
         if manifest.attempt != Some(attempt) || offset >= manifest.available || limit == 0 {
             return Err(ReadError::Interrupted);
         }
@@ -595,7 +611,7 @@ impl Reader {
         let mut bytes = vec![0; limit.min(PIECE).min(usize::try_from(available - offset).unwrap_or(usize::MAX))];
         input.read_exact(&mut bytes).await?;
         // The file could have been replaced or access lost during the open.
-        if self.binding.inspect(false).await?.1.attempt != Some(attempt) {
+        if self.binding.inspect(Inspect::Read).await?.1.attempt != Some(attempt) {
             return Err(ReadError::Interrupted);
         }
         Ok(Bytes::from(bytes))
@@ -617,7 +633,7 @@ impl Reader {
 
     async fn advance(&mut self) -> Result<Option<Bytes>, ReadError> {
         loop {
-            let (file, manifest) = self.binding.inspect(false).await?;
+            let (file, manifest) = self.binding.inspect(Inspect::Read).await?;
             if let Some(attempt) = manifest.attempt {
                 if self.offset < manifest.available {
                     let bytes = self.read(file, attempt, self.offset, PIECE, &manifest).await?;

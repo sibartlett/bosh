@@ -58,8 +58,8 @@ credits markers from named chapters and from Plex, and the copy's
 chapters, in the play answer, with Skip intro, and watched and Up next
 at the credits ([Progress and markers](#progress-and-markers)).
 [Downloads](#downloads) include original files through the Jellyfin-compatible API
-and converted copies for offline playback in the web client. The server
-can read a conversion as it runs. Client routes still collect finished files.
+and converted copies for offline playback. [Moonfin](jellyfin.md#smaller-copies-in-moonfin)
+receives a copy as it converts. The web client collects finished files.
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -1669,7 +1669,7 @@ reads it. Decided by the owner (#482, 2026-12-19).
 ## Downloads
 
 Downloads are for apps that keep files offline: Jellyfin's apps from
-version 1, as files as they are; the web client, as converted downloads
+version 1, as originals or converted for Moonfin; the web client, as converted downloads
 ([Converted downloads](#converted-downloads)), kept inside the app
 ([web.md](web.md#offline-downloads)); and the
 server's native apps from phase 6.
@@ -1701,8 +1701,9 @@ A download is asked for on one device, for itself or for another of the
 account's where the profile may start downloads from another device, and collected by the one
 it's for, which keeps and manages it until it's removed, with progress made
 offline sent back. The server and [web client](web.md#offline-downloads)
-support converted downloads. Native apps are planned. Jellyfin's apps only download files as they are
-([jellyfin.md](jellyfin.md#not-offered)).
+support converted downloads. Native Bosh apps are planned.
+[Moonfin](jellyfin.md#smaller-copies-in-moonfin) uses the same conversion
+queue and cache but takes the bytes on its own request, without collection.
 
 - **What it makes**: an MP4 of H.264 and stereo AAC, which every device
   plays (an [original](#converted-downloads) can be HEVC), at a size from the ladder in [Several sizes](#several-sizes)
@@ -1853,8 +1854,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   last seen.
   A Jellyfin app's device is one of them too, marked as an app's
   (`kind: "app"`, with the app's name in `app`): it keeps its own files
-  as they are, so it's never a target, never checks in or collects a
-  converted download and isn't pushed to; it's recorded as the app is
+  and is never a target, never checks in or collects a
+  Bosh device download and isn't pushed to; it's recorded as the app is
   heard from, can be chosen for a profile's downloads, renamed and
   removed like the rest (removing it signs the app out there), and
   forgotten only after a year unseen
@@ -1936,7 +1937,7 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   complete 8 MiB chunk. It commits the last short chunk, final size,
   subtitle list and attempt id together after success. A late reader sees
   the same bytes and hashes. The existing device check-in waits for this
-  commit before offering a file. No new public route uses early bytes yet.
+  commit before offering a file. Moonfin receives the early bytes directly.
   - For one response, call `Downloads::progressive` with the authorized
     work, exact copy and absolute audio stream index (absent only for a
     silent copy). Ask for a ladder size or a width ceiling and video
@@ -2082,10 +2083,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   nothing for it (its downloads end `not_allowed`), their files aren't
   served, it neither sends nor manages, and `/me` says it doesn't
   download. The web client treats it as off. An explicitly allowed app
-  can download for itself. The internal reader allows its own conversion
+  can download for itself. Moonfin may request a conversion
   even on an apps-only list when conversion is allowed too (owner
   decision 389 in #492). An app cannot receive a download sent by Bosh.
-  Jellyfin request handling for conversions is still to come.
 - **Access** is checked when it's asked for, at each check-in and when
   each chunk or subtitle is fetched: a profile that can no longer see
   the work or the copy's library, or whose limits no longer allow

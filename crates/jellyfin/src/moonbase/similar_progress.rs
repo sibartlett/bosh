@@ -2,8 +2,9 @@ use std::collections::HashSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, header};
+use axum::response::IntoResponse;
 use serde::Serialize;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::client::Q;
@@ -55,10 +56,20 @@ pub(super) async fn similar(
     Ok(Json(Similar { total_record_count: items.len(), items }))
 }
 
-pub(super) async fn mine(caller: Caller, q: Q) -> JfResult<Json<Value>> {
+pub(super) async fn mine(
+    State(jf): State<Jellyfin>,
+    caller: Caller,
+    q: Q,
+    headers: HeaderMap,
+) -> JfResult<impl IntoResponse> {
     check_profile(&caller, &q)?;
-    // Only progressive downloads started by this sign-in can match Moonfin's PlaySessionId.
-    // Jellyfin apps get originals. HLS plays and the browser's offline conversions never qualify,
-    // even with the same profile, device name or a client-supplied job id.
-    Ok(Json(json!([])))
+    let jobs = if q.repeated("DeviceId")
+        || q.first("DeviceId").is_some_and(|id| id != caller.token.device_id)
+        || crate::Client::of(&headers).device_id.is_some_and(|id| id != caller.token.device_id)
+    {
+        Vec::new()
+    } else {
+        jf.inner.progressive.mine(&caller).await
+    };
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(jobs)))
 }

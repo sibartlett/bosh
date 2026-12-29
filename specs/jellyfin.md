@@ -43,7 +43,7 @@ Infuse's startup probes are answered. Apps can save
 and [similar titles](#moonbase-similar-titles-and-download-progress)
 are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) and
 [external rows](#moonfin-external-rows) use the server’s TMDB connection.
-Download progress returns an empty list. Not yet: tool tokens and their
+Moonfin can [download a smaller copy](#downloads) and follow its conversion. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -1284,14 +1284,19 @@ These reads require a live Jellyfin sign-in (401 otherwise). A different
   Core asks for 20 on More Like This and 100 on Since You Watched.
   It can score locally if the result is empty. Its online mode calls
   other services directly, outside Bosh’s access checks.
-- `GET /Moonfin/Transcodes/Mine` returns `[]`. Only a progressive download
-  conversion started by that sign-in for that app's device could supply
-  Moonfin's `PlaySessionId`. [App downloads](#downloads) deliver originals.
-  The video stream also serves the original with `Static=false`. HLS
-  conversions are for playback. [Offline conversions](playback.md#converted-downloads)
-  belong to Bosh devices and have no Jellyfin sign-in or play session.
-  Supplying a device or job ID grants no access. There are no job controls,
-  progress estimates or administrator exceptions.
+- `GET /Moonfin/Transcodes/Mine` lists running [download conversions](#downloads)
+  for this sign-in and device. A row carries the exact `PlaySessionId`.
+  The app matches it every four seconds. With a known duration, Bosh
+  includes `RuntimeTicks`. Once the encoder reports progress it adds
+  `CompletionPercentage` and the corresponding `PositionTicks`. Both
+  times use 100 ns ticks. After at least one more percentage point and
+  measurable elapsed time, `StartTime` gives the first sample's UTC time.
+  Moonfin estimates time left from that clock. Unknown duration gives
+  just the ID. The app waits on an empty list and stops polling on error.
+- Queued, finished, canceled, interrupted and failed jobs have no row.
+  A cached file needs no conversion. Playback and Bosh device downloads
+  never appear. Supplying a job or device ID grants no access. There are
+  no paths, job controls or administrator exceptions.
 
 See the [paired checks](../docs/moonbase.md#similar-titles-and-download-progress-on-bosh)
 for the released client's fallbacks.
@@ -1401,7 +1406,7 @@ for the released client's fallbacks.
 - Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
   `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
   is, where the profile may download on the app's device
-  ([Downloads](#downloads)). GET and HEAD accept one byte range,
+  ([Downloads](#downloads)). For these originals GET and HEAD accept one byte range,
   including open and suffix ranges. An unsatisfiable range gets 416
   with `Content-Range: bytes */{size}`, the file's type, `Accept-Ranges: bytes`
   and length zero. HEAD also works on downloads and both subtitle paths,
@@ -1520,7 +1525,7 @@ Decided by the owner (#567).
   way for another is recorded again as the app signs in again or its
   socket connects; one removed, only as the app signs in again. It is
   marked as an app's:
-  it never checks in, collects a converted download or is sent one, and
+  it never checks in, collects a Bosh device download or is sent one, and
   isn't pushed to. Its id is the app's `DeviceId` hashed with the
   account, so two accounts' apps never share one. A `DeviceId` is
   compared exactly, as Jellyfin does: two that differ only in case are
@@ -1550,6 +1555,45 @@ Decided by the owner (#567).
   downloads there go only to profiles allowed any device. It's tried again
   an hour later, or as the app signs in again or connects. A browser never
   takes an app's device over or checks in as it.
+
+#### Smaller copies in Moonfin
+
+Moonfin 3.2.0 requests a conversion on `GET /Videos/{id}/stream` with
+`Static=false` and encoding parameters. A direct stream without those
+settings, Home previews with numeric session IDs and no container,
+and the HLS routes still play as usual. The conversion uses
+the [download queue](playback.md#converted-downloads) and starts no play.
+Optional Moonfin activity reports for the download, including a late
+stop, don't move the viewer's place.
+
+- The token must still work. Require its exact `DeviceId`, a
+  `PlaySessionId` UUID and the `MediaSourceId` for this sign-in and
+  version. A source alone doesn't authorize a conversion. Reusing a
+  live ID on the same sign-in and device fails. Another sign-in can
+  use the same ID independently. A retry starts from byte zero.
+- Require current access to the title and library, downloads on that
+  app's device and permission to convert. An explicit list of just
+  Jellyfin apps suffices (decision 389 in #492). Check again while
+  streaming and on each [progress poll](#moonbase-similar-titles-and-download-progress),
+  even when sharing a conversion or reusing a finished file. Losing
+  access or replacing the credential ends that request.
+- Request MP4, a video codec list including H.264 and AAC audio with
+  two channels. Bosh encodes 8-bit SDR H.264 even when HEVC or AV1
+  comes first. The H.264 limits must allow that output and High
+  profile. Check a supplied level against the encoded file. Select
+  the absolute audio stream index or use the usual track for this
+  profile. Silent video needs no audio index. No burned subtitles.
+- `maxWidth` is an even ceiling from 2 to 1920 pixels. Video and
+  audio bitrates are targets in bits per second, in whole kbit/s
+  from 300 to 8000 and 64 to 192 respectively. The four
+  [released presets](../docs/moonbase.md#similar-titles-and-download-progress-on-bosh)
+  fit. Unsupported settings, HEAD and ranges fail without serving
+  the original. Moonfin Web omits the device and play session IDs
+  for a smaller copy. Use Original there.
+- The response is a fragmented MP4 without a promised length.
+  A wait of two minutes without the next bytes, an attempt change
+  after delivery starts or a failure breaks the response. Closing it
+  releases only this reader. A matching reader can keep going.
 
 ### Trickplay
 
@@ -2515,10 +2559,8 @@ join the other's.
   [cast to the TV](casting.md).
 - Lyrics, instant mixes, theme songs and videos, intros before a title:
   `/Items/{id}/Intros` lists none.
-- Downloads converted for a device: `/Items/{id}/Download` hands over the
-  file as it is ([Downloads](#downloads)). Converted downloads are the
-  native apps', from phase 6
-  ([playback.md](playback.md#converted-downloads)).
+- Sending or collecting Bosh device downloads through Jellyfin apps.
+  Apps can [request their own copies](#downloads).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.
 - Requests and Requests rows for [titles that aren’t here](automation.md#titles-that-arent-here).

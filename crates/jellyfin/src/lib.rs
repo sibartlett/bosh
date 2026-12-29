@@ -161,6 +161,7 @@ struct Inner {
     seer: limits::Seer,
     keys: Keys,
     plays: Mutex<play::Plays>,
+    progressive: play::progressive::Progress,
     /// Held while a stream starts a play, so requests at once start one.
     starting: tokio::sync::Mutex<()>,
     /// The server's language once read: the server's own API's
@@ -240,6 +241,7 @@ impl Jellyfin {
                 seer,
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
+                progressive: play::progressive::Progress::default(),
                 starting: tokio::sync::Mutex::new(()),
                 server_language,
                 targets: OnceLock::new(),

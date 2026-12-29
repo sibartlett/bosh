@@ -1,5 +1,26 @@
 # Moonbase compatibility with Moonfin Web 3.2.0
 
+## JF25b download replay
+
+On December 29, 2026 the [paired probe](moonbase.md#similar-titles-and-download-progress-on-bosh)
+used the native Moonfin 3.2.0 request with disposable sign-ins and generated
+media over loopback. In one run on macOS, Bosh returned the first byte
+after 0.53 seconds and finished after 29 seconds. FFmpeg decoded the whole
+file. Calling the release's [MP4 reader](https://github.com/Moonfin-Client/Moonfin-Core/blob/d0eb05edd1cef0602fbb4483dc924f878547f00c/lib/util/mp4_duration.dart)
+with Dart 3.14.5 gave 600.023220 seconds for the 600-second source.
+To repeat, keep the fixture's `converted.mp4` outside the temporary
+directory before teardown and call `await readMp4Duration(File(path))`
+from a Dart script importing that file's reader and `dart:io`.
+
+The [router tests](../crates/jellyfin/tests/it/apps/progressive.rs)
+cover the four budgets, sign-in and device isolation, watch history and
+failure during delivery. The [queue tests](TRANSCODER.md#checking-progressive-conversion)
+exercise preemption, restarts and independent readers. These results
+supersede JF23's original-only result for the native request. Released
+Web still hands Original to the browser. No native app ran. Offline
+playback, cancellation and visible time estimates remain
+[CLI-35](../specs/hand-checks.md#clients).
+
 ## JF32 combined check
 
 [JF32](https://github.com/sibartlett/bosh/issues/1158) tested Bosh 0.0.0

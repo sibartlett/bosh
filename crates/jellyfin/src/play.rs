@@ -3,17 +3,8 @@
 //! the players' reports, which keep the same progress as the server's own
 //! players.
 //!
-//! `PlaybackInfo` asks playback to play, which starts a playback session
-//! and chooses the copy; its answer is that copy as a media source, played
-//! as it is or with a `TranscodingUrl` to the session's HLS stream. Apps
-//! then open the file at `/Videos/{id}/stream` (with their token, or the
-//! media source's id that stands for it) or the HLS stream at its keyed
-//! address, and report with the `PlaySessionId` they were given, which
-//! names the session. A report or a stream with no session alive (one that
-//! ended while the app was paused, or an app that never asked
-//! `PlaybackInfo`) starts one, so progress is always kept by playback's
-//! rules.
-//!
+//! PlaybackInfo and direct streams start playback sessions. Moonfin
+//! conversions use the download queue.
 //! Subtitles are the session's: the track `SubtitleStreamIndex` names (or
 //! the server's choice) shows as playback decides, from the file, beside
 //! the stream as WebVTT at its `DeliveryUrl` or named in its playlist, or
@@ -21,6 +12,7 @@
 //! stream, unless the one shown is drawn in; another track is chosen by
 //! asking `PlaybackInfo` again, as apps do for subtitles drawn in.
 
+pub(crate) mod progressive;
 mod user;
 
 use std::collections::{HashMap, VecDeque};
@@ -653,12 +645,17 @@ pub(crate) async fn copy_named(
     }
     let access = jellyfin.limits_of(token).await?.access;
     let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(None) };
-    Ok(source_copy(jellyfin, token.id, &found, id))
+    Ok(source_copy(jellyfin, token.id, &found, id).map(|copy| copy.id))
 }
 
-fn source_copy(jellyfin: &Jellyfin, token: Uuid, found: &catalog::WorkToPlay, id: &str) -> Option<Uuid> {
+fn source_copy<'a>(
+    jellyfin: &Jellyfin,
+    token: Uuid,
+    found: &'a catalog::WorkToPlay,
+    id: &str,
+) -> Option<&'a catalog::CopyToPlay> {
     let id = hex(parse(id)?);
-    found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token, c.id), &id)).map(|c| c.id)
+    found.copies.iter().find(|c| same(&jellyfin.inner.keys.media_source(token, c.id), &id))
 }
 
 /// `/Items/{id}/PlaybackInfo`: the server's decision for the app's device
@@ -705,7 +702,7 @@ async fn playback_info(
         let Some(copy) = source_copy(&jellyfin, caller.token.id, &found, id) else {
             return play_info_error(PlayError::NotPlayable(Vec::new()));
         };
-        Some(copy)
+        Some(copy.id)
     } else {
         item.copy
     };
@@ -956,6 +953,9 @@ async fn video_file(
     // A channel's live stream.
     if let Some(answer) = crate::live_tv::stream(&jellyfin, caller.0.as_ref(), &id, &q, &method).await? {
         return Ok(answer);
+    }
+    if file == "stream" && progressive::requested(&q) {
+        return progressive::download(&jellyfin, caller, &id, &q, &method, &headers).await;
     }
     direct_file(&jellyfin, caller, peer, &id, &q, &method, &headers).await
 }
@@ -1311,6 +1311,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let token = &caller.token;
     let item = body.str("ItemId").and_then(|id| jellyfin.item_named(token.id, id));
     let work = item.map(|item| item.id);
+    if jellyfin.inner.progressive.reported(caller, body, work, reported) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.

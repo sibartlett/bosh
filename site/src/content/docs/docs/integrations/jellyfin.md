@@ -200,6 +200,20 @@ your libraries. If you choose online recommendations and enter your own
 key, Moonfin can ask TMDB directly. Bosh’s profile limits don’t apply
 to those requests.
 
+### Download a smaller copy in Moonfin
+
+If your Moonfin app offers download quality, choose **Original** for
+the file as it is or a lower quality to save space. For a smaller copy,
+your profile needs permission to convert video and to
+[download in Moonfin on this device](/docs/managing-your-household/download-permissions/#allow-downloads-in-moonfin).
+Start the download in the app where you want to watch it. In Moonfin
+Web, choose **Original**.
+
+Bosh sends the video as it converts. The app may show an estimate
+once conversion is under way. Wait for the download to finish and
+try playing it offline before you leave. If the connection breaks,
+start the download again. A converted copy starts from the beginning.
+
 ### Library order and Home
 
 If an app saves a new library order to the server, you’ll see that order
@@ -306,7 +320,7 @@ the whole update unsaved. Check that the tool sends dates like
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for
 sign-in, browsing, playback and progress, and from Moonfin for remote
-control. Tests also check which player gets a command. They can’t
+control and downloads. Tests also check which player gets a command. They can’t
 confirm which features work on your device or version of the app.
 
 To control playback from another app, use the same Bosh profile
@@ -317,8 +331,8 @@ If nothing opens, check the profile on each device. Some players
 accept playback controls but can’t open details from a remote.
 In that case, open the movie’s details on the player itself.
 
-If an app cancels a video conversion, Bosh stops that conversion
-right away. Other players keep going. Canceling alone doesn’t mark
+If an app cancels a video conversion during playback, Bosh stops
+that conversion right away. Other players keep going. Canceling alone doesn’t mark
 the video watched or change your resume point. The app needs to
 report where you stopped for Bosh to resume there.
 

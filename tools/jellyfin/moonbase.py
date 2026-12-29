@@ -325,6 +325,8 @@ def compare(root, mode, plugin):
             unavailable(owner, mode, order)
         if mode in ("fresh", "bosh"):
             similar_progress.direct(owner, peer, other, root / "Movies")
+        if mode == "plain":
+            similar_progress.converted(owner, peer, root / "Movies", plugin=False)
         with proxy(root, owner) as origin:
             if mode in ("defaults", "bosh"):
                 ratings_order(owner, peer, other, origin, collection)

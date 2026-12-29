@@ -1150,13 +1150,17 @@ Against the Synology unless the results say otherwise.
 - Use CLI-34's servers and accounts. On each native phone, desktop or TV
   app that offers downloads, try Original and a lower quality. Record
   unavailable controls separately. Check offline playback of the result.
-- With the plugin, compare a running encode's play session and percentage
+- On Bosh and the plugin, compare a running encode's play session and percentage
   with the visible progress and estimate. Start another on a second device.
   Neither device should show the other's job. Interrupt, resume, cancel,
   complete and fail a transfer. Repeat after access removal and sign-out.
-- Bosh currently sends the original. With an empty list or absent progress
-  route, check for a usable download without an invented estimate. Record
-  the actual file and player behavior separately from a server response.
+- On Bosh, allow just one Moonfin device and enable conversion. Check
+  that the second device can't download. Turn conversion off and check
+  Original still works on the first. Retry a broken conversion from the
+  start. Check the resume point with activity reporting on. With an empty
+  list or absent progress route, check for a usable download without an
+  invented estimate. Record the actual file and player behavior
+  separately from a server response.
   Covers [download progress](jellyfin.md#moonbase-similar-titles-and-download-progress).
 
 ## Outside services
