@@ -2812,6 +2812,7 @@ version = "0.0.0"
 dependencies = [
  "accounts",
  "api",
+ "automation",
  "axum",
  "bytes",
  "catalog",
@@ -2831,6 +2832,7 @@ dependencies = [
  "live-m3u",
  "live-xmltv",
  "metadata",
+ "metadata-api",
  "metadata-tmdb",
  "playback",
  "proxies",

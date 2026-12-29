@@ -369,7 +369,15 @@ impl Catalog {
     /// TMDB's id for `person`, and the language of their text, when their
     /// credits are due to be fetched: never yet, or over a week ago.
     pub async fn person_titles_due(&self, person: Uuid) -> Result<Option<PersonTitlesDue>, CatalogError> {
-        let before = self.context.now_ms() - TITLES_KEPT_MS;
+        self.person_titles_before(person, self.context.now_ms() - TITLES_KEPT_MS).await
+    }
+
+    /// The person's TMDB id regardless of when their credits were fetched.
+    pub async fn person_tmdb(&self, person: Uuid) -> Result<Option<String>, CatalogError> {
+        Ok(self.person_titles_before(person, i64::MAX).await?.map(|p| p.tmdb))
+    }
+
+    async fn person_titles_before(&self, person: Uuid, before: i64) -> Result<Option<PersonTitlesDue>, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT i.value, p.language FROM people p JOIN person_ids i ON i.person_id = p.id
                WHERE p.id = ?1 AND i.provider = 'tmdb' AND (p.titles_fetched IS NULL OR p.titles_fetched < ?2)

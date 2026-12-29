@@ -41,7 +41,8 @@ Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile.
 [Moonbase settings for appearance, Home and playback](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
 and [similar titles](#moonbase-similar-titles-and-download-progress)
-are available by default after sign-in. Download progress returns an empty list. Not yet: tool tokens and their
+are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) uses the server’s TMDB connection.
+Download progress returns an empty list. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
@@ -419,8 +420,8 @@ server's configuration is `404`.
 
 Bosh enables Moonbase discovery by default. After sign-in, `GET /Moonfin/Ping`
 returns 200 with Bosh's version, `installed`, `settingsSyncEnabled` and
-`recommendationsSupported` true. Other capability flags are explicitly false,
-including push, messages, avatars and external services. Bosh omits
+`recommendationsSupported` true. [Four TMDB flags](#moonfin-metadata) depend on the connection
+and profile. Other flags are explicitly false, including push, messages and avatars. Bosh omits
 `defaultSettings`. The optional `profile` is global (the default), desktop,
 mobile or tv, ignoring case. Unknown names give 400.
 
@@ -1154,6 +1155,50 @@ of its posters side by side ([catalog.md](catalog.md#a-librarys-cover)).
   the backdrop of a title picked at random, darkened, with the library's name
   in large letters, and draws it again after a week. It draws one for
   Collections and Playlists too.
+
+## Moonfin metadata
+
+A signed-in app can read the [ten TMDB routes](../docs/moonfin-settings.md#jf29-metadata)
+under `/Moonfin/Tmdb/`. The server uses its open metadata connection. It
+never supplies the key to the app. Ping advertises reviews and person
+links when the profile sees titles. Details and thumbs for outside titles
+require [discovery access](automation.md#titles-that-arent-here) and a library
+that takes requests. Thumbs also require the picture store. With no open
+connection, a refused key or a rate limit, all four flags are false.
+A network failure also hides them for 20 seconds.
+`tmdbAvailable` and `discoverChartsSupported` stay false. Core 3.2.0
+therefore keeps its plain backdrops even when the Thumb route works.
+
+- `GET Details` returns an object with the overview, score, genres, runtime in
+  ticks, image paths and trailer link where known. `GET Thumb` serves a wide
+  picture, preferring one in the server’s language. Both take `type`
+  (movie or tv) and `tmdbId`, or `imdbId` if the TMDB ID is absent.
+  Bosh checks a local match before asking the provider and checks the
+  resolved TMDB ID too. A hidden match never becomes an outside title.
+  Outside previews require the whole catalog, permission to request and a
+  destination for that kind. As in Search everywhere, adult titles and
+  results without a title stay out. Previews add nothing to the library.
+- `GET NextEpisode`, `GET EpisodeRating` and `GET SeasonRatings` take a
+  local show’s `tmdbId`. The ratings take `season` (0 for specials) and
+  the single rating also takes `episode`. Only episodes the profile can
+  see qualify, including upcoming episodes. Missing scores stay out.
+- `GET Reviews` and `GET ProductionCompanies` take a local title’s `type`
+  and `tmdbId`. Reviews take an optional language such as `fr-CA` and
+  retry in English on an empty non-English page. `GET PersonLinks` needs
+  a `tmdbId` credited on a visible work. Opening a visible person returns
+  this ID in `ProviderIds.Tmdb` where known. `GET StudioLogos` lists cached
+  company logos from visible titles whose credits this profile requested.
+  `GET StudioImage/{id}` serves the PNG
+  only while the company still has such a source.
+
+JSON reads other than Details include `success: true` on success.
+Invalid parameters give 400, an invalid session 401, and hidden or
+unknown items 404. Provider throttling gives 429, unreadable data 502
+and connection failures 503. The app can omit the extra information.
+Bosh checks access again after provider calls, including on cache hits.
+Image requests accept the Jellyfin token in the query. Replies are private
+and never redirect the token. Apps can fetch public artwork from TMDB
+using the returned paths and logo URLs.
 
 ## Moonbase similar titles and download progress
 
@@ -2409,10 +2454,8 @@ join the other's.
   ([playback.md](playback.md#converted-downloads)).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.
-- Titles that aren't here, and requests
-  ([automation.md](automation.md#titles-that-arent-here)): no TMDB
-  reference, Requests row or request reaches Jellyfin's apps, which have
-  nothing to show them with. A work with no copy here (wanted, or asked
+- Requests and Requests rows for [titles that aren’t here](automation.md#titles-that-arent-here).
+  [Moonfin](#moonfin-metadata) can ask for previews by ID. A work with no copy here (wanted, or asked
   for) isn't listed either, apart from a show's missing and to-air
   episodes, given only with `IsMissing=true` ([Shows](#shows)); Similar
   keeps to works here ([catalog.md](catalog.md#more-like-this)).

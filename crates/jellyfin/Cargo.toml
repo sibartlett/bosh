@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 accounts.workspace = true
+automation.workspace = true
 axum = { workspace = true, features = ["ws"] }
 bytes.workspace = true
 catalog.workspace = true
@@ -17,10 +18,13 @@ futures-util.workspace = true
 # Media source ids and the server's id, keyed with the server's key.
 hmac = { version = "0.13.0", default-features = false }
 i18n.workspace = true
+integrations.workspace = true
 jiff.workspace = true
 limits.workspace = true
 live.workspace = true
 metadata.workspace = true
+metadata-api.workspace = true
+metadata-tmdb.workspace = true
 playback.workspace = true
 proxies.workspace = true
 serde.workspace = true
@@ -43,7 +47,6 @@ context = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 http-body-util = "0.1.5"
 image.workspace = true
-integrations.workspace = true
 jobs.workspace = true
 live = { workspace = true, features = ["test-util"] }
 live-api = { workspace = true, features = ["conformance"] }

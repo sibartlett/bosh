@@ -22,7 +22,7 @@ still apply.
 Jellyfin sign-in. The [router and capability list](../crates/jellyfin/src/moonbase.rs)
 require a live token for discovery. Ping reports Bosh's version and sets
 `installed`, `settingsSyncEnabled` and `recommendationsSupported` true.
-All other flags are false.
+Only the [TMDB flags](#tmdb-metadata) below can also be true.
 
 [JF28](https://github.com/sibartlett/bosh/issues/1154) extends clock and
 autoplay sync to the 396 ordinary preferences in the [release audit](moonfin-settings.md).
@@ -76,7 +76,7 @@ can neither finish a pending save nor receive the new token's changes.
 
 From the repository root run `cargo test -p jellyfin moonbase`,
 `python3 -m unittest discover -s tools/jellyfin` and
-`python3 tools/jellyfin/compare.py --routes`. The inventory checks 14
+`python3 tools/jellyfin/compare.py --routes`. The inventory checks 24
 explicit Moonbase registrations separately, with HEAD supplied by GET.
 The standard inventory stays at 169 operations on 132 paths. Run
 `python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
@@ -216,8 +216,7 @@ The following conditions come from source unless observed above.
 - Missing `pushSupported` means **true**, as on a fresh plugin. Set it explicitly
   false. Also send false for unsupported `notificationCenter`, `avatarsSupported`,
   `messagesSupported`, `seerrEnabled`, `mdblistAvailable`,
-  `tmdbAvailable`, `tmdbThumbsSupported`, `tmdbPersonLinksSupported`,
-  `tmdbReviewsSupported`, `tmdbDetailsSupported`, `discoverChartsSupported`,
+  `tmdbAvailable`, `discoverChartsSupported`,
   `smartSearchEnabled`, `calendarAvailable`, `calendarReminders`, `arrQueueAvailable`,
   `clientLogSupported`, `incompleteRecordingsSupported`, `extendedCompleteShowingsSupported`
   and `recordingOwnersSupported`. Those default off in this reader. Omit service
@@ -238,7 +237,7 @@ The following conditions come from source unless observed above.
   stream for other events. Server-disabled sync takes the earlier veto.
   See [the running app checks](moonbase-compatibility.md#what-the-release-did).
 
-**What stays off.** Bosh leaves external services disabled even when the
+**What stays off.** Except for [TMDB metadata](#tmdb-metadata), Bosh leaves external services disabled even when the
 client offers a control. The [release follow-up](https://github.com/sibartlett/bosh/issues/1150)
 tracks the remaining client limitations. An empty resolved profile would
 start sync, so Bosh returns 404 until a relevant switch has been saved.
@@ -507,3 +506,32 @@ cover missing IDs, content types, anonymous caching and Base64. On Bosh
 and plain Jellyfin the release pairs and browses with neither feature.
 The [account switch](../tools/jellyfin/moonbase_switch.py) also exercises
 the running release. Native caches still need device checks.
+
+## TMDB metadata
+
+[JF29](https://github.com/sibartlett/bosh/issues/1155) implements the
+[ten reads in the release map](moonfin-settings.md#jf29-metadata).
+The [router tests](../crates/jellyfin/tests/it/apps/moonbase_tmdb.rs) replay
+Core 3.2.0 requests with a loopback provider. From the repository root run
+`cargo test -p jellyfin moonbase_tmdb`. No personal keys or live accounts
+are inputs. The checks include query-token image reads, status failures,
+the English review fallback, revocation during a request and access to
+cached data. SeasonRatings is a direct contract check. The pinned client
+has no caller. Native behavior still needs [CLI-34](../specs/hand-checks.md#clients).
+
+The [provider](../crates/metadata-tmdb/src/extras.rs) shares the open
+connection, request budget and refusal state. It keeps up to 64 answers
+of each kind for an hour. Details, next episode and studio credits share
+a title lookup. Both rating routes use the same season. Pictures use
+Bosh’s blob store. [The adapter](../crates/jellyfin/src/moonbase/tmdb.rs)
+checks the current sign-in, visible credits, episodes and title matches.
+StudioLogos and StudioImage start empty for each profile until that
+profile loads a visible source through ProductionCompanies. A new connection starts with an empty cache.
+
+Ping sets `tmdbReviewsSupported` and `tmdbPersonLinksSupported` for visible
+titles, and `tmdbDetailsSupported` and `tmdbThumbsSupported` for eligible
+outside previews, as [the spec describes](../specs/jellyfin.md#moonfin-metadata).
+JF31 must check the [row gates](moonfin-settings.md#provider-request-map-for-jf29-and-jf31)
+before enabling either broad flag. Core can use a local key for upcoming
+episodes and online recommendations, and offer rows Bosh doesn’t serve.
+Bosh can’t apply profile limits to those direct requests.

@@ -67,9 +67,19 @@ def coverage(routes, registered, *, extensions=()):
     ]
 
 
-# These registrations have their own paired fixture in moonbase.py. Count
-# actual registrations, including duplicates, on both sides of the split.
+# Moonbase has its own fixtures in moonbase.py and the Jellyfin integration
+# tests (including the loopback TMDB). Count duplicates on both sides.
 MOONBASE = (
+    ("GET", "/moonfin/tmdb/nextepisode"),
+    ("GET", "/moonfin/tmdb/episoderating"),
+    ("GET", "/moonfin/tmdb/seasonratings"),
+    ("GET", "/moonfin/tmdb/details"),
+    ("GET", "/moonfin/tmdb/thumb"),
+    ("GET", "/moonfin/tmdb/personlinks"),
+    ("GET", "/moonfin/tmdb/reviews"),
+    ("GET", "/moonfin/tmdb/productioncompanies"),
+    ("GET", "/moonfin/tmdb/studiologos"),
+    ("GET", "/moonfin/tmdb/studioimage/{id}"),
     ("GET", "/moonfin/userratings/mine"),
     ("GET", "/moonfin/collections/{id}/order"),
     ("POST", "/moonfin/collections/{id}/order"),

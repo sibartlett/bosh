@@ -1081,7 +1081,8 @@ pub(crate) async fn person(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> Jf
         return Ok(None);
     }
     let Some(person) = catalog.person(id).await? else { return Ok(None) };
-    Ok(Some(items::person_item(jellyfin, &person)))
+    let tmdb = catalog.person_tmdb(id).await?.filter(|id| metadata_tmdb::extras::parse_id(id).is_some());
+    Ok(Some(items::person_item(jellyfin, &person, tmdb)))
 }
 
 /// `/Persons`: people whose names have the words of `SearchTerm`,
@@ -1112,7 +1113,7 @@ async fn persons(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRe
                 birthplace: None,
                 photo: p.photo,
             };
-            items::person_item(&jellyfin, &detail)
+            items::person_item(&jellyfin, &detail, None)
         })
         .collect();
     Ok(Json(QueryResult::new(items, total, start)).into_response())

@@ -108,6 +108,13 @@ pub struct PhotoToFetch {
 }
 
 impl Catalog {
+    /// A provider id only identifies a person for this profile through a visible credit.
+    pub async fn sees_person_by_id(&self, access: &Access, provider: &str, value: &str) -> Result<bool, CatalogError> {
+        let person = person_by_provider_id(self.db.read(), provider, value).await?;
+        let Some(person) = person else { return Ok(false) };
+        Ok(self.people_counts(access, &[person]).await?.contains_key(&person))
+    }
+
     /// `work`'s credits: cast in order, then crew by role and order.
     pub async fn credits(&self, work: Uuid) -> Result<Vec<Credit>, CatalogError> {
         let rows = sqlx::query!(
@@ -608,6 +615,20 @@ fn folded(name: &str) -> String {
     format!(" {} ", words.join(" "))
 }
 
+async fn person_by_provider_id(
+    db: impl sqlx::SqliteExecutor<'_>,
+    provider: &str,
+    value: &str,
+) -> Result<Option<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT person_id AS "p!: Uuid" FROM person_ids WHERE provider = ?1 AND value = ?2"#,
+        provider,
+        value
+    )
+    .fetch_optional(db)
+    .await?)
+}
+
 /// Writes `credits` as `work`'s provider's, in place of those it had from
 /// providers (the owner's stay), each person found by `provider`'s id for
 /// them or added. A person's name follows their credits until their own
@@ -623,13 +644,7 @@ pub(crate) async fn write_credits<'a>(
 ) -> Result<(), CatalogError> {
     sqlx::query!("DELETE FROM credits WHERE work_id = ?1 AND source = 'provider'", work).execute(&mut **tx).await?;
     for credit in credits {
-        let found = sqlx::query_scalar!(
-            r#"SELECT person_id AS "p!: Uuid" FROM person_ids WHERE provider = ?1 AND value = ?2"#,
-            provider,
-            credit.person
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
+        let found = person_by_provider_id(&mut **tx, provider, &credit.person).await?;
         let folded = folded(&credit.name);
         let person = match found {
             Some(person) => {

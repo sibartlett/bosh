@@ -140,6 +140,19 @@ To use Global settings again on TVs, for example, choose **TV** and
 **Reset TV Profile**. **Resetting Global clears all four sets of saved
 choices.** A device that was offline can send its old choices back later.
 
+### Find reviews and episode ratings in Moonfin
+
+If the server has a [working TMDB connection](/docs/integrations/tmdb/),
+Moonfin can show reviews, episode scores, upcoming episodes and studio
+logos for titles your profile can see. You don’t need to enter the server’s
+key in Moonfin. If details are missing, ask an administrator to
+[check the connection and the match](/docs/integrations/tmdb/#if-details-are-missing).
+
+Previews for titles outside your library require access to the whole
+catalog and permission to request that kind of title. Bosh doesn’t provide
+Moonfin’s chart rows. If you enter your own key in Moonfin, the app can
+ask TMDB directly. Bosh’s profile limits don’t apply to those requests.
+
 ### Library order and Home
 
 If an app saves a new library order to the server, you’ll see that order
