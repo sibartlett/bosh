@@ -6,7 +6,7 @@ mod settings;
 mod similar_progress;
 mod stream;
 
-use accounts::moonbase::{Settings, Switches};
+use accounts::moonbase::{Layer, Settings};
 use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -54,7 +54,7 @@ impl Policy {
     }
 
     fn capabilities(&self, device: &str) -> Result<Value, StatusCode> {
-        let defaults = settings::resolve(self.defaults, device)?;
+        let defaults = settings::resolve(self.defaults.clone(), device)?;
         let mut result = json!({
             "installed": true, "version": env!("CARGO_PKG_VERSION"), "settingsSyncEnabled": self.sync,
             "pushSupported": false, "notificationCenter": false, "avatarsSupported": false,
@@ -66,7 +66,7 @@ impl Policy {
             "incompleteRecordingsSupported": false, "extendedCompleteShowingsSupported": false,
             "recordingOwnersSupported": false, "pinSupported": false, "socketRelay": false,
         });
-        if defaults != Switches::default() {
+        if !defaults.is_empty() {
             result["defaultSettings"] = json!(defaults);
         }
         Ok(result)
@@ -77,8 +77,8 @@ async fn ping(State(jf): State<Jellyfin>, _: Caller, query: Q) -> Result<Json<Va
     jf.inner.moonbase.policy.capabilities(query.get("profile").unwrap_or("global")).map(Json)
 }
 
-async fn defaults(State(jf): State<Jellyfin>, _: Caller) -> Json<Switches> {
-    Json(jf.inner.moonbase.policy.defaults.global)
+async fn defaults(State(jf): State<Jellyfin>, _: Caller) -> Json<Layer> {
+    Json(jf.inner.moonbase.policy.defaults.global.clone())
 }
 
 /// Check every personal request before reading a body. Even administrators
@@ -137,8 +137,8 @@ mod tests {
         }
 
         policy.sync = false;
-        policy.defaults.global.clock = Some(true);
-        policy.defaults.desktop.autoplay = Some(false);
+        policy.defaults.global.insert("use24HourClock".into(), json!(true));
+        policy.defaults.desktop.insert("autoplayNextEpisode".into(), json!(false));
         assert_eq!(policy.require_sync(), Err(StatusCode::SERVICE_UNAVAILABLE));
         let disabled = policy.capabilities("desktop").unwrap();
         assert_eq!(disabled["settingsSyncEnabled"], false);
@@ -156,7 +156,7 @@ mod tests {
         let (_dir, _db, mut jf, _, credential) = crate::tests::signed_in().await;
         let policy = &mut std::sync::Arc::get_mut(&mut jf.inner).unwrap().moonbase.policy;
         policy.sync = false;
-        policy.defaults.desktop.clock = Some(true);
+        policy.defaults.desktop.insert("use24HourClock".into(), json!(true));
         let router = jf.router();
         let ping = "/Moonfin/Ping?profile=desktop";
         let anonymous = Request::get(ping).body(Body::empty()).unwrap();

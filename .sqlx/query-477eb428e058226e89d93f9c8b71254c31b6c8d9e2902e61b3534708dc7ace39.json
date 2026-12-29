@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated, settings FROM moonbase_settings WHERE profile_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "updated",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moonbase_settings",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "settings",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moonbase_settings",
+            "name": "settings"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "477eb428e058226e89d93f9c8b71254c31b6c8d9e2902e61b3534708dc7ace39"
+}

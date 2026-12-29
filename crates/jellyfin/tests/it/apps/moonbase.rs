@@ -1,4 +1,5 @@
 //! The extension on the real front router, including open response bodies.
+mod preferences;
 mod ratings_order;
 mod similar_progress;
 
@@ -107,8 +108,8 @@ async fn projected_envelope_survives_restart_and_leaves_display_preferences_alon
     let accounts = accounts::Accounts::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(9))), db);
     let viewer = accounts.jellyfin_token(&token).await.unwrap().unwrap();
     let saved = accounts.moonbase_settings(&viewer).await.unwrap().unwrap();
-    assert_eq!(saved.settings.desktop.autoplay, Some(false));
-    assert_eq!(saved.settings.mobile.clock, Some(false));
+    assert_eq!(saved.settings.desktop["autoplayNextEpisode"], false);
+    assert_eq!(saved.settings.mobile["use24HourClock"], false);
 }
 
 #[tokio::test]
@@ -247,7 +248,7 @@ async fn replacing_a_credential_ends_the_old_stream_and_refuses_a_late_save_even
     let next = json(s.home_assistant_signs_in(password).await).await;
     let new = next["AccessToken"].as_str().unwrap();
     assert_eq!(viewer.id, s.accounts.jellyfin_token(new).await.unwrap().unwrap().id);
-    let late = s.accounts.edit_moonbase_settings(&viewer, old, |settings| settings.global.clock = Some(true)).await;
+    let late = s.accounts.edit_moonbase_settings(&viewer, old).await;
     assert!(matches!(late, Err(accounts::AccountsError::NotFound)));
     assert_eq!(s.app(Method::GET, SETTINGS, None, new).await.status(), 404);
     save(&s, new, json!({"settings":{"global":{"use24HourClock":false}}})).await;

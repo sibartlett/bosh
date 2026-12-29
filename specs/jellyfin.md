@@ -39,7 +39,7 @@ can start an empty collection without naming a library when only one qualifies
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile.
-[Moonbase settings](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
+[Moonbase settings for appearance, Home and playback](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
 and [similar titles](#moonbase-similar-titles-and-download-progress)
 are available by default after sign-in. Download progress returns an empty list. Not yet: tool tokens and their
 scopes for activity monitors, editing metadata, SyncPlay,
@@ -446,25 +446,44 @@ Home, library access or Jellyfin display preferences.
   `syncEnabled` true, `global` and the nonempty device objects. HEAD gives
   the same status without a body.
 - `POST Settings` takes a `settings` object with optional `global`, `desktop`,
-  `mobile` and `tv` objects. The only saved fields in each are the Booleans
-  `use24HourClock` and `autoplayNextEpisode`. The outer `mergeMode` defaults to
-  `merge`, which updates only supplied switches. `replace` discards every
-  omitted override. Concurrent saves apply in database write order.
-- `POST Settings/Profile/{profile}` merges the switches in `profile` for one
-  of those four names. Both saves give 200 with `Success`, `Created` and
-  the caller's `UserId`. Bosh ignores all other properties, including client
-  identifiers, tokens, service addresses, keys and nested data. It never
-  logs, saves, forwards or returns them.
-- Saves require JSON (415), at most 256 KiB (413). Malformed JSON, an
-  unsupported schema version, an invalid mode, a non-Boolean switch or
-  no supported values gives 400 and changes nothing. Device names in
-  paths ignore case. Unknown names give 400.
-- `GET Settings/Resolved/{profile}` returns a flat object. For each switch,
+  `mobile` and `tv` objects. Each accepts the 396 ordinary fields in the
+  [3.2.0 inventory](../tools/jellyfin/moonfin_settings.jsonl). They include
+  appearance, Home rows, playback, subtitles and the clock. Upgrading keeps
+  each saved clock and autoplay choice, including false and inheritance.
+- The outer `mergeMode` defaults to `merge`. A merge updates only supplied
+  choices on the named layers. False, zero and allowed empty lists count.
+  Lists and encoded preferences replace their previous value. In `seerrRows`
+  only `rowOrder` counts. Explicit `replace` replaces all four layers,
+  dropping omitted devices. Each supplied layer must then have a supported
+  value. Concurrent saves apply in database write order.
+- `POST Settings/Profile/{profile}` merges `profile` into one layer. Both
+  saves give 200 with `Success`, `Created` and the caller's `UserId`. A full
+  client upload can override newer edits and pin inherited choices.
+- Saves require JSON (415), at most 256 KiB (413), including discarded
+  fields. Duplicate keys, more than eight levels of containers, malformed
+  JSON, a schema other than 2, invalid mode, null or mistyped ordinary
+  fields, invalid choices, no supported values or a resulting layer over
+  48 KiB give 400 and change nothing. Device names in paths ignore case.
+  Unknown names give 400. Field names are case-sensitive.
+- Bosh validates [scalar and list choices](../crates/jellyfin/src/moonbase/settings/fields.rs)
+  and [row formats](../crates/jellyfin/src/moonbase/settings/layout.rs).
+  It discards credentials, tokens, device and server controls, client IDs,
+  history maps and unknown fields, even inside objects and encoded row
+  styles. It never logs, stores, forwards or returns those values. There
+  are no custom themes or custom list definitions to sync. Library,
+  collection and studio IDs and genre names must be visible to the caller.
+  Stale references disappear from both reads while access is missing.
+- `GET Settings/Resolved/{profile}` returns a flat object. For each choice
   try the saved device value, saved global value, device default and global
-  default in order. Omit missing switches and return 404 if none apply.
+  default in order. Omit missing choices and return 404 if none apply.
+  Home sections and order come from one layer. Sort built-in sections by
+  order, keep ties in input order, renumber and derive the enabled order.
+  An order alone supersedes detailed sections. Discarding dynamic rows
+  alone never clears a layout. Media bar mode determines the old switch.
+  A switch alone selects `moonfin` or `off`.
 - `DELETE Settings/Profile/{profile}` restores inheritance for one device.
   Deleting global this way gives 400. `DELETE Settings` resets everything.
-  Both resets return 200 even if already clear. Clearing the last switch
+  Both resets return 200 even if already clear. Clearing the last preference
   removes the record.
 - `GET Settings/Stream` sends a connected comment and a heartbeat after
   30 idle seconds. A committed change, including a reset, sends only

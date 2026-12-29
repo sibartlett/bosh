@@ -111,9 +111,9 @@ your Bosh profile. Check **Account → Profile → Languages** in Bosh
 on the same profile. If the app offers a choice Bosh doesn’t have,
 such as **Any language**, your settings stay as they were.
 
-Turning **Play next episode automatically** on or off in an app changes
-**Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
-as it’s set there.
+Apps that use Jellyfin’s **Play next episode automatically** setting
+share it with **Account → Profile → Playing → Autoplay** in Bosh.
+Changing it in either place updates the other.
 
 ### Use Moonbase in Moonfin
 
@@ -121,10 +121,24 @@ Bosh supports Moonbase automatically after you sign in. You can use
 **My Rating**, set a personal order for titles in a collection and see
 similar titles under **More Like This**.
 
-In **Settings Sync**, Bosh saves only the clock format and whether the next
-episode plays automatically. These choices apply to Moonfin and leave
-your Bosh player settings alone. Check the result on another device using
-the same profile. Moonfin Web 3.2.0 can report success when a save failed.
+Use Moonfin’s **Settings Sync** to share your theme, built-in Home
+rows, clock, autoplay and subtitle choices. These settings leave your
+Bosh player and Home unchanged. Bosh skips custom rows, personal keys
+and device settings such as download limits and notifications.
+
+1. In Moonfin, open **Settings → Settings Sync**. Choose **Global** to
+   share choices across devices or **Desktop**, **Mobile** or **TV** to
+   override them for that type of device.
+2. Choose **Save** on the device with the settings you want to keep.
+   Moonfin can send all its choices at once, including ones it inherited.
+3. On another device signed in to the same Bosh profile, select the
+   same target and choose **Load**. Check a setting you changed.
+   Moonfin Web 3.2.0 can report success when a save failed. If the change
+   is missing, check the profile and connection, then try saving again.
+
+To use Global settings again on TVs, for example, choose **TV** and
+**Reset TV Profile**. **Resetting Global clears all four sets of saved
+choices.** A device that was offline can send its old choices back later.
 
 ### Library order and Home
 
