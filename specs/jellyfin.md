@@ -428,6 +428,8 @@ mobile or tv, ignoring case. Unknown names give 400.
 controls and upload settings automatically when a saved profile exists.
 An upload can include personal API keys. Bosh receives those fields and
 discards them. Keeping them on the device requires a client change.
+The [settings audit](../docs/moonfin-settings.md) lists the released
+client's fields, defaults and provider requests separately from Bosh's support.
 
 Ping and the following calls under `/Moonfin/` require a live Jellyfin token
 (401 otherwise). Only the signed-in Bosh profile can read, write or subscribe.
