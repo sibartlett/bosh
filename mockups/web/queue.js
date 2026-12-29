@@ -98,9 +98,8 @@
     target() {
       if (window.boshPlayingHere?.()) return "here";
       // A Live TV channel has no queue (live.js), playing or stopped.
-      if (typeof selectedDevice === "number" && casts.has(selectedDevice) && !casts.get(selectedDevice).live)
-        return selectedDevice;
-      return null;
+      const key = castKey(selectedDevice);
+      return key !== null && !casts.get(key).live ? key : null;
     },
     forget(t) {
       delete this.lists[t];

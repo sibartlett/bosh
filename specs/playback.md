@@ -1540,6 +1540,14 @@ and in the native apps from phase 6. **Watch together** is reserved for
 a separate idea [under consideration](../PLAN.md#under-consideration),
 where friends on other accounts join by invitation.
 
+**What can join**: the account's Bosh web players, its Jellyfin apps with
+SyncPlay and, from phase 6, its native apps. The [Apple TV
+experiment](#household-playback-on-apple-tvs-and-browsers) adds compatible
+Apple TVs over AirPlay. Google Cast, DLNA and other AirPlay devices can't
+join, since Bosh can't yet hold their players to a shared clock, and Live
+TV channels aren't synchronized. The device checklist offers only what
+can join.
+
 ### Saved device groups
 
 In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
@@ -1559,8 +1567,10 @@ An empty name or one over 40 characters is refused.
   belong to the account. For each TV the usual [casting rules](casting.md#who-may-cast)
   apply, including pairing and the home network check. Saving a group
   grants no rights. Withhold the names and playback details of targets
-  the caller can't see. List an unreachable member as unavailable and
-  keep it in the saved group.
+  the caller can't see. When such a caller edits a group, keep and count
+  its hidden members without naming them. List an unreachable member as
+  unavailable and keep it in the saved group. Which profiles may change
+  groups is an [open question](#open-questions).
 - Selecting a group sets where Play goes, just like selecting a device.
   If some members are unavailable, show which can play and let the person
   confirm the available selection, even if only one remains. With none
@@ -1634,9 +1644,9 @@ An empty name or one over 40 characters is refused.
 
 Experimental, planned for on-demand video. A selection can include
 Bosh web players and compatible Apple TVs over AirPlay, in any mix.
-The server acts for each TV. No native TV app is required. Google Cast,
-other AirPlay receivers, DLNA and Live TV stay out of this experiment.
-Their individual playback choices stay available.
+The server acts for each TV. No native TV app is required. Devices that
+[can't join](#synchronized-playback) keep their individual playback
+choices.
 
 - Check readiness and timing support before starting. If a TV can't
   report a reliable position or accept corrections, explain which device
@@ -2351,7 +2361,12 @@ In the API's shape ([api.md](api.md#errors)):
 
 ## Open questions
 
-None open. Answered on the queue ([The queue](#the-queue)), each built
+- **Who may change an account's device groups?** Everyone in the
+  household shares them. Recommended: any profile may use a group, and
+  only profiles with no limits on what they see may save, edit or delete
+  one, so a child's profile can't change the household's.
+
+Answered on the queue ([The queue](#the-queue)), each built
 as recommended with phase 1b2 (2026-11-27):
 
 - **When it's built**: with phase 1b2, for the web client's players and

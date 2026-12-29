@@ -6712,8 +6712,13 @@
     // its device, and several can play at once. selectedDevice is only where this
     // browser's Play and Resume send things (null: here); changing it stops nothing.
     let selectedDevice = null;
-    const castName = (i) => devices[i]?.[0] ?? window.playGroups.name(i);
-    const casts = new Map(); // device index → {title:[id, name], paused}
+    // Where Play goes, by its name now; and what a session is called, which a group's later edits leave alone.
+    const placeName = (i) => devices[i]?.[0] ?? window.playGroups.name(i);
+    const castName = (i) => devices[i]?.[0] ?? window.playGroups.sessionName(i);
+    const casts = new Map(); // device index → {title:[id, name], paused}, or a group's id, with its members (groups.js)
+    // The session a device plays in: its own, or a group's.
+    const castKey = (i) => (casts.has(i) ? i : ([...casts].find(([, c]) => c.members?.includes(i))?.[0] ?? null));
+    const castOn = (i) => casts.get(castKey(i));
     const list = document.querySelector("#device-list"),
       remote = document.querySelector("#remote");
     const devicePicker = document.getElementById("device-picker");
@@ -6761,26 +6766,27 @@
     document.addEventListener("scroll", positionDevicePicker, true);
     // The menu's order, the player's cast button's too (player.js): what plays and the browsers used lately, then the
     // household's devices. Browsers not used for a day fold under More.
-    const castMenuFolds = (i) => devices[i][3] && !casts.has(i) && selectedDevice !== i;
+    const castMenuFolds = (i) => devices[i][3] && !castOn(i) && selectedDevice !== i;
     function castMenuOrder() {
       const shown = devices.map((_, i) => i).filter((i) => !castMenuFolds(i));
-      const lately = (i) => casts.has(i) || devices[i][2] === "Computer" || selectedDevice === i;
-      const first = shown.filter(lately).sort((a, b) => Number(casts.has(b)) - Number(casts.has(a)));
+      const lately = (i) => !!castOn(i) || devices[i][2] === "Computer" || selectedDevice === i;
+      const first = shown.filter(lately).sort((a, b) => Number(!!castOn(b)) - Number(!!castOn(a)));
       return [...first, ...shown.filter((i) => !lately(i))];
     }
-    const castMenuPlaying = (i) =>
-      !casts.has(i)
-        ? ""
-        : casts.get(i).stopped
-          ? " · Stopped"
-          : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
+    const castMenuPlaying = (i) => {
+      const c = castOn(i);
+      if (!c) return "";
+      return c.stopped ? " · Stopped" : ` · ${c.paused ? "Paused" : "Playing"} ${escapeText(c.title[1])}`;
+    };
     function endCast(i) {
       if (casts.get(i)?.members) window.boshQueue?.forget(i);
       casts.delete(i);
     }
     function chooseDevice(i) {
       selectedDevice = i === selectedDevice ? null : i;
-      if (selectedDevice !== null && window.boshPlayingHere?.()) window.boshMoveTo(selectedDevice);
+      if (selectedDevice === null) return;
+      if (window.boshPlayingHere?.()) window.boshMoveTo(selectedDevice);
+      else window.liveStaysHere?.(selectedDevice);
     }
     function updateDevices() {
       window.playGroups?.sync();
@@ -6817,7 +6823,7 @@
         : "";
       const trigger = document.querySelector(".device-trigger");
       // While Play goes to a device, the button says which (its name beside the icon on a desk).
-      const goesTo = selectedDevice === null ? "" : castName(selectedDevice);
+      const goesTo = selectedDevice === null ? "" : placeName(selectedDevice);
       trigger.classList.toggle("connected", selectedDevice !== null);
       // A cast that stopped stays listed (with why) until dismissed, but isn't playing.
       const playingCount = [...casts.values()].filter((c) => !c.stopped).length;
@@ -6834,6 +6840,8 @@
       if (whereReady) paintWhere();
       // Live TV's remote and the guide's marks follow what casts (live.js).
       window.liveCastsChanged?.();
+      // A move under way ends when Play no longer goes there.
+      window.boshPlaceChanged?.();
     }
     devicePicker.onclick = (e) => {
       const button = e.target.closest("button");
@@ -8818,7 +8826,7 @@
     // then on every Play and Resume says so and plays there. A work's main button
     // is split: its ▾ chooses where for this one title (here, or a device).
     const castIcon = "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1";
-    const playsOn = () => (selectedDevice === null ? null : castName(selectedDevice));
+    const playsOn = () => (selectedDevice === null ? null : placeName(selectedDevice));
     // Play and its place, as one: the place no wider than the button.
     const playGroup = (play, place) => (place ? `<div class="play-group">${play}${place}</div>` : play);
     function splitPlay(spec, label, name = "") {
@@ -8839,20 +8847,23 @@
       const on = playsOn();
       view.querySelectorAll("[data-play][data-label]").forEach((b) => {
         // Already playing this (the same episode) where Play goes: the button is its pause, never a restart.
-        const c = casts.get(selectedDevice),
+        const key = castKey(selectedDevice),
+          c = casts.get(key),
           t = titleOf(b.dataset.play);
         const same = c && !/\/start$/.test(b.dataset.play) && c.title[0] === t[0] && c.title[1] === t[1];
         const verb = same ? (c.paused ? "Continue" : "Pause") : b.dataset.label;
-        if (same) b.dataset.castToggle = selectedDevice;
+        // The session's name: pausing a device pauses its whole group.
+        const at = same ? castName(key) : on;
+        if (same) b.dataset.castToggle = key;
         else delete b.dataset.castToggle;
         const downloaded = !same && playsDownload(b.dataset.play);
         if (downloaded) b.dataset.playDownloaded = downloadedSpec(b.dataset.play);
         else delete b.dataset.playDownloaded;
-        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${on ? ` on ${escapeText(on)}` : downloaded ? " · downloaded" : ""}`;
+        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${at ? ` on ${escapeText(at)}` : downloaded ? " · downloaded" : ""}`;
         if (b.dataset.name || same)
           b.setAttribute(
             "aria-label",
-            `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : downloaded ? " · downloaded" : ""}`,
+            `${verb} ${b.dataset.name || t[1]}${at ? ` on ${at}` : downloaded ? " · downloaded" : ""}`,
           );
         else b.removeAttribute("aria-label");
       });

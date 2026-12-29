@@ -2575,6 +2575,7 @@
     if (to !== null) return openRemote(c, to, sample);
     // One thing plays at a time: a film's or an episode's small player stops for a channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
+    window.playGroups.leaveHere();
     const sameCh = LP.ch === c.id && !lp.hidden && LP.cast === null;
     LP.cast = null;
     LP.changing = false;
@@ -2794,7 +2795,24 @@
   }
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
-    `Channels can’t be sent to ${esc((devices[LP.notSentTo] ?? devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
+    `Channels can’t be sent to ${esc(LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
+  // Play sent somewhere that takes no channel (a Bosh player, or a group) while one plays here: it stays, and says why at once.
+  window.liveStaysHere = (i) => {
+    if (lp.hidden || LP.cast !== null || LP.state || canCastLive(i)) return;
+    LP.notSent = true;
+    LP.notSentTo = placeName(i);
+    drawNotice();
+    announce(notSentLine());
+    clearTimeout(LP.notSentFor);
+    LP.notSentFor = setTimeout(() => {
+      LP.notSent = false;
+      drawNotice();
+    }, 8000);
+  };
+  // This browser joins a group's film: the channel playing here ends.
+  window.liveStopHere = () => {
+    if (LP.cast === null) closePlayer(LP.mini ? null : lastLive);
+  };
   function drawNotice() {
     const n = lp.querySelector(".lv-failover");
     if (!n) return;
@@ -2824,7 +2842,7 @@
     return document.documentElement.classList.contains("tv");
   }
   function devName(i) {
-    return castName(i);
+    return placeName(i);
   }
   function devKind(i) {
     return devices[i][1];
@@ -2864,11 +2882,11 @@
   const noConnFor = (c) => c.id === "classics" && !tookOver.has(c.id);
   const devIcon = (i) => (devices[i][2] === "TV" ? icon("tv") : icon("computer"));
   const playingOn = (i) => {
-    const k = casts.get(i);
+    const k = castOn(i);
     return k && !k.stopped ? ` · ${k.paused ? "Paused" : "Playing"} ${esc(k.title[1])}` : "";
   };
   function startCast(id, i) {
-    casts.delete(i);
+    window.playGroups.release([i]);
     casts.set(i, {
       title: ["live:" + id, `${chLabel(chById(id))} · Live`],
       spec: "live:" + id,
@@ -2973,6 +2991,7 @@
       was = LP.cast;
     // One thing plays here at a time: a film's small player stops for the channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
+    window.playGroups.leaveHere();
     // The film's stop takes the page's full-player class; this player is still full.
     if (!LP.mini) document.body.classList.add("player-full");
     // Like the top bar's choice, This browser in the panel makes it where Play goes; Watch here (the bar's, a card's) changes that only if Play went to that device.
@@ -3021,6 +3040,7 @@
     if (["cast-taken-over", "cast-taken-back", "cast-offline", "cast-lost", "cast-change-failed"].includes(sample)) {
       LP.changing = false;
       LP.state = sample;
+      window.playGroups.release([to]);
       casts.set(to, {
         title: ["live:" + c.id, `${chLabel(c)} · Live`],
         spec: "live:" + c.id,
@@ -3366,19 +3386,8 @@
       if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
         const i = Number(dev.dataset.device);
         if (i === selectedDevice) return;
-        // One that takes no channel: it stays here, and says why at once.
-        if (ownPlayer(i)) {
-          LP.notSent = true;
-          LP.notSentTo = i;
-          drawNotice();
-          announce(notSentLine());
-          clearTimeout(LP.notSentFor);
-          LP.notSentFor = setTimeout(() => {
-            LP.notSent = false;
-            drawNotice();
-          }, 8000);
-          return;
-        }
+        // One that takes no channel: chooseDevice says it stays here.
+        if (!canCastLive(i)) return;
         e.stopPropagation();
         moveToDevice(i);
         updateDevices();

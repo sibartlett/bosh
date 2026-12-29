@@ -4,7 +4,7 @@
     width: min(352px, calc(100% - 24px));
   }
   .device-trigger.connected .device-name {
-    max-width: 15ch;
+    max-width: 20ch;
     overflow: hidden;
     text-overflow: ellipsis;
   }

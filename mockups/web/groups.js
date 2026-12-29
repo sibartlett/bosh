@@ -35,14 +35,25 @@
   let draft = null;
   const panel = document.createElement("div");
   panel.className = "group-panel";
+  // The status keeps its element while the page around it is redrawn, so a screen reader hears it change.
+  panel.innerHTML =
+    '<div></div><p class="group-hint" role="status" data-group-hint></p><div class="group-actions"></div>';
+  const [body, status, actions] = panel.children;
   devicePicker.append(panel);
 
   const group = (i) => saved.get(i) || (once?.id === i ? once : null);
-  const name = (i) => group(i)?.name || casts.get(i)?.groupName;
+  const name = (i) => group(i)?.name;
   const count = (n) => (n === 1 ? "1 device" : `${n} devices`);
   function availability(ids) {
     const ready = ids.filter(online);
     return ids.length === ready.length ? count(ids.length) : `${ready.length} of ${ids.length} available`;
+  }
+
+  // A session keeps the name its group had when it started. A one-time choice is called by what plays.
+  function sessionName(i) {
+    const c = casts.get(i);
+    if (!c) return name(i);
+    return c.groupName || (c.members.length === 1 ? label(c.members[0]) : count(c.members.length));
   }
 
   function sync() {
@@ -86,21 +97,34 @@
 
   // One receiver can only be playing one title. Moving it leaves the
   // queue and the remaining receivers of the first session alone.
-  function releaseOthers(id, targets) {
+  function release(targets, keep) {
     for (const [key, c] of casts) {
-      if (key === id) continue;
+      if (key === keep) continue;
       if (c.members) c.members = c.members.filter((i) => !targets.includes(i));
       if (c.members ? !c.members.length : targets.includes(key)) endCast(key);
     }
   }
 
+  // This browser plays one title too: joining a session ends what plays here, and playing here leaves it.
+  function take(targets, id) {
+    release(targets, id);
+    if (!targets.includes(here)) return;
+    if (window.boshPlayingHere?.()) window.boshStopHere();
+    window.liveStopHere?.();
+  }
+  function leaveHere() {
+    if (castKey(here) === null) return;
+    release([here]);
+    updateDevices();
+  }
+
   function start(i) {
     const g = group(i);
     const targets = g ? g.ids.filter(online) : [i];
-    releaseOthers(i, targets);
+    take(targets, i);
     if (!g) return;
     if (g === once) once.started = true;
-    return { groupName: g.name, members: targets, muted: new Set() };
+    return { groupName: g === once && !g.source ? null : g.name, members: targets, muted: new Set() };
   }
 
   const timing = document.getElementById("mock-group-timing");
@@ -115,7 +139,9 @@
   }
 
   function close() {
-    panel.replaceChildren();
+    body.replaceChildren();
+    actions.replaceChildren();
+    status.textContent = "";
     devicePicker.classList.remove("showing-group");
     devicePicker.setAttribute("aria-labelledby", "dp-title");
     draft = null;
@@ -154,7 +180,8 @@
       page: mode,
       id,
       opener,
-      name: g?.name || "",
+      // A one-time choice is only called by its count: saving it asks for a name.
+      name: mode === "new" ? "" : g?.name || "",
       ids: new Set(mode === "edit" ? ids : ids.filter(online)),
       muted: new Set(session?.muted),
     };
@@ -187,10 +214,13 @@
     </div>`;
   }
 
+  const allOffline = () => draft.page === "choose" && !saved.get(draft.id).ids.some(online);
+
   function draw(focus) {
     const { page, name, ids, id } = draft;
     const edit = page === "edit",
       review = page === "choose";
+    const none = allOffline();
     const naming = edit || page === "name";
     const heading = {
       new: "Select multiple devices",
@@ -203,7 +233,9 @@
     const hint = {
       new: "Choose at least two to play in sync.",
       edit: "Choose at least two devices. Changes apply next time.",
-      choose: "Only available devices will play. Your saved group stays the same.",
+      choose: none
+        ? "None of its devices are available now. Edit the group to choose others."
+        : "Only available devices will play. Your saved group stays the same.",
       session: "Apply changes to update devices and sound for this session only.",
       name: [...ids].map(label).join(" · "),
       delete: `Delete “${saved.get(id)?.name}” from this account? Anything playing will continue.`,
@@ -216,9 +248,10 @@
         delete: "Delete group",
       }[page] || (ids.size ? `Use ${count(ids.size)}` : "Use devices");
     const items = review ? saved.get(id).ids : members;
-    panel.innerHTML = `<div class="cq-head">
+    body.innerHTML = `<div class="cq-head">
       <button class="cq-back" data-groups="back" aria-label="Back">${icon("left")}</button>
-      <h2 id="group-title">${escapeText(heading)}</h2></div>
+      <h2 id="group-title">${escapeText(heading)}</h2>
+      <button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>
       <p class="group-hint">${escapeText(hint)}</p>
       ${
         naming
@@ -227,12 +260,13 @@
           : ""
       }
       ${page === "name" || page === "delete" ? "" : `<div role="group" aria-label="Devices">${items.map(member).join("")}</div>`}
-      ${edit ? '<button class="group-danger" data-groups="delete">Delete group</button>' : ""}
-      <p class="group-hint" role="status" data-group-hint></p>
-      <div class="group-actions">
-        ${page === "new" ? '<button data-groups="name">Save group</button>' : '<button data-groups="back">Cancel</button>'}
-        <button class="group-primary" data-groups="apply" ${page === "delete" ? "data-danger" : ""}>${action}</button>
-      </div>`;
+      ${edit ? '<button class="group-danger" data-groups="delete">Delete group</button>' : ""}`;
+    actions.innerHTML = `${page === "new" ? '<button data-groups="name">Save group</button>' : '<button data-groups="back">Cancel</button>'}
+      ${
+        none
+          ? `<button class="group-primary" data-groups="edit" data-id="${id}">Edit group</button>`
+          : `<button class="group-primary" data-groups="apply" ${page === "delete" ? "data-danger" : ""}>${action}</button>`
+      }`;
     devicePicker.classList.add("showing-group");
     devicePicker.setAttribute("aria-labelledby", "group-title");
     validate();
@@ -271,14 +305,14 @@
     const message =
       page === "session" && !ids.size
         ? "Keep one device or use Stop in Casting."
-        : page === "choose" && !ids.size
+        : page === "choose" && !ids.size && !allOffline()
           ? "Choose an available device to continue."
           : page === "edit" && ids.size < 2
             ? "Select at least two devices to save."
             : needsReview()
               ? "Choose this group again before playing. Some devices are offline."
               : "";
-    panel.querySelector("[data-group-hint]").textContent = message;
+    status.textContent = message;
     const disabled = page !== "delete" && (unchanged || ids.size < min || (input && (!name.trim() || duplicate)));
     for (const button of panel.querySelectorAll("[data-groups=apply],[data-groups=name]")) button.disabled = !!disabled;
   }
@@ -288,7 +322,7 @@
     validate();
   });
   panel.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.matches("input")) {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
       e.preventDefault();
       panel.querySelector("[data-groups=apply]").click();
     }
@@ -303,7 +337,7 @@
       return finish("[data-groups=new]", "Group deleted.");
     }
     if (page === "session") {
-      releaseOthers(id, [...ids]);
+      take([...ids], id);
       Object.assign(casts.get(id), { members: [...ids], muted });
       return finish(`[data-groups=session][data-id="${id}"]`, `Playing on ${count(ids.size)}.`);
     }
@@ -349,6 +383,6 @@
     return true;
   }
 
-  window.playGroups = { name, sync, rows, shortcuts, start, sessionRow, handle };
+  window.playGroups = { name, sessionName, release, leaveHere, sync, rows, shortcuts, start, sessionRow, handle };
   updateDevices();
 })();

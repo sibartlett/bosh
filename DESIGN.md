@@ -2477,18 +2477,26 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
     **Use 2 devices** follows the count. **Save group** opens a name
     field and lists the selected devices. Show a duplicate name error
     at the field. **Edit group** keeps offline members editable and
-    asks before deleting.
+    asks before deleting. On phones the head keeps **Done**.
   - When a member is missing, show the group name and ask which
     available devices to use. Mark the temporary choice **Just this
-    time**. In Now playing, **Devices** follows the count and sync
+    time**. With every member offline, say so and offer **Edit group**
+    in place of the choice. In Now playing, **Devices** follows the count and sync
     status, above the queue. The checklist says changes apply to the
-    session only. Keep TV sound controls on the TV.
+    session only. Keep TV sound controls on the TV. A running session
+    keeps the name its group had at the start. One started from a
+    one-time choice is named by its device count.
+  - A device playing in a group says what plays there wherever it's
+    listed. With Play going to it, a work's button pauses the group and
+    names it, "Pause on Movie night".
   - Back or Escape restores focus to the opener. Name the group in
     each Edit button's accessible name. Announce changes and return
     focus to the affected row, or **Select multiple** after deletion.
 - **Moving to a device** (`state-cast-starting`): the picture pauses under a
   starting card, "Starting Tenet on Kitchen TV", with the place it goes
-  on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to
+  on from and one button, **Keep watching here**, which has the focus.
+  Choosing This browser in Casting, or deleting the group it was moving
+  to, keeps it here too. Once it plays there the player closes to
   the page behind it, which says where it plays. If it doesn't
   (`state-cast-failed`), it plays on here and the player's notice says why
   ("Can't play on Kitchen TV: …"). The small player has no cast button; a title moved
@@ -5951,7 +5959,7 @@ the device plays from live with no pause or seek. The mock's **Live TV
   live player’s cast button when a reachable device can play a channel.
   With no compatible destination selected, Watch plays here.
 - **Play goes to a player that takes no channel** (one of the account's
-  Bosh players, or a Jellyfin app): Watch plays here. Once there's a
+  Bosh players, a Jellyfin app or a device group): Watch plays here. Once there's a
   picture, or as soon as Play is sent there with a channel playing here, the
   player's note in the corner says why for 8 seconds:
   "Channels can't be sent to Study laptop, so this one plays here." The
