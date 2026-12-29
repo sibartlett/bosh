@@ -371,6 +371,8 @@ Checked by hand, in two tiers:
   checked against a pinned SHA-256. If every try fails, the copy in its cache
   is used. Each workflow that uses it sets its version and that sum.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
+  The [server cache measurements](../bench-results/2026-12-28-server-cache.md)
+  show how to time restores, builds, tests and saves from the job logs.
 - The macOS tests take the longest to build, mostly the API crate, which
   nearly any change compiles again. To shorten that it has
   [no unit tests](#testing), which would compile it twice, and its handlers
