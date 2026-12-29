@@ -1,7 +1,7 @@
 // Cast destinations in the mockup. Saved membership, the next play and a
 // running session have separate copies so editing one never edits another.
 (() => {
-  const here = -1;
+  const here = thisBrowser;
   const members = [here, 0, 6, 2, 3, 4, 5];
   const online = (i) => i === here || !devices[i][3];
   const label = (i) => (i === here ? "This browser" : devices[i][0]);
@@ -41,14 +41,19 @@
   const [body, status, actions] = panel.children;
   devicePicker.append(panel);
 
-  // The household shares its groups: a profile with limits (kids.js) uses them, and can't change them.
-  const limited = () => ["kids", "theo"].includes(mock.profile.id);
   const group = (i) => saved.get(i) || (once?.id === i ? once : null);
-  const name = (i) => group(i)?.name;
   const count = (n) => (n === 1 ? "1 device" : `${n} devices`);
   function availability(ids) {
     const ready = ids.filter(online);
     return ids.length === ready.length ? count(ids.length) : `${ready.length} of ${ids.length} available`;
+  }
+
+  // A one-time choice from a saved group goes by that group's name; any other has none, only its count.
+  const givenName = (g) => g.name ?? saved.get(g.source)?.name;
+  const title = (g) => givenName(g) ?? count(g.ids.length);
+  function name(i) {
+    const g = group(i);
+    return g && title(g);
   }
 
   // A session keeps the name its group had when it started. A one-time choice is called by what plays.
@@ -71,14 +76,19 @@
     }
     if (!options.size) return "";
     const choices = [...options]
-      .map(
-        ([i, g]) =>
-          `<div class="group-row">
+      .map(([i, g]) => {
+        // The saved group Edit changes, if there's one. The household shares them, so a profile with limits can't.
+        const key = g === once ? g.source : i;
+        const edit =
+          key !== null && mock.profile.limited
+            ? ""
+            : `<button data-groups="${key === null ? "new" : "edit"}" data-id="${key ?? i}" aria-label="Edit ${escapeText(title(g))}">Edit</button>`;
+        return `<div class="group-row">
         <button data-groups="choose" data-id="${i}" aria-pressed="${selectedDevice === i}">${screens}
-          <span>${escapeText(g.name)}<small>${g === once ? "Just this time" + (g.source ? " · " + count(g.ids.length) : "") : availability(g.ids)}</small></span></button>
-        ${limited() && (saved.has(i) || g.source) ? "" : `<button data-groups="${saved.has(i) || g.source ? "edit" : "new"}" data-id="${g.source ?? i}" aria-label="Edit ${escapeText(g.name)}">Edit</button>`}
-      </div>`,
-      )
+          <span>${escapeText(title(g))}<small>${g === once ? "Just this time" + (g.source ? " · " + count(g.ids.length) : "") : availability(g.ids)}</small></span></button>
+        ${edit}
+      </div>`;
+      })
       .join("");
     return `<div role="group" aria-labelledby="dp-groups">
       <p class="menu-head" id="dp-groups" aria-hidden="true">Device groups</p>${choices}
@@ -126,7 +136,7 @@
     take(targets, i);
     if (!g) return;
     if (g === once) once.started = true;
-    return { groupName: g === once && !g.source ? null : g.name, members: targets, muted: new Set() };
+    return { groupName: givenName(g), members: targets, muted: new Set() };
   }
 
   const timing = document.getElementById("mock-group-timing");
@@ -157,13 +167,14 @@
     updateDevices();
     devicePicker.scrollTop = 0;
     (devicePicker.querySelector(focus) || devicePicker.querySelector("[data-groups=new]")).focus();
-    if (notice) document.getElementById("work-status").textContent = notice;
+    if (notice) sayWork(notice);
   }
   function back() {
-    if (draft.page === "delete" || draft.page === "name") {
-      draft.page = draft.mode;
-      draw(draft.mode === "edit" ? "[data-groups=delete]" : "[data-groups=name]");
-    } else finish(draft.opener);
+    const { page, mode, opener } = draft;
+    if (page === mode) return finish(opener);
+    // To the button that opened this page, named as it is.
+    draft.page = mode;
+    draw(`[data-groups=${page}]`);
   }
   devicePicker.addEventListener("keydown", (e) => {
     if (draft && e.key === "Escape") {
@@ -182,8 +193,7 @@
       page: mode,
       id,
       opener,
-      // A one-time choice is only called by its count: saving it asks for a name.
-      name: mode === "new" ? "" : g?.name || "",
+      name: (g && givenName(g)) ?? "",
       ids: new Set(mode === "edit" ? ids : ids.filter(online)),
       muted: new Set(session?.muted),
     };
@@ -220,8 +230,7 @@
 
   function draw(focus) {
     const { page, name, ids, id } = draft;
-    const edit = page === "edit",
-      review = page === "choose";
+    const edit = page === "edit";
     const none = allOffline();
     const naming = edit || page === "name";
     const heading = {
@@ -236,7 +245,7 @@
       new: "Choose at least two to play in sync.",
       edit: "Choose at least two devices. Changes apply next time.",
       choose: none
-        ? `None of its devices are available now.${limited() ? "" : " Edit the group to choose others."}`
+        ? `None of its devices are available now.${mock.profile.limited ? "" : " Edit the group to choose others."}`
         : "Only available devices will play. Your saved group stays the same.",
       session: "Apply changes to update devices and sound for this session only.",
       name: [...ids].map(label).join(" · "),
@@ -249,11 +258,8 @@
         name: "Save group",
         delete: "Delete group",
       }[page] || (ids.size ? `Use ${count(ids.size)}` : "Use devices");
-    const items = review ? saved.get(id).ids : members;
-    body.innerHTML = `<div class="cq-head">
-      <button class="cq-back" data-groups="back" aria-label="Back">${icon("left")}</button>
-      <h2 id="group-title">${escapeText(heading)}</h2>
-      <button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>
+    const items = page === "choose" ? saved.get(id).ids : members;
+    body.innerHTML = `${castHead("group-title", heading, 'data-groups="back"', "Back")}
       <p class="group-hint">${escapeText(hint)}</p>
       ${
         naming
@@ -263,14 +269,16 @@
       }
       ${page === "name" || page === "delete" ? "" : `<div role="group" aria-label="Devices">${items.map(member).join("")}</div>`}
       ${edit ? '<button class="group-danger" data-groups="delete">Delete group</button>' : ""}`;
-    actions.innerHTML = `${page === "new" && !limited() ? '<button data-groups="name">Save group</button>' : '<button data-groups="back">Cancel</button>'}
-      ${
-        none
-          ? limited()
-            ? ""
-            : `<button class="group-primary" data-groups="edit" data-id="${id}">Edit group</button>`
-          : `<button class="group-primary" data-groups="apply" ${page === "delete" ? "data-danger" : ""}>${action}</button>`
-      }`;
+    const other =
+      page === "new" && !mock.profile.limited
+        ? '<button data-groups="name">Save group</button>'
+        : '<button data-groups="back">Cancel</button>';
+    let primary = `<button class="group-primary" data-groups="apply" ${page === "delete" ? "data-danger" : ""}>${action}</button>`;
+    if (none)
+      primary = mock.profile.limited
+        ? ""
+        : `<button class="group-primary" data-groups="edit" data-id="${id}">Edit group</button>`;
+    actions.innerHTML = other + primary;
     devicePicker.classList.add("showing-group");
     devicePicker.setAttribute("aria-labelledby", "group-title");
     validate();
@@ -283,41 +291,30 @@
     return draft.page === "edit" && selectedDevice === draft.id && ![...draft.ids].every(online);
   }
 
-  function duplicateName(id, value) {
-    const candidate = value.trim().toLowerCase();
-    for (const [key, g] of saved) {
-      if (key !== id && g.name.toLowerCase() === candidate) return true;
-    }
-    return false;
-  }
-
   function validate() {
     const { page, ids, name, id } = draft;
     const input = panel.querySelector("input");
-    const duplicate = input && duplicateName(id, name);
+    const wanted = name.trim().toLowerCase();
+    const duplicate = input && [...saved].some(([key, g]) => key !== id && g.name.toLowerCase() === wanted);
     if (input) {
       panel.querySelector("#group-error").textContent = duplicate ? "That name is taken. Choose another." : "";
       input.setAttribute("aria-invalid", String(!!duplicate));
     }
-    const min = page === "session" || page === "choose" ? 1 : 2;
+    const few = ids.size < (page === "session" || page === "choose" ? 1 : 2);
     const prior = saved.get(id);
     const unchanged =
       page === "edit" &&
       prior.name === name.trim() &&
       prior.ids.length === ids.size &&
       prior.ids.every((i) => ids.has(i));
-    const message =
-      page === "session" && !ids.size
-        ? "Keep one device or use Stop in Casting."
-        : page === "choose" && !ids.size && !allOffline()
-          ? "Choose an available device to continue."
-          : page === "edit" && ids.size < 2
-            ? "Select at least two devices to save."
-            : needsReview()
-              ? "Choose this group again before playing. Some devices are offline."
-              : "";
-    status.textContent = message;
-    const disabled = page !== "delete" && (unchanged || ids.size < min || (input && (!name.trim() || duplicate)));
+    const needed = {
+      session: "Keep one device or use Stop in Casting.",
+      choose: allOffline() ? "" : "Choose an available device to continue.",
+      edit: "Select at least two devices to save.",
+    }[page];
+    status.textContent =
+      (few && needed) || (needsReview() ? "Choose this group again before playing. Some devices are offline." : "");
+    const disabled = page !== "delete" && (unchanged || few || (input && (!name.trim() || duplicate)));
     for (const button of panel.querySelectorAll("[data-groups=apply],[data-groups=name]")) button.disabled = !!disabled;
   }
 
@@ -347,20 +344,14 @@
     }
     if (page === "name" || page === "edit") {
       const key = page === "edit" ? id : next++;
-      const title = name.trim();
-      saved.set(key, { name: title, ids: [...ids] });
+      const newName = name.trim();
+      saved.set(key, { name: newName, ids: [...ids] });
       persist();
       if (needsReview()) selectedDevice = null;
-      const temporary = once?.source === key;
-      if (temporary) once.name = title;
-      return finish(`[data-groups=choose][data-id="${temporary ? once.id : key}"]`, `Saved ${title}.`);
+      const row = once?.source === key ? once.id : key;
+      return finish(`[data-groups=choose][data-id="${row}"]`, `Saved ${newName}.`);
     }
-    once = {
-      source: page === "choose" ? id : null,
-      name: page === "choose" ? name : count(ids.size),
-      ids: [...ids],
-      id: next++,
-    };
+    once = { source: page === "choose" ? id : null, ids: [...ids], id: next++ };
     chooseDevice(once.id);
     finish(`[data-groups=choose][data-id="${once.id}"]`, `Play goes to ${count(ids.size)}.`);
   }

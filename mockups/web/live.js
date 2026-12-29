@@ -2797,9 +2797,10 @@
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
     `Channels can’t be sent to ${LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0]}, so this one plays here.`;
-  // Play sent somewhere that takes no channel (a Bosh player, or a group) while one plays here: it stays, and says why at once.
-  window.liveStaysHere = (i) => {
-    if (lp.hidden || LP.cast !== null || LP.state || canCastLive(i)) return;
+  // Play sent somewhere while a channel plays here: it moves there, or stays and says why at once where channels can't go (a Bosh player, or a group).
+  window.livePlaceChosen = (i) => {
+    if (lp.hidden || LP.cast !== null || LP.state) return;
+    if (canCastLive(i)) return moveToDevice(i);
     LP.notSent = true;
     LP.notSentTo = destinationName(i);
     drawNotice();
@@ -2882,17 +2883,16 @@
   };
   const noConnFor = (c) => c.id === "classics" && !tookOver.has(c.id);
   const devIcon = (i) => (devices[i][2] === "TV" ? icon("tv") : icon("computer"));
-  const playingOn = (i) => {
-    const k = castOn(i);
-    return k && !k.stopped ? ` · ${k.paused ? "Paused" : "Playing"} ${esc(k.title[1])}` : "";
-  };
-  function startCast(id, i) {
+  const playingOn = (i) => (castOn(i)?.stopped ? "" : castMenuPlaying(i));
+  // stopped: why it did, for a cast that stays listed until dismissed.
+  function startCast(id, i, stopped) {
     window.playGroups.release([i]);
     casts.set(i, {
       title: ["live:" + id, `${chLabel(chById(id))} · Live`],
       spec: "live:" + id,
       paused: false,
       live: id,
+      stopped,
     });
     updateDevices();
   }
@@ -3040,15 +3040,7 @@
     if (["cast-taken-over", "cast-taken-back", "cast-offline", "cast-lost", "cast-change-failed"].includes(sample)) {
       LP.changing = false;
       LP.state = sample;
-      window.playGroups.release([to]);
-      casts.set(to, {
-        title: ["live:" + c.id, `${chLabel(c)} · Live`],
-        spec: "live:" + c.id,
-        paused: false,
-        live: c.id,
-        stopped: stopWhy(c, sample),
-      });
-      updateDevices();
+      startCast(c.id, to, stopWhy(c, sample));
     }
     // Refused: nothing is sent, and the device keeps playing what it was.
     else if (c.offline) LP.state = "offline";
@@ -3379,19 +3371,6 @@
       }
       if (b.closest(".lv-cast-why")) {
         devicePicker.hidePopover();
-        return;
-      }
-      // The top bar's choice moves what plays in this browser there: a channel too.
-      const dev = b.closest("#device-list [data-device]");
-      if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
-        const i = Number(dev.dataset.device);
-        if (i === selectedDevice) return;
-        // One that takes no channel: chooseDevice says it stays here.
-        if (!canCastLive(i)) return;
-        e.stopPropagation();
-        moveToDevice(i);
-        updateDevices();
-        devicePicker.querySelector(`[data-device="${i}"]`)?.focus();
       }
     },
     true,

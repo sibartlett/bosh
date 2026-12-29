@@ -886,10 +886,12 @@
   // It stays here: the device didn't play it, or Keep watching here.
   function stayHere(why) {
     clearTimeout(moveTimer);
-    selectedDevice = null;
     P.state = "playing";
     P.playing = true;
-    updateDevices();
+    if (selectedDevice !== null) {
+      selectedDevice = null;
+      updateDevices();
+    }
     overlay();
     sync();
     if (P.open) focusPlayer();

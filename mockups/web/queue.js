@@ -512,6 +512,10 @@
     // The count keeps its room; the title gives way.
     return `<button type="button" class="cast-next" data-cast-queue="${i}" aria-label="Queue on ${esc(castName(i))}: ${what}${more ? `, ${more} more` : ""}">${qIcon("queue", "")}<span>${what}</span>${more ? `<small class="cast-next-more">${more} more</small>` : ""}${qIcon("down", "cast-next-go")}</button>`;
   };
+  // The head of a page inside the Casting menu: the queue's, and a device group's (groups.js).
+  const castHead = (id, title, back, backLabel) =>
+    `<div class="cq-head"><button type="button" class="cq-back" ${back} aria-label="${backLabel}">${qIcon("back", "")}</button><h2 id="${id}">${esc(title)}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>`;
+  window.castHead = castHead;
   function drawCastQueue(focus, note) {
     const i = castQueueOpen,
       c = casts.get(i);
@@ -538,7 +542,7 @@
       return;
     }
     v.dataset.qTarget = i;
-    v.innerHTML = `<div class="cq-head"><button type="button" class="cq-back" data-cast-queue-back aria-label="Back to Casting">${qIcon("back", "")}</button><h2 id="cq-title">Queue on ${esc(castName(i))}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>
+    v.innerHTML = `${castHead("cq-title", `Queue on ${castName(i)}`, "data-cast-queue-back", "Back to Casting")}
     ${note?.note ? `<p class="q-note">${esc(note.note)}${note.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ""}</p>` : ""}
     <div class="cq-body">${BQ.body(i, { spec: c.spec || c.title[0], left: c.paused ? "Paused" : "Playing", alone: /\/extra-/.test(c.spec || "") }, "cq")}</div>`;
     v.setAttribute("aria-labelledby", "cq-title");
