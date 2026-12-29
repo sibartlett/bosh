@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moonbase_keys (profile_id, target, field, nonce, sealed) VALUES (?1, ?2, ?3, ?4, ?5)\n                 ON CONFLICT(profile_id, target, field) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "9718c9e6a0ba9197e1b3d78f6d1fc25ab30d00faa191738bd8c460c8090ffd63"
+}

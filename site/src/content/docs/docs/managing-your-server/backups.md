@@ -13,11 +13,16 @@ Back up your movies, TV shows and Live TV recordings separately.
 Bosh can fetch downloaded artwork and rebuild previews.
 
 Under **The server’s keys**, choose **Set a passphrase** to include the
-server’s identity and the keys that protect connection passwords and
-two-step sign-in. Use at least 12 characters. Store the passphrase in a
+server’s identity and the keys that protect connection passwords,
+two-step sign-in and [personal keys synced by Moonfin](/docs/integrations/jellyfin/#personal-keys-in-moonfin).
+Use at least 12 characters. Store the passphrase in a
 password manager. If you change it, keep the old one for older backups.
 
-The passphrase protects the keys only. Treat the whole backup as private.
+Backups include encrypted Moonfin keys even without a passphrase.
+Restoring an older backup with the matching server keys can bring back
+a key someone removed later.
+
+The passphrase protects the server’s keys only. Treat the whole backup as private.
 
 ## Make a backup
 
@@ -78,5 +83,11 @@ Check a list and play a movie. If you moved your media, [update the library
 folders](/docs/managing-your-server/libraries/) to point to the new locations.
 
 If the original keys are missing, reconnect your services, pair devices
-and ask everyone to set up two-step sign-in again. Check the backup
-schedule and make sure the next backup includes the keys.
+and ask everyone to set up two-step sign-in again. Bosh can’t read
+or replace saved Moonfin keys without the original server key.
+If you can’t recover it, ask each affected viewer to open Moonfin’s
+**Settings Sync**. Reset the device type where the key was saved before
+saving again. If the key was saved under **Global**, resetting it
+clears all four sets of settings.
+
+Check the backup schedule and make sure the next backup includes the keys.

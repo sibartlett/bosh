@@ -1111,6 +1111,11 @@ Against the Synology unless the results say otherwise.
   then all devices. Check inheritance on the other two devices, including
   after a restart and with local sync off. Rate a film and reorder a
   collection, then reopen both on another device.
+- On Bosh, use disposable markers for personal TMDB and MDBList keys.
+  Check automatic upload, a second device’s resolved settings, device
+  overrides and both resets. Check whether a local copy uploads again.
+  Switch profiles and accounts and check for an old key on each device.
+  Keep traffic inside the test network and record only pass or fail.
 - On the enabled plugin only, check a pack selection
   and replacement. Leave an inbox open past a notice's end, then refresh
   and switch to a user outside the notice's audience. Compare what stays

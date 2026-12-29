@@ -20,13 +20,19 @@ You’ll need an account on a [development build
 of Bosh](/docs/getting-started/install-bosh/). Sign in to Bosh in a
 browser on your phone or computer. Keep that tab open to approve the app.
 
+**Using Moonfin?** Use [HTTPS](/docs/managing-your-server/https/) with
+a server you trust, even at home.
+Moonfin can send your personal TMDB and MDBList API keys automatically
+when it syncs settings. To keep them off the server, remove them from
+Moonfin before signing in. See [who can read your keys](#personal-keys-in-moonfin).
+
 1. On your home Wi-Fi, open the app’s server list. Choose your Bosh
    server by name. If the app asks for a server type, choose **Jellyfin**.
 2. If the server doesn’t appear, enter the address that opens Bosh
-   on another device. Include `http://` or `https://` and any port,
-   for example `http://bosh.home.arpa:2674` on a home network. Use
-   your own server name or IP address. On a TV, `localhost` points
-   to the TV itself.
+   on another device. Include `https://` and any port. Apps other than
+   Moonfin can also use a local address such as `http://bosh.home.arpa:2674`
+   on a trusted home network. Use your own server name or IP address.
+   On a TV, `localhost` points to the TV itself.
 3. Look for the app’s sign-in screen. If the app can’t connect,
    [check the connection](/docs/troubleshooting/connections/#a-jellyfin-app-cant-find-bosh).
 
@@ -39,11 +45,7 @@ the owner gave you. Automatic discovery only works on the local network.
   look for [Quick Connect](#use-quick-connect) on the sign-in screen.
 - **Moonfin** — Look under **Discovered Servers** or choose
   [**Add Server → Server Address**](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Getting-Started).
-  Moonfin can automatically send your TMDB and MDBList API keys to the
-  server when it syncs settings. Bosh discards the keys, but anyone who
-  can read an unencrypted connection could see them. Use HTTPS with a
-  server you trust. To prevent Moonfin from sending the keys, remove
-  them from Moonfin before signing in.
+  Check that the address starts with `https://` before signing in.
   For Quick Connect, enter the digits in Bosh.
 - **Infuse** — On Apple TV, open **Settings → Shares**. On iPhone
   or Mac, open **Settings → Add Files**. Choose
@@ -123,8 +125,8 @@ similar titles under **More Like This**.
 
 Use Moonfin’s **Settings Sync** to share your theme, built-in Home
 rows, clock, autoplay and subtitle choices. These settings leave your
-Bosh player and Home unchanged. Bosh skips custom rows, personal keys
-and device settings such as download limits and notifications.
+Bosh player and Home unchanged. Bosh skips custom rows and
+device settings such as download limits and notifications.
 
 1. In Moonfin, open **Settings → Settings Sync**. Choose **Global** to
    share choices across devices or **Desktop**, **Mobile** or **TV** to
@@ -139,6 +141,28 @@ and device settings such as download limits and notifications.
 To use Global settings again on TVs, for example, choose **TV** and
 **Reset TV Profile**. **Resetting Global clears all four sets of saved
 choices.** A device that was offline can send its old choices back later.
+
+### Personal keys in Moonfin
+
+When Moonfin sends your TMDB or MDBList key with settings, Bosh saves
+it automatically. Bosh encrypts the keys on disk and can decrypt them.
+Anyone who runs the server or handles HTTPS for it can read them.
+Any app signed in to your Bosh profile through Jellyfin can ask for
+them, even on a shared device. Other profiles can’t, including other
+profiles on your account.
+
+Keys follow the same Global and device choices as your settings.
+Bosh never gives Moonfin the server’s TMDB key or uses your keys for
+its own lookups. Clearing a key in the app leaves the saved copy on
+the server.
+
+To remove saved keys, clear local copies from **every device** first.
+A device that keeps a key can send it back after a reset. In
+**Settings Sync**, reset the device type to remove its overrides, or
+reset **Global** to clear all saved keys and settings for this profile. Older
+[backups](/docs/managing-your-server/backups/) can still restore the
+encrypted keys. If someone else may have a copy, revoke the key with
+the provider.
 
 ### Find reviews and episode ratings in Moonfin
 

@@ -296,7 +296,9 @@ async def controlled(browser, owner, origin, user, password):
     second = sign_in(peer, "verify")
     check(second.user == user, "verification profile")
     saved = second.setup("GET", "/Moonfin/Settings/Resolved/desktop")
-    check(not markers.keys() & saved.keys(), "keys omitted")
+    check(all(saved.get(k) == v for k, v in markers.items()), "personal key sync")
+    raw = second.setup("GET", "/Moonfin/Settings")
+    check(not markers.keys() & raw["desktop"].keys(), "raw settings omit keys")
     for key in ("visualTheme", "subtitlesTextColor", "mediaBarMode", "autoplayNextEpisode"):
         check(saved[key] == upload["profile"][key], "saved preference")
     check(len(saved) >= 390 and saved["homeSections"], "released profile projection")

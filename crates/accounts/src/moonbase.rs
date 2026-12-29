@@ -1,6 +1,9 @@
 //! Moonbase settings belong to the profile that signed in. They have no
 //! effect on Bosh playback or Jellyfin display preferences.
 
+mod keys;
+pub use keys::{KeyChange, Keys, Resets};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -27,6 +30,7 @@ pub enum Change {
     Created,
     Updated,
     Unchanged,
+    ResetDuringUpload,
 }
 
 async fn read<'e>(db: impl sqlx::SqliteExecutor<'e>, profile: Uuid) -> Result<Option<Saved>, AccountsError> {
@@ -44,7 +48,8 @@ pub struct Edit<'a> {
     tx: sqlx::Transaction<'static, sqlx::Sqlite>,
     token: TokenViewer,
     presented: &'a str,
-    old: Option<Saved>,
+    old: Settings,
+    created: bool,
 }
 
 impl Accounts {
@@ -56,7 +61,7 @@ impl Accounts {
     pub async fn moonbase_viewer(&self, token: &TokenViewer, presented: &str) -> Result<TokenViewer, AccountsError> {
         self.jellyfin_token_checked(presented)
             .await?
-            .filter(|t| t.id == token.id && t.profile == token.profile)
+            .filter(|t| t.id == token.id && t.account == token.account && t.profile == token.profile)
             .ok_or(AccountsError::NotFound)
     }
 
@@ -67,8 +72,10 @@ impl Accounts {
     ) -> Result<Edit<'a>, AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let token = self.moonbase_viewer(token, presented).await?;
-        let old = read(&mut *tx, token.profile).await?;
-        Ok(Edit { accounts: self, tx, token, presented, old })
+        let saved = read(&mut *tx, token.profile).await?;
+        let created = saved.is_none();
+        let old = saved.map(|s| s.settings).unwrap_or_default();
+        Ok(Edit { accounts: self, tx, token, presented, old, created })
     }
 }
 
@@ -77,17 +84,34 @@ impl Edit<'_> {
         &self.token
     }
 
-    pub fn settings(&self) -> Settings {
-        self.old.as_ref().map(|v| v.settings.clone()).unwrap_or_default()
+    pub fn settings(&self) -> &Settings {
+        &self.old
     }
 
-    pub async fn commit(mut self, after: Settings) -> Result<Change, AccountsError> {
+    pub async fn commit(mut self, after: Settings, keys: KeyChange) -> Result<Change, AccountsError> {
+        let changed = match keys {
+            KeyChange::Save(keys, before) => match self.save_keys(keys, before).await? {
+                Some(changed) => changed,
+                None => return Ok(Change::ResetDuringUpload),
+            },
+            KeyChange::Clear(device) => self.clear_keys(Some(device)).await?,
+            KeyChange::Reset => self.clear_keys(None).await?,
+        };
         self.accounts.moonbase_viewer(&self.token, self.presented).await?;
+        let profile = self.token.profile;
         let empty = after == Settings::default();
-        if self.old.as_ref().map_or(empty, |v| v.settings == after) {
+        if !changed && self.old == after {
+            // Even a reset of an empty target fences pending uploads.
+            self.tx.commit().await?;
             return Ok(Change::Unchanged);
         }
-        let profile = self.token.profile;
+        let empty = empty
+            && !sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM moonbase_keys WHERE profile_id = ?1) AS "present!: bool""#,
+                profile
+            )
+            .fetch_one(&mut *self.tx)
+            .await?;
         if empty {
             sqlx::query!("DELETE FROM moonbase_settings WHERE profile_id = ?1", profile).execute(&mut *self.tx).await?;
         } else {
@@ -104,6 +128,6 @@ impl Edit<'_> {
             .await?;
         }
         self.tx.commit().await?;
-        Ok(if self.old.is_none() { Change::Created } else { Change::Updated })
+        Ok(if self.created { Change::Created } else { Change::Updated })
     }
 }

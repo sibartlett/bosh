@@ -344,14 +344,14 @@ impl Accounts {
         self
     }
 
-    /// Seals providers' client secrets, sessions' sign-out hints and
-    /// authenticator apps' secrets, with keys from the server's
-    /// `secret.key`. Without it, a provider with a secret can't be saved or
-    /// used, no hint is kept, and no authenticator app can be set up.
+    /// Derive separate keys from `secret.key` for providers' client secrets,
+    /// sessions' sign-out hints, authenticator apps and personal Moonfin keys.
+    /// Without it, none of those secrets can be saved or opened.
     pub fn with_secret_key(self, secret_key: &[u8; 32]) -> Self {
         let _ = self.sso().sealer.set(seal::Sealer::derive(secret_key, SECRET_PURPOSE));
         let _ = self.sso().hint_sealer.set(seal::Sealer::derive(secret_key, HINT_PURPOSE));
         self.two_step_key(secret_key);
+        self.moonbase_key(secret_key);
         self
     }
 

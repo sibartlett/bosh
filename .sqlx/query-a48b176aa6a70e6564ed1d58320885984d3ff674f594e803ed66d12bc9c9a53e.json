@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT target, field, nonce, sealed FROM moonbase_keys WHERE profile_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "target",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moonbase_keys",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "name": "field",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moonbase_keys",
+            "name": "field"
+          }
+        }
+      },
+      {
+        "name": "nonce",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moonbase_keys",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "sealed",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moonbase_keys",
+            "name": "sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a48b176aa6a70e6564ed1d58320885984d3ff674f594e803ed66d12bc9c9a53e"
+}

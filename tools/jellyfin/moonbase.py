@@ -164,6 +164,8 @@ def settings(owner, peer, other):
     call(owner, "Settings/Profile/mobile", method="POST", body={"clientId": MARKER, "profile": keys | {"autoplayNextEpisode": True}})
     resolved = call(peer, "Settings/Resolved/mobile")
     if owner.bosh:
+        for field in ("tmdbApiKey", "mdblistApiKey"):
+            check(resolved.pop(field, None) == MARKER, "personal key sync")
         check_switches(resolved, {"use24HourClock": False, "autoplayNextEpisode": True})
         check_switches(call(peer, "Settings")["mobile"], {"autoplayNextEpisode": True})
     else:

@@ -47,7 +47,7 @@ fn desktop(custom: bool, keys: bool) -> (Value, Value) {
 
 #[tokio::test]
 async fn full_uploads_project_every_ordinary_field_and_survive_restart() {
-    let s = server().await;
+    let s = keyed_server().await;
     let (token, user) = s.sign_in().await;
     let (_, other) = guest_sign_in(&s, &user).await;
     let second = json(s.home_assistant_signs_in(PASSWORD).await).await;
@@ -61,12 +61,13 @@ async fn full_uploads_project_every_ordinary_field_and_survive_restart() {
         let response = s.app(Method::POST, DESKTOP, Some(body), &token).await;
         assert_eq!(response.status(), 200);
         assert!(!json(response).await.to_string().contains("synthetic"));
-        if last != expected {
-            assert_eq!(event(&mut events).await.unwrap(), EVENT);
-        } else {
-            assert!(timeout(Duration::from_millis(50), events.frame()).await.is_err());
+        assert_eq!(event(&mut events).await.unwrap(), EVENT);
+        let mut resolved = expected.clone();
+        if keys {
+            resolved["tmdbApiKey"] = json!("synthetic-key");
+            resolved["mdblistApiKey"] = json!("synthetic-key");
         }
-        assert_eq!(get(&s, peer, RESOLVED).await, expected);
+        assert_eq!(get(&s, peer, RESOLVED).await, resolved);
         assert_eq!(get(&s, peer, SETTINGS).await["desktop"], expected);
         last = expected;
     }
@@ -80,7 +81,7 @@ async fn full_uploads_project_every_ordinary_field_and_survive_restart() {
 
 #[tokio::test]
 async fn mixed_profile_drops_excluded_fields_even_in_keys_and_inner_json() {
-    let s = server().await;
+    let s = keyed_server().await;
     let (token, _) = s.sign_in().await;
     let (mut body, mut expected) = desktop(true, true);
     let p = &mut body["profile"];
@@ -113,7 +114,10 @@ async fn mixed_profile_drops_excluded_fields_even_in_keys_and_inner_json() {
     assert_eq!(answer.status(), 200);
     assert!(!json(answer).await.to_string().contains("synthetic"));
     assert_eq!(event(&mut events).await.unwrap(), EVENT);
-    assert_eq!(get(&s, &token, RESOLVED).await, expected);
+    let mut resolved = expected.clone();
+    resolved["tmdbApiKey"] = json!("synthetic");
+    resolved["mdblistApiKey"] = json!("synthetic");
+    assert_eq!(get(&s, &token, RESOLVED).await, resolved);
     assert_eq!(get(&s, &token, SETTINGS).await["desktop"], expected);
     let raw: String =
         sqlx::query_scalar("SELECT settings FROM moonbase_settings").fetch_one(s.db.read()).await.unwrap();
@@ -307,6 +311,7 @@ async fn upgrade_preserves_all_eight_switches_and_absence() {
         include_str!("../../../../../db/migrations/20270705000000_accounts_moonbase.sql"),
         "INSERT INTO moonbase_settings VALUES (x'01',123,1,0,0,1,1,1,0,0),(x'02',456,NULL,0,NULL,NULL,1,NULL,NULL,NULL);",
         include_str!("../../../../../db/migrations/20270707000000_accounts_moonbase_preferences.sql"),
+        include_str!("../../../../../db/migrations/20270708000000_accounts_moonbase_keys.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
     }

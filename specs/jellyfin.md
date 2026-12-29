@@ -39,7 +39,7 @@ can start an empty collection without naming a library when only one qualifies
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Apps can save
 [display preferences](#settings-apps-save) for each profile.
-[Moonbase settings for appearance, Home and playback](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
+[Moonbase settings and personal API keys](#moonbase-settings), [personal ratings and collection order](#moonbase-ratings-and-collection-order)
 and [similar titles](#moonbase-similar-titles-and-download-progress)
 are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) uses the server’s TMDB connection.
 Download progress returns an empty list. Not yet: tool tokens and their
@@ -427,8 +427,11 @@ mobile or tv, ignoring case. Unknown names give 400.
 
 [Moonfin Web 3.2.0](../docs/moonbase-compatibility.md) can offer unsupported
 controls and upload settings automatically when a saved profile exists.
-An upload can include personal API keys. Bosh receives those fields and
-discards them. Keeping them on the device requires a client change.
+Moonfin can include personal TMDB and MDBList keys. Bosh syncs them
+automatically. Use HTTPS and trust both the server and its TLS proxy.
+Any app with a live Jellyfin token for this profile can request the
+resolved keys for any device type. Bosh never uses them for provider
+requests or shares its own TMDB key.
 The [settings audit](../docs/moonfin-settings.md) lists the released
 client's fields, defaults and provider requests separately from Bosh's support.
 
@@ -455,9 +458,9 @@ Home, library access or Jellyfin display preferences.
   choices on the named layers. False, zero and allowed empty lists count.
   Lists and encoded preferences replace their previous value. In `seerrRows`
   only `rowOrder` counts. Explicit `replace` replaces all four layers,
-  dropping omitted devices. A replacement can include empty objects, as
+  dropping omitted ordinary preferences. A replacement can include empty objects, as
   in a device-only read. Each nonempty layer must then have a supported
-  value. Concurrent saves apply in database write order.
+  ordinary value. Concurrent saves apply in database write order.
 - `POST Settings/Profile/{profile}` merges `profile` into one layer. Both
   saves give 200 with `Success`, `Created` and the caller's `UserId`. A full
   client upload can override newer edits and pin inherited choices.
@@ -469,12 +472,26 @@ Home, library access or Jellyfin display preferences.
   Unknown names give 400. Field names are case-sensitive.
 - Bosh validates [scalar and list choices](../crates/jellyfin/src/moonbase/settings/fields.rs)
   and [row formats](../crates/jellyfin/src/moonbase/settings/layout.rs).
-  It discards credentials, tokens, device and server controls, client IDs,
+  It discards other credentials, tokens, device and server controls, client IDs,
   history maps and unknown fields, even inside objects and encoded row
   styles. It never logs, stores, forwards or returns those values. There
   are no custom themes or custom list definitions to sync. Library,
   collection and studio IDs and genre names must be visible to the caller.
   Stale references disappear from both reads while access is missing.
+- Both saves accept `tmdbApiKey` and `mdblistApiKey` only directly in
+  a profile layer. A merge can contain keys alone. Missing, null, blank
+  and literal `"null"` leave that key alone even on replacement. Otherwise
+  require a string of up to 2,048 ASCII letters, digits or `-._~`. Reject
+  Bosh sign-in token shapes (64 hex digits). Invalid keys give 400 and
+  cancel the whole save.
+- Bosh [seals](../crates/accounts/src/moonbase/keys.rs) each key separately
+  with a dedicated purpose, binding profile, target and provider. Only
+  `GET Settings/Resolved/{profile}` returns keys, with `private, no-store`.
+  Each device key overrides its global key. An unreadable override hides
+  that key entirely. A save that needs a missing server key or would
+  overwrite an unreadable key fails with 503. Restore the matching
+  [server key](ops.md#keys) or reset that layer. Backups can restore old
+  keys. Raw settings, defaults, Ping, events, logs and caches omit them.
 - `GET Settings/Resolved/{profile}` returns a flat object. For each choice
   try the saved device value, saved global value, device default and global
   default in order. Omit missing choices and return 404 if none apply.
@@ -485,8 +502,11 @@ Home, library access or Jellyfin display preferences.
   A switch alone selects `moonfin` or `off`.
 - `DELETE Settings/Profile/{profile}` restores inheritance for one device.
   Deleting global this way gives 400. `DELETE Settings` resets everything.
-  Both resets return 200 even if already clear. Clearing the last preference
-  removes the record.
+  Both resets return 200 even if already clear. They delete the affected
+  personal keys too. Clearing the last preference and key removes the record.
+  A reset that overtakes an upload of an affected key after authorization
+  and before commit cancels the whole save with 409. A later upload can
+  restore a local copy. Deleting the profile removes all its saved keys.
 - `GET Settings/Stream` sends a connected comment and a heartbeat after
   30 idle seconds. A committed change, including a reset, sends only
   `{"type":"settingsUpdated"}` as a server-sent event. Identical saves send
@@ -2469,8 +2489,9 @@ join the other's.
   keyed, 128 bits, bound to a sign-in, and ended with it.
 - Quick Connect: short-lived single-use codes, limited approvals, approval
   only from the web client with the device shown.
-- No secret, no server path, no player address and no other profile's data
-  in any answer.
+- No server secret, server path, player address or other profile's private
+  data in any answer. [Moonfin personal keys](#moonbase-settings) go only
+  to that profile on a resolved read.
 - Discovery answers only the local network.
 - Pages on other origins read what any request could, with a token, a keyed
   address or a title's id: without a token, the server's name, id and

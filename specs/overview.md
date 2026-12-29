@@ -428,7 +428,7 @@ every dependency.
 | `context` | What parts are given: the clock, the server's time zone, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: most parts depend on it |
 | `addresses` | What kind of network an address is on by the address alone: a local network's, this computer's, Tailscale's ([ops.md](ops.md#places-for-addresses)) | Nothing; `places`, `accounts`, `away` and `api` share its rules |
 | `places` | Where an address is: the home network, a private network or a country, from a list kept on the server ([ops.md](ops.md#places-for-addresses)) | `addresses`, `db`; `playback`, `cast` and `api` use it |
-| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections', AirPlay pairings', authenticator apps' and sign-in providers' ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations`, `cast` and `accounts` seal with it |
+| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections', AirPlay pairings', authenticator apps', sign-in providers' and Moonfin personal keys ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations`, `cast` and `accounts` seal with it |
 | `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api`, `jellyfin`, `smtp` and `targets` write their words with it, and other parts name theirs by its keys |
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators; the read proxy (planned) | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`: each role's traits and types; `live-api` also reads HLS for its providers, and for `live` reads MPEG-TS and matches a tuner's channel to a guide's. `Notifier` has no traits, and no crate ([integrations.md](integrations.md#crates)) | Integrations, and the parts with the rules |
@@ -711,8 +711,9 @@ itself.
   leave to it.
 - **Input from outside is bounded and checked**: sizes, counts, paths,
   formats. Pictures served only as JPEG, PNG, WebP or GIF.
-- **Secrets stay secret**: never in an API answer, a log, an error or an
-  export.
+- **Secrets stay secret**: never in a log, an error or an export.
+  API answers never include stored secrets except [personal Moonfin keys](jellyfin.md#moonbase-settings)
+  on a resolved settings read by the same profile.
 - **Every route checks who is asking** and the access for its area.
 - **Licensing**: AGPL-3.0-only. No dependency only available under a
   copyleft license (GPL, LGPL, AGPL and the like), even ones the AGPL could
