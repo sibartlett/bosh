@@ -2488,8 +2488,9 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
     One started without a saved group is named by its device count, or by
     the device once only one is left.
   - A device playing in a group says what plays there wherever it's
-    listed. With Play going to it, a work's button pauses the group and
-    names it, "Pause on Movie night".
+    listed, to a [profile that may see it](specs/casting.md#who-may-cast).
+    With Play going to it, a work's button pauses the group and names it,
+    "Pause on Movie night".
   - Back or Escape restores focus to the opener. Name the group in
     each Edit button's accessible name. Announce changes and return
     focus to the affected row, or **Select multiple** after deletion.

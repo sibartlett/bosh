@@ -1563,9 +1563,11 @@ An empty name or one over 40 characters is refused.
   group still points to that original browser. Renaming a device keeps
   its membership. Replacing one with another of the same name doesn't.
   A device can belong to several saved groups.
-- Check access whenever listing or using a group. Each browser must
-  belong to the account. For each TV the usual [casting rules](casting.md#who-may-cast)
-  apply, including pairing and the home network check. Saving a group
+- Check access whenever listing or using a group, using a one-time
+  selection, adding a device to a session or letting one rejoin. Each
+  browser must belong to the account. For each TV the usual [casting
+  rules](casting.md#who-may-cast) apply, including pairing and the account
+  being marked home. Saving a group
   grants no rights. Withhold the names and playback details of targets
   the caller can't see. When such a caller edits a group, keep and count
   its hidden members without naming them. List an unreachable member as
@@ -1596,7 +1598,15 @@ An empty name or one over 40 characters is refused.
   as playing would: a player whose profile can't see the work answers
   `not_found` and stays out, and when the group moves to a work a profile
   can't see, that profile's players leave the group, told only that the
-  next title won't play for them.
+  next title won't play for them. A TV has no profile, so it plays as the
+  one that added it, checked the same way.
+- **Who sees and changes a session**: the casting rule on [what a device
+  plays](casting.md#who-may-cast) covers a session and every device in it.
+  A profile that can't see the title sees only that something plays. It
+  may pause, resume or stop, but not seek, skip, change the volume or add
+  devices. Another home account sees only a TV it shares, never the other
+  devices or the group's name. What its Stop does is an [open
+  question](#open-questions).
 - **Each player plays as usual**: its own copy, tracks, quality and
   Automatic steps, from its own device's profile. The group shares only
   the title, the place, playing or paused, and what comes next.
@@ -1613,8 +1623,9 @@ An empty name or one over 40 characters is refused.
   them. If a browser blocks sound, offer to turn it on there. For a TV
   that controls its own sound, say so. Never raise the volume or
   override a local mute when a device joins.
-- **Control**: any player in the group, or any remote of the account, can
-  play, pause, seek and move to the next title. The group has one queue,
+- **Control**: any player in the group, or any remote of the account whose
+  profile can see the title, can play, pause, seek and move to the next
+  title. The group has one queue,
   the one its first player had ([The queue](#the-queue)). A group of one
   profile's players is changed as any queue is. In a group of several
   profiles, only the first player's profile and its remotes change it
@@ -2357,7 +2368,9 @@ In the API's shape ([api.md](api.md#errors)):
   administrator); every title added is checked against that profile's
   access when it's added and again when it plays, and one it can no
   longer see is never named to it. A shared queue in a synchronized
-  session takes only titles every participating profile can see.
+  session takes only titles every participating profile can see. Titles
+  queued before a profile joined are never named to it either if it can't
+  see them, including over SyncPlay.
 
 ## Open questions
 
@@ -2365,6 +2378,9 @@ In the API's shape ([api.md](api.md#errors)):
   household shares them. Recommended: any profile may use a group, and
   only profiles with no limits on what they see may save, edit or delete
   one, so a child's profile can't change the household's.
+- **What does another home account's Stop do to a shared TV in a
+  synchronized session?** Recommended: it takes that TV out and the rest
+  play on, since the other devices aren't that account's.
 
 Answered on the queue ([The queue](#the-queue)), each built
 as recommended with phase 1b2 (2026-11-27):
