@@ -1107,6 +1107,11 @@ Against the Synology unless the results say otherwise.
   expect 404. Check browsing and playback on both and with plugin sync
   disabled. Record any offered action that fails or appears to succeed
   without saving.
+- With [synthetic TMDB responses](../docs/moonbase.md#external-rows)
+  on the test network, sync a custom list and a movie collection. Check
+  their names, styles and media bar selection on a second device. Refresh
+  after empty results, a provider failure and an account switch. Compare
+  Since You Watched with More Like This for the same film.
 - On Bosh and the enabled plugin, change the clock and autoplay, reset a device and
   then all devices. Check inheritance on the other two devices, including
   after a restart and with local sync off. Rate a film and reorder a

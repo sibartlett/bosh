@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT i.work_id AS \"work?: Uuid\"\n               FROM json_each(?1) k\n               LEFT JOIN work_ids i ON i.provider = 'tmdb' AND i.kind = json_extract(k.value, '$[0]')\n                   AND i.value = json_extract(k.value, '$[1]')\n               ORDER BY k.key",
+  "describe": {
+    "columns": [
+      {
+        "name": "work?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d472f37b1c09d56696e4a8929b5c4dfb74bf3853ec04d6ef82c3990bc9bd458"
+}

@@ -2,6 +2,7 @@
 //! a dynamic row can carry its entire definition in a map key.
 
 use super::{BAD, Layer, StatusCode, Value, fields, strict};
+use metadata_tmdb::extras::rows::List;
 use serde_json::json;
 use std::collections::HashSet;
 
@@ -120,37 +121,89 @@ pub(super) fn seerr(v: &Value) -> Projected {
     Ok(Some(json!({"rowOrder":fields::list(order,13,SEERR)?})))
 }
 
+// Core repeats the definition in a style key. Rebuild both with the
+// same spelling, never retaining display text or arbitrary parameters.
+fn definition(encoded: &str) -> Option<(String, String)> {
+    if encoded.len() > 2048 {
+        return None;
+    }
+    let v = strict::parse(encoded.as_bytes()).ok()?;
+    if v["source"] != "tmdb" || v["params"].as_object()?.len() != 1 {
+        return None;
+    }
+    let name = v["type"].as_str()?;
+    let id = v["params"]["id"].as_str()?;
+    let label = match List::parse(name, id)? {
+        List::User(n) => format!("TMDB list {n}"),
+        List::Collection(n) => format!("TMDB collection {n}"),
+    };
+    let mut data = json!({"source":"tmdb","type":name,"params":{"id":id}});
+    if let Some(sort) = v.get("sort_by") {
+        data["sort_by"] = fields::choice(sort, &["none", "title", "year", "rating", "popularity", "shuffle"]).ok()?;
+    }
+    if let Some(order) = v.get("sort_order") {
+        data["sort_order"] = fields::choice(order, &["asc", "desc"]).ok()?;
+    }
+    if let Some(show) = v.get("show_user_ratings") {
+        data["show_user_ratings"] = Value::Bool(show.as_bool()?);
+    }
+    Some((data.to_string(), label))
+}
+
+fn custom_id(name: &str) -> bool {
+    name.strip_prefix("custom_row_")
+        .is_some_and(|s| (1..=19).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn custom(item: &Value) -> Option<(&str, Value)> {
+    let section = item["pluginSection"].as_str()?;
+    if item["type"] != "none" || item["serverId"] != "custom" || item["pluginSource"] != "custom" || !custom_id(section)
+    {
+        return None;
+    }
+    let (data, label) = definition(item["pluginAdditionalData"].as_str()?)?;
+    Some((
+        section,
+        json!({"kind":"pluginDynamic","type":"none","serverId":"custom","pluginSource":"custom",
+        "pluginSection":section,"pluginDisplayText":label,"pluginAdditionalData":data}),
+    ))
+}
+
 pub(super) fn sections(v: &Value) -> Projected {
     let items = fields::array(v, 128)?;
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
     for item in items {
         let row = item.as_object().ok_or(BAD)?;
-        if let Some(kind) = row.get("kind")
-            && kind.as_str().ok_or(BAD)? != "builtin"
-        {
-            continue;
-        }
-        let name = item["type"].as_str().ok_or(BAD)?;
-        if !ROWS.contains(&name) {
-            continue;
-        }
+        let (name, mut section) = match row.get("kind").map(|v| v.as_str().ok_or(BAD)).transpose()? {
+            None | Some("builtin") => {
+                let name = item["type"].as_str().ok_or(BAD)?;
+                if !ROWS.contains(&name) {
+                    continue;
+                }
+                (name, json!({"type":name}))
+            }
+            Some("pluginDynamic") => {
+                let Some(custom) = custom(item) else { continue };
+                custom
+            }
+            _ => continue,
+        };
         if !seen.insert(name) {
             return Err(BAD);
         }
-        let enabled = item["enabled"].as_bool().ok_or(BAD)?;
+        section["enabled"] = Value::Bool(item["enabled"].as_bool().ok_or(BAD)?);
         let order = item["order"].as_u64().filter(|n| *n <= 1023).ok_or(BAD)?;
-        rows.push((order, name, enabled));
+        rows.push((order, section));
     }
     if rows.is_empty() && !items.is_empty() {
         return Ok(None);
     }
     rows.sort_by_key(|r| r.0);
-    Ok(Some(Value::from_iter(
-        rows.into_iter()
-            .enumerate()
-            .map(|(order, (_, name, enabled))| json!({"type":name,"enabled":enabled,"order":order})),
-    )))
+    Ok(Some(Value::from_iter(rows.into_iter().enumerate().map(|(order, (_, mut section))| {
+        section["order"] = Value::from(order);
+        section
+    }))))
 }
 
 pub(super) fn order(v: &Value) -> Projected {
@@ -159,7 +212,8 @@ pub(super) fn order(v: &Value) -> Projected {
 
 pub(super) fn charts(v: &Value) -> Projected {
     names(v, |name| {
-        ROWS.contains(&name) && ["imdb_", "tmdb_", "mdblist_", "justwatch_"].iter().any(|p| name.starts_with(p))
+        custom_id(name)
+            || ROWS.contains(&name) && ["imdb_", "tmdb_", "mdblist_", "justwatch_"].iter().any(|p| name.starts_with(p))
     })
 }
 
@@ -203,6 +257,8 @@ pub(super) fn reconcile(layer: &mut Layer, source: &Layer) {
     }
 }
 
+const CUSTOM_STYLE: &str = "pluginDynamic:custom:custom:";
+
 pub(super) fn styles(v: &Value) -> Result<Value, StatusCode> {
     let text = v.as_str().filter(|s| s.len() <= 16 * 1024).ok_or(BAD)?;
     let parsed = strict::parse(text.as_bytes())?;
@@ -210,9 +266,16 @@ pub(super) fn styles(v: &Value) -> Result<Value, StatusCode> {
     let mut out = Layer::new();
     for (key, entry) in entries {
         let all = key == "all";
-        if !all && !key.strip_prefix("builtin:").is_some_and(|name| ROWS.contains(&name)) {
+        let key = if all || key.strip_prefix("builtin:").is_some_and(|name| ROWS.contains(&name)) {
+            key.clone()
+        } else if let Some((id, raw)) = key.strip_prefix(CUSTOM_STYLE).and_then(|s| s.split_once(':'))
+            && custom_id(id)
+            && let Some((data, _)) = definition(raw)
+        {
+            format!("{CUSTOM_STYLE}{id}:{data}")
+        } else {
             continue;
-        }
+        };
         let kind = entry["type"].as_str().ok_or(BAD)?;
         if !matches!(kind, "carousel" | "modern" | "classic") && (all || !kind.is_empty()) {
             return Err(BAD);
@@ -224,9 +287,65 @@ pub(super) fn styles(v: &Value) -> Result<Value, StatusCode> {
         if let Some(image) = entry.get("imageType") {
             row["imageType"] = fields::choice(image, IMAGES)?;
         }
-        out.insert(key.clone(), row);
+        if out.insert(key, row).is_some() {
+            return Err(BAD);
+        }
     }
     Ok(Value::String(Value::Object(out).to_string()))
+}
+
+// A partial save can refer to an existing section. Only check references
+// once all the layers have been merged, and again on reads after resets.
+pub(super) fn saved_references(saved: &mut super::Settings, selections: &[super::Device]) -> Result<(), StatusCode> {
+    references(&mut saved.global, None)?;
+    for layer in [&mut saved.desktop, &mut saved.mobile, &mut saved.tv] {
+        references(layer, Some(&saved.global))?;
+    }
+    // Discard stale references when a layout changes, but don't let a
+    // selection made entirely of unknown IDs clear a saved list or profile.
+    if selections.iter().any(|device| !device.slot(saved).contains_key("mediaBarExternalLists")) {
+        return Err(BAD);
+    }
+    Ok(())
+}
+
+pub(super) fn references(layer: &mut Layer, global: Option<&Layer>) -> Result<(), StatusCode> {
+    let lists = layer.contains_key("mediaBarExternalLists");
+    let styles = layer.get("homeRowTypes").and_then(Value::as_str).is_some_and(|s| s.contains(CUSTOM_STYLE));
+    if !lists && !styles {
+        return Ok(());
+    }
+    let layout = if layer.contains_key("homeRowOrder") { &*layer } else { global.unwrap_or(layer) };
+    let rows = layout.get("homeSections").and_then(Value::as_array).into_iter().flatten();
+    let mut ids = HashSet::new();
+    let mut keys = HashSet::new();
+    for row in rows {
+        if let (Some(id), Some(data)) = (row["pluginSection"].as_str(), row["pluginAdditionalData"].as_str()) {
+            if lists {
+                ids.insert(id.to_owned());
+            }
+            if styles {
+                keys.insert(format!("{CUSTOM_STYLE}{id}:{data}"));
+            }
+        }
+    }
+    if let Some(lists) = layer.get_mut("mediaBarExternalLists").and_then(Value::as_array_mut) {
+        let supplied = !lists.is_empty();
+        lists.retain(|v| v.as_str().is_some_and(|name| !custom_id(name) || ids.contains(name)));
+        if supplied && lists.is_empty() {
+            layer.remove("mediaBarExternalLists");
+        }
+    }
+    if styles && let Some(Value::String(text)) = layer.get_mut("homeRowTypes") {
+        let mut parsed = strict::parse(text.as_bytes())?;
+        let map = parsed.as_object_mut().ok_or(BAD)?;
+        let before = map.len();
+        map.retain(|k, _| !k.starts_with(CUSTOM_STYLE) || keys.contains(k));
+        if map.len() != before {
+            *text = parsed.to_string();
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn kinds(v: &Value) -> Result<Value, StatusCode> {

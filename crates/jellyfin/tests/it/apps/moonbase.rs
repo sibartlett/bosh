@@ -1,5 +1,6 @@
 //! The extension on the real front router, including open response bodies.
 mod credentials;
+mod custom_rows;
 mod preferences;
 mod ratings_order;
 mod similar_progress;

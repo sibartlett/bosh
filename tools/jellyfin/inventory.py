@@ -70,6 +70,7 @@ def coverage(routes, registered, *, extensions=()):
 # Moonbase has its own fixtures in moonbase.py and the Jellyfin integration
 # tests (including the loopback TMDB). Count duplicates on both sides.
 MOONBASE = (
+    ("GET", "/moonfin/customrows/items"),
     ("GET", "/moonfin/tmdb/nextepisode"),
     ("GET", "/moonfin/tmdb/episoderating"),
     ("GET", "/moonfin/tmdb/seasonratings"),

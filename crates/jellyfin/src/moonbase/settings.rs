@@ -124,6 +124,7 @@ pub(super) async fn resolved(
     let saved = project(&jf, &mut caller, read.settings()).await?;
     let mut resolved = device.resolve(jf.inner.moonbase.policy.defaults.clone());
     merge(&mut resolved, device.resolve(saved));
+    layout::references(&mut resolved, None)?;
     resolved.extend(read.resolved_keys(device.name()).await.map_err(failure)?);
     if resolved.is_empty() {
         return Err(StatusCode::NOT_FOUND);
@@ -221,8 +222,12 @@ impl FromRequest<Jellyfin> for Patch {
 }
 
 fn apply(mut saved: Settings, mut values: Settings) -> Result<Settings, StatusCode> {
+    let mut selections = Vec::new();
     for (_, device) in Device::ALL {
         let incoming = std::mem::take(device.slot(&mut values));
+        if incoming.contains_key("mediaBarExternalLists") {
+            selections.push(device);
+        }
         if incoming.is_empty() {
             continue;
         }
@@ -232,6 +237,7 @@ fn apply(mut saved: Settings, mut values: Settings) -> Result<Settings, StatusCo
             return Err(BAD);
         }
     }
+    layout::saved_references(&mut saved, &selections)?;
     Ok(saved)
 }
 

@@ -27,6 +27,7 @@ pub(super) struct Moonbase {
 
 pub(super) fn routes() -> Router<Jellyfin> {
     Router::new()
+        .route("/moonfin/customrows/items", get(tmdb::custom_rows))
         .route("/moonfin/tmdb/nextepisode", get(tmdb::next_episode))
         .route("/moonfin/tmdb/episoderating", get(tmdb::episode_rating))
         .route("/moonfin/tmdb/seasonratings", get(tmdb::season_ratings))

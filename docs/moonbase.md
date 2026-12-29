@@ -85,7 +85,7 @@ can neither finish a pending save nor receive the new token's changes.
 
 From the repository root run `cargo test -p jellyfin moonbase`,
 `python3 -m unittest discover -s tools/jellyfin` and
-`python3 tools/jellyfin/compare.py --routes`. The inventory checks 24
+`python3 tools/jellyfin/compare.py --routes`. The inventory checks 25
 explicit Moonbase registrations separately, with HEAD supplied by GET.
 The standard inventory stays at 169 operations on 132 paths. Run
 `python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
@@ -225,7 +225,7 @@ The following conditions come from source unless observed above.
 - Missing `pushSupported` means **true**, as on a fresh plugin. Set it explicitly
   false. Also send false for unsupported `notificationCenter`, `avatarsSupported`,
   `messagesSupported`, `seerrEnabled`, `mdblistAvailable`,
-  `tmdbAvailable`, `discoverChartsSupported`,
+  `discoverChartsSupported`,
   `smartSearchEnabled`, `calendarAvailable`, `calendarReminders`, `arrQueueAvailable`,
   `clientLogSupported`, `incompleteRecordingsSupported`, `extendedCompleteShowingsSupported`
   and `recordingOwnersSupported`. Those default off in this reader. Omit service
@@ -246,7 +246,8 @@ The following conditions come from source unless observed above.
   stream for other events. Server-disabled sync takes the earlier veto.
   See [the running app checks](moonbase-compatibility.md#what-the-release-did).
 
-**What stays off.** Except for [TMDB metadata](#tmdb-metadata), Bosh leaves external services disabled even when the
+**What stays off.** Except for [TMDB metadata](#tmdb-metadata) and
+[rows](#external-rows), Bosh leaves external services disabled even when the
 client offers a control. The [release follow-up](https://github.com/sibartlett/bosh/issues/1150)
 tracks the remaining client limitations. An empty resolved profile would
 start sync, so Bosh returns 404 until a relevant switch has been saved.
@@ -310,7 +311,7 @@ synthetic markers returned both and `seerrApiKey` in another device's resolved p
 The plugin can also fill keys from server configuration. Never copy that
 behavior. No real integration or key was used.
 
-Bosh rebuilds the built-in layout, Seerr row order, image pairs and
+Bosh rebuilds the layout, including [TMDB lists](#external-rows), Seerr row order, image pairs and
 encoded styles. An unknown row key can itself contain a private definition.
 Neither that key nor a field inside a discarded row reaches storage.
 The [router tests](../crates/jellyfin/tests/it/apps/moonbase/preferences.rs)
@@ -540,7 +541,52 @@ profile loads a visible source through ProductionCompanies. A new connection sta
 Ping sets `tmdbReviewsSupported` and `tmdbPersonLinksSupported` for visible
 titles, and `tmdbDetailsSupported` and `tmdbThumbsSupported` for eligible
 outside previews, as [the spec describes](../specs/jellyfin.md#moonfin-metadata).
-JF31 must check the [row gates](moonfin-settings.md#provider-request-map-for-jf29-and-jf31)
-before enabling either broad flag. Core can use a local key for upcoming
-episodes and online recommendations, and offer rows Bosh doesn’t serve.
-Bosh can’t apply profile limits to those direct requests.
+With a working connection and both movie and TV request destinations,
+an unrestricted profile that can request titles also gets `tmdbAvailable`.
+
+## External rows
+
+[JF31](https://github.com/sibartlett/bosh/issues/1157) adds
+[CustomRows/Items](../specs/jellyfin.md#moonfin-external-rows). Run
+`cargo test -p jellyfin moonbase` from the root. The
+[row tests](../crates/jellyfin/tests/it/apps/moonbase_tmdb/rows.rs)
+replay Core’s requests against a loopback provider. The
+[layout tests](../crates/jellyfin/tests/it/apps/moonbase/custom_rows.rs)
+cover custom sections, their encoded style keys, legacy order and media
+bar IDs. They use synthetic references. No lookup runs during settings sync.
+
+The [release map](moonfin-settings.md#jf31-rows-and-recommendations)
+distinguishes the controls. Core can show 14 TMDB Home charts and 13
+in the media bar. A device with its own key can offer rows despite Ping.
+Bosh also accepts the ten TMDB discovery presets on direct requests.
+Leave the shared discovery switch off until the client separates JustWatch
+or a working MDBList connection is approved. Keep IMDb lists (also backed
+by MDBList), Letterboxd, Seerr and personal-key provider calls out unless
+the owner separately approves each service and the data it receives.
+
+**Controlled Web check.** With the [released Web build](#reproduce-it)
+and the two synthetic films, mark Alpha watched and enable Popular
+Movies, Anime, JustWatch movies, a custom TMDB list and Since You
+Watched. Use fresh browser contexts. Substitute Ping flags and row
+responses on loopback. Return one movie for Popular Movies, 503 for
+the custom list and empty results for the rest. Block uploads and
+all external traffic. Web asked for the custom list in every case.
+It asked for Popular Movies with the server flag or a dummy local
+TMDB key, and skipped it with neither. With both dummy device keys
+and both server key flags off, switching on `discoverChartsSupported`
+added **both** Anime and JustWatch requests. Home still opened.
+
+With the server flag on, Web asked for 100 similar titles for Alpha
+on Home and 20 on details. Both calls included the signed-in user ID.
+Returning no results or a 404 on details still showed Beta through
+the local fallback.
+
+Core’s [details and Home recommendations](moonfin-settings.md#jf31-rows-and-recommendations)
+use the [existing Similar reads](#similar-titles-and-download-progress-on-bosh).
+The tests replay both limits with the signed-in user ID. There is no other
+Moonbase recommendation call in this release. A device can go directly
+to Seerr or TMDB, or display a cached row for 24 hours. Bosh cannot apply
+new permissions to data the device already has. On a fresh denied read
+Bosh returns an empty row, so Core can hide it without invoking its
+error fallback. Check native caching and account switches in
+[CLI-34](../specs/hand-checks.md#clients).

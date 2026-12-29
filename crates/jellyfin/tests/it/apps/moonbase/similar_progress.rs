@@ -75,14 +75,22 @@ async fn movie_limits_exclusions_and_visibility_apply_before_the_count() {
 #[tokio::test]
 async fn default_and_maximum_are_bounded_by_the_catalog_ranking() {
     let s = swiftfin::server().await;
-    let (token, _) = s.sign_in().await;
+    let (token, user) = s.sign_in().await;
     let mut films = Vec::new();
     for n in 1..=catalog::LIKE_AT_MOST + 2 {
         films.push(swiftfin::film(&s, n.into(), &format!("Film {n}"), 1900 + i64::from(n)).await);
     }
     swiftfin::box_set_of(&s, 1000, &films).await;
-    for (limit, count) in [("", 20), ("0", 20), ("-1", 20), ("1", 1), ("200", catalog::LIKE_AT_MOST)] {
-        let path = format!("/Moonfin/Items/{}/Similar?limit={limit}", films[0]);
+    for (limit, count) in [
+        ("", 20),
+        ("0", 20),
+        ("-1", 20),
+        ("1", 1),
+        ("20", 20),
+        ("100", catalog::LIKE_AT_MOST),
+        ("200", catalog::LIKE_AT_MOST),
+    ] {
+        let path = format!("/Moonfin/Items/{}/Similar?limit={limit}&userId={user}", films[0]);
         let result = s.get(&token, &path).await;
         assert_eq!(result["TotalRecordCount"], count);
         assert_eq!(result["Items"].as_array().unwrap().len(), count as usize);

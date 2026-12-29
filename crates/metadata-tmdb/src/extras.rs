@@ -1,8 +1,13 @@
 //! Extra title information for apps. Only the open connection can make
 //! these requests. Its cache holds provider facts, never a viewer's access.
 
+pub mod rows;
+
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, atomic::Ordering};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Duration;
 
 use integrations::{Call, Connections, Role, RoleHandle, StatusCode};
@@ -71,6 +76,7 @@ pub async fn connected(connections: &Connections) -> Result<Option<Extras>> {
 #[derive(Default)]
 pub(super) struct Cache {
     retry_after: Mutex<Duration>,
+    rows: Recent<rows::CacheKey, Vec<rows::Card>>,
     titles: Recent<(Kind, u64, String), Title>,
     ratings: Recent<(u64, u32), Vec<(u32, f64)>>,
     people: Recent<u64, Links>,
@@ -78,11 +84,21 @@ pub(super) struct Cache {
     imdb: Recent<(Kind, String), u64>,
 }
 
-struct Recent<K, V>(Mutex<VecDeque<(K, Duration, Arc<V>)>>);
+struct Cached<K, V> {
+    key: K,
+    expires: Duration,
+    started: u64,
+    value: Option<Arc<V>>,
+}
+
+struct Recent<K, V> {
+    kept: Mutex<VecDeque<Cached<K, V>>>,
+    next: AtomicU64,
+}
 
 impl<K, V> Default for Recent<K, V> {
     fn default() -> Self {
-        Self(Mutex::default())
+        Self { kept: Mutex::default(), next: AtomicU64::new(0) }
     }
 }
 
@@ -93,23 +109,58 @@ impl<K: Eq, V> Recent<K, V> {
         key: K,
         fetch: impl Future<Output = Result<Option<V>>>,
     ) -> Result<Option<Arc<V>>> {
-        if let Some(value) = self
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|(k, until, _)| k == &key && *until > now)
-            .map(|(_, _, v)| v.clone())
+        self.read_with_refresh(now, key, false, fetch).await
+    }
+
+    async fn read_with_refresh(
+        &self,
+        now: Duration,
+        key: K,
+        refresh: bool,
+        fetch: impl Future<Output = Result<Option<V>>>,
+    ) -> Result<Option<Arc<V>>> {
+        if !refresh
+            && let Some(value) = self
+                .kept
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|entry| entry.key == key && entry.expires > now)
+                .and_then(|entry| entry.value.clone())
         {
             return Ok(Some(value));
         }
-        let Some(value) = fetch.await? else { return Ok(None) };
-        let value = Arc::new(value);
-        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        kept.retain(|(k, until, _)| k != &key && *until > now);
-        kept.truncate(63);
-        kept.push_front((key, now + Duration::from_secs(3600), value.clone()));
-        Ok(Some(value))
+        // The clock may report the same time for overlapping requests.
+        let started = self.next.fetch_add(1, Ordering::Relaxed);
+        let value = fetch.await?.map(Arc::new);
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(newer) = kept.iter().find(|entry| entry.key == key && entry.started > started) {
+            return Ok(newer.value.clone());
+        }
+        // Remember a deletion on refresh so an older reply can't restore
+        // the list. The next ordinary read still checks the provider.
+        if refresh || value.is_some() {
+            kept.retain(|entry| entry.key != key && entry.expires > now);
+            kept.truncate(63);
+            kept.push_front(Cached { key, expires: now + Duration::from_secs(3600), started, value: value.clone() });
+        }
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_slow_read_cannot_overwrite_a_refresh_or_restore_a_deleted_list() {
+    let cache = Recent::default();
+    for newer in [Some(2), None] {
+        let now = Duration::ZERO;
+        let slow = cache.read(now, newer, async {
+            cache.read_with_refresh(now, newer, true, async { Ok(newer) }).await?;
+            Ok(Some(1))
+        });
+        assert_eq!(slow.await.unwrap().as_deref(), newer.as_ref());
+        let next = cache.read(now, newer, async { Ok(Some(3)) }).await.unwrap();
+        assert_eq!(next.as_deref(), Some(&newer.unwrap_or(3)));
     }
 }
 
@@ -197,11 +248,11 @@ impl Extras {
         self.0
             .cache
             .titles
-            .0
+            .kept
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .any(|(_, until, t)| *until > now && Arc::ptr_eq(t, title))
+            .any(|entry| entry.expires > now && entry.value.as_ref().is_some_and(|t| Arc::ptr_eq(t, title)))
     }
 
     pub fn same_connection(&self, other: &Self) -> bool {
@@ -219,12 +270,20 @@ impl Extras {
         query: &[(&str, &str)],
         (field, expected): (&str, u64),
     ) -> Result<Option<Value>> {
+        let Some(value) = self.checked(path, query).await? else { return Ok(None) };
+        if value[field].as_u64() != Some(expected) {
+            return Err(malformed());
+        }
+        Ok(Some(value))
+    }
+
+    async fn checked(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Option<Value>> {
         let Some(value) = self.0.get_json::<Value>(path, query).await? else { return Ok(None) };
         let key = match &self.0.key {
             Key::Query(key) => key,
             Key::Bearer(value) => value.to_str().ok().and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(malformed)?,
         };
-        if value[field].as_u64() != Some(expected) || contains_secret(&value, key) {
+        if contains_secret(&value, key) {
             return Err(malformed());
         }
         Ok(Some(value))

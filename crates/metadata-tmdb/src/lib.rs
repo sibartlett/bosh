@@ -828,6 +828,15 @@ fn titles_listed(page: Option<ListPage>, kind: Option<&'static str>) -> Vec<Titl
 /// with a field that isn't what it should be is passed over alone; so is
 /// a person, an adult title, or one without an id or a title.
 fn listed_title(entry: &Value, kind: Option<&'static str>) -> Option<TitleFound> {
+    let mut title = listed_identity(entry, kind)?;
+    title.overview = entry["overview"].as_str().and_then(|o| bounded(o, LONG_TEXT_AT_MOST));
+    title.poster =
+        entry["poster_path"].as_str().filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{TITLE_POSTER}{p}"));
+    Some(title)
+}
+
+// Moonbase returns relative picture paths and shorter overviews.
+fn listed_identity(entry: &Value, kind: Option<&'static str>) -> Option<TitleFound> {
     let kind = match entry.get("media_type").and_then(Value::as_str) {
         Some("movie") => "movie",
         Some("tv") => "show",
@@ -853,8 +862,8 @@ fn listed_title(entry: &Value, kind: Option<&'static str>) -> Option<TitleFound>
         title,
         year: date.as_deref().and_then(year_of),
         date,
-        overview: text("overview").and_then(|o| bounded(o, LONG_TEXT_AT_MOST)),
-        poster: text("poster_path").filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{TITLE_POSTER}{p}")),
+        overview: None,
+        poster: None,
         seasons: None,
     })
 }

@@ -113,6 +113,9 @@ pub(super) async fn filter(
     settings: &mut Settings,
     writing: bool,
 ) -> Result<(), StatusCode> {
+    if !writing {
+        super::layout::saved_references(settings, &[])?;
+    }
     let mut visible = Visible::default();
     for (_, device) in Device::ALL {
         for (name, value) in device.slot(settings) {
