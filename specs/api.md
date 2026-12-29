@@ -528,7 +528,7 @@ GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=no
   - accounts, profiles, sessions, apps, invitations: a household's worth;
   - libraries, their folders, labels, rating systems, genres, Home's rows:
     a handful each, set by administrators;
-  - a profile's playlists: at most 500;
+  - a profile's playlists and an account's device groups: at most 500 each;
   - connections, integrations, metadata candidates, network devices: a
     handful, or a provider's few answers;
   - trusted proxies: at most 64;
@@ -1123,7 +1123,8 @@ comes with a group.
 - `DELETE /api/v1/together/groups/{id}?version=…` removes the group (204).
 - Changes require a profile without viewing limits (403). Another
   account's group answers 404. A stale version answers 409. An invalid
-  or taken name or an invalid selection answers 422 and changes nothing.
+  or taken name, an invalid selection or trying to save a 501st group
+  answers 422 and changes nothing.
 
 See [saved device groups](playback.md#saved-device-groups) for names,
 access and availability. None of these requests starts playback.

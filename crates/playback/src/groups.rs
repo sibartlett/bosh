@@ -6,12 +6,17 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use uuid::Uuid;
 
+/// As for playlists, keep the whole list small enough to read at once.
+pub const GROUPS_AT_MOST: i64 = 500;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("no such group")]
     NotFound,
     #[error("the group changed")]
     Changed,
+    #[error("too many groups")]
+    TooMany,
     #[error("that group name is taken")]
     Taken,
     #[error(transparent)]
@@ -75,6 +80,15 @@ pub async fn save(conn: &mut SqliteConnection, account: Uuid, group: &mut Group)
     let members = serde_json::to_string(&group.members)?;
     let version = group.version + 1;
     let result = if group.version == 0 {
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM playback_device_groups WHERE account_id = ?1"#,
+            account
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if count >= GROUPS_AT_MOST {
+            return Err(Error::TooMany);
+        }
         sqlx::query!(
             "INSERT INTO playback_device_groups (account_id, id, name, name_key, members, version)
              VALUES (?1, ?2, ?3, ?4, ?5, 1)",

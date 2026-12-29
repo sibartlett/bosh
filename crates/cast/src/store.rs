@@ -3,7 +3,7 @@
 //! `secret.key` (ops.md#keys). A pairing's keys never leave this module but
 //! to pair-verify with its device: the listing has names and times only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 
 use context::Random;
@@ -264,6 +264,16 @@ pub async fn pairings(db: &Db) -> Result<Vec<Pairing>, StoreError> {
         .fetch_all(db.read())
         .await?;
     Ok(rows.into_iter().map(|r| Pairing { device_id: r.device_id, name: r.name, paired: r.paired }).collect())
+}
+
+/// Only ids whose pairing a cast could use with this server's key.
+pub(crate) async fn usable_pairings(db: &Db, sealer: &Sealer) -> Result<HashSet<String>, StoreError> {
+    let rows = sqlx::query!("SELECT device_id, nonce, sealed FROM cast_airplay_pairings").fetch_all(db.read()).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| sealer.open(&r.device_id, &r.nonce, &r.sealed).is_some())
+        .map(|r| r.device_id)
+        .collect())
 }
 
 /// Device `device_id`'s pairing, opened. One that can't be opened (another

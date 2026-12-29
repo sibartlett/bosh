@@ -587,35 +587,41 @@ impl Casting {
         }
         self.look_if_due().await;
         self.sync_targets().await;
-        Ok(self.known_devices().await?.unwrap_or_default())
-    }
-
-    /// The last look with current pairings, without starting discovery.
-    /// None when casting is off or devices can't reach the server, so even
-    /// saved TV names stay hidden.
-    pub async fn known_devices(&self) -> Result<Option<Vec<Device>>, CastError> {
-        if !self.casting().await? || !self.inner.listening.reachable() {
-            return Ok(None);
-        }
         let paired: HashSet<String> = store::pairings(&self.inner.db).await?.into_iter().map(|p| p.device_id).collect();
         let now = self.now();
         let mut state = self.state();
         let listed = state.kept.listed(now);
-        Ok(Some(
-            listed
-                .into_iter()
-                .map(|found| {
-                    let key = found.key();
-                    let airplay = found.protocol == Protocol::AirPlay;
-                    Device {
-                        paired: airplay.then(|| paired.contains(&found.id) || state.open.contains(&key)),
-                        pin_digits: if airplay { profiles::pin_digits(found.model.as_deref()) } else { None },
-                        added: state.added.contains_key(&key),
-                        found,
-                    }
-                })
-                .collect(),
-        ))
+        Ok(listed
+            .into_iter()
+            .map(|found| {
+                let key = found.key();
+                let airplay = found.protocol == Protocol::AirPlay;
+                Device {
+                    paired: airplay.then(|| paired.contains(&found.id) || state.open.contains(&key)),
+                    pin_digits: if airplay { profiles::pin_digits(found.model.as_deref()) } else { None },
+                    added: state.added.contains_key(&key),
+                    found,
+                }
+            })
+            .collect())
+    }
+
+    /// Apple TV target ids and whether each is paired or open. Use the
+    /// menu's registrations so a busy TV stays even after discovery expires.
+    /// None when casting is off or devices can't reach the server.
+    pub async fn group_tvs(&self) -> Result<Option<HashMap<Uuid, bool>>, CastError> {
+        if !self.casting().await? || !self.inner.listening.reachable() {
+            return Ok(None);
+        }
+        let paired = store::usable_pairings(&self.inner.db, &self.inner.sealer).await?;
+        let state = self.state();
+        let mut tvs = HashMap::new();
+        for (key, (found, _)) in &state.registered {
+            if found.protocol == Protocol::AirPlay && profiles::apple_tv(found.model.as_deref()) {
+                tvs.insert(target_id(key), paired.contains(&found.id) || state.open.contains(key));
+            }
+        }
+        Ok(Some(tvs))
     }
 
     async fn look_if_due(&self) {

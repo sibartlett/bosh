@@ -78,10 +78,6 @@ fn failed(err: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::Internal, "errors.cantAnswerNow")
 }
 
-fn invalid_members() -> ApiError {
-    ApiError::invalid("members", "groups.invalidMembers")
-}
-
 fn bad_request(_: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::BadRequest, "groups.notARequest")
 }
@@ -94,6 +90,7 @@ fn group_error(err: groups::Error) -> ApiError {
     match err {
         groups::Error::NotFound => ApiError::not_found(),
         groups::Error::Changed => ApiError::new(ErrorCode::Conflict, "groups.changed"),
+        groups::Error::TooMany => ApiError::new(ErrorCode::Invalid, "groups.tooMany"),
         groups::Error::Taken => ApiError::invalid("name", "groups.taken"),
         err => failed(err),
     }
@@ -109,7 +106,6 @@ async fn check_editor(state: &AppState, viewer: Viewer) -> Result<(), ApiError> 
 /// A fresh view of the account's players and the household's TVs. Never
 /// forward a target's state, profile, pairing data or network address.
 struct Devices {
-    choices: Vec<Uuid>,
     by_id: HashMap<Uuid, GroupDevice>,
     sees_tvs: bool,
 }
@@ -119,25 +115,23 @@ impl Devices {
         let account = viewer.account;
         let known = match state.casting.get() {
             Some(casting) if state.accounts.is_home(account).await.map_err(failed)? => {
-                casting.known_devices().await.map_err(failed)?
+                casting.group_tvs().await.map_err(failed)?
             }
             _ => None,
         };
         let sees_tvs = known.is_some();
-        let tvs: HashMap<_, _> = known
-            .into_iter()
-            .flatten()
-            .filter(|d| {
-                d.found.protocol == cast::Protocol::AirPlay && cast::profiles::apple_tv(d.found.model.as_deref())
-            })
-            .map(|d| (cast::target_id(&d.found.key()), d.paired == Some(true)))
-            .collect();
+        let tvs = known.unwrap_or_default();
         let mut by_id = HashMap::new();
-        for (device, name) in playback::Downloads::browser_names(&state.db, account).await.map_err(failed)? {
-            let id = browser_id(account, device);
-            by_id.insert(id, GroupDevice { id, name, apple_tv: false, available: false });
+        // An unnamed browser keeps its remote label when offline. Its own
+        // name for downloads may differ. Only a chosen name overrides it.
+        if let Some(downloads) = state.downloads.get() {
+            for ((device, app), name) in downloads.chosen_names(account).await.map_err(failed)? {
+                if !app {
+                    let id = browser_id(account, device);
+                    by_id.insert(id, GroupDevice { id, name, apple_tv: false, available: false });
+                }
+            }
         }
-        let mut choices = Vec::new();
         for target in state.targets.list(&Who { account, profile: viewer.profile }) {
             let id = target.id;
             let description = target.description;
@@ -150,9 +144,6 @@ impl Devices {
                 _ => continue,
             };
             let available = paired && target.reachable && description.can.contains(&Capability::Play);
-            if available {
-                choices.push(id);
-            }
             by_id.insert(
                 id,
                 GroupDevice {
@@ -163,7 +154,7 @@ impl Devices {
                 },
             );
         }
-        Ok(Self { choices, by_id, sees_tvs })
+        Ok(Self { by_id, sees_tvs })
     }
 
     fn visible(&self, member: &Member) -> bool {
@@ -191,20 +182,37 @@ impl Devices {
     }
 
     fn change(&self, group: &mut Group, add: &[Uuid], remove: &[Uuid]) -> Result<(), ApiError> {
+        let field = if group.version == 0 { "members" } else { "add" };
+        let invalid_add = || ApiError::invalid(field, "groups.invalidMembers");
         // Only explicit removals count. Losing sight of a member (even
         // since opening the editor) can never remove it.
         for id in remove {
-            let at = group.members.iter().position(|m| m.id == *id && self.visible(m)).ok_or_else(invalid_members)?;
+            let at = group
+                .members
+                .iter()
+                .position(|m| m.id == *id && self.visible(m))
+                .ok_or_else(|| ApiError::invalid("remove", "groups.invalidRemoval"))?;
             group.members.remove(at);
         }
-        if !(2..=10).contains(&(group.members.len() + add.len())) {
-            return Err(invalid_members());
+        let count = group.members.len() + add.len();
+        if count < 2 && !remove.is_empty() {
+            return Err(ApiError::invalid("remove", "groups.invalidMembers"));
+        }
+        if !(2..=10).contains(&count) {
+            return Err(invalid_add());
+        }
+        for member in &mut group.members {
+            if self.visible(member)
+                && let Some(device) = self.by_id.get(&member.id)
+            {
+                member.name.clone_from(&device.name);
+            }
         }
         for id in add {
             if remove.contains(id) || group.members.iter().any(|m| m.id == *id) {
-                return Err(invalid_members());
+                return Err(invalid_add());
             }
-            let device = self.by_id.get(id).filter(|d| d.available).ok_or_else(invalid_members)?;
+            let device = self.by_id.get(id).filter(|d| d.available).ok_or_else(invalid_add)?;
             group.members.push(Member { id: *id, name: device.name.clone(), apple_tv: device.apple_tv });
         }
         Ok(())
@@ -230,11 +238,10 @@ pub(crate) async fn list(
     let groups = groups::list(&state.db, viewer.account).await.map_err(failed)?;
     let can_edit = !state.seer.limits_seeing(viewer.profile).await.map_err(failed)?;
     let devices = Devices::read(&state, viewer, language).await?;
-    Ok(Json(DeviceGroups {
-        can_edit,
-        groups: groups.into_iter().map(|g| devices.show(g)).collect(),
-        devices: devices.choices.iter().filter_map(|id| devices.by_id.get(id).cloned()).collect(),
-    }))
+    let groups = groups.into_iter().map(|g| devices.show(g)).collect();
+    let mut devices: Vec<_> = devices.by_id.into_values().filter(|d| d.available).collect();
+    devices.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    Ok(Json(DeviceGroups { can_edit, groups, devices }))
 }
 
 /// Saves a selection for the account without starting playback.

@@ -156,19 +156,6 @@ pub struct DeviceRemoved {
 }
 
 impl Downloads {
-    /// Browser records include those that don't keep downloads. An app with
-    /// the same device id never supplies a browser's name.
-    pub async fn browser_names(db: &db::Db, account: Uuid) -> Result<Vec<(Uuid, String)>, DbError> {
-        let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", coalesce(chosen, name) AS "name!: String"
-           FROM account_devices WHERE account_id = ?1 AND app IS NULL"#,
-            account
-        )
-        .fetch_all(db.read())
-        .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.name)).collect())
-    }
-
     /// Says what a device of `account` is called, whether it keeps
     /// downloads (playback.md#converted-downloads), a target only while it
     /// does, and the video it plays from them.

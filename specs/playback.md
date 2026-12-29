@@ -1555,13 +1555,15 @@ can join.
 The [group API](api.md#saved-device-groups) saves 2 to 10 devices under
 a name unique to the account, ignoring case and surrounding spaces.
 The trimmed name has 1 to 40 characters and no control characters.
+Each account can save up to 500 groups.
 The server offers reachable Bosh browsers that accept Play and Apple
-TVs the cast menu lists as paired or open. It uses the last discovery,
-without contacting a device. A browser on another profile is visible
-but unavailable while the remote can't reach it. Losing permission to
-see TVs hides their names and ids. A TV that needs pairing again stays
-in the group as unavailable. Availability says nothing about timing
-support or whether a title will play.
+TVs in the cast menu with a usable pairing or open access. It keeps
+a TV while a cast starts or plays, even after the last discovery
+expires. It never contacts a device to list or save groups. A browser
+on another profile is visible but unavailable while the remote can't
+reach it. Losing permission to see TVs hides their names and ids. A TV
+that needs pairing again stays in the group as unavailable. Availability
+says nothing about timing support or whether a title will play.
 
 **Planned in the client.** In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
 Use them for one session or choose **Save group** and give the group a

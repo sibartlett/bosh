@@ -31,7 +31,7 @@ fn path(group: &Value) -> String {
 
 #[tokio::test]
 async fn groups_keep_browsers_across_tabs_renames_and_disconnects() {
-    let server = server_with_devices().await;
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
     let (mut sockets, ids) = players(&server, "sam", 2).await;
     let mut tab = connect(&server, "sam").await;
     assert_eq!(tab_hello(&mut tab, 1, 2).await, ids[0]);
@@ -90,6 +90,13 @@ async fn names_and_members_are_checked_together_within_one_account() {
     assert_eq!(save(&server, "sam", &taken, &ids[..2]).await.0, 422);
     assert_eq!(save(&server, "sam", "Also", &ids[..2]).await.0, 201);
     let uri = path(&group);
+    for field in ["add", "remove"] {
+        let mut edit = json!({"version":1});
+        edit[field] = json!([others[0]]);
+        let (status, refused) = call(&server, "sam", "PATCH", &uri, Some(edit)).await;
+        assert_eq!(status, 422);
+        assert!(refused["details"]["fields"][field].is_string(), "{refused}");
+    }
     for change in [
         json!({"name":"also"}),
         json!({"add":[ids[10]]}),
@@ -111,8 +118,55 @@ async fn names_and_members_are_checked_together_within_one_account() {
 }
 
 #[tokio::test]
+async fn only_one_save_can_take_the_last_place_and_edits_still_work() {
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
+    let (_players, ids) = players(&server, "sam", 2).await;
+    let (status, first) = save(&server, "sam", "First", &ids).await;
+    assert_eq!(status, 201);
+    let mut tx = server.db.write().await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE numbers(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM numbers WHERE n+1 < ?1)
+         INSERT INTO playback_device_groups (id, account_id, name, name_key, version, members)
+         SELECT randomblob(16), account_id, n, n, 1, members FROM numbers, playback_device_groups",
+    )
+    .bind(playback::groups::GROUPS_AT_MOST)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (left, right) = tokio::join!(save(&server, "sam", "Left", &ids), save(&server, "sam", "Right", &ids));
+    assert!(matches!((left.0, right.0), (201, 422) | (422, 201)));
+    let rename = json!({"version":1, "name":"Renamed"});
+    assert_eq!(call(&server, "sam", "PATCH", &path(&first), Some(rename)).await.0, 200);
+    let (_others, others) = players(&server, "alex", 2).await;
+    assert_eq!(save(&server, "alex", "First", &others).await.0, 201);
+}
+
+#[tokio::test]
+async fn a_browsers_remote_name_survives_going_offline_after_an_edit() {
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
+    let (mut sockets, ids) = players(&server, "sam", 2).await;
+    let (status, group) = save(&server, "sam", "Both", &ids).await;
+    assert_eq!(status, 201);
+    drop(sockets.pop());
+    next_of(&mut sockets[0], "target_gone").await;
+    let mut changed = connect(&server, "sam").await;
+    say(&mut changed, json!({"type":"hello", "device":Uuid::from_u128(2), "name":"Desk", "can":["play"]})).await;
+    assert_eq!(next_of(&mut changed, "announced").await["id"], ids[1]);
+    let listed = list(&server, "sam").await;
+    assert_eq!(listed["devices"][0]["name"], "Desk");
+    let edit = json!({"version":1, "name":"Renamed"});
+    assert_eq!(call(&server, "sam", "PATCH", &path(&group), Some(edit)).await.0, 200);
+    drop(changed);
+    next_of(&mut sockets[0], "target_gone").await;
+    let listed = list(&server, "sam").await;
+    assert_eq!(listed["groups"][0]["members"][1]["name"], "Desk");
+    assert_eq!(listed["groups"][0]["members"][1]["available"], false);
+}
+
+#[tokio::test]
 async fn any_viewing_limit_prevents_changes_including_the_main_profiles() {
-    let server = server_with_devices().await;
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
     let (_players, ids) = players(&server, "child", 2).await;
     let (status, group) = save(&server, "child", "First", &ids).await;
     assert_eq!(status, 201, "{group}");
@@ -169,6 +223,7 @@ pub(super) async fn with_tvs(
         (2, "unpaired", AirPlay, "AppleTV5,3"),
         (3, "receiver", AirPlay, "Receiver"),
         (4, "cast", Cast, "Chromecast"),
+        (5, "old-key", AirPlay, "AppleTV14,1"),
     ] {
         let found = cast::Found {
             id: id.into(),
@@ -181,9 +236,10 @@ pub(super) async fn with_tvs(
         cast::store::add(db, context.new_id(), &found, 0).await.unwrap();
         if protocol == AirPlay && id != "unpaired" {
             let paired = cast::airplay::pairing::Paired { id: context.new_id().to_string(), public_key: vec![3; 32] };
+            let key = if id == "old-key" { [2; 32] } else { [1; 32] };
             cast::store::save_pairing(
                 db,
-                &cast::store::Sealer::derive(&[1; 32]),
+                &cast::store::Sealer::derive(&key),
                 context.random(),
                 id,
                 &found.name,
@@ -213,7 +269,7 @@ async fn tv_access_and_pairing_are_checked_again_and_hidden_members_survive_edit
     let tv = cast::target_id("airplay:tv").to_string();
     let listed = list(&server, "sam").await;
     assert_eq!(listed["devices"].as_array().unwrap().len(), 11);
-    for key in ["airplay:unpaired", "airplay:receiver", "cast:cast"] {
+    for key in ["airplay:unpaired", "airplay:old-key", "airplay:receiver", "cast:cast"] {
         let pair = [ids[0].clone(), cast::target_id(key).to_string()];
         assert_eq!(save(&server, "sam", "Screens", &pair).await.0, 422);
     }
@@ -246,7 +302,7 @@ async fn tv_access_and_pairing_are_checked_again_and_hidden_members_survive_edit
 
 #[tokio::test]
 async fn simultaneous_changes_cannot_overwrite_each_other() {
-    let server = server_with_devices().await;
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
     let (_players, ids) = players(&server, "sam", 2).await;
     let (status, group) = save(&server, "sam", "First", &ids).await;
     assert_eq!(status, 201, "{group}");
@@ -263,7 +319,7 @@ async fn simultaneous_changes_cannot_overwrite_each_other() {
 
 #[tokio::test]
 async fn a_group_neither_carries_state_nor_sends_a_command() {
-    let server = server_with_devices().await;
+    let server = server_made(Duration::from_secs(30), Devices::Browsers).await;
     let (mut sockets, ids) = players(&server, "sam", 2).await;
     let mut observer = connect(&server, "sam").await;
     next(&mut observer).await;
