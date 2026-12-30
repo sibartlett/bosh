@@ -162,6 +162,10 @@ of numbers. Give a single measurement such as peak RSS one element. Otherwise pu
 then repeated warm runs. Change the workload version if the fixture, sequence or measurement boundaries change.
 Keep raw events alongside the summary so percentiles can be checked.
 
+These build the server with the dev profile. If only the candidate's `Cargo.toml` has
+`[profile.dev.package."*"]`, build the baseline with `--config 'profile.dev.package."*".opt-level=2'` too,
+or its unoptimized dependencies will count as a difference.
+
 - **Playback (PERF10).** Fix the local clips, client, codec support, resume point and seek or channel target.
   Compare the same direct, remux, transcode, seek and channel cases. Time each action through the first displayed
   frame and record playback decisions, positions and failures. A different decision or wrong frame invalidates

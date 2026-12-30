@@ -162,8 +162,11 @@ debug = true
 [profile.dev.package."*"]
 opt-level = 2
 
-# The slowest go further. Argon2 unoptimized takes seconds a password;
-# tests and dev builds check many.
+# The crates below were raised to 3 when the rest weren't optimized at all.
+# What 3 gains over 2 for each hasn't been measured.
+
+# Argon2 unoptimized takes seconds a password; tests and dev builds check
+# many.
 [profile.dev.package.argon2]
 opt-level = 3
 

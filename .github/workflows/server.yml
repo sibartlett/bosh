@@ -333,11 +333,12 @@ jobs:
           # Each job keeps the snapshot of the newest commit, not the newest
           # snapshot, which can be from an older commit run again. The other
           # parts go only when older than the ones that snapshot needs, and
-          # only if those were saved.
+          # only if those were saved. A job's cache generations (v1, v2) count
+          # as one job, so an earlier one's caches go too.
           commits=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" --jq 'map(.sha)')
           gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json
           jq -r --argjson commits "$commits" '
-            group_by(.key | split("-target-rust-")[0])[]
+            group_by(.key | split("-target-rust-")[0] | sub("-mbx-v[0-9]+"; "-mbx"))[]
             | (map(select(.key | contains("-incremental-")))
               | min_by(.key | split("-incremental-")[1] as $commit | $commits | index($commit) // length)) as $kept
             | select($kept)
