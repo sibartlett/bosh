@@ -33,6 +33,10 @@ pub struct Client {
 }
 
 impl Client {
+    pub(crate) fn same_device(&self, token: &accounts::TokenViewer) -> bool {
+        self.device_id.as_ref().is_none_or(|id| *id == token.device_id)
+    }
+
     /// Reads the header's value; `None` when it isn't one of these.
     pub fn parse(value: &str) -> Option<Self> {
         let (scheme, rest) = value.trim().split_once(char::is_whitespace)?;

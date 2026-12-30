@@ -146,44 +146,29 @@ async fn home_assistant_and_two_independent_joiners_share_the_clock() {
     let body = json!({"work":s.work,"device":c.device,"sync_ticket":p.plan.ticket,
         "profile":{"containers":["mp4"],"video":[{"codec":"h264"}],"audio_decode":["aac"],"seamless_switch":false}});
     let media = s.web(Method::POST, "/api/v1/play", Some(body)).await;
+    let media = media["session"].as_str().unwrap().parse().unwrap();
+    let reading = |plan: &targets::SyncPlan, state, elapsed| SyncReading {
+        ticket: plan.ticket.unwrap(),
+        revision: plan.revision,
+        session: plan.session,
+        playback: Some(media),
+        state,
+        at_ms: plan.at_ms + elapsed,
+        position_ms: plan.position_ms + elapsed,
+        delay_ms: None,
+        rate_per_mille: Some(1000),
+    };
     for state in [SyncState::Ready, SyncState::Playing] {
         let plan = api.current(&c, member).await.unwrap().plan;
         if state == SyncState::Playing {
             s.clock.advance(Duration::from_millis(500));
         }
-        let reading = SyncReading {
-            ticket: plan.ticket.unwrap(),
-            revision: plan.revision,
-            session: plan.session,
-            playback: Some(media["session"].as_str().unwrap().parse().unwrap()),
-            state,
-            at_ms: plan.at_ms,
-            position_ms: plan.position_ms,
-            delay_ms: None,
-            rate_per_mille: Some(1000),
-        };
-        api.report(&c, member, reading).await.unwrap();
+        api.report(&c, member, reading(&plan, state, 0)).await.unwrap();
     }
     let plan = api.current(&c, member).await.unwrap().plan;
     for elapsed in [1000, 2000, 3000, 4000] {
         s.clock.advance(Duration::from_secs(1));
-        api.report(
-            &c,
-            member,
-            SyncReading {
-                ticket: plan.ticket.unwrap(),
-                revision: plan.revision,
-                session: plan.session,
-                playback: Some(media["session"].as_str().unwrap().parse().unwrap()),
-                state: SyncState::Playing,
-                at_ms: plan.at_ms + elapsed,
-                position_ms: plan.position_ms + elapsed,
-                delay_ms: None,
-                rate_per_mille: Some(1000),
-            },
-        )
-        .await
-        .unwrap();
+        api.report(&c, member, reading(&plan, SyncState::Playing, elapsed)).await.unwrap();
     }
     assert_eq!(api.current(&c, member).await.unwrap().plan.status, targets::SyncStatus::InSync);
     let rows = s.web(Method::GET, RUNNING, None).await;

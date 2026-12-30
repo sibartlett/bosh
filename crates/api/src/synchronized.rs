@@ -460,7 +460,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     let position = g.position(at);
     match action {
         Control::Pause if !g.paused() => g.hold(position, true, at),
-        Control::Resume if g.paused() => g.resume(position, at),
+        Control::Resume if g.paused() => g.hold(position, false, at),
         Control::Pause | Control::Resume => {}
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {

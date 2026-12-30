@@ -484,10 +484,7 @@ fn lowercase_path(mut request: Request) -> Request {
 
 /// Each request's id and log span, and what every answer carries: it is
 /// data or media, never a page (jellyfin.md#reaching-it).
-async fn every_answer(State(jellyfin): State<Jellyfin>, mut request: Request, next: Next) -> Response {
-    if request.uri().path() == "/getutctime" {
-        request.extensions_mut().insert(syncplay::Received(jellyfin.inner.context.now_ms()));
-    }
+async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: Next) -> Response {
     let id = jellyfin.inner.context.new_request_id();
     // Never the path: media addresses and queries carry keys and tokens.
     let span = tracing::info_span!("jellyfin", %id, method = %request.method());
@@ -845,7 +842,7 @@ impl FromRequestParts<Jellyfin> for Caller {
         });
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
-        let same_device = client.device_id.as_ref().is_none_or(|id| *id == token.device_id);
+        let same_device = client.same_device(&token);
         let receiver = sessions::handed_on(&token, &client);
         let client = proxies::Client::of_request(&parts.extensions);
         Ok(Self {

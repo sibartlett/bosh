@@ -56,11 +56,18 @@ impl Jellyfin {
     }
 }
 
+struct Sent {
+    entry: Uuid,
+    revision: u64,
+    group_mode: SyncMode,
+    suspended: bool,
+}
+
 struct Binding {
     member: Membership,
     name: String,
     participant: String,
-    sent: Option<Current>,
+    sent: Option<Sent>,
     last_update: i64,
     resume: bool,
 }
@@ -90,7 +97,7 @@ impl Drop for Open {
                 sockets.remove(&id);
             }
         }
-        self.player.leave(&self.jellyfin, false);
+        self.player.leave(&self.jellyfin, None, false);
     }
 }
 
@@ -118,7 +125,7 @@ impl Players {
         let mut sockets = self.sockets();
         let tabs = sockets.entry(token.id).or_default();
         for tab in tabs.iter() {
-            tab.leave(j, true);
+            tab.leave(j, None, true);
         }
         tabs.push(player.clone());
         player.notice(j, "NotInGroup");
@@ -154,8 +161,8 @@ impl Player {
         self.binding.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn leave(&self, j: &Jellyfin, tell: bool) {
-        if let Some(b) = self.binding().take() {
+    fn leave(&self, j: &Jellyfin, expected: Option<Membership>, tell: bool) {
+        if let Some(b) = self.binding().take_if(|b| expected.is_none_or(|m| b.member == m)) {
             self.joining.leave(&self.connection, b.member);
             if tell {
                 self.left(j, &b);
@@ -192,13 +199,7 @@ impl Player {
     }
 
     pub(super) fn release(&self, j: &Jellyfin, member: Membership) {
-        let mut binding = self.binding();
-        if binding.as_ref().is_some_and(|b| b.member == member)
-            && let Some(b) = binding.take()
-        {
-            self.joining.leave(&self.connection, member);
-            self.left(j, &b);
-        }
+        self.leave(j, Some(member), true);
     }
 
     async fn join(&self, j: &Jellyfin, token: &TokenViewer, id: Uuid) -> JfResult<()> {
@@ -230,7 +231,7 @@ impl Player {
             return Err(JfError::Conflict);
         }
         *self.binding() = Some(Binding { member, name, participant, sent: None, last_update: 0, resume: false });
-        c.changed.send_replace(());
+        self.wake();
         Ok(())
     }
 
@@ -245,17 +246,17 @@ impl Player {
     pub(super) fn sent(&self, m: Membership, current: &Current) -> bool {
         self.binding().as_ref().is_some_and(|b| {
             b.member == m
-                && b.sent.as_ref().is_some_and(|s| s.entry == current.entry && s.plan.revision == current.plan.revision)
+                && b.sent.as_ref().is_some_and(|s| s.entry == current.entry && s.revision == current.plan.revision)
         })
     }
 }
 
 async fn participant(j: &Jellyfin, token: &TokenViewer) -> JfResult<String> {
-    let me = j.inner.accounts.me(token.account, token.profile).await?.ok_or(JfError::Unauthorized)?;
+    let me = crate::users::me_of(j, token).await?;
     Ok(crate::users::user_name(&me).to_owned())
 }
 
-async fn summaries(j: &Jellyfin, caller: &Caller) -> JfResult<Vec<Value>> {
+async fn summaries(j: &Jellyfin, caller: &Caller, group: Option<Uuid>) -> JfResult<Vec<Value>> {
     let players = &j.inner.syncplay;
     let Some(joining) = players.joining.get() else { return Ok(vec![]) };
     let token = &caller.token;
@@ -264,6 +265,9 @@ async fn summaries(j: &Jellyfin, caller: &Caller) -> JfResult<Vec<Value>> {
     }
     if let Some(p) = players.bound(token.id) {
         let (member, current) = p.current(j).await?;
+        if group.is_some_and(|id| id != member.offer) {
+            return Ok(vec![]);
+        }
         let binding = p.binding();
         let b = binding.as_ref().filter(|b| b.member == member).ok_or(JfError::NotFound)?;
         return Ok(vec![events::summary(j, member.offer, &b.name, &b.participant, current.group_mode)]);
@@ -275,36 +279,45 @@ async fn summaries(j: &Jellyfin, caller: &Caller) -> JfResult<Vec<Value>> {
         .await
         .map_err(error)?
         .into_iter()
+        .filter(|o| group.is_none_or(|id| o.id == id))
         .map(|o| events::summary(j, o.id, &o.name, &name, SyncMode::Play))
         .collect())
 }
 
 async fn list(State(j): State<Jellyfin>, caller: Caller) -> JfResult<Json<Vec<Value>>> {
-    Ok(Json(summaries(&j, &caller).await?))
+    Ok(Json(summaries(&j, &caller, None).await?))
 }
 
 async fn group(State(j): State<Jellyfin>, caller: Caller, Path(id): Path<String>) -> JfResult<Json<Value>> {
-    let id = hex(parse(&id).ok_or(JfError::NotFound)?);
-    summaries(&j, &caller).await?.into_iter().find(|s| s["GroupId"] == id).map(Json).ok_or(JfError::NotFound)
+    let id = parse(&id).ok_or(JfError::NotFound)?;
+    summaries(&j, &caller, Some(id)).await?.pop().map(Json).ok_or(JfError::NotFound)
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Received(pub i64);
+// Extract before Caller so token lookup time is part of server processing.
+struct Received(i64);
 
-async fn time(
-    State(j): State<Jellyfin>,
-    axum::Extension(received): axum::Extension<Received>,
-    _caller: Caller,
-) -> Json<Value> {
+impl axum::extract::FromRequestParts<Jellyfin> for Received {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(_: &mut axum::http::request::Parts, j: &Jellyfin) -> Result<Self, Self::Rejection> {
+        Ok(Self(j.inner.context.now_ms()))
+    }
+}
+
+async fn time(State(j): State<Jellyfin>, received: Received, _caller: Caller) -> Json<Value> {
     let clock = &j.inner.context;
     Json(json!({"RequestReceptionTime": iso(received.0), "ResponseTransmissionTime": iso(clock.now_ms())}))
 }
 
-fn position(body: &Body) -> JfResult<i64> {
+pub(super) fn position(body: &Body) -> JfResult<i64> {
     body.number("PositionTicks")
         .filter(|t| *t >= 0)
         .map(|t| t / TICKS_PER_MS)
         .ok_or(JfError::Validation(&["PositionTicks"]))
+}
+
+fn differs(body: &Body, key: &str, id: Uuid) -> bool {
+    body.get(key).is_some() && body.str(key).and_then(parse) != Some(id)
 }
 
 async fn action(State(j): State<Jellyfin>, caller: Caller, uri: Uri, body: Body) -> JfResult<StatusCode> {
@@ -336,19 +349,17 @@ async fn action(State(j): State<Jellyfin>, caller: Caller, uri: Uri, body: Body)
         return if op == "leave" { Ok(StatusCode::NO_CONTENT) } else { Err(JfError::NotFound) };
     }
     if op == "leave" {
-        if body.get("GroupId").is_some()
-            && body.str("GroupId").and_then(parse) != p.binding().as_ref().map(|b| b.member.offer)
-        {
+        if p.binding().as_ref().is_some_and(|b| differs(&body, "GroupId", b.member.offer)) {
             return Err(JfError::Conflict);
         }
-        p.leave(&j, true);
+        p.leave(&j, None, true);
         return Ok(StatusCode::NO_CONTENT);
     }
     let (member, plan) = p.current(&j).await?;
-    let entry = body.str("PlaylistItemId").and_then(parse);
-    if (matches!(op, "ready" | "buffering" | "previousitem" | "nextitem") || body.get("PlaylistItemId").is_some())
-        && entry != Some(plan.entry)
-        || body.get("GroupId").is_some() && body.str("GroupId").and_then(parse) != Some(member.offer)
+    let needs_entry = matches!(op, "ready" | "buffering" | "previousitem" | "nextitem");
+    if (needs_entry && body.get("PlaylistItemId").is_none())
+        || differs(&body, "PlaylistItemId", plan.entry)
+        || differs(&body, "GroupId", member.offer)
     {
         return Err(JfError::Conflict);
     }

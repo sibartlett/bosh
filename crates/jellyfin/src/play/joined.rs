@@ -56,17 +56,19 @@ impl Load {
 
 // A late report or range request can outlive the bounded Plays cache.
 // Reserve a prefix so even an evicted id never falls back to another play.
-const PREFIX: &str = "b057";
-pub(super) fn id(mut random: String, joined: bool) -> String {
+const PREFIX: [u8; 2] = [0xb0, 0x57];
+pub(super) fn id(j: &Jellyfin, joined: bool) -> String {
+    let mut bytes = [0u8; 16];
+    j.inner.context.random().fill(&mut bytes);
     if joined {
-        random.replace_range(..PREFIX.len(), PREFIX);
-    } else if special(&random) {
-        random.replace_range(..1, "0");
+        bytes[..PREFIX.len()].copy_from_slice(&PREFIX);
+    } else if bytes.starts_with(&PREFIX) {
+        bytes[0] &= 0x0f;
     }
-    random
+    hex(Uuid::from_bytes(bytes))
 }
 pub(super) fn special(id: &str) -> bool {
-    parse(id).is_some_and(|id| id.as_bytes().starts_with(&[0xb0, 0x57]))
+    parse(id).is_some_and(|id| id.as_bytes().starts_with(&PREFIX))
 }
 
 pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
@@ -80,7 +82,14 @@ pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
     Ok(())
 }
 
-pub(super) async fn report(j: &Jellyfin, caller: &Caller, body: &Body, kind: Reported, play: Option<&Play>) -> bool {
+pub(super) async fn report(
+    j: &Jellyfin,
+    caller: &Caller,
+    body: &Body,
+    kind: Reported,
+    work: Option<Uuid>,
+    play: Option<&Play>,
+) -> bool {
     let Some(p) = j.inner.syncplay.bound(caller.token.id) else {
         return body.str("PlaySessionId").is_some_and(special);
     };
@@ -89,12 +98,12 @@ pub(super) async fn report(j: &Jellyfin, caller: &Caller, body: &Body, kind: Rep
     if play.joined != Some(member)
         || current.media != Some(play.session)
         || current.plan.work != Some(play.work)
-        || body.str("ItemId").is_some_and(|id| j.item_named(play.token, id).is_none_or(|item| item.id != play.work))
+        || (body.str("ItemId").is_some() && work != Some(play.work))
         || body.str("PlaylistItemId").is_some_and(|id| parse(id) != Some(current.entry))
     {
         return true;
     }
-    let at = body.number("PositionTicks").filter(|t| *t >= 0).map(|t| t / TICKS_PER_MS);
+    let at = crate::syncplay::position(body).ok();
     let report = match kind {
         Reported::Started => Feedback::Loaded,
         Reported::Stopped => Feedback::Stopped(at),

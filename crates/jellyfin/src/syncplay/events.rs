@@ -30,8 +30,8 @@ impl Player {
         let id = b.member.offer;
         let _ = self.outbox.try_send(update(j, id, "GroupLeft", hex(id).into()));
         if b.sent.as_ref().is_some_and(|s| !s.suspended) {
-            let stop = json!({"Command":"Stop","ControllingUserId":hex(self.connection.who.profile)});
-            let _ = self.outbox.try_send(socket_message(&j.inner, "Playstate", Some(stop)));
+            let stop = crate::sessions::playstate_message(&j.inner, "Stop", None, self.connection.who.profile);
+            let _ = self.outbox.try_send(stop);
         }
     }
 
@@ -50,8 +50,9 @@ impl Player {
             messages.push(update(j, id, "GroupJoined", summary(j, id, &b.name, &b.participant, mode)));
         }
         let changed = b.sent.as_ref().is_none_or(|s| s.entry != current.entry);
-        let revised = b.sent.as_ref().is_none_or(|s| s.plan.revision != plan.revision);
+        let revised = b.sent.as_ref().is_none_or(|s| s.revision != plan.revision);
         let transition = b.sent.as_ref().is_none_or(|s| s.group_mode != mode);
+        let command_due = if b.resume { current.media.is_some() } else { revised };
         let ticks = plan.position_ms.saturating_mul(TICKS_PER_MS);
         let entry = hex(current.entry);
         if changed || current.suspended && (revised || transition) {
@@ -65,7 +66,7 @@ impl Player {
             });
             messages.push(update(j, id, "PlayQueue", queue));
             b.resume = false;
-        } else if !current.suspended && (revised || b.resume) && (!b.resume || current.media.is_some()) {
+        } else if !current.suspended && command_due {
             let command = match plan.mode {
                 SyncMode::Play => Some("Unpause"),
                 SyncMode::Prepare if current.ready => None,
@@ -87,7 +88,12 @@ impl Player {
             };
             messages.push(update(j, id, "StateUpdate", json!({"State":state(mode),"Reason":reason})));
         }
-        b.sent = Some(current);
+        b.sent = Some(Sent {
+            entry: current.entry,
+            revision: plan.revision,
+            group_mode: mode,
+            suspended: current.suspended,
+        });
         Some((m, messages))
     }
 }

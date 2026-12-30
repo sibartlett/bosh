@@ -10,7 +10,7 @@ pub(super) struct Timing {
     pub(super) loaded: bool,
     retried_clock: bool,
     ping: Option<(i64, i64)>,
-    progress: Option<i64>,
+    pub(super) progress: Option<i64>,
     direction: i64,
     attempts: u8,
     compensation: i64,
@@ -32,10 +32,6 @@ impl Timing {
         self.reset();
         self.loaded = false;
         self.retried_clock = false;
-    }
-
-    pub(super) fn progress(&self) -> Option<i64> {
-        self.progress
     }
 
     fn estimate(&mut self, now: i64, position: i64, expected: i64) -> bool {
@@ -62,6 +58,13 @@ impl Timing {
 }
 
 impl Player {
+    fn sample_time(&self, at: Option<i64>, now: i64) -> Option<i64> {
+        at.filter(|at| {
+            *at >= self.since && *at >= now - FRESH && *at <= now + 100 && self.last.is_none_or(|last| *at > last)
+        })
+        .map(|at| at.min(now))
+    }
+
     pub(super) fn project(&mut self, projection: i64, now: i64) {
         self.confirmed_start = false;
         self.instruct(SyncMode::Prepare, projection, now, now);
@@ -94,21 +97,10 @@ impl Player {
 }
 
 impl Group {
-    pub(in crate::synchronized) fn resume(&mut self, position: i64, now: i64) {
-        // A paused player that hasn't changed its stream or buffered
-        // since Ready needn't reload or send a duplicate measurement.
-        let ready: Vec<_> = self
-            .players
-            .iter()
-            .filter(|p| p.guest.as_ref().is_some_and(|g| g.sparse.loaded) && p.ready && p.plan.position_ms == position)
-            .map(|p| p.target)
-            .collect();
-        self.hold(position, false, now);
-        for p in &mut self.players {
-            if ready.contains(&p.target) {
-                p.ready = true;
-            }
-        }
+    pub(super) fn projection(&self, now: i64) -> i64 {
+        // Leave at least 500 ms to start even after 1500 ms of compensation.
+        const SEEK_LEAD: i64 = 2200;
+        self.position(now + SEEK_LEAD)
     }
 
     /// Returns true only for a verified end. The caller advances the
@@ -119,11 +111,11 @@ impl Group {
         caller: &Connection,
         member: Membership,
         sent: &Current,
-        report: Feedback,
+        mut report: Feedback,
         now: i64,
     ) -> Result<bool, Error> {
         let position = self.position(now);
-        let projection = self.position(now + 2200);
+        let projection = self.projection(now);
         let sample = match report {
             Feedback::Ready { at, .. } => at,
             Feedback::Buffering { at } => Some(at),
@@ -132,15 +124,15 @@ impl Group {
         let expected = self.position(sample.unwrap_or(now).clamp(0, now));
         let p = self.players.iter_mut().find(|p| p.member(caller) == Some(member)).ok_or(Error::Changed)?;
         if p.plan.ticket != sent.plan.ticket
-            || !p.current(playback)
+            || !p.current(playback, projection, now)
             || p.media != sent.media
             || p.plan.revision != sent.plan.revision
             || p.expires(now)
         {
             return Err(Error::Changed);
         }
+        let valid = p.sample_time(sample, now);
         let g = p.guest.as_mut().ok_or(Error::Changed)?;
-        let mut report = report;
         if let Feedback::Stopped(end) = report {
             let duration = playback.player_duration(p.ticket);
             if let (Some(end), Some(duration)) = (end, duration)
@@ -169,8 +161,7 @@ impl Group {
                 }
                 // Rotate the ticket even on a repeat, so an in-flight
                 // load or report cannot revive the stopped stream.
-                let target = if self.mode == SyncMode::Play { projection } else { position };
-                p.ticket = playback.renew_player(p.ticket, self.work, target).ok_or(Error::Changed)?;
+                p.ticket = playback.renew_player(p.ticket, self.work, projection).ok_or(Error::Changed)?;
                 p.plan.ticket = Some(p.ticket);
                 g.sparse.new_title();
                 g.sparse.suspended = suspend;
@@ -182,84 +173,75 @@ impl Group {
                 p.confirmed_start = false;
                 p.media = None;
                 let mode = if self.mode == SyncMode::Pause { SyncMode::Pause } else { SyncMode::Prepare };
-                p.instruct(mode, target, now, now);
+                p.instruct(mode, projection, now, now);
                 self.epoch += 1;
             }
             _ if g.sparse.suspended || p.media.is_none() => return Err(Error::Changed),
             Feedback::Loaded => g.sparse.loaded = true,
-            Feedback::Buffering { .. } | Feedback::Ready { .. } => {
-                let valid = sample.filter(|at| {
-                    *at >= p.since && *at >= now - FRESH && *at <= now + 100 && p.last.is_none_or(|last| *at > last)
-                });
-                let Some(at) = valid.map(|at| at.min(now)) else {
-                    if matches!(report, Feedback::Ready { playing: false, .. })
-                        && p.plan.mode == SyncMode::Prepare
-                        && !g.admitted
-                        && !g.sparse.retried_clock
-                    {
-                        g.sparse.retried_clock = true;
-                        p.project(projection, now);
-                        return Ok(false);
-                    }
+            Feedback::Ready { position: measured, .. } if measured < 0 => return Err(Error::Changed),
+            Feedback::Ready { playing: false, .. }
+                if valid.is_none() && p.plan.mode == SyncMode::Prepare && !g.admitted && !g.sparse.retried_clock =>
+            {
+                g.sparse.retried_clock = true;
+                p.project(projection, now);
+                return Ok(false);
+            }
+            Feedback::Ready { playing: true, position: measured, .. } => {
+                let at = valid.ok_or(Error::Changed)?;
+                let gap = measured - expected;
+                if p.plan.mode != SyncMode::Play || at < p.plan.at_ms || (!g.admitted && gap.abs() > 100) {
                     return Err(Error::Changed);
-                };
-                if let Feedback::Ready { playing, position: measured, .. } = report {
-                    if measured < 0 {
-                        return Err(Error::Changed);
-                    }
-                    if playing {
-                        let gap = measured - expected;
-                        if p.plan.mode != SyncMode::Play || at < p.plan.at_ms || (!g.admitted && gap.abs() > 100) {
-                            return Err(Error::Changed);
-                        }
-                        p.moving(playback)?;
-                        p.last = Some(at);
-                        p.aligned = gap.abs() <= 10;
-                        if gap.abs() > 100 {
-                            p.recover(gap, projection, now);
-                        }
+                }
+                p.moving(playback)?;
+                p.last = Some(at);
+                p.aligned = gap.abs() <= 10;
+                if gap.abs() > 100 {
+                    p.recover(gap, projection, now);
+                }
+            }
+            Feedback::Ready { playing: false, position: measured, .. } => {
+                let at = valid.ok_or(Error::Changed)?;
+                if p.plan.mode == SyncMode::Play {
+                    return Err(Error::Changed);
+                }
+                g.sparse.loaded = true;
+                p.last = Some(at);
+                let delta = measured - p.plan.position_ms;
+                if self.mode == SyncMode::Play {
+                    let lead = measured - position - g.sparse.compensation;
+                    if delta < -100 || delta > at - p.since + 100 || lead < 500 {
+                        p.project(projection, now);
                     } else {
-                        if p.plan.mode == SyncMode::Play {
+                        p.instruct(SyncMode::Play, measured, self.at.max(now) + lead, now);
+                    }
+                } else if delta.abs() > 100 {
+                    p.instruct(self.mode, position, now, now);
+                } else {
+                    if self.mode == SyncMode::Pause && p.membership == Confirmation::Pending {
+                        if !playback.ready_paused_player(p.ticket, p.media) {
                             return Err(Error::Changed);
                         }
-                        g.sparse.loaded = true;
-                        p.last = Some(at);
-                        let delta = measured - p.plan.position_ms;
-                        if self.mode == SyncMode::Play {
-                            let lead = measured - position - g.sparse.compensation;
-                            if delta < -100 || delta > at - p.since + 100 || lead < 500 {
-                                p.project(projection, now);
-                            } else {
-                                p.instruct(SyncMode::Play, measured, self.at.max(now) + lead, now);
-                            }
-                        } else if delta.abs() > 100 {
-                            p.instruct(self.mode, position, now, now);
-                        } else {
-                            if self.mode == SyncMode::Pause && p.membership == Confirmation::Pending {
-                                if !playback.ready_paused_player(p.ticket, p.media) {
-                                    return Err(Error::Changed);
-                                }
-                                p.membership = Confirmation::PausedJoin;
-                                g.admitted = true;
-                            }
-                            p.ready = true;
-                        }
+                        p.membership = Confirmation::PausedJoin;
+                        g.admitted = true;
                     }
-                } else {
-                    p.heard = now;
-                    g.sparse.reset();
-                    p.last = Some(at);
-                    p.aligned = false;
-                    p.ready = false;
-                    p.playing = false;
-                    p.clear_paused_join();
-                    if p.plan.mode == SyncMode::Play {
-                        if p.unstarted() {
-                            p.project(projection, now);
-                        } else {
-                            self.hold(position, false, now);
-                            return Ok(false);
-                        }
+                    p.ready = true;
+                }
+            }
+            Feedback::Buffering { .. } => {
+                let at = valid.ok_or(Error::Changed)?;
+                p.heard = now;
+                g.sparse.reset();
+                p.last = Some(at);
+                p.aligned = false;
+                p.ready = false;
+                p.playing = false;
+                p.clear_paused_join();
+                if p.plan.mode == SyncMode::Play {
+                    if p.unstarted() {
+                        p.project(projection, now);
+                    } else {
+                        self.hold(position, false, now);
+                        return Ok(false);
                     }
                 }
             }

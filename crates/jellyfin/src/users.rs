@@ -531,7 +531,7 @@ pub(crate) fn user_name(me: &Me) -> &str {
 }
 
 /// Who the caller's token is for.
-async fn me_of(jellyfin: &Jellyfin, token: &TokenViewer) -> JfResult<Me> {
+pub(crate) async fn me_of(jellyfin: &Jellyfin, token: &TokenViewer) -> JfResult<Me> {
     jellyfin.inner.accounts.me(token.account, token.profile).await?.ok_or(JfError::Unauthorized)
 }
 

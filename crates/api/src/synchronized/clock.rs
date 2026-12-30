@@ -156,12 +156,13 @@ impl Player {
 
     /// Readiness and timing samples belong to a particular media stream,
     /// even when a quality change retains the plan ticket.
-    fn current(&mut self, playback: &Playback) -> bool {
+    fn current(&mut self, playback: &Playback, projection: i64, now: i64) -> bool {
         let Some(media) = playback.reserved_session(self.ticket) else { return false };
         if media != self.media {
             if self.original {
                 self.plan.attached = media;
             }
+            let replaced = self.media.is_some() && media.is_some();
             self.media = media;
             self.confirmed = false;
             self.membership = Confirmation::Pending;
@@ -174,6 +175,12 @@ impl Player {
             self.direction = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
+            if replaced && let Some(g) = &mut self.guest {
+                g.sparse.revised();
+                if g.sparse.loaded && self.recovering {
+                    self.project(projection, now);
+                }
+            }
         }
         true
     }
@@ -359,11 +366,18 @@ impl Group {
         if !paused || !self.paused() {
             self.at = now;
         }
+        let resuming = self.paused() && !paused;
         self.mode = if paused { SyncMode::Pause } else { SyncMode::Prepare };
         for p in &mut self.players {
+            // Reuse a paused reading only on the same stream at the same place.
+            let ready = resuming
+                && p.ready
+                && p.plan.position_ms == self.position
+                && p.guest.as_ref().is_some_and(|g| g.sparse.loaded);
             p.preparing(now);
             p.confirmed_start = false;
             p.instruct(self.mode, self.position, now, now);
+            p.ready = ready;
         }
     }
 
@@ -377,6 +391,9 @@ impl Group {
             self.remove(playback, target, now, false);
         }
         for p in &mut self.players {
+            if let Some(g) = &mut p.guest {
+                g.sparse.new_title();
+            }
             let Some(ticket) = playback.renew_player(p.ticket, work, start) else { continue };
             p.ticket = ticket;
             p.plan.attached = None;
@@ -386,11 +403,6 @@ impl Group {
             p.plan.ticket = Some(p.ticket);
             p.plan.work = Some(work);
             p.heard = now;
-        }
-        for p in &mut self.players {
-            if let Some(g) = &mut p.guest {
-                g.sparse.new_title();
-            }
         }
         self.hold(start, false, now);
     }
@@ -499,6 +511,7 @@ impl Group {
             return Reading::Refused;
         };
         let projected = self.position(now + self.players[index].delay);
+        let projection = self.projection(now);
         // A corrective seek clears the latest sample. Give the peer a
         // chance to report its scheduled restart before holding everyone.
         let peers_playing = self.players.iter().enumerate().any(|(i, p)| {
@@ -511,7 +524,7 @@ impl Group {
         if p.away.is_some()
             || p.expires(now)
             || !p.follows_plan()
-            || !p.current(playback)
+            || !p.current(playback, projection, now)
             || r.revision != p.plan.revision
             || now - p.heard >= QUIET
             || p.ticket != r.ticket
@@ -638,7 +651,7 @@ impl Group {
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
-        let projection = self.position(now + 2200);
+        let projection = self.projection(now);
         let expired = self.paused() && now - self.at >= PAUSED;
         let gone: Vec<_> = self
             .players
@@ -649,18 +662,7 @@ impl Group {
                 {
                     p.replacing = None;
                 }
-                let previous = p.media;
-                let current = p.current(playback);
-                if previous.is_some()
-                    && p.media.is_some()
-                    && previous != p.media
-                    && let Some(g) = &mut p.guest
-                {
-                    g.sparse.revised();
-                    if g.sparse.loaded && p.plan.mode == SyncMode::Play {
-                        p.project(projection, now);
-                    }
-                }
+                let current = p.current(playback, projection, now);
                 (expired
                     || p.expires(now)
                     || (p.away.is_none() && p.link.plans.is_closed())
@@ -745,7 +747,7 @@ impl Group {
             .filter(|p| p.playing)
             .filter_map(|p| {
                 let measured = p.last.filter(|at| now - at <= FRESH).map(|at| self.position(at));
-                let reported = p.guest.as_ref().and_then(|g| g.sparse.progress());
+                let reported = p.guest.as_ref().and_then(|g| g.sparse.progress);
                 Some((p.who.profile, measured.or(reported)?.min(self.position(now))))
             })
             .collect();

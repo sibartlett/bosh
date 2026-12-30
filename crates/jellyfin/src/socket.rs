@@ -109,8 +109,8 @@ async fn socket(
     let Ok(upgrade) = upgrade else { return JfError::BadRequest("jellyfin.notAWebSocket").into_response() };
     let accept_language = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
     let language = jellyfin.language(accept_language).await;
-    let identified = client.device_id.as_ref().is_none_or(|id| *id == token.device_id)
-        && query_value(uri.query(), &["deviceId"]).is_none_or(|id| id == token.device_id);
+    let identified =
+        client.same_device(&token) && query_value(uri.query(), &["deviceId"]).is_none_or(|id| id == token.device_id);
     let socket = Socket {
         identified,
         jellyfin,

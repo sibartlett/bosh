@@ -379,11 +379,10 @@ impl Jellyfin {
     }
 }
 
-/// Random input for a new `PlaySessionId` before marking its kind.
-fn new_play_id(jellyfin: &Jellyfin) -> String {
-    let mut bytes = [0u8; 16];
-    jellyfin.inner.context.random().fill(&mut bytes);
-    hex(Uuid::from_bytes(bytes))
+enum Start<'a> {
+    New,
+    Continue(&'a Play),
+    Joined(&'a joined::Load),
 }
 
 /// The device a token's app plays on, for playback: one session at a time.
@@ -395,15 +394,13 @@ fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
 /// `effective` limits, and remembers the play: a new
 /// one, or `continues` played on under its id, so the app's reports with
 /// its `PlaySessionId` reach the new session.
-#[allow(clippy::too_many_arguments)]
 async fn start(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
     device_id: Option<String>,
     effective: limits::Effective,
     request: PlayRequest,
-    continues: Option<&Play>,
-    load: Option<&joined::Load>,
+    start: Start<'_>,
 ) -> Result<(Play, Played), PlayError> {
     let device = device_of(jellyfin, token);
     let work = request.work;
@@ -425,10 +422,11 @@ async fn start(
     if let Err(err) = jellyfin.inner.playback.describe_device(who, &about).await {
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
-    let played = match load {
-        Some(load) => load.play(jellyfin, who, request).await?,
-        None if jellyfin.inner.syncplay.bound(token.id).is_some() => return Err(PlayError::NotFound),
-        None => jellyfin.inner.playback.play(who, request).await?,
+    let (played, joined, continues) = match start {
+        Start::Joined(load) => (load.play(jellyfin, who, request).await?, Some(load.member), None),
+        _ if jellyfin.inner.syncplay.bound(token.id).is_some() => return Err(PlayError::NotFound),
+        Start::Continue(play) => (jellyfin.inner.playback.play(who, request).await?, None, Some(play)),
+        Start::New => (jellyfin.inner.playback.play(who, request).await?, None, None),
     };
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
@@ -440,8 +438,8 @@ async fn start(
     }
     let viewing = jellyfin.inner.playback.viewing_of(played.session);
     let play = Play {
-        joined: load.map(|l| l.member),
-        id: continues.map_or_else(|| joined::id(new_play_id(jellyfin), load.is_some()), |p| p.id.clone()),
+        joined,
+        id: continues.map_or_else(|| joined::id(jellyfin, joined.is_some()), |p| p.id.clone()),
         // Given as it's remembered.
         number: 0,
         token: token.id,
@@ -778,11 +776,19 @@ async fn playback_info(
         client: playback::Client { path_home: caller.path_home, ..Default::default() },
         ..original()
     };
-    let (play, played) =
-        match start(&jellyfin, &caller.token, device_id, caller.limits.clone(), request, None, load.as_ref()).await {
-            Ok(started) => started,
-            Err(err) => return play_info_error(err),
-        };
+    let (play, played) = match start(
+        &jellyfin,
+        &caller.token,
+        device_id,
+        caller.limits.clone(),
+        request,
+        load.as_ref().map_or(Start::New, Start::Joined),
+    )
+    .await
+    {
+        Ok(started) => started,
+        Err(err) => return play_info_error(err),
+    };
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
@@ -1039,23 +1045,23 @@ async fn direct_file(
         let play = {
             let plays = jellyfin.plays();
             match named_id {
-                Some(id) => Some(plays.named(id, token.id, Some(work)).cloned().ok_or(JfError::NotFound)?),
+                Some(id) => Some(
+                    plays
+                        .named(id, token.id, Some(work))
+                        .filter(|p| load.matches(p) && p.direct && copy.is_none_or(|c| c == p.copy))
+                        .cloned()
+                        .ok_or(JfError::NotFound)?,
+                ),
                 None => plays.latest(token.id, work, copy, true).filter(|p| load.matches(p)),
             }
         };
         if let Some(play) = play {
-            if !load.matches(&play) || !play.direct || copy.is_some_and(|c| c != play.copy) {
-                return Err(JfError::NotFound);
-            }
             let answer = jellyfin.inner.playback.stream(&play.key, &play.entry).await.map_err(|_| JfError::NotFound)?;
             return serve(answer, method, headers).await;
         }
     } else if named_id.is_some_and(joined::special) {
         return Err(JfError::NotFound);
-    }
-    if load.is_none()
-        && let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await
-    {
+    } else if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
         return answer;
     }
     // One request at a time starts a play; another may have meanwhile.
@@ -1074,7 +1080,11 @@ async fn direct_file(
     let start_ms = named.as_ref().map(|play| play.position_ms);
     let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
-    let (play, _) = match start(jellyfin, &token, None, effective, request, named.as_ref(), load.as_ref()).await {
+    let how = match &load {
+        Some(load) => Start::Joined(load),
+        None => named.as_ref().map_or(Start::New, Start::Continue),
+    };
+    let (play, _) = match start(jellyfin, &token, None, effective, request, how).await {
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
         // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
@@ -1374,7 +1384,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         return Ok(StatusCode::NO_CONTENT);
     }
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
-    if joined::report(jellyfin, caller, body, reported, named.as_ref()).await {
+    if joined::report(jellyfin, caller, body, reported, work, named.as_ref()).await {
         return Ok(StatusCode::NO_CONTENT);
     }
     // Only a play it named orders its report: the latest of a work may be
