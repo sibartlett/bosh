@@ -40,11 +40,27 @@ impl Route {
     }
 }
 
+impl State {
+    pub(crate) fn cancel_pending(&self, key: &str, profile: Uuid) {
+        if self.playing.contains_key(key) {
+            for pending in self.asked_for.values() {
+                if pending.key == key && pending.profile == profile {
+                    pending.given_up.cancel();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn route(&self, key: &str) -> Option<&Route> {
+        // Match target_state. The old cast owns controls until handoff.
+        let id = self.playing.get(key).map(|p| p.0).or_else(|| self.starting.get(key).map(|s| s.0))?;
+        self.synchronized.get(&id)
+    }
+}
+
 impl Casting {
     pub(crate) fn route(&self, key: &str) -> Option<Route> {
-        let state = self.state();
-        let id = state.starting.get(key).map(|s| s.0).or_else(|| state.playing.get(key).map(|p| p.0))?;
-        state.synchronized.get(&id).cloned()
+        self.state().route(key).cloned()
     }
 
     fn receiver(&self, caster: Caster, target: Uuid) -> Option<Found> {
@@ -93,11 +109,13 @@ impl Receiver {
         if plans.changed().await.is_err() {
             return;
         }
+        let mut joined = None;
         loop {
             let Some(plan) = plans.borrow_and_update().clone() else { break };
             let (Some(ticket), Some(work)) = (plan.ticket, plan.work) else { break };
             let asked = Noted::title(&self.casting, &self.device.key(), self.caster.profile, None);
-            let mut registration = Registration { receiver: &self, asked, stream: None, live: None };
+            let order = *joined.get_or_insert(asked.id);
+            let mut registration = Registration { receiver: &self, asked, order, stream: None, live: None };
             let mut current = plans.clone();
             let outcome = tokio::select! {
                 biased;
@@ -105,15 +123,16 @@ impl Receiver {
                     if change.is_err() { break; }
                     continue;
                 }
-                _ = registration.asked.ours.clone().cancelled_owned() => Err(()),
+                _ = registration.asked.ours.clone().cancelled_owned() => Err(CastError::Superseded),
                 result = registration.play(&mut current, ticket, work, plan.session) => result,
             };
-            if outcome.is_err() {
+            if let Err(error) = outcome {
                 // A failure ends just this reservation, even if a seek or
                 // pause meanwhile invalidated the last plan revision.
                 self.casting.inner.playback.release_player(ticket);
                 if !registration.asked.ours.is_cancelled() {
-                    self.casting.problem(&self.device.key(), &CastError::Failed("groups.cannotJoin"));
+                    tracing::warn!("an AirPlay player left the group: {error}");
+                    self.casting.problem(&self.device.key(), &error);
                 }
                 break;
             }
@@ -140,6 +159,7 @@ impl Receiver {
 struct Registration<'a> {
     receiver: &'a Receiver,
     asked: Noted,
+    order: u64,
     stream: Option<String>,
     live: Option<Uuid>,
 }
@@ -170,18 +190,26 @@ impl Drop for Registration<'_> {
 }
 
 impl Registration<'_> {
-    fn register(&self, start: Starting, route: Route) -> Result<(), ()> {
+    fn register(&self, start: Starting, route: Route) -> Result<(), CastError> {
         let mut state = self.receiver.casting.state();
         let key = self.receiver.device.key();
         let id = self.asked.id;
         if state.casting != Some(true)
             || self.asked.ours.is_cancelled()
-            || state.pending.get(&key).is_some_and(|p| p.0 > id)
-            || state.playing.get(&key).is_some_and(|p| p.0 > id)
+            || state.pending.get(&key).is_some_and(|p| p.0 > self.order)
+            || state.playing.get(&key).is_some_and(|p| p.0 > self.order)
         {
-            return Err(());
+            return Err(CastError::Superseded);
         }
-        overtake(&state, &key, self.receiver.caster.profile, id);
+        // A queued title has no claim over a newer choice of cast.
+        if state
+            .asked_for
+            .iter()
+            .any(|(&other, a)| other != id && other > self.order && a.key == key && !a.ours.is_cancelled())
+        {
+            return Err(CastError::Superseded);
+        }
+        overtake(&state, &key, self.receiver.caster.profile, self.order);
         if let Some((_, before)) = state.pending.insert(key.clone(), (id, self.asked.ours.clone())) {
             before.cancel();
         }
@@ -191,12 +219,12 @@ impl Registration<'_> {
         Ok(())
     }
 
-    fn report(&mut self, played: &Played, left_out: bool, sample: Sample) -> Result<(), ()> {
+    fn report(&mut self, played: &Played, left_out: bool, sample: Sample) -> Result<(), CastError> {
         let mut state = self.receiver.casting.state();
         let key = self.receiver.device.key();
         let id = self.asked.id;
         if self.asked.ours.is_cancelled() {
-            return Err(());
+            return Err(CastError::Superseded);
         }
         if self.live.is_none() {
             if !matches!(sample.state, SyncState::Playing | SyncState::Ready) {
@@ -207,9 +235,9 @@ impl Registration<'_> {
                 return Ok(());
             }
             if state.pending.get(&key).is_none_or(|p| p.0 != id) {
-                return Err(());
+                return Err(CastError::Superseded);
             }
-            let (_, start) = state.starting.remove(&key).ok_or(())?;
+            let (_, start) = state.starting.remove(&key).ok_or(CastError::Superseded)?;
             state.pending.remove(&key);
             state.asked_for.remove(&id);
             state.take_device(&key, id, self.asked.ours.clone());
@@ -237,7 +265,7 @@ impl Registration<'_> {
             );
             self.live = Some(played.session);
         }
-        let live = state.sessions.get_mut(&played.session).ok_or(())?;
+        let live = state.sessions.get_mut(&played.session).ok_or(CastError::Superseded)?;
         let previous = live.state;
         live.state = match sample.state {
             SyncState::Playing => Playing::Playing,
@@ -251,19 +279,26 @@ impl Registration<'_> {
         Ok(())
     }
 
-    async fn prepare(&mut self, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(Played, Media, bool), ()> {
+    async fn prepare(
+        &mut self,
+        ticket: Uuid,
+        work: Uuid,
+        session: Uuid,
+        model: Model,
+    ) -> Result<(Played, Media, bool), CastError> {
         let r = self.receiver;
         let c = &r.casting;
         let key = r.device.key();
         if !r.allowed().await {
-            return Err(());
+            return Err(CastError::Failed("groups.cannotJoin"));
         }
-        c.count_cast(&key).map_err(|_| ())?;
-        let base = c.inner.listening.base_url(r.device.address).ok_or(())?;
-        let title = c.castable_work(r.caster.profile, work).await.map_err(|_| ())?;
+        let base = c.inner.listening.base_url(r.device.address).ok_or(CastError::Unreachable)?;
+        let title = c.castable_work(r.caster.profile, work).await?;
         let shown_to = Arc::new(c.shown_to(r.caster, work).await);
         let start = Starting { work, title: title.title.clone(), shown_to, device: r.device.clone(), channel: None };
-        self.register(start, Route { session, account: r.caster.account, ticket, events: r.events.clone() })?;
+        if !c.state().synchronized.contains_key(&self.asked.id) {
+            self.register(start, Route { session, account: r.caster.account, ticket, events: r.events.clone() })?;
+        }
         let cast = Cast {
             id: None,
             device: key,
@@ -288,11 +323,19 @@ impl Registration<'_> {
             launched: &Mutex::default(),
             carries: None,
         };
-        let model = profiles::airplay_model(r.device.model.as_deref());
         attempt.describe(r.who).await;
         let request = attempt.request(model, None, cast.subtitles, None).await;
         let playback = &c.inner.playback;
-        let mut played = playback.play_synchronized(r.who, request.clone(), ticket).await.map_err(|_| ())?;
+        let first = playback.play_synchronized(r.who, request.clone(), ticket).await;
+        let mut played = match first {
+            Err(PlayError::LimitReached { limit, sessions })
+                if !self.asked.ours.is_cancelled() && c.make_room(&cast.device, limit, &sessions).await =>
+            {
+                playback.play_synchronized(r.who, request.clone(), ticket).await
+            }
+            result => result,
+        }
+        .map_err(play_error)?;
         let mut left_out = false;
         if !played.method.is_stream() && played.subtitles.as_ref().is_some_and(|s| s.delivery == Delivery::Beside) {
             let mut stream = request;
@@ -309,12 +352,40 @@ impl Registration<'_> {
         Ok((played, media, left_out))
     }
 
-    async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), ()> {
-        let (played, media, left_out) = self.prepare(ticket, work, session).await?;
+    async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), CastError> {
+        let r = self.receiver;
+        r.casting.count_cast(&r.device.key())?;
+        let identity = r.device.model.as_deref();
+        let basic = Model::basic(Protocol::AirPlay);
+        let model = if identity.is_some_and(|m| r.casting.state().refused.contains(m)) {
+            basic
+        } else {
+            profiles::airplay_model(identity)
+        };
+        let result = self.try_model(plans, ticket, work, session, model).await;
+        if !matches!(result, Err(CastError::NotCastable)) || model == basic || self.live.is_some() {
+            return result;
+        }
+        // Keep the same reservation. Only the media profile changes.
+        if let Some(stream) = self.stream.take() {
+            r.casting.state().subtitled.remove(&stream);
+        }
+        self.try_model(plans, ticket, work, session, basic).await
+    }
+
+    async fn try_model(
+        &mut self,
+        plans: &mut Plans,
+        ticket: Uuid,
+        work: Uuid,
+        session: Uuid,
+        model: Model,
+    ) -> Result<(), CastError> {
+        let (played, media, left_out) = self.prepare(ticket, work, session, model).await?;
         let r = self.receiver;
         let c = &r.casting;
         if !r.allowed().await {
-            return Err(());
+            return Err(CastError::Failed("groups.cannotJoin"));
         }
         #[cfg(feature = "test-util")]
         if let Some(fake) = c.inner.fake_receiver.get() {
@@ -327,14 +398,15 @@ impl Registration<'_> {
         let session = loop {
             match c.connect_airplay(&r.device, true).await {
                 Ok(session) => break session,
-                Err(Failure::Lost | Failure::NotStarted(_)) if tries < 2 => {
+                Err(Failure::Lost) if tries < 2 => {
                     tries += 1;
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     if !r.allowed().await {
-                        return Err(());
+                        return Err(CastError::Failed("groups.cannotJoin"));
                     }
                 }
-                _ => return Err(()),
+                Err(Failure::NeedsPairing) => return Err(CastError::pairing_needed(&r.device)),
+                Err(_) => return Err(CastError::Failed("casting.failed.noAnswer")),
             }
         };
         self.follow(session, plans, ticket, played, media, left_out).await
@@ -348,23 +420,26 @@ impl Registration<'_> {
         played: Played,
         media: Media,
         left_out: bool,
-    ) -> Result<(), ()> {
+    ) -> Result<(), CastError> {
         let mut closing = Closing(Some(Transport::new(session, media)));
-        let tv = closing.0.as_mut().ok_or(())?;
-        tokio::time::timeout(Duration::from_secs(10), tv.load()).await.map_err(|_| ())?.map_err(|_| ())?;
+        let tv = closing.0.as_mut().ok_or(CastError::Superseded)?;
+        let timeout = |_| CastError::Failed("groups.cannotJoin");
+        tokio::time::timeout(Duration::from_secs(10), tv.load()).await.map_err(timeout)?.map_err(timing_error)?;
         loop {
-            let plan = plans.borrow_and_update().clone().ok_or(())?;
+            let plan = plans.borrow_and_update().clone().ok_or(CastError::Superseded)?;
             if plan.ticket != Some(ticket) {
                 return Ok(());
             }
-            tv.apply(&plan).await.map_err(|_| ())?;
+            tv.apply(&plan).await.map_err(timing_error)?;
             tokio::select! {
                 biased;
-                changed = plans.changed() => { changed.map_err(|_| ())?; continue; }
+                changed = plans.changed() => { changed.map_err(|_| CastError::Stopped)?; continue; }
                 _ = tokio::time::sleep(tv.wait(&plan)) => {}
             }
-            let sample =
-                tokio::time::timeout(Duration::from_secs(2), tv.poll(&plan)).await.map_err(|_| ())?.map_err(|_| ())?;
+            let sample = tokio::time::timeout(Duration::from_secs(2), tv.poll(&plan))
+                .await
+                .map_err(timeout)?
+                .map_err(timing_error)?;
             let Some(sample) = sample else { continue };
             if plans.has_changed().unwrap_or(true) {
                 continue;
@@ -384,8 +459,17 @@ impl Registration<'_> {
                     rate_per_mille: Some(sample.rate),
                 }))
                 .await
-                .map_err(|_| ())?;
+                .map_err(|_| CastError::Stopped)?;
         }
+    }
+}
+
+fn timing_error(error: std::io::Error) -> CastError {
+    tracing::debug!("AirPlay timing failed: {error}");
+    if error.kind() == std::io::ErrorKind::Unsupported {
+        CastError::NotCastable
+    } else {
+        CastError::Failed("groups.cannotJoin")
     }
 }
 

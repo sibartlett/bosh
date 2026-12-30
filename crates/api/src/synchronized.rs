@@ -306,13 +306,13 @@ enum Origin {
 
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let (epoch, work, owner, profiles) = {
+    let (epoch, work, owner, profiles, has_tv) = {
         let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
         }
         let g = groups.get(&id).filter(|g| g.account == viewer.account).ok_or_else(ApiError::not_found)?;
-        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>())
+        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(), g.has_tv())
     };
     let automatic = matches!(origin, Origin::Ended(_));
     if matches!(origin, Origin::Remote(e) | Origin::Ended(e) if e != epoch) {
@@ -349,6 +349,9 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     } else {
         None
     };
+    // Losing household access leaves the existing cast alone. A
+    // browser may still leave, but cannot control a hidden receiver.
+    let lost_home = has_tv && !automatic && !state.accounts.is_home(viewer.account).await.map_err(failed)?;
     let mut groups = state.synchronized.lock();
     let at = now(state);
     if !tick(&mut groups, playback, id, at) {
@@ -366,6 +369,9 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         }
     }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+    if lost_home && !matches!(action, Control::Leave {target} if g.browser(target)) {
+        return Err(ApiError::not_found());
+    }
     let position = g.position(at);
     match action {
         Control::Pause if !g.paused() => g.hold(position, true, at),

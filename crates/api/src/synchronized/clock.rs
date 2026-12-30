@@ -305,11 +305,16 @@ impl Group {
         self.players.push(Player::new(target, who, choice, self.id, self.work, now, ticket));
     }
 
+    pub fn browser(&self, target: Uuid) -> bool {
+        self.players.iter().any(|p| p.target == target && p.tv.is_none())
+    }
+
+    pub fn has_tv(&self) -> bool {
+        self.players.iter().any(|p| p.tv.is_some())
+    }
+
     pub fn receiver(&self, target: Uuid, ticket: Uuid) -> Option<&SyncLink> {
-        self.players
-            .iter()
-            .find(|p| p.tv.is_some() && p.target == target && p.ticket == ticket && p.replacing.is_none())
-            .map(|p| &p.link)
+        self.players.iter().find(|p| p.tv.is_some() && p.target == target && p.ticket == ticket).map(|p| &p.link)
     }
 
     pub fn stage(&mut self, playback: &Playback, incoming: &mut Group, now: i64) {

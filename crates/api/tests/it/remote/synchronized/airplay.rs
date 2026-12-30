@@ -73,6 +73,7 @@ async fn two_tvs_share_the_clock_queue_and_control_but_visitors_can_only_stop_th
     let other = Who { account: ALEX.account, profile: ALEX.profile };
     assert_eq!(sessions(&s, "alex").await, json!([]));
     assert_eq!(s.api.targets().session_of(&who, tv), Some(id.parse().unwrap()));
+    assert_eq!(s.api.targets().session_of(&other, tv), None);
     let queue = format!("/api/v1/playback/{id}/queue");
     let add = json!({"works":[s.films[1]],"at":"last"});
     assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
@@ -146,6 +147,10 @@ async fn mixed_selection_rechecks_access_and_a_sleeping_member_catches_up_withou
     groups::home(&s.db, false).await;
     assert!(!sessions(&s, "sam").await.to_string().contains(&tv.to_string()));
     assert_eq!(control(&s, "sam", id, json!({"action":"join","target":den})).await, 422);
+    for action in [json!({"action":"pause"}), json!({"action":"leave","target":tv}), json!({"action":"stop"})] {
+        assert_eq!(control(&s, "sam", id, action).await, 404);
+    }
+    assert_eq!(screens.screen("tv").stopped, 0);
     groups::home(&s.db, true).await;
     assert_eq!(control(&s, "sam", id, json!({"action":"leave","target":tv})).await, 204);
     until(|| screens.screen("tv").stopped == 1).await;
@@ -159,4 +164,89 @@ async fn mixed_selection_rechecks_access_and_a_sleeping_member_catches_up_withou
     s.api.targets().send(&Who { account: SAM.account, profile: SAM.profile }, tv, Command::Stop).await.unwrap();
     web.expect("stop").await;
     assert_eq!(sessions(&s, "sam").await, json!([]));
+}
+
+#[tokio::test]
+async fn a_late_tv_accounts_for_the_time_its_seek_takes_and_stays_on_the_original_clock() {
+    let (s, screens, tv, den) = rooms().await;
+    screens.update("tv", |t| {
+        t.sleeping = true;
+        t.seek_ms = 3000;
+    });
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 120).await;
+    let at = sessions(&s, "sam").await[0]["at_ms"].as_i64().unwrap();
+    screens.update("tv", |t| t.sleeping = false);
+    advance(&s, 120).await;
+    let screen = screens.screen("tv");
+    assert_eq!(screen.loads.len(), 3, "{:?}", screen.loads);
+    let (time, position) = *screen.positions.last().unwrap();
+    assert!((position - 90000 - (time - at)).abs() <= 10, "{time} {position} {at}");
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["at_ms"], at);
+    assert_eq!(list[0]["members"][0]["status"], "in_sync", "{list}");
+    assert_eq!(screens.screen("den").loads, [90000]);
+}
+
+#[tokio::test]
+async fn a_refused_stream_retries_the_basic_profile_under_the_same_ticket() {
+    let (s, screens, tv, den) = rooms().await;
+    screens.update("tv", |t| t.refuse_once = true);
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| screens.screen("tv").loads.len() == 2 && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 55).await;
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["id"], group["id"]);
+    assert_eq!(list[0]["members"][0]["status"], "in_sync", "{list}");
+    assert_eq!(screens.screen("tv").stopped, 1);
+}
+
+#[tokio::test]
+async fn an_unready_tv_reports_a_problem_before_the_silent_member_deadline() {
+    let (s, screens, tv, den) = rooms().await;
+    screens.update("tv", |t| t.sleeping = true);
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 320).await;
+    let who = Who { account: SAM.account, profile: SAM.profile };
+    assert_eq!(screens.screen("tv").stopped, 1);
+    assert!(s.api.targets().find(&who, tv).unwrap().state.problem.is_some());
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["target"], json!(den));
+}
+
+#[tokio::test]
+async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_peer() {
+    let (s, screens, tv, den) = rooms().await;
+    let web = Player::open(&s, "sam", 73).await;
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    tokio::time::resume();
+    let who = Who { account: SAM.account, profile: SAM.profile };
+    let other = Who { account: ALEX.account, profile: ALEX.profile };
+    let start = json!({"members":[tv,web.id],"work":s.films[1],"start_ms":12000});
+    let (status, next) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{next}");
+    until(|| screens.screen("tv").loads.len() == 2).await;
+    assert_eq!(s.api.targets().session_of(&who, tv), Some(group["id"].as_str().unwrap().parse().unwrap()));
+    s.api.targets().send(&other, tv, Command::Stop).await.unwrap();
+    until(|| screens.screen("tv").stopped == 2).await;
+    assert_eq!(screens.screen("den").stopped, 0);
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
+    assert!(!list.to_string().contains(&tv.to_string()));
+    assert_eq!(s.api.targets().session_of(&who, tv), None);
 }

@@ -684,6 +684,11 @@ pub trait Target: Send + Sync + 'static {
         None
     }
 
+    /// Shared devices can expose a different queue to each account.
+    fn session_for(&self, _who: &Who) -> Option<Uuid> {
+        self.session()
+    }
+
     /// The browser it's a tab of, where it's one of a browser's tabs: it's
     /// listed and reached as that browser, with its other tabs, never on
     /// its own ([`Targets`]). None, by default.
@@ -1078,7 +1083,7 @@ impl Targets {
         if target.reach(who) != Reach::Yes {
             return None;
         }
-        target.session()
+        target.session_for(who)
     }
 
     /// Tells listeners the state of the targets playing `session` changed:

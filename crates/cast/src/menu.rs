@@ -114,11 +114,22 @@ impl Target for CastTarget {
 
     fn session(&self) -> Option<Uuid> {
         let casting = self.casting()?;
-        if let Some(route) = casting.route(&self.key) {
+        let state = casting.state();
+        if let Some(route) = state.route(&self.key) {
             return Some(route.session);
         }
-        let state = casting.state();
         state.sessions.iter().find(|(_, live)| live.device.key() == self.key).map(|(session, _)| *session)
+    }
+
+    fn session_for(&self, who: &Who) -> Option<Uuid> {
+        let casting = self.casting()?;
+        let state = casting.state();
+        if let Some(route) = state.route(&self.key) {
+            // Commands touch the autoplay counter before dispatch, even
+            // when the receiver will refuse them.
+            return (route.account == who.account).then_some(route.session);
+        }
+        state.sessions.iter().find(|(_, live)| live.device.key() == self.key).map(|(id, _)| *id)
     }
 
     fn state_for(&self, who: &Who) -> TargetState {
@@ -146,6 +157,11 @@ impl Target for CastTarget {
                     | Command::Previous
             ) && let Some(route) = casting.route(&self.key)
             {
+                if matches!(command, Command::Stop) && route.account == from.account {
+                    // Stop the playing group and cancel this profile's
+                    // pending replacement without cancelling the live route.
+                    casting.state().cancel_pending(&self.key, from.profile);
+                }
                 return route.send(from, command).await;
             }
             match command {

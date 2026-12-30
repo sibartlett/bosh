@@ -74,13 +74,17 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   permission and pairing again for each title. If the TV is waking,
   the server retries the connection twice before giving up. It never
   retries a refused pairing as an open device or starts a separate cast
-  when a TV fails to join. See [household playback](playback.md#household-playback-on-apple-tvs-and-browsers)
+  when a TV fails to join. A refused stream can retry with the basic
+  AirPlay profile under the same ticket. See [household playback](playback.md#household-playback-on-apple-tvs-and-browsers)
   for how the server checks timing.
 - A participating TV takes transport commands for the session from
   the account playing there. The TV keeps its own sound settings.
   A different home account can stop that TV alone. It has no access
   to the group's controls, queue or list of players. When another
-  cast takes the TV, the rest of the group continues.
+  cast takes the TV, the rest of the group continues. A cast still
+  starting does not take the controls from the one on screen.
+  Losing home access leaves playback running but stops that account
+  controlling the group while a TV is in it. Its browsers can leave.
 
 ## Finding devices
 

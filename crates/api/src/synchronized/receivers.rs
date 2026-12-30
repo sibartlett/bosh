@@ -47,7 +47,11 @@ impl Choice {
                 .find(&who, target)
                 .is_some_and(|t| t.reachable && t.description.kind == targets::TargetKind::Airplay)
         } else {
-            state.targets.synchronization(&who, target).is_some_and(|l| l.plans.same_channel(&self.link.plans))
+            let link = state.targets.synchronization(&who, target).ok_or_else(|| unsupported(target))?;
+            if !link.plans.same_channel(&self.link.plans) {
+                return Err(conflict());
+            }
+            true
         };
         if current { Ok(()) } else { Err(unsupported(target)) }
     }
@@ -74,7 +78,16 @@ async fn control_tv(
             }
             let playback = state.playback.get().ok_or(TargetError::Gone)?;
             let at = now(state);
+            let player = g.players.iter().find(|p| p.target == target).ok_or(TargetError::Gone)?;
+            let replacing = player.replacing;
+            player.leave(playback);
             g.remove(playback, target, at, false);
+            if let Some(destination) = replacing
+                && let Some(next) = groups.get_mut(&destination)
+            {
+                next.remove(playback, target, at, false);
+                tick(&mut groups, playback, destination, at);
+            }
             tick(&mut groups, playback, id, at);
             return Ok(());
         }

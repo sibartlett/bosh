@@ -1698,8 +1698,8 @@ If that changes the resume point, the players prepare again. A late
 player catches up on its own until it reports playback. The server
 accepts position readings up to two seconds old and allows a clock
 estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
-two readings on the same side of the clock, aiming for each device
-within 10 ms. It requires fresh readings at normal speed throughout
+two readings on the same side of the clock for a browser, or five
+for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
 three seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. Rejoining requires an explicit choice.
@@ -1723,7 +1723,12 @@ choices.
   for the position where the TV paused. It estimates the delay from
   release to movement from three consistent readings. It keeps separate
   estimates for startup, resume and seeking for the current title.
-  A late TV loads at the group's projected place.
+  A late TV loads at the group's projected place. If it misses the
+  release by over half a second, the server projects ahead by the time
+  the seek took, trying at most twice. A TV with no usable readings
+  for 30 seconds while preparing or 15 seconds while playing leaves
+  with a problem. A TV that reaches the end of a shorter copy can
+  wait for the shared queue to move on.
 - Each TV's position counts at the midpoint of its request. Discard
   round trips of 40 ms or more. Require two intervals of movement at
   the requested speed before reporting playback. For a gap over 10 ms

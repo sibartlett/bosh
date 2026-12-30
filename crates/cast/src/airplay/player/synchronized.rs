@@ -58,6 +58,7 @@ pub(crate) struct Transport<S> {
     session: Session<S>,
     item: String,
     url: String,
+    retired: std::collections::VecDeque<String>,
     sequence: u64,
     feedback: i64,
     release: Release,
@@ -70,6 +71,11 @@ pub(crate) struct Transport<S> {
     ready: bool,
     sought: bool,
     last_good: i64,
+    mismatch: Option<i64>,
+    duration: Option<i64>,
+    ended: bool,
+    lead: i64,
+    retries: u8,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
@@ -78,6 +84,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             item: uuid(&session.context),
             session,
             url: media.url,
+            retired: Default::default(),
             sequence: 0,
             feedback: 0,
             release: Release::default(),
@@ -90,6 +97,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             ready: false,
             sought: false,
             last_good: 0,
+            mismatch: None,
+            duration: None,
+            ended: false,
+            lead: 0,
+            retries: 0,
         }
     }
 
@@ -113,13 +125,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.changed = self.now();
         self.session.command(rate(f64::from(per_mille) / 1000.)).await?;
         self.rate = per_mille;
+        self.mismatch = None;
         self.last = None;
         self.moving = 0;
         Ok(())
     }
 
     async fn seek(&mut self, position: i64) -> io::Result<()> {
-        self.item = self.session.replace_item(&self.item, &self.url, position).await?;
+        let next = self.session.replace_item(&self.item, &self.url, position).await?;
+        if self.retired.len() == 8 {
+            self.retired.pop_front();
+        }
+        self.retired.push_back(std::mem::replace(&mut self.item, next));
+        self.ready = false;
         self.position = position;
         self.release.kind = 2;
         self.sought = true;
@@ -137,6 +155,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         self.revision = Some(plan.revision);
         self.sought = false;
+        self.ended = false;
+        self.mismatch = None;
+        self.lead = 0;
+        self.retries = 0;
         if self.rate != 0 {
             self.speed(0).await?;
             self.release.kind = 1;
@@ -153,7 +175,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     fn release_at(&self, plan: &SyncPlan) -> Option<i64> {
-        (self.ready && self.rate == 0 && plan.mode == SyncMode::Play).then(|| self.release.when(plan))
+        (self.ready && self.rate == 0 && plan.mode == SyncMode::Play).then(|| self.release.when(plan) + self.lead)
     }
 
     pub fn wait(&self, plan: &SyncPlan) -> Duration {
@@ -161,14 +183,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     pub async fn poll(&mut self, plan: &SyncPlan) -> io::Result<Option<Sample>> {
-        if self.release_at(plan).is_some_and(|at| self.now() >= at) {
-            self.release.sent = self.now();
+        let now = self.now();
+        if self.ended {
+            return Ok(Some(self.end_sample(now)));
+        }
+        if let Some(at) = self.release_at(plan).filter(|at| now >= *at) {
+            // A slow seek can miss the scheduled release entirely. Aim
+            // the next seek ahead by the time this one took to load.
+            if now - at > 500 {
+                if self.retries >= 2 {
+                    return Err(invalid("AirPlay missed its scheduled start"));
+                }
+                self.retries += 1;
+                self.lead = now - plan.at_ms + (now - self.changed).max(500) + 100;
+                self.seek(plan.position_ms.saturating_add(self.lead)).await?;
+                return Ok(None);
+            }
             self.release.samples.clear();
             self.speed(1000).await?;
+            self.release.sent = self.changed;
             return Ok(None);
         }
-        let now = self.now();
-        if now - self.last_good > 15_000 && self.rate != 0 {
+        if now - self.last_good > if self.rate == 0 { 30_000 } else { 15_000 } {
             return Err(invalid("AirPlay stopped reporting progress"));
         }
         if now - self.feedback >= context::ms(FEEDBACK_EVERY) {
@@ -182,29 +218,42 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             let notice =
                 self.session.notices.recv().await.flatten().ok_or_else(|| invalid("event connection closed"))?;
             let end = self.now();
-            let told = read_notice(&notice);
-            if told.failed || told.item_changed.as_ref().is_some_and(|id| id.as_ref() != Some(&self.item)) {
-                return Err(invalid("AirPlay item ended or was replaced"));
-            }
-            // Only one request can be outstanding. Some receivers omit
-            // its id, in which case require an explicit response.
             let response = notice.get("kind").and_then(Value::as_string) == Some("response");
-            if notice.get("messageID").map_or(!response, |v| v.as_unsigned_integer() != Some(self.sequence))
-                || (!notice.contains_key("info") && !response)
-            {
+            let id = notice.get("messageID");
+            if id.is_some_and(|v| v.as_unsigned_integer() != Some(self.sequence)) {
                 continue;
             }
-            if end - start >= MAX_ROUND_TRIP {
+            let answer = response || (id.is_some() && notice.contains_key("info"));
+            if answer && end - start >= MAX_ROUND_TRIP {
                 self.last = None;
                 self.moving = 0;
                 return Ok(None);
             }
-            let ready = told.ready == Some(true) || told.duration_ms.is_some();
+            let told = read_notice(&notice);
+            if let Some(item) = &told.item_changed {
+                if item.as_ref().is_some_and(|item| self.retired.contains(item)) {
+                    continue;
+                }
+                if item.is_none() && self.at_end(self.position, end, plan) {
+                    self.ended = true;
+                    return Ok(Some(self.end_sample(end)));
+                }
+                if item.as_ref() != Some(&self.item) {
+                    return Err(invalid("AirPlay item was replaced"));
+                }
+            }
+            if told.failed {
+                return Err(io::Error::new(io::ErrorKind::Unsupported, "AirPlay refused the stream"));
+            }
+            if !answer {
+                continue;
+            }
+            let ready = told.ready.unwrap_or(told.duration_ms.is_some()) && told.state != Some(State::Buffering);
             if self.rate == 0
                 && told.rate == Some(0.)
                 && ready
                 && !self.sought
-                && told.position_ms.is_some_and(|p| p.abs_diff(plan.position_ms) > 250)
+                && told.position_ms.is_some_and(|p| p.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250)
             {
                 self.seek(plan.position_ms).await?;
                 return Ok(None);
@@ -213,38 +262,61 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
     }
 
+    fn at_end(&self, position: i64, at: i64, plan: &SyncPlan) -> bool {
+        self.rate != 0 && at >= plan.at_ms && self.duration.is_some_and(|d| position >= d - AT_THE_END_MS)
+    }
+
+    fn end_sample(&mut self, at: i64) -> Sample {
+        self.last_good = at;
+        Sample { at, position: self.position, rate: 0, state: SyncState::Ended, delay: 0 }
+    }
+
     fn measure(&mut self, plan: &SyncPlan, told: Told, ready: bool, at: i64) -> io::Result<Option<Sample>> {
         let position = told.position_ms.filter(|p| (0..=86_400_000).contains(p));
         let rate = told.rate.filter(|r| r.is_finite() && (0.0..=2.).contains(r)).map(|r| (r * 1000.).round() as i32);
+        self.duration = told.duration_ms.or(self.duration);
+        if let Some(position) = position
+            && rate == Some(0)
+            && self.at_end(position, at, plan)
+        {
+            self.position = position;
+            return Ok(Some(self.end_sample(at)));
+        }
         let previous = self.last;
         let stalled = at - self.changed > 1500;
-        let buffering = told.state == Some(State::Buffering);
-        let (Some(position), Some(rate)) = (position, rate) else {
-            if stalled && !buffering {
-                return Err(invalid("missing AirPlay timing"));
-            }
-            return Ok(None);
-        };
-        self.position = position;
         let delay = self.release.delay() as u32;
-        let sample = |state| Some(Sample { at, position, rate, state, delay });
-        if self.rate != 0 && rate == 0 && told.duration_ms.is_some_and(|d| position >= d - 500) && at >= plan.at_ms {
-            return Ok(sample(SyncState::Ended));
-        }
-        if buffering || !ready || rate != self.rate {
+        let buffering = told.state == Some(State::Buffering);
+        if buffering || !ready || position.is_none() || rate != Some(self.rate) {
             self.last = None;
             self.moving = 0;
-            if stalled && !buffering && rate != self.rate {
-                return Err(invalid("AirPlay rate was ignored"));
+            let was_ready = std::mem::take(&mut self.ready);
+            let paused = rate == Some(0) && self.rate != 0;
+            if buffering {
+                self.mismatch = None;
+            } else if at - *self.mismatch.get_or_insert(at) > 1500 && !paused {
+                return Err(invalid("AirPlay timing missing or requested rate ignored"));
             }
-            if stalled && self.rate != 0 {
-                return Ok(sample(SyncState::Buffering));
+            // A pause on the receiver holds the clock like a stall. A
+            // receiver can also lose readiness while waiting for a peer.
+            if (self.rate == 0 && was_ready) || (self.rate != 0 && stalled && (buffering || paused)) {
+                return Ok(Some(Sample {
+                    at,
+                    position: self.position,
+                    rate: rate.unwrap_or(0),
+                    state: SyncState::Buffering,
+                    delay,
+                }));
             }
             return Ok(None);
         }
+        self.mismatch = None;
+        let Some(position) = position else { return Ok(None) };
+        let rate = self.rate;
+        self.position = position;
+        let sample = |state| Some(Sample { at, position, rate, state, delay });
         self.last = Some((at, position));
         if self.rate == 0 {
-            if position.abs_diff(plan.position_ms) > 250 {
+            if position.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250 {
                 if self.sought && stalled {
                     return Err(invalid("AirPlay seek was ignored"));
                 }
@@ -252,7 +324,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             }
             if previous.is_some_and(|(t, p)| at > t && p.abs_diff(position) <= 10) {
                 self.ready = true;
-                self.release.frozen = position;
+                self.last_good = at;
+                self.release.frozen = position - self.lead;
                 if plan.mode != SyncMode::Play {
                     return Ok(sample(SyncState::Ready));
                 }
@@ -266,6 +339,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             (45..=500).contains(&dt) && advance > 40 && (advance - dt * i64::from(rate) / 1000).abs() <= 18.min(dt / 5)
         });
         self.moving = if moving { self.moving.saturating_add(1) } else { 0 };
+        // Learn on the same readings that confirm motion, before
+        // the first correction changes the speed.
+        if rate == 1000 && self.changed == self.release.sent {
+            self.release.observe(at, position - self.lead);
+            if self.moving >= 2 && (1..3).contains(&self.release.samples.len()) {
+                return Ok(None);
+            }
+        }
         if self.moving < 2 {
             if stalled && previous.is_some_and(|(t, p)| at > t && position == p) {
                 return Ok(sample(SyncState::Buffering));
@@ -276,9 +357,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             return Ok(None);
         }
         self.last_good = at;
-        if rate == 1000 && self.changed == self.release.sent {
-            self.release.observe(at, position);
-        }
         Ok(Some(Sample { at, position, rate, state: SyncState::Playing, delay: 0 }))
     }
 
@@ -348,6 +426,7 @@ mod tests {
             },
         );
         tv.rate = 1000;
+        tv.retired.push_back("old".into());
         let answer = |seq: u64, position: f64| {
             let mut msg = super::super::tests::info(position, 600., 1.);
             msg.insert("messageID".into(), Value::Integer(seq.into()));
@@ -359,7 +438,15 @@ mod tests {
                 if seq == 1 {
                     clock.advance(Duration::from_millis(40));
                 }
-                tell.send(answer(seq - 1, 12.)).await.unwrap();
+                let mut stale = answer(seq - 1, 12.).unwrap();
+                stale.insert("name".into(), "itemFailedToPlay".into());
+                tell.send(Some(stale)).await.unwrap();
+                tell.send(
+                    dict([("name", "currentItemChanged".into()), ("itemCurrent", dict([("uuid", "old".into())]))])
+                        .into_dictionary(),
+                )
+                .await
+                .unwrap();
                 tell.send(answer(seq, 90. + 0.18 * seq as f64)).await.unwrap();
             }
         };
@@ -374,8 +461,53 @@ mod tests {
             assert_eq!((reading.at, reading.position, reading.state), (1580, 90720, SyncState::Playing));
             tv.rate = 995;
             let ignored = read_notice(&super::super::tests::info(93., 600., 1.));
-            assert!(tv.measure(&plan, ignored, true, 3000).is_err());
+            assert!(tv.measure(&plan, ignored.clone(), true, 3000).unwrap().is_none());
+            assert!(tv.measure(&plan, ignored, true, 4600).is_err());
         };
         tokio::join!(server, client);
+    }
+
+    #[tokio::test]
+    async fn learns_a_long_delay_before_correcting_and_keeps_a_shorter_copy_until_next() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(
+            session,
+            Media {
+                url: String::new(),
+                content_type: String::new(),
+                start_ms: 90000,
+                title: String::new(),
+                subtitle: None,
+                fmp4: false,
+                live: false,
+            },
+        );
+        let plan = plan();
+        let buffering = Told { state: Some(State::Buffering), ..Default::default() };
+        tv.ready = true;
+        let held = tv.measure(&plan, buffering.clone(), false, 500).unwrap().unwrap();
+        assert_eq!((held.state, held.position), (SyncState::Buffering, 90000));
+        assert!(!tv.ready);
+        tv.rate = 1000;
+        tv.release.sent = 1000;
+        tv.changed = 1000;
+        tv.release.frozen = 90000;
+        for n in 1..=4 {
+            let at = 1000 + n * 180;
+            let told = Told { position_ms: Some(90000 + n * 180 - 150), rate: Some(1.), ..Default::default() };
+            let sample = tv.measure(&plan, told, true, at).unwrap();
+            if n < 4 {
+                assert!(sample.is_none());
+            } else {
+                assert_eq!(sample.unwrap().state, SyncState::Playing);
+                assert_eq!(tv.release.delay(), 150);
+            }
+        }
+        assert_eq!(tv.measure(&plan, buffering, false, 3000).unwrap().unwrap().state, SyncState::Buffering);
+        for at in [4100, 13000, 21500] {
+            let told = read_notice(&super::super::tests::info(598.5, 600., 0.));
+            assert_eq!(tv.measure(&plan, told, true, at).unwrap().unwrap().state, SyncState::Ended);
+            assert_eq!(tv.last_good, at);
+        }
     }
 }

@@ -13,6 +13,8 @@ pub struct Receivers(Arc<Mutex<HashMap<String, Screen>>>);
 pub struct Screen {
     pub sleeping: bool,
     pub reject_rates: bool,
+    pub refuse_once: bool,
+    pub seek_ms: i64,
     pub stopped: usize,
     pub loads: Vec<i64>,
     pub rates: Vec<(i64, i32)>,
@@ -40,6 +42,7 @@ impl Receivers {
             let mut last = 0;
             let mut position = 0;
             let mut speed = 0;
+            let mut ready_at = 0;
             while let Ok(request) = device.read().await {
                 let now = context::ms(clock.clock().elapsed());
                 position += (now - last) * speed;
@@ -59,7 +62,12 @@ impl Receivers {
                                 break;
                             }
                             position = start * 1000;
-                            screens.update(&id, |s| s.loads.push(start));
+                            screens.update(&id, |s| {
+                                if !s.loads.is_empty() {
+                                    ready_at = now + s.seek_ms;
+                                }
+                                s.loads.push(start);
+                            });
                         }
                         Some("setRate") => {
                             let Some(rate) = cmd.get("rate").and_then(Value::as_real) else { break };
@@ -74,13 +82,17 @@ impl Receivers {
                         Some("playbackInfo") => {
                             let Some(seq) = cmd.get("messageID") else { break };
                             screens.update(&id, |s| {
+                                if std::mem::take(&mut s.refuse_once) {
+                                    response = dict([("name", "itemFailedToPlay".into())]).into_dictionary();
+                                    return;
+                                }
                                 position += std::mem::take(&mut s.shift) * 1000;
                                 s.positions.push((now, position / 1000));
                                 let info = dict([
                                     ("position", cm_time(position / 1000)),
                                     ("duration", cm_time(600_000)),
                                     ("rate", Value::Real(speed as f64 / 1000.)),
-                                    ("readyToPlay", (!s.sleeping).into()),
+                                    ("readyToPlay", (!s.sleeping && now >= ready_at).into()),
                                 ]);
                                 response = dict([("messageID", seq.clone()), ("info", info)]).into_dictionary();
                             });
