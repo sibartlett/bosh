@@ -19,6 +19,12 @@ pub(super) struct Slot {
     pub order: u64,
     pub group: Uuid,
     pub attempt: bool,
+    /// The play this device can actually return to. A ticket for a
+    /// different attempt on the device never becomes its fallback.
+    pub fallback: Option<Uuid>,
+    /// An original player whose fallback ended at capacity can still
+    /// lead a complete redirect of the queue its peers picked up.
+    pub inherited: bool,
     pub who: Who,
     work: Uuid,
     pub session: Option<Uuid>,
@@ -133,17 +139,18 @@ impl Playback {
         let mut state = self.state();
         state.reservation += 1;
         let order = state.reservation;
-        let attempt = state.slots.values().any(|s| s.who == who)
-            || state.sessions.values().any(|s| s.ended.is_none() && super::is_replaced(s, who, None));
-        // A join can outlive all original players of a pending move.
-        if let Some(t) = state.transfers.iter_mut().find(|t| t.involves(group)) {
-            t.reserve(group, who);
-        }
+        let fallback = state.fallback(who);
+        let attempt = fallback.is_some()
+            || state.slots.values().any(|s| s.who == who)
+            || state.awaiting_transfer(group)
+            || state.queues.group_owner(group).is_some();
         state.slots.insert(
             ticket,
             Slot {
                 order,
                 attempt,
+                fallback,
+                inherited: false,
                 group,
                 who,
                 work,

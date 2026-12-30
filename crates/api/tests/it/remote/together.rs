@@ -1002,3 +1002,45 @@ async fn closing_both_tabs_during_a_move_gives_up_next_to_the_remaining_player()
         assert_eq!(up_next(&s, &id).await, expected);
     }
 }
+
+#[tokio::test]
+async fn a_partial_redirect_cannot_take_up_next_from_the_original_who_already_started() {
+    for succeeds in [true, false] {
+        let s = setup().await;
+        let (mut a, mut b, source) = pair(&s, "sam").await;
+        ready(&mut a, &mut b, 0).await;
+        s.clock.advance(Duration::from_secs(1));
+        a.read("playing", 1000, 90200).await;
+        b.read("playing", 1000, 90200).await;
+        let original = b.plan.clone();
+        add_next(&s, &source).await;
+        let expected = up_next(&s, &source).await;
+        let first = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+        ready(&mut a, &mut b, 1000).await;
+        let stale = b.body();
+        s.clock.advance(Duration::from_secs(1));
+        a.read("playing", 2000, 200).await;
+        let mut c = Player::open(&s, "sam", 13).await;
+        let second = select_pair(&s, &mut b, &mut c, s.films[3]).await;
+        assert_eq!(call(&s, "sam", "POST", "/api/v1/play", Some(stale)).await.0, 404);
+        ready(&mut b, &mut c, 2000).await;
+        s.clock.advance(Duration::from_secs(1));
+        c.read("playing", 3000, 200).await;
+        if succeeds {
+            b.read("playing", 3000, 200).await;
+        } else {
+            b.read("failed", 3000, 0).await;
+            b.until("ticket", original["ticket"].clone()).await;
+        }
+        for _ in 0..2 {
+            sessions(&s, "sam").await;
+            assert_eq!(up_next(&s, &second).await, json!([]));
+            if succeeds {
+                assert_eq!(up_next(&s, &first).await, expected);
+            } else {
+                assert_eq!(up_next(&s, &source).await, expected);
+                assert_eq!(up_next(&s, &first).await, json!([]));
+            }
+        }
+    }
+}

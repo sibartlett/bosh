@@ -1190,7 +1190,10 @@ id on the usual
 queue titles. Adding a title checks every participating profile.
 A live queue moves once its device starts. When the whole selection
 moves together, wait for the last handoff. A partial move leaves the
-queue with the players that stayed. If the stream limit allows only
+queue with the players that stayed. A failed attempt can restore a
+previous play, even after another selection canceled an intervening
+attempt. See [changing the selection](playback.md#playing-devices) for
+which group keeps the queue when players split. If the stream limit allows only
 one group, a complete replacement gives up the old stream at startup.
 The server consumes one entry on Next or on an end report with autoplay.
 It stops at the end if autoplay doesn't apply or the next title can't

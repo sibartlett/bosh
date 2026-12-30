@@ -24,9 +24,15 @@ impl super::Queues {
         self.waiting.iter().any(|(take, _)| take.session == group && take.from_sessions.contains(&source))
     }
 
-    pub(crate) fn shared_by(&self, group: Uuid, profile: Uuid) -> bool {
-        self.of(group).is_some_and(|q| q.shared && q.profile == profile)
-            || self.waiting.iter().any(|(t, _)| t.session == group && t.profile == profile)
+    pub(crate) fn owned_by(&self, group: Uuid, who: Who) -> bool {
+        self.of(group).is_some_and(|q| q.profile == who.profile && q.device == who.device)
+    }
+
+    pub(crate) fn group_owner(&self, group: Uuid) -> Option<Uuid> {
+        self.of(group)
+            .filter(|q| q.shared)
+            .map(|q| q.profile)
+            .or_else(|| self.waiting.iter().find(|(t, _)| t.session == group).map(|(t, _)| t.profile))
     }
 
     pub(crate) fn confirmed_device(&mut self, group: Uuid, who: Who) {
@@ -218,15 +224,32 @@ impl Playback {
         for group in started {
             state.activate_queue(group, || self.new_id());
         }
-        while let Some(transfer) = state.resolved() {
-            let winner = transfer.winner(&state);
+        while let Some((transfer, winner)) = state.resolved() {
             // Activate the winner first, before any other destination
             // can pick up a queue the device left.
             if let Some(group) = winner {
+                transfer.hand_over(&mut state, group);
+                // A late joiner still preparing at the source can start
+                // there, but has no claim on the departing players' list.
+                let waiting = state.group_active(transfer.source);
+                let mut separate = None;
                 if let Some(queue) = state.queues.of_mut(transfer.source) {
+                    if waiting {
+                        let mut empty = queue.clone();
+                        empty.next.clear();
+                        empty.after = None;
+                        empty.source = None;
+                        empty.run = 0;
+                        empty.changed();
+                        separate = Some(empty);
+                    }
                     queue.shared = false;
                 }
                 state.activate_queue(group, || self.new_id());
+                if let Some(mut queue) = separate {
+                    queue.key = state.queues.new_key();
+                    state.queues.all.push(queue);
+                }
             }
             for group in transfer.destinations().iter().copied().filter(|g| Some(*g) != winner) {
                 state.separate_queue(group, || self.new_id());

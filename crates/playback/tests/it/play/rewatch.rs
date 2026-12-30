@@ -1181,3 +1181,199 @@ async fn decision_a_previous_partner_cannot_take_an_independent_list_when_the_ow
     }
     assert!(p.queue(first).await.unwrap().next.is_empty());
 }
+
+async fn queued_pair(s: &Setup, request: &PlayRequest, source: Uuid) -> Uuid {
+    let p = &s.playback;
+    let pair = [sam_on(TV), sam_on(PHONE)];
+    for (who, ticket) in pair.into_iter().zip(select(s, source, &pair).await) {
+        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        assert!(p.started_player(ticket, Some(played.session)));
+        p.player_position(ticket, Some(90_000), PlayState::Playing);
+        s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
+    }
+    let changer = playback::Changer::Own { device: "Remote".into() };
+    p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
+    p.tick().await;
+    p.queue(source).await.unwrap().next[0].id
+}
+
+async fn assert_only_owner(p: &Playback, groups: &[Uuid], entry: Uuid, owner: Uuid) {
+    for _ in 0..2 {
+        p.settle_group_moves();
+        let mut owners = Vec::new();
+        for &group in groups {
+            if p.group_queue_version(group).is_some() {
+                for item in p.queue(group).await.unwrap().next {
+                    assert_eq!(item.id, entry);
+                    owners.push(group);
+                }
+            }
+        }
+        assert_eq!(owners, [owner]);
+    }
+}
+
+#[tokio::test]
+async fn split_selections_keep_the_first_continuing_original_unless_a_player_returns() {
+    #[derive(Clone, Copy)]
+    enum Outcome {
+        Start,
+        Return,
+        Disconnect,
+    }
+    use Outcome::*;
+    // A and B move to the first destination. B corrects to a separate
+    // one before confirming. C joins the first one and starts on either
+    // side of the split. A return wins, then the earliest surviving
+    // original, then the last player C.
+    for first in [Start, Return, Disconnect] {
+        for second in [Start, Return, Disconnect] {
+            for reverse in [false, true] {
+                let s = setup(None).await;
+                let p = &s.playback;
+                let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+                let groups = [200, 201, 202].map(Uuid::from_u128);
+                let [source, one, two] = groups;
+                let request = s.request(plays_it_all());
+                let entry = queued_pair(&s, &request, source).await;
+                let row = history_rows(&s).await[0].0;
+                let tickets = select(&s, one, &[a, b]).await;
+                let late = p.reserve_player(one, c, request.work, 90_000);
+                let stale = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+                let next = select(&s, two, &[b]).await[0];
+                assert!(!p.started_player(tickets[1], Some(stale.session)));
+                let mut order = [(a, tickets[0], first), (b, next, second), (c, late, Start)];
+                if reverse {
+                    order.reverse();
+                }
+                for (who, ticket, outcome) in order {
+                    let mut played = p.play_together(who, request.clone(), ticket).await.unwrap();
+                    if who == b {
+                        let retry = p.play_together(who, request.clone(), ticket).await.unwrap();
+                        assert!(!p.started_player(ticket, Some(played.session)));
+                        played = retry;
+                    }
+                    match outcome {
+                        Start => {
+                            assert!(p.started_player(ticket, Some(played.session)));
+                            let position = if who == b { 130_000 } else { 110_000 };
+                            p.player_position(ticket, Some(position), PlayState::Playing);
+                            s.report(who, &played, position, PlayState::Playing).await.unwrap();
+                        }
+                        Return => p.release_player(ticket),
+                        Disconnect => p.disconnect_player(ticket),
+                    }
+                    p.settle_group_moves();
+                    assert!(p.streams_of(SAM, Uuid::nil()).len() <= request.limits.streams);
+                }
+                let owner = match (first, second) {
+                    (Return, _) | (_, Return) => source,
+                    (Start, _) | (_, Disconnect) => one,
+                    (Disconnect, Start) => two,
+                };
+                assert_only_owner(p, &groups, entry, owner).await;
+                p.tick().await;
+                if matches!((first, second), (Start, Start)) {
+                    let rows: Vec<(Uuid, i64)> = sqlx::query_as("SELECT id, position FROM history ORDER BY position")
+                        .fetch_all(s.db.read())
+                        .await
+                        .unwrap();
+                    assert_eq!(rows.len(), 2, "{rows:?}");
+                    assert_eq!(rows[0], (row, 110_000));
+                    assert_eq!(rows[1].1, 130_000);
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn complete_redirects_follow_confirmed_players_across_two_changes_of_mind() {
+    for streams in [1, 3] {
+        for load in [false, true] {
+            for reverse in [false, true] {
+                let s = setup(None).await;
+                let p = &s.playback;
+                let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+                let mut request = s.request(plays_it_all());
+                request.limits.streams = streams;
+                let groups = [210, 211, 212, 213].map(Uuid::from_u128);
+                let [source, one, two, three] = groups;
+                let entry = queued_pair(&s, &request, source).await;
+                let tickets = select(&s, one, &[a, b, c]).await;
+                if load {
+                    let played = p.play_together(a, request.clone(), tickets[0]).await.unwrap();
+                    assert!(p.started_player(tickets[0], Some(played.session)));
+                    p.settle_group_moves();
+                }
+                let attempt = select(&s, two, &[b, a]).await;
+                let stale = p.play_together(b, request.clone(), attempt[0]).await.unwrap();
+                let mut order = [a, b];
+                if reverse {
+                    order.reverse();
+                }
+                let final_tickets = select(&s, three, &order).await;
+                assert!(!p.started_player(attempt[0], Some(stale.session)));
+                for (who, ticket) in order.into_iter().zip(final_tickets) {
+                    let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+                    assert!(p.started_player(ticket, Some(played.session)));
+                    p.settle_group_moves();
+                    assert!(p.streams_of(SAM, Uuid::nil()).len() <= streams);
+                }
+                assert_only_owner(p, &groups, entry, three).await;
+                let late = p.play_together(c, request.clone(), tickets[2]).await;
+                if streams == 1 {
+                    assert!(matches!(late, Err(PlayError::LimitReached { .. })));
+                    p.release_player(tickets[2]);
+                } else {
+                    assert!(p.started_player(tickets[2], Some(late.unwrap().session)));
+                }
+                assert_only_owner(p, &groups, entry, three).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_a_confirmed_joiner_can_keep_the_source_queue() {
+    for streams in [1, 3] {
+        for joins in [false, true] {
+            let s = setup(None).await;
+            let p = &s.playback;
+            let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+            let groups = [220, 221].map(Uuid::from_u128);
+            let [source, destination] = groups;
+            let mut request = s.request(plays_it_all());
+            request.limits.streams = streams;
+            let entry = queued_pair(&s, &request, source).await;
+            let join = p.reserve_player(source, c, request.work, 90_000);
+            if joins {
+                let peer = p.play_together(c, request.clone(), join).await.unwrap();
+                assert!(p.started_player(join, Some(peer.session)));
+            }
+            let next = select(&s, destination, &[a, b]).await;
+            for (who, ticket) in [a, b].into_iter().zip(next) {
+                let play = p.play_together(who, request.clone(), ticket).await;
+                if streams == 1 && joins {
+                    assert!(matches!(play, Err(PlayError::LimitReached { .. })));
+                    p.release_player(ticket);
+                } else {
+                    assert!(p.started_player(ticket, Some(play.unwrap().session)));
+                }
+                p.settle_group_moves();
+                assert!(p.streams_of(SAM, Uuid::nil()).len() <= streams);
+            }
+            if !joins {
+                let late = p.play_together(c, request, join).await;
+                if streams == 1 {
+                    assert!(matches!(late, Err(PlayError::LimitReached { .. })));
+                    p.release_player(join);
+                } else {
+                    assert!(p.started_player(join, Some(late.unwrap().session)));
+                    assert!(p.queue(source).await.unwrap().next.is_empty());
+                }
+            }
+            assert_only_owner(p, &groups, entry, if joins { source } else { destination }).await;
+        }
+    }
+}

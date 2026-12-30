@@ -1651,6 +1651,18 @@ it or **Edit** to rename it, change its devices or delete it.
   (the others still play, pause and seek), and a title is added only if
   every profile in the group can see it: otherwise it's refused
   (`not_found`), named to no one.
+- **Changing the selection** leaves each device on its previous play
+  until it confirms the new one, where the limits allow both. A failed
+  attempt returns to that play. A newer choice cancels an unconfirmed
+  attempt. A disconnected device gives up both plans on that connection.
+  The first device brings its queue when the original players move
+  together. Anyone staying or returning keeps Up next at the source.
+  If the original players split among new groups, the earliest selection
+  still playing with an original player keeps Up next. A later addition
+  can continue the list if all the originals leave. A pending addition
+  cannot claim it or prevent the original players moving together.
+  For the same title, History continues on the first confirmed play.
+  If two groups keep playing, each writes its own record.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
