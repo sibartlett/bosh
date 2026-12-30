@@ -247,7 +247,10 @@ jobs:
       # keys below say it's there.
       - name: Leave out the dependencies' debug info
         shell: bash
-        run: printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+        run: |
+          home="${CARGO_HOME:-$HOME/.cargo}"
+          mkdir -p "$home"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "$home/config.toml"
       - *profiles
       # On Windows, restoring dependencies costs less than unpacking a
       # compiler snapshot when changes to shared crates force a rebuild.
