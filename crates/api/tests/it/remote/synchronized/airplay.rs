@@ -37,11 +37,11 @@ pub(super) fn pause() -> std::sync::mpsc::Sender<()> {
 /// Moves both clocks on, a tenth of a second a step. They wait for the
 /// database's answers, which take no time by them however slow its threads.
 pub(super) async fn advance(s: &Server, steps: usize) {
-    let watchdog = SystemClock::new();
     for _ in 0..steps * 20 {
         let duration = Duration::from_millis(5);
         s.clock.advance(duration);
         tokio::time::advance(duration).await;
+        let watchdog = SystemClock::new();
         loop {
             for _ in 0..6 {
                 tokio::task::yield_now().await;
@@ -49,7 +49,7 @@ pub(super) async fn advance(s: &Server, steps: usize) {
             if !s.db.busy() {
                 break;
             }
-            assert!(watchdog.elapsed() < Duration::from_secs(60), "the database is still busy");
+            assert!(watchdog.elapsed() < Duration::from_secs(30), "the database is still busy");
         }
     }
 }

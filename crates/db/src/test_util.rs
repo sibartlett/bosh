@@ -104,7 +104,8 @@ impl Db {
 
     /// Whether any connection is in use, so an answer may be on its way.
     pub fn busy(&self) -> bool {
-        [&self.read, &self.write].iter().any(|pool| pool.num_idle() < pool.size() as usize)
+        self.observer.try_lock().is_err()
+            || [&self.read, &self.write].iter().any(|pool| pool.num_idle() < pool.size() as usize)
     }
 }
 
