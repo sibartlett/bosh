@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { attach, interrupt, playingHere, reconnect, release, sample } from "./attachment";
+import { closePlayer, openPlayer, receivingSession } from "./store";
+import { Receiver, type Instruction } from "./synchronized";
+
+const query = { type: "sample" as const, request: "probe", playback: "media", copy: "copy" };
+const plan: Instruction = {
+  work: "work",
+  ticket: "ticket",
+  session: "group",
+  attached: "media",
+  revision: 1,
+  mode: "play",
+  at_ms: 1150,
+  position_ms: 90150,
+  rate_per_mille: 1000,
+  status: "waiting",
+};
+const clock = async () => 1000;
+let cleanup: () => void;
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  closePlayer();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function running() {
+  openPlayer("work", null);
+  const video = document.createElement("video");
+  let paused = false;
+  Object.defineProperties(video, { paused: { get: () => paused }, readyState: { value: 4 } });
+  const pause = vi.spyOn(video, "pause").mockImplementation(() => {
+    paused = true;
+  });
+  const play = vi.spyOn(video, "play").mockImplementation(async () => {
+    paused = false;
+  });
+  const seek = vi.fn();
+  cleanup = playingHere({ video, position: () => 90000 + performance.now(), seek }, "media", "copy");
+  const send = vi.fn();
+  const receiver = new Receiver(plan, "device", send, vi.fn(), (changed) => {
+    changed(1000);
+    return () => {};
+  });
+  return { video, pause, play, seek, receiver, send };
+}
+
+async function following() {
+  const source = running();
+  const reading = sample(query, clock);
+  vi.advanceTimersByTime(150);
+  expect(await reading).toEqual({ ...query, at_ms: 1150, position_ms: 90150 });
+  expect(attach(source.receiver)).toBe(true);
+  expect(source.send).toHaveBeenCalledWith(expect.objectContaining({ state: "playing", playback: "media" }));
+  expect(receivingSession()).toBe("group");
+  return source;
+}
+
+test("a live element adopts and sheds a clock without a playback command", async () => {
+  const { video, pause, play, seek, receiver } = await following();
+  receiver.update({ ...plan, rate_per_mille: 990 });
+  expect(video.playbackRate).toBe(0.99);
+  release({ ...plan, revision: 2, release: true, ticket: "older" }, receiver);
+  expect(receiver.active).toBe(true);
+  release({ ...plan, revision: 2, release: true }, receiver);
+  expect(receivingSession()).toBeUndefined();
+  expect(video.playbackRate).toBe(1);
+  expect(pause).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalled();
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test("a seek invalidates a measurement and a pending attachment", async () => {
+  const { video, receiver, pause, seek } = running();
+  expect(await sample({ ...query, copy: "other" }, clock)).toBeUndefined();
+  const reading = sample(query, clock);
+  video.dispatchEvent(new Event("seeking"));
+  vi.advanceTimersByTime(150);
+  expect(await reading).toBeUndefined();
+  const next = sample(query, clock);
+  vi.advanceTimersByTime(150);
+  expect(await next).toBeDefined();
+  video.dispatchEvent(new Event("waiting"));
+  expect(attach(receiver)).toBe(false);
+  receiver.close();
+  expect(pause).not.toHaveBeenCalled();
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test("release during a group hold settles the latest seek and resumes", async () => {
+  const { receiver, play, seek } = await following();
+  receiver.update({ ...plan, revision: 2, mode: "prepare" });
+  release({ ...plan, revision: 3, position_ms: 43000, release: true }, receiver);
+  expect(seek).toHaveBeenLastCalledWith(43000);
+  expect(play).toHaveBeenCalledOnce();
+});
+
+test.each(["pause", "seeking"])("a local %s during a socket interruption wins over a late release", async (event) => {
+  const { receiver, video, play, seek } = await following();
+  receiver.update({ ...plan, revision: 2, mode: "prepare" });
+  expect(interrupt(receiver)).toBe(true);
+  expect(reconnect()).toEqual({ type: "reconnect", ticket: "ticket", playback: "media", work: "work" });
+  seek.mockClear();
+  video.dispatchEvent(new Event(event));
+  release({ ...plan, revision: 3, position_ms: 43000, release: true });
+  expect(reconnect()).toBeUndefined();
+  expect(play).not.toHaveBeenCalled();
+  expect(seek).not.toHaveBeenCalled();
+});

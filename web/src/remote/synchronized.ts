@@ -1,3 +1,4 @@
+import { attach, interrupt, release } from "../player/attachment";
 import { Receiver, type Instruction } from "../player/synchronized";
 import { discardReceiver, playTogether, takeOver, watchingHere } from "../player/store";
 import type { components } from "../schema";
@@ -7,7 +8,12 @@ type Reading = components["schemas"]["SyncReading"];
 
 /** Plans are private to one announced tab and profile. During a handoff
  * the server may send the previous ticket again, even at the same revision. */
-export function connectPlayer(device: string, send: (reading: Reading) => void, show: (work: string) => void) {
+export function connectPlayer(
+  device: string,
+  send: (reading: Reading) => void,
+  show: (work: string, ordinary?: boolean) => void,
+  decline: (session: string, ticket: string, playback: string) => void,
+) {
   let current: Receiver | undefined;
   let pending: Receiver | undefined;
   const remove = (receiver: Receiver) => {
@@ -19,6 +25,11 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
     receive(plan: Plan) {
       const { work, ticket, session, revision, mode } = plan;
       const previous = [pending, current].find((r) => r?.plan.session === session);
+      if (plan.release) {
+        release(plan, previous);
+        if (previous && !previous.active && previous === current) current = undefined;
+        return;
+      }
       if (mode === "stop" || mode === "unavailable") {
         if (previous && revision >= previous.plan.revision) remove(previous);
         return;
@@ -31,6 +42,15 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         previous.update(instruction);
         return;
       }
+      if (plan.attached) {
+        const receiver = new Receiver(instruction, device, send, () => {});
+        if (attach(receiver)) current = receiver;
+        else {
+          receiver.close();
+          decline(session, ticket, plan.attached);
+        }
+        return;
+      }
       const volume = previous?.volume ?? current?.volume;
       if (pending) remove(pending);
       // Next renews the ticket in place. A player explicitly rejoining a
@@ -41,8 +61,10 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         pending = undefined;
         current = receiver;
         takeOver(receiver);
-        show(work);
+        if (receiver.original) show(work, true);
+        else show(work);
       });
+      receiver.original = previous?.original ?? false;
       receiver.volume = volume;
       // Even requesting a movie stream ends the local channel. Refuse
       // a paused join before mounting a player that would request it.
@@ -52,12 +74,13 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
       } else if (playTogether(receiver)) pending = receiver;
       else {
         current = receiver;
-        show(work);
+        if (receiver.original) show(work, true);
+        else show(work);
       }
     },
-    close() {
+    close(transportLoss = false) {
       if (pending) remove(pending);
-      if (current) remove(current);
+      if (current && !(transportLoss && interrupt(current))) remove(current);
     },
   };
 }

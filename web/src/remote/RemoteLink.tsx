@@ -56,12 +56,12 @@ export function RemoteLink() {
     if (!account) return;
     return startRemote({
       account,
-      onSynchronized: (work) => {
+      onSynchronized: (work, ordinary) => {
         openUnpressed(
           () =>
             void go.current(`/play/${work}`, {
               replace: path.current.startsWith("/play/"),
-              state: { synchronized: true } satisfies Opened,
+              state: ordinary ? null : ({ synchronized: true } satisfies Opened),
             }),
         );
       },

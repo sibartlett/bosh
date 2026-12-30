@@ -1108,7 +1108,7 @@ test("a channel remote leaves this browser available for a visible paused join",
   signedIn(timing);
   openLive("seven", null, "t-kitchen");
   const show = vi.fn();
-  const link = connectPlayer("desk", vi.fn(), show);
+  const link = connectPlayer("desk", vi.fn(), show, vi.fn());
   try {
     link.receive({ ...plan, mode: "pause" });
     expect(show).toHaveBeenCalledWith(plan.work);
@@ -2030,4 +2030,46 @@ test("losing a receiver after handoff never stops the other members still starti
   release();
   await vi.waitFor(() => expect(currentRemote().group?.starting).toBeUndefined());
   expect(sent.filter((r) => r.route === groupRoute)).toEqual([]);
+});
+
+test("the advertised tab attaches to the element already playing and keeps its ordinary route on release", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn(timing);
+  start("/play/w1");
+  const socket = await connected(sockets);
+  const video = await streaming();
+  buffered(video);
+  const hello = socket.sent[0]!;
+  expect(hello.attachment).toBe(true);
+  const plays = () => sent.filter((s) => s.route === "POST /api/v1/play");
+  expect(plays()[0]?.body).toMatchObject({ tab: hello.tab });
+  const from = performance.now();
+  Object.defineProperties(video, {
+    paused: { configurable: true, value: false },
+    currentTime: { configurable: true, get: () => 90 + (performance.now() - from) / 1000 },
+  });
+  const pause = vi.spyOn(video, "pause");
+  const play = vi.spyOn(video, "play");
+  act(() => {
+    video.dispatchEvent(new Event("playing"));
+  });
+  socket.say({ type: "sample", request: "fresh", playback: "s1", copy: "c1" });
+  await vi.waitFor(() => expect(socket.sent.some((m) => m.type === "sample")).toBe(true));
+  const point = socket.sent.find((m) => m.type === "sample")!;
+  const attached = { ...plan, mode: "play", attached: "s1", position_ms: point.position_ms, at_ms: point.at_ms };
+  socket.say({ type: "sync", plan: attached });
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "playing", playback: "s1" })),
+  );
+  await userEvent.setup().keyboard("k");
+  await vi.waitFor(() =>
+    expect(sent.filter((s) => s.route === groupRoute).map((s) => s.body)).toEqual([{ action: "pause" }]),
+  );
+  socket.say({ type: "sync", plan: { ...attached, release: true, revision: 2 } });
+  await vi.waitFor(() => expect(video.autoplay).toBe(true));
+  expect(plays()).toHaveLength(1);
+  expect(document.querySelector("video")).toBe(video);
+  expect(pause).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalled();
+  expect(at.state).not.toEqual({ synchronized: true });
 });

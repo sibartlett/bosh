@@ -2,6 +2,7 @@
 // the page that opened it chose, and each later request (again after a
 // failure, another quality or track, a queue's entry).
 import { api, Failure, noAnswer } from "../api";
+import { tabId } from "../remote/socket";
 import { deviceId, deviceProfile } from "../profile";
 import type { QualityName } from "../quality";
 import type { components } from "../schema";
@@ -59,6 +60,7 @@ export async function play(work: string, ask: Ask, refused: Refused, receiver?: 
   const body = {
     work,
     device: receiver?.device ?? deviceId(),
+    tab: tabId(),
     ...(receiver && { sync_ticket: receiver.plan.ticket }),
     profile: withoutRefused(deviceProfile(), refused),
     start_ms: receiver ? null : (ask.start_ms ?? null),

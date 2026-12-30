@@ -64,7 +64,7 @@ function inFront(focus = false): boolean {
 let tab: string | null = null;
 
 /** The tab's own id: kept while it's open, made afresh with `fresh` (a duplicated tab's copy). */
-function tabId(fresh = false): string {
+export function tabId(fresh = false): string {
   if (tab && !fresh) return tab;
   try {
     const kept = fresh ? null : sessionStorage.getItem(TAB_KEY);
@@ -178,7 +178,7 @@ interface Handlers {
   account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
-  onSynchronized?: (work: string) => void;
+  onSynchronized?: (work: string, ordinary?: boolean) => void;
   /** The server closed the socket for the sign-in. */
   onSignedOut: () => void;
   /**
@@ -332,11 +332,11 @@ let announcedDevice: string | undefined;
 let socketProfile: string | null = null;
 let checkingProfile: ReturnType<typeof setTimeout> | undefined;
 let nextPlan: Extract<ServerMessage, { type: "sync" }> | undefined;
-function disconnectPlayer() {
+function disconnectPlayer(transportLoss = false) {
   connection++;
   clearTimeout(checkingProfile);
   nextPlan = undefined;
-  link?.close();
+  link?.close(transportLoss);
   link = undefined;
 }
 
@@ -349,6 +349,18 @@ function deliverPlan() {
 
 function receive(message: ServerMessage) {
   switch (message.type) {
+    case "sample": {
+      const at = connection;
+      if (!hushes && socketProfile === profileNow() && announcedDevice)
+        void import("../player/attachment").then(async ({ sample }) => {
+          const reading = await sample(message);
+          if (reading && at === connection && !hushes && socketProfile === profileNow()) send(reading);
+        });
+      break;
+    }
+    case "detached":
+      void import("../player/attachment").then(({ expired }) => expired(message.ticket, message.playback));
+      break;
     case "sync": {
       const show = handlers?.onSynchronized;
       const device = announcedDevice;
@@ -369,6 +381,9 @@ function receive(message: ServerMessage) {
                 if (at === connection) send({ type: "sync", reading });
               },
               show,
+              (session, ticket, playback) => {
+                if (at === connection) send({ type: "decline", session, ticket, playback });
+              },
             );
             link.receive(message.plan);
           })
@@ -423,6 +438,13 @@ function receive(message: ServerMessage) {
       break;
     }
     case "announced":
+      if (announcedDevice) {
+        const at = connection;
+        void import("../player/attachment").then(({ reconnect }) => {
+          const request = reconnect();
+          if (request && at === connection && socketProfile === profileNow()) send(request);
+        });
+      }
       if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
       relist(listed);
@@ -487,7 +509,15 @@ function open() {
     const device = deviceId();
     socketProfile = profileNow();
     announcedDevice = handlers?.onSynchronized && canSynchronize() ? device : undefined;
-    send({ type: "hello", device, tab: tabId(), ...browserCodes(), can: PLAYER_CAN, synchronized: !!announcedDevice });
+    send({
+      type: "hello",
+      device,
+      tab: tabId(),
+      ...browserCodes(),
+      can: PLAYER_CAN,
+      synchronized: !!announcedDevice,
+      attachment: !!announcedDevice,
+    });
   };
   ws.onmessage = (event: MessageEvent) => {
     if (socket !== ws || typeof event.data !== "string") return;
@@ -499,7 +529,7 @@ function open() {
   };
   ws.onclose = (event: CloseEvent) => {
     if (socket !== ws) return;
-    disconnectPlayer();
+    disconnectPlayer(event.code !== SIGNED_OUT && event.code !== REPLACED);
     socket = null;
     listed = [];
     update({ ...disconnected, group: event.code === SIGNED_OUT ? undefined : remote.group });

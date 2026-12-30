@@ -127,7 +127,9 @@ export function PlayerRoute({ profile }: { profile: string }) {
     [opened],
   );
   useEffect(() => {
-    if (!notice && opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
+    if (notice || !opened?.synchronized) return;
+    if (!playing || playing.work !== work) home();
+    else if (!playing.receiver) void navigate(location.pathname, { replace: true, state: null });
   }, [playing, location.key]);
   useEffect(() => {
     if (work && opens() && !opened?.synchronized)
@@ -591,7 +593,7 @@ function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean
           expand(
             playing.key,
             `/play/${playing.work}`,
-            playing.receiver ? { synchronized: true } : title ? { title } : null,
+            playing.receiver && !playing.receiver.original ? { synchronized: true } : title ? { title } : null,
           )
         }
       />

@@ -192,7 +192,7 @@ export function Playing(props: {
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
     const position = () =>
       early ??
-      (started || (props.receiver && video.readyState >= HTMLMediaElement.HAVE_METADATA)
+      (started || (on.current.receiver && video.readyState >= HTMLMediaElement.HAVE_METADATA)
         ? partStart() + (pending ?? Math.round(video.currentTime * 1000))
         : decision.start_ms);
     where.current = position;
@@ -274,12 +274,12 @@ export function Playing(props: {
       else if (at.index === current) video.currentTime = at.offset / 1000;
       else {
         openPart(at.index, at.offset);
-        if (!props.receiver) void video.play()?.catch(() => undefined);
+        if (!on.current.receiver) void video.play()?.catch(() => undefined);
       }
     };
     const shown = () => on.current.active && !document.hidden;
     const report = (state: State, keepalive = false) => {
-      if (gone || !on.current.active || (props.receiver && !props.receiver.active)) return;
+      if (gone || !on.current.active || (on.current.receiver && !on.current.receiver.active)) return;
       const measures =
         (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       const at = position();
@@ -304,7 +304,7 @@ export function Playing(props: {
             on.current.onStopped(response.ok);
           if (response.status === 410 && !gone) {
             gone = true;
-            if (!props.receiver) video.pause();
+            if (!on.current.receiver) video.pause();
             on.current.onEnded(position(), "gone", stopOf(error));
             return;
           }
@@ -449,7 +449,7 @@ export function Playing(props: {
       const note = (event as CustomEvent<StoppedNote>).detail;
       if (gone || note?.session !== decision.session) return;
       gone = true;
-      if (!props.receiver) video.pause();
+      if (!on.current.receiver) video.pause();
       on.current.onEnded(position(), "gone", { by: note.by, message: note.message });
     };
     globalThis.addEventListener(STOPPED_EVENT, stopped);
@@ -499,8 +499,8 @@ export function Playing(props: {
       video.style.opacity = "";
       // Only native controls can seek outside our controls. hls.js
       // also moves currentTime to recover from gaps in a local buffer.
-      if (props.receiver && native && on.current.active && !placing && started)
-        void props.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
+      if (on.current.receiver && native && on.current.active && !placing && started)
+        void on.current.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
       placing = false;
       report(video.paused ? "paused" : "playing");
     };
@@ -515,15 +515,15 @@ export function Playing(props: {
       report("buffering");
     };
     const ended = () => {
-      if (props.receiver && (!on.current.active || !video.ended || video.seeking)) return;
+      if (on.current.receiver && (!on.current.active || !video.ended || video.seeking)) return;
       // A part that ends goes on to the next.
       if (parts && current < parts.length - 1) {
         openPart(current + 1, 0);
         void video.play()?.catch(() => undefined);
         return;
       }
-      if (props.receiver) {
-        props.receiver.end(decision.session);
+      if (on.current.receiver) {
+        on.current.receiver.end(decision.session);
         return;
       }
       report("stopped");
@@ -533,7 +533,7 @@ export function Playing(props: {
     // A stopped report releases a reservation, including the one a
     // synchronized retry needs. The socket owns that lifetime.
     const leaving = () => {
-      if (!props.receiver) report("stopped", true);
+      if (!on.current.receiver || on.current.receiver.plan.attached === decision.session) report("stopped", true);
     };
     video.addEventListener("canplay", canPlay);
     video.addEventListener("playing", playing);
@@ -550,7 +550,7 @@ export function Playing(props: {
     globalThis.addEventListener("pagehide", leaving);
     // Where it is, for switching profile, which takes its stop report.
     const forgetPosition = notePosition(() =>
-      gone || !on.current.active || props.receiver
+      gone || !on.current.active || on.current.receiver
         ? null
         : { id: decision.session, position_ms: Math.round(position()) },
     );
@@ -626,7 +626,7 @@ export function Playing(props: {
     const handle: Handle = { video, position: () => where.current(), seek: (ms) => seekTo.current(ms) };
     on.current.onActive(handle);
     video.muted = prefs.muted || prefs.level === 0;
-    if (props.receiver) return props.receiver.attach(handle, decision.session, () => on.current.onMuted());
+    if (on.current.receiver) return on.current.receiver.attach(handle, decision.session, () => on.current.onMuted());
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
       seekTo.current(props.handoff, true);
     }

@@ -41,6 +41,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
+import { playingHere } from "./player/attachment";
 import type { Receiver } from "./player/synchronized";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { MiniBar } from "./player/MiniBar";
@@ -308,6 +309,10 @@ export function PlayerPage(props: {
   // Of a copy of several parts played as it is, the part playing.
   const [part, setPart] = useState<{ index: number; of: number } | null>(null);
   const media = useMedia(handle);
+  useEffect(() => {
+    if (decision?.seekable && handle && !staged)
+      return playingHere(handle, decision.session, decision.copy, () => changing.current);
+  }, [decision, handle, staged]);
 
   // The store knows what plays, so opening this work again with the same choice plays on.
   useEffect(() => {
@@ -598,11 +603,13 @@ export function PlayerPage(props: {
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const mine = useRemote().own?.queue;
-  const session = receiver
-    ? !staged && mine?.session === receiver.plan.session
-      ? mine.session
-      : null
-    : (decision?.session ?? null);
+  const session = receiver?.plan.attached
+    ? receiver.plan.session
+    : receiver
+      ? !staged && mine?.session === receiver.plan.session
+        ? mine.session
+        : null
+      : (decision?.session ?? null);
   holds.current = decision?.session ?? null;
   const shared = (action: Parameters<Receiver["control"]>[0]) => {
     void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
