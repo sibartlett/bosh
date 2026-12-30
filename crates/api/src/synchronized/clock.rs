@@ -160,17 +160,17 @@ impl Player {
         self.replacing.is_none() && (home || self.tv.is_none())
     }
 
+    // A shared TV can report ready behind another account's cast.
+    // Check the route before taking the playback lock.
+    fn owns_screen(&self, targets: &targets::Targets, viewer: Viewer) -> bool {
+        let who = targets::Who { account: viewer.account, profile: viewer.profile };
+        self.tv.is_none() || targets.session_of(&who, self.target) == Some(self.plan.session)
+    }
+
     fn confirmed_media(&self, targets: &targets::Targets, viewer: Viewer) -> Option<Uuid> {
-        if self.membership == Confirmation::Pending || self.link.plans.is_closed() {
+        if self.membership == Confirmation::Pending || self.link.plans.is_closed() || !self.owns_screen(targets, viewer)
+        {
             return None;
-        }
-        // A shared TV can report ready behind another account's cast.
-        // Check the route before taking the playback lock.
-        if self.tv.is_some() {
-            let who = targets::Who { account: viewer.account, profile: viewer.profile };
-            if targets.session_of(&who, self.target) != Some(self.plan.session) {
-                return None;
-            }
         }
         self.media
     }
@@ -432,7 +432,15 @@ impl Group {
     }
 
     /// Returns true only for a current end-of-media reading.
-    pub fn read(&mut self, playback: &Playback, link: &SyncLink, r: &SyncReading, now: i64) -> bool {
+    pub fn read(
+        &mut self,
+        playback: &Playback,
+        targets: &targets::Targets,
+        viewer: Viewer,
+        link: &SyncLink,
+        r: &SyncReading,
+        now: i64,
+    ) -> bool {
         if r.at_ms < 0 || now - r.at_ms > FRESH {
             return false;
         }
@@ -505,6 +513,7 @@ impl Group {
             SyncState::Ready => {
                 if self.mode == SyncMode::Pause
                     && p.membership == Confirmation::Pending
+                    && p.owns_screen(targets, viewer)
                     && playback.ready_paused_player(p.ticket, r.playback)
                 {
                     p.membership = Confirmation::PausedJoin;

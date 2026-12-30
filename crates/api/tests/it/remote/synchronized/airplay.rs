@@ -340,6 +340,41 @@ async fn a_paused_tv_join_only_confirms_when_that_session_owns_the_screen() {
 }
 
 #[tokio::test]
+async fn a_paused_tv_behind_another_cast_cannot_keep_the_original_players_queue() {
+    let (s, screens, tv, den) = rooms().await;
+    let start = json!({"members":[tv,den],"work":s.films[0]});
+    let (status, group) = call(&s, "alex", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    assert_eq!(sessions(&s, "alex").await[0]["members"][0]["confirmed"], true);
+    tokio::time::resume();
+
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 3000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 4000, 90200).await;
+    b.read("playing", 4000, 90200).await;
+    add_next(&s, &id).await;
+    let expected = up_next(&s, &id).await;
+    assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"join","target":tv})).await, 204);
+    until(|| screens.screen("tv").loads.len() == 2).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], false);
+    tokio::time::resume();
+
+    let next = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+    ready(&mut a, &mut b, 7000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 8000, 200).await;
+    b.read("playing", 8000, 200).await;
+    assert_eq!(up_next(&s, &next).await, expected);
+}
+
+#[tokio::test]
 async fn stopping_a_pending_cast_leaves_another_profiles_play_on_screen() {
     let (s, screens, tv, den) = rooms().await;
     let web = Player::open(&s, "alex", 71).await;

@@ -43285,7 +43285,7 @@
         "properties": {
           "confirmed": {
             "type": "boolean",
-            "description": "This stream has played or joined an idle device to a paused session."
+            "description": "The current stream has played or an idle join is ready for this paused\nplan. Buffering or a new revision clears paused readiness. A TV must\nalso be showing this session."
           },
           "status": {
             "$ref": "#/components/schemas/SyncStatus"

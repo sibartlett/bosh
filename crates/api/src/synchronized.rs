@@ -58,7 +58,9 @@ pub(crate) struct StartSynchronizedSession {
 pub(crate) struct MemberInfo {
     target: Uuid,
     status: SyncStatus,
-    /// This stream has played or joined an idle device to a paused session.
+    /// The current stream has played or an idle join is ready for this paused
+    /// plan. Buffering or a new revision clears paused readiness. A TV must
+    /// also be showing this session.
     confirmed: bool,
 }
 
@@ -480,7 +482,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
             return;
         }
         reading.at_ms = reading.at_ms.min(at);
-        let ended = g.read(playback, link, &reading, at);
+        let ended = g.read(playback, &state.targets, viewer, link, &reading, at);
         let epoch = g.epoch;
         tick(&mut groups, playback, id, at);
         if !ended {
