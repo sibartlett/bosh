@@ -129,7 +129,9 @@ impl Playback {
             markers: session.timeline.markers.clone(),
             chapters: session.timeline.chapters.clone(),
         };
-        let with = self.in_file_of(session.copy).await;
+        // Only an independent session takes over a queue. Synchronized
+        // players have one already, held by their group.
+        let with = if session.together.is_none() { Some(self.in_file_of(session.copy).await) } else { None };
         let (hold, jobs) = match &session.stream {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
@@ -197,9 +199,9 @@ impl Playback {
                         // make room for it: carried on all the same.
                         .filter(|old| {
                             (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
-                                && session.together.is_none_or(|b| !b.has_peer(&state, who.profile, old.id))
+                                && session.together.is_none_or(|b| b.peer(&state, who.profile, old.id).is_none())
                                 && !old.follower
-                                && old.together.is_none_or(|b| !b.has_peer(&state, old.profile, old.id))
+                                && old.together.is_none_or(|b| b.peer(&state, old.profile, old.id).is_none())
                                 && old.profile == who.profile
                                 && old.work == session.work
                         })
@@ -244,40 +246,45 @@ impl Playback {
                         }
                         session.record.from = lender.or(session.record.from);
                     }
-                    // Its queue: the one moved to it, the one of the
-                    // session it replaces, the device's own, or the one the
-                    // device left for the profile (playback.md#the-queue).
-                    // A queue moved to it picks a play up (a move to a cast).
-                    let moved_here = request.queued.queue_from.is_some();
-                    let from_sessions: Vec<Uuid> =
-                        request.queued.queue_from.into_iter().chain(replaces).chain(replaced.iter().copied()).collect();
-                    let takeover = Takeover {
-                        session: id,
-                        profile: who.profile,
-                        device: who.device,
-                        kind: session.queue_kind,
-                        work: session.work,
-                        with,
-                        entry_kind: session.entry_kind,
-                        title: session.title.clone(),
-                        duration_ms: session.duration,
-                        access: request.limits.access.clone(),
-                        entry: request.queued.entry,
-                        from,
-                        autoplayed: request.queued.autoplayed,
-                        app: request.queued.app,
-                        extra: session.extra,
-                        at_ms: wall_ms,
-                        anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
-                        from_sessions,
-                        waited_for: None,
-                    };
-                    if session.together.is_some() {
-                        // The synchronized session holds its own queue.
-                    } else if request.queued.once_plays {
-                        state.queues.take_over_once_it_plays(takeover, now);
-                    } else {
-                        played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
+                    if let Some(with) = with {
+                        // Its queue: the one moved to it, the one of the
+                        // session it replaces, the device's own, or the one the
+                        // device left for the profile (playback.md#the-queue).
+                        // A queue moved to it picks a play up (a move to a cast).
+                        let moved_here = request.queued.queue_from.is_some();
+                        let from_sessions: Vec<Uuid> = request
+                            .queued
+                            .queue_from
+                            .into_iter()
+                            .chain(replaces)
+                            .chain(replaced.iter().copied())
+                            .collect();
+                        let takeover = Takeover {
+                            session: id,
+                            profile: who.profile,
+                            device: who.device,
+                            kind: session.queue_kind,
+                            work: session.work,
+                            with,
+                            entry_kind: session.entry_kind,
+                            title: session.title.clone(),
+                            duration_ms: session.duration,
+                            access: request.limits.access.clone(),
+                            entry: request.queued.entry,
+                            from,
+                            autoplayed: request.queued.autoplayed,
+                            app: request.queued.app,
+                            extra: session.extra,
+                            at_ms: wall_ms,
+                            anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
+                            from_sessions,
+                            waited_for: None,
+                        };
+                        if request.queued.once_plays {
+                            state.queues.take_over_once_it_plays(takeover, now);
+                        } else {
+                            played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
+                        }
                     }
                     let mut ended = Vec::new();
                     for old in replaced {
@@ -298,7 +305,7 @@ impl Playback {
                         }
                     }
                     if let Some(binding) = session.together {
-                        session.follower = binding.has_writer(&state, who.profile);
+                        session.follower = binding.peer(&state, who.profile, id).is_some();
                     }
                     state.keys.insert(played.key.clone(), id);
                     state.sessions.insert(id, session);

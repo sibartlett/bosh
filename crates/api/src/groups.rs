@@ -76,8 +76,8 @@ pub(crate) struct DeleteDeviceGroup {
     version: i64,
 }
 
-fn failed(err: impl std::fmt::Display) -> ApiError {
-    tracing::error!("device groups couldn't be read or written: {err}");
+pub(crate) fn failed(err: impl std::fmt::Display) -> ApiError {
+    tracing::error!("a playback group couldn't be read or written: {err}");
     ApiError::new(ErrorCode::Internal, "errors.cantAnswerNow")
 }
 
@@ -85,7 +85,7 @@ fn bad_request(_: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::BadRequest, "groups.notARequest")
 }
 
-async fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
+pub(crate) async fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
     state.auth.viewer(headers).await.ok_or_else(ApiError::unauthorized)
 }
 

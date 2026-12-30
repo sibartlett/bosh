@@ -98,6 +98,10 @@ impl Playback {
         true
     }
 
+    pub fn group_queue_version(&self, group: Uuid) -> Option<u64> {
+        self.queues().queues.of(group).filter(|q| q.shared).map(|q| q.version)
+    }
+
     pub fn end_group_queue(&self, group: Uuid) {
         let mut state = self.queues();
         if let Some(queue) = state.queues.of_mut(group) {

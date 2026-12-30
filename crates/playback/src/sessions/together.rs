@@ -23,32 +23,33 @@ pub(super) struct Slot {
     pub state: PlayState,
 }
 
+impl Slot {
+    fn matches(&self, who: Who, work: Uuid, replaces: Option<Uuid>) -> bool {
+        self.who == who && self.work == work && self.session == replaces
+    }
+}
+
 impl Binding {
     pub fn hold(self, state: &mut State, who: Who, work: Uuid, replaces: Option<Uuid>, id: Uuid) -> bool {
         let Some(slot) = state.slots.get_mut(&self.ticket) else { return false };
-        if slot.who != who || slot.work != work || slot.session != replaces || slot.group != self.group {
+        if !slot.matches(who, work, replaces) || slot.group != self.group {
             return false;
         }
         slot.session = Some(id);
         true
     }
 
-    fn peer(self, state: &State, profile: Uuid) -> Option<Uuid> {
+    pub fn peer(self, state: &State, profile: Uuid, except: Uuid) -> Option<Uuid> {
         state
             .sessions
             .values()
-            .find(|s| s.ended.is_none() && s.profile == profile && s.together.is_some_and(|b| b.group == self.group))
+            .find(|s| {
+                s.id != except
+                    && s.profile == profile
+                    && s.ended.is_none()
+                    && s.together.is_some_and(|b| b.group == self.group)
+            })
             .map(|s| s.id)
-    }
-
-    pub fn has_peer(self, state: &State, profile: Uuid, id: Uuid) -> bool {
-        state.sessions.values().any(|s| {
-            s.id != id && s.profile == profile && s.ended.is_none() && s.together.is_some_and(|b| b.group == self.group)
-        })
-    }
-
-    pub fn has_writer(self, state: &State, profile: Uuid) -> bool {
-        self.peer(state, profile).is_some()
     }
 
     pub fn ended(self, state: &mut State, id: Uuid) {
@@ -56,7 +57,7 @@ impl Binding {
             state.slots.remove(&self.ticket);
         }
         let Some(old) = state.sessions.get(&id).filter(|s| !s.follower) else { return };
-        let Some(peer) = self.peer(state, old.profile) else { return };
+        let Some(peer) = self.peer(state, old.profile, id) else { return };
         // Carry the same History row and watched marker through a writer
         // leaving. The old session's final write must not race the new one.
         let [Some(old), Some(new)] = state.sessions.get_disjoint_mut([&id, &peer]) else { return };
@@ -98,7 +99,7 @@ impl Playback {
             let slot = state
                 .slots
                 .get(&ticket)
-                .filter(|s| s.who == who && s.work == request.work && s.session == request.replaces)
+                .filter(|s| s.matches(who, request.work, request.replaces))
                 .ok_or(PlayError::NotFound)?;
             request.start_ms = Some(slot.position);
             slot.group

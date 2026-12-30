@@ -212,7 +212,7 @@ async fn changer(
         let device = crate::history::asking_device_name(state, headers, viewer.account).await;
         return Ok((viewer, Changer::Own { device }));
     }
-    if viewer.admin && state.together.contains(session) {
+    if viewer.admin && playback.group_queue_version(session).is_some() {
         return Err(not_found());
     }
     if viewer.admin && own {

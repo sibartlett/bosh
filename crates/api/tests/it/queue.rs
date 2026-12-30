@@ -293,7 +293,7 @@ impl Server {
 }
 
 /// Runs `query` and commits it.
-async fn run(db: &db::Db, query: sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>) {
+pub(crate) async fn run(db: &db::Db, query: sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>) {
     let mut tx = db.write().await.unwrap();
     query.execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();

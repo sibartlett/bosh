@@ -360,9 +360,9 @@ pub(crate) struct Queue {
     /// The profile's access as its session started: the limits, read
     /// again where they can be.
     access: Access,
-    /// The other profiles of a watching-together group it's the queue of:
-    /// a title is added only if every one of them sees it too.
+    /// Only the synchronized session holding it may take it over.
     shared: bool,
+    /// Other profiles whose access must allow every addition.
     group: Vec<Uuid>,
     /// Titles autoplayed in a row with nothing touched.
     run: u32,

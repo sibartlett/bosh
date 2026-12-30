@@ -26,15 +26,15 @@ pub(super) struct Player {
     since: i64,
     last: Option<i64>,
     heard: i64,
-    /// Error from the group's clock at the reported instant, at normal speed.
-    gap: Option<i64>,
+    /// Within 10 ms of the clock, at normal speed.
+    aligned: bool,
     direction: i64,
     playing: bool,
     last_progress: Option<(i64, PlayState)>,
 }
 
 impl Player {
-    pub fn new(target: Uuid, who: Who, link: SyncLink, group: Uuid, work: Uuid, now: i64, ticket: Uuid) -> Self {
+    fn new(target: Uuid, who: Who, link: SyncLink, group: Uuid, work: Uuid, now: i64, ticket: Uuid) -> Self {
         let plan = SyncPlan {
             session: group,
             revision: 0,
@@ -57,7 +57,7 @@ impl Player {
             since: now,
             last: None,
             heard: now,
-            gap: None,
+            aligned: false,
             direction: 0,
             playing: false,
             last_progress: None,
@@ -72,7 +72,7 @@ impl Player {
         self.plan.rate_per_mille = NORMAL;
         self.since = now;
         self.last = None;
-        self.gap = None;
+        self.aligned = false;
         self.direction = 0;
         self.playing = false;
         self.last_progress = None;
@@ -105,8 +105,8 @@ impl Player {
     fn correct(&mut self, reading: &SyncReading, expected: i64, projected: i64, now: i64) {
         let gap = reading.position_ms - expected;
         let normal = reading.rate_per_mille == Some(NORMAL) && self.plan.rate_per_mille == NORMAL;
-        self.gap = normal.then_some(gap);
         let magnitude = gap.abs();
+        self.aligned = normal && magnitude <= 10;
         if magnitude >= 2000 {
             self.instruct(SyncMode::Play, projected, now + self.delay, now);
         } else if magnitude <= 10 {
@@ -201,6 +201,12 @@ impl Group {
         self.hold(0, false, now);
     }
 
+    pub fn add(&mut self, playback: &Playback, profile: Uuid, target: Uuid, link: SyncLink, now: i64) {
+        let who = Who { profile, device: link.device };
+        let ticket = playback.reserve_player(self.id, who, self.work, self.position(now));
+        self.players.push(Player::new(target, who, link, self.id, self.work, now, ticket));
+    }
+
     pub fn remove(&mut self, playback: &Playback, target: Uuid, now: i64, unavailable: bool) -> bool {
         let Some(index) = self.players.iter().position(|p| p.target == target) else { return false };
         self.players.remove(index).stop(playback, now, unavailable);
@@ -248,7 +254,7 @@ impl Group {
         }
         p.last = Some(r.at_ms);
         p.heard = now;
-        p.gap = None;
+        p.aligned = false;
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
         match r.state {
             SyncState::Ready => {
@@ -264,7 +270,7 @@ impl Group {
             SyncState::Playing => p.correct(r, expected, projected, now),
             SyncState::Buffering => {
                 p.ready = false;
-                if self.mode == SyncMode::Play && p.plan.mode == SyncMode::Play {
+                if p.plan.mode == SyncMode::Play {
                     self.hold(position, false, now);
                 }
             }
@@ -308,11 +314,7 @@ impl Group {
                 p.instruct(SyncMode::Play, self.position, self.at, now);
             }
         }
-        let aligned = self.mode == SyncMode::Play
-            && self
-                .players
-                .iter()
-                .all(|p| p.fresh(now) && p.plan.rate_per_mille == NORMAL && p.gap.is_some_and(|gap| gap.abs() <= 10));
+        let aligned = self.mode == SyncMode::Play && self.players.iter().all(|p| p.fresh(now) && p.aligned);
         if !aligned {
             self.aligned = None;
         }
@@ -330,7 +332,7 @@ impl Group {
             if !p.fresh(now) {
                 p.plan.rate_per_mille = NORMAL;
             }
-            p.plan.status = if !p.fresh(now) || !p.ready || p.plan.mode != SyncMode::Play {
+            p.plan.status = if !p.fresh(now) || p.plan.mode != SyncMode::Play {
                 SyncStatus::Waiting
             } else if in_sync {
                 SyncStatus::InSync
@@ -362,9 +364,7 @@ impl Group {
             at_ms: self.at,
             mode: self.mode,
             members: self.players.iter().map(|p| MemberInfo { target: p.target, status: p.plan.status }).collect(),
-            queue_version: (profile == self.owner.profile)
-                .then(|| playback.queue_summary(self.id).map(|q| q.version))
-                .flatten(),
+            queue_version: (profile == self.owner.profile).then(|| playback.group_queue_version(self.id)).flatten(),
         }
     }
 }

@@ -177,7 +177,7 @@ impl Playback {
         // Nothing named, or nothing it sees: an episode's own show carries
         // on after it (playback.md#the-queue). An app keeps its own queue.
         let from = match from {
-            None if work.kind == "episode" && !request.queued.app => {
+            None if binding.is_none() && work.kind == "episode" && !request.queued.app => {
                 self.own_show(who.profile, &request.limits.access, work.id).await
             }
             from => from,

@@ -277,13 +277,11 @@ async fn only_the_first_profile_edits_and_skip_never_names_a_hidden_title() {
     let queue = format!("/api/v1/playback/{id}/queue");
     let add = json!({"works":[next],"at":"last"});
     assert_eq!(call(&s, "sam", "POST", &queue, Some(add.clone())).await.0, 200);
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')")
-        .bind(next)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    crate::queue::run(
+        &s.db,
+        sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')").bind(next),
+    )
+    .await;
     s.api
         .seer()
         .limits()

@@ -19,19 +19,14 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::groups::{failed, viewer};
 use crate::{AppState, Viewer};
-use clock::{Group, Player};
+use clock::Group;
 
 #[derive(Default)]
 pub(crate) struct Sessions(Mutex<HashMap<Uuid, Group>>);
 
 impl Sessions {
-    /// Shared queue ids are session ids. A group isn't a device in
-    /// Activity, so its queue has no administrative access path.
-    pub(crate) fn contains(&self, id: Uuid) -> bool {
-        self.lock().contains_key(&id)
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Group>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -98,9 +93,6 @@ fn conflict() -> ApiError {
 fn invalid() -> ApiError {
     ApiError::invalid("members", "groups.invalidMembers")
 }
-fn unreadable(_: impl std::fmt::Display) -> ApiError {
-    ApiError::new(ErrorCode::Internal, "errors.cantAnswerNow")
-}
 fn malformed(_: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorCode::BadRequest, "play.notARequest")
 }
@@ -109,12 +101,8 @@ fn playback(state: &AppState) -> Result<&Playback, ApiError> {
     state.playback.get().ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "play.notYet"))
 }
 
-async fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiError> {
-    state.auth.viewer(headers).await.ok_or_else(ApiError::unauthorized)
-}
-
 async fn access(state: &AppState, profile: Uuid) -> Result<catalog::Access, ApiError> {
-    Ok(state.seer.effective(profile, false).await.map_err(unreadable)?.access)
+    Ok(state.seer.effective(profile, false).await.map_err(failed)?.access)
 }
 
 fn link(state: &AppState, viewer: Viewer, target: Uuid) -> Result<SyncLink, ApiError> {
@@ -178,18 +166,15 @@ pub(crate) async fn list(
     let viewer = viewer(&state, &headers).await?;
     let playback = playback(&state)?;
     let access = access(&state, viewer.profile).await?;
-    let all: Vec<_> = {
+    let mut visible: Vec<_> = {
         let mut groups = state.together.lock();
         let at = now(&state);
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
         groups.values().filter(|g| g.account == viewer.account).map(|g| g.info(playback, viewer.profile, at)).collect()
     };
-    let mut visible = Vec::new();
-    for info in all {
-        if state.catalog.sees(&access, info.work).await.map_err(unreadable)? {
-            visible.push(info);
-        }
-    }
+    let works: Vec<_> = visible.iter().map(|s| s.work).collect();
+    let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
+    visible.retain(|s| seen.contains(&s.work));
     visible.sort_by_key(|g| g.id);
     Ok(Json(visible))
 }
@@ -226,7 +211,7 @@ pub(crate) async fn start(
     match (body.group, body.version) {
         (None, None) => {}
         (Some(group), Some(version)) => {
-            let mut conn = state.db.read().acquire().await.map_err(unreadable)?;
+            let mut conn = state.db.read().acquire().await.map_err(failed)?;
             let saved = playback::groups::existing(&mut conn, viewer.account, group, version)
                 .await
                 .map_err(crate::groups::group_error)?;
@@ -264,9 +249,7 @@ pub(crate) async fn start(
     let position = play.position;
     playback.start_group_queue(play, None);
     for (target, link) in selection {
-        let who = Who { profile: viewer.profile, device: link.device };
-        let ticket = playback.reserve_player(id, who, body.work, position);
-        group.players.push(Player::new(target, who, link, id, body.work, at, ticket));
+        group.add(playback, viewer.profile, target, link, at);
     }
     group.hold(position, false, at);
     group.tick(playback, at);
@@ -308,23 +291,26 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
         return Err(conflict());
     }
     if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
-        && !state.catalog.sees(&access(state, viewer.profile).await?, work).await.map_err(unreadable)?
+        && !state.catalog.sees(&access(state, viewer.profile).await?, work).await.map_err(failed)?
     {
         return Err(ApiError::not_found());
     }
     let mut unavailable = HashSet::new();
     let mut next = None;
     if matches!(action, Control::Next) {
-        let version = playback.queue_summary(id).ok_or_else(conflict)?.version;
+        let version = playback.group_queue_version(id).ok_or_else(conflict)?;
         let following = playback.whats_next(id).await;
         if let Some(n) = following.filter(|n| ended.is_none() || n.autoplay) {
+            let owner_access = access(state, owner.profile).await?;
             for profile in profiles {
-                if !state.catalog.sees(&access(state, profile).await?, n.entry.work).await.map_err(unreadable)? {
+                let rights =
+                    if profile == owner.profile { owner_access.clone() } else { access(state, profile).await? };
+                if !state.catalog.sees(&rights, n.entry.work).await.map_err(failed)? {
                     unavailable.insert(profile);
                 }
             }
             let play = playback
-                .group_play(id, owner, n.entry.work, access(state, owner.profile).await?, Some(0), None)
+                .group_play(id, owner, n.entry.work, owner_access, Some(0), None)
                 .await
                 .map_err(|_| conflict())?;
             next = Some((play, n.entry.work, n.entry.id, version));
@@ -354,9 +340,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
                 return Err(invalid());
             }
             let link = link(state, viewer, target)?;
-            let who = Who { profile: viewer.profile, device: link.device };
-            let ticket = playback.reserve_player(id, who, work, position);
-            g.players.push(Player::new(target, who, link, id, work, at, ticket));
+            g.add(playback, viewer.profile, target, link, at);
             g.membership(playback);
             g.hold(position, g.paused(), at);
         }
