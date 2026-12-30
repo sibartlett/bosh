@@ -58,6 +58,48 @@ If the TV has a browser, you can control Bosh there without casting.
 To play your next movie on your phone, choose **This browser** under
 **Play goes to**. The TV keeps playing until you stop it.
 
+## Play on several devices in sync
+
+Open Bosh in each browser on the same account and profile. Leave the
+tabs open. You can play a movie or episode on up to 10 devices together.
+Live channels and offline downloads play separately.
+
+1. Open **Casting and remote control → Select multiple**.
+2. Choose at least two devices. Include **This browser** to play here too.
+   Choose **Use 2 devices** for one session. The number follows your selection.
+3. Open the movie or episode and choose **Play** or **Resume**. If a
+   browser asks you to start playback or turn on sound, do that there.
+4. In **Casting and remote control → Now playing**, check the device
+   count. **Waiting** or **Catching up** changes to **In sync** when
+   the players have settled.
+
+Pause, resume, skip or stop on one player to control the whole group.
+The players share one queue. Each keeps its own volume, audio and
+subtitles. To change who’s watching or mute one player, choose
+**Devices** under **Now playing**, make your changes and choose
+**Apply changes**. To join from an open player, choose **Watch on
+another device** and then **Join** beside the group name.
+
+### Save a group for next time
+
+1. Under **Select multiple**, choose the devices, then **Save group**.
+   Enter a name and choose **Save group** again. Saving alone starts nothing.
+2. Under **Device groups**, choose the name to send **Play** there.
+   If a device is offline, confirm which available devices to use this
+   time. If none are available, open Bosh on one and check again.
+3. To change or delete a group, choose **Edit** beside its name.
+   Changes leave anything already playing alone.
+
+Everyone on the account can use saved groups. If your profile has
+viewing limits, you can still choose devices for one session, but only
+a profile without those limits can save or edit groups.
+
+When all members are available, you can also choose the group under
+**More ways to play** on a title or **Watch on another device** in
+the player. If a device drops out, reopen Bosh there and add it back
+under **Now playing → Devices**. Check that it’s on the same profile
+and can play the title.
+
 ## Find the right browser
 
 Each browser with Bosh open is listed once, however many tabs it has.

@@ -19,6 +19,9 @@ catch a line you missed. On a keyboard, press `?` to see the
 [Try starting _Sintel_ over in the demo](/demo/works/sintel). The movie
 plays in your browser, which also keeps your place.
 
+To keep the same movie or episode playing in two rooms,
+[choose several devices in Casting](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync).
+
 ## Try the player in the demo
 
 [Play _Llama Drama_](/demo/play/llama-drama). Choose **Skip intro** during

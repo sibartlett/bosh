@@ -30,6 +30,9 @@ Use the same browser or installed app that downloaded it.
 
 - **TV browser** — Open the server address on the TV. Use **TV mode**
   for remote control navigation, or [control that browser from your phone](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote).
+- **Synchronized playback** — [Play on several devices in sync](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync)
+  with browsers that can seek and adjust playback speed. Check **Select
+  multiple** in the casting menu to see which players can join.
 - **Google Cast and AirPlay** — Profiles on the server owner’s account
   and on accounts marked **Lives here** can cast. Choose the receiver in **Casting and
   remote control**. The server needs direct access to the receiver.

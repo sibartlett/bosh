@@ -82,7 +82,8 @@ player of the account on the remote socket, named from its browser and
 system ("Chrome on Mac", sent as codes and worded on each page that shows
 it, in that page's language), reporting what its player plays and obeying
 play, pause, resume, seek, tracks, volume and stop. Browsers that can
-seek and change speed also follow synchronized playback plans. The casting and remote
+seek and change speed also follow synchronized playback plans. Casting lets people
+choose several compatible players, save groups and control each session and its queue. The casting and remote
 control menu in the top bar lists this browser, the account's other
 players and, for the household, its Cast and AirPlay devices (looked for
 as the menu opens; what a device plays shown only to a profile that may
@@ -2438,7 +2439,7 @@ the device name and playback protocol.
     one reports playback. A failed attempt can return to the earlier
     plan. Stop and a title the profile can't see close just the named
     session. Losing the socket or switching profiles drops both plans.
-- **Device groups** (planned, [synchronized playback](playback.md#synchronized-playback)).
+- **Device groups** ([synchronized playback](playback.md#synchronized-playback)).
   In Casting, **Select multiple** opens a checklist headed **Select
   multiple devices**. It includes This browser and other eligible
   devices. Choose **Use 2 devices** for one session or **Save group**
@@ -2452,11 +2453,21 @@ the device name and playback protocol.
     deleting do not start or stop playback.
   - The work's one-time menu and the player's move menu offer groups
     with all members available. Live TV keeps its individual choices.
+  - A device needs both availability and timing support. A saved choice
+    sends the group and version with the exact players in selection order.
+    If the group changed or a device can no longer join, choose again in
+    Casting. A profile with viewing limits can use groups and one-time
+    selections. Only unrestricted profiles see Save group and Edit.
+    An edit keeps hidden members and counts them toward the limit.
   - **Now playing** has one row per session with shared controls, one
     queue and a **Devices** button with the active count and sync
     status. Apply changes there for this play only. Offer mute on
     supported players and identify TVs that control their own sound.
-    An open player can join a session from its menu.
+    An open player can join a session from its menu. The session keeps
+    the name it started with. Without a saved name it shows the device
+    count, or the last player's name when only one remains. Starting
+    a session waits for the players. If some fail to start, check
+    **Devices** to add them back. Bosh never sends separate plays.
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
   browser" from another device starts here. Every signed-in page holds the
