@@ -2,6 +2,7 @@
 //! id identifies a possible reconnect, never a right to a ticket.
 
 use super::*;
+use crate::remote::player::SocketPlayer;
 use targets::SyncPlan;
 use tokio::sync::{mpsc, oneshot};
 
@@ -25,6 +26,7 @@ pub(crate) struct Browsers {
 pub(super) struct Socket {
     pub link: SyncLink,
     pub attachment: Attachment,
+    player: std::sync::Weak<SocketPlayer>,
     requests: mpsc::Sender<Query>,
 }
 
@@ -54,6 +56,17 @@ pub(crate) struct Query {
 }
 
 impl Socket {
+    // An unanswered Play can replace this item even before its first
+    // state report. Serialize the reservation with queuing the command.
+    pub(super) fn without_start<T>(&self, f: impl FnOnce() -> Option<T>) -> Option<T> {
+        let player = self.player.upgrade()?;
+        let waiting = player.waiting();
+        if waiting.values().any(|w| w.starts) {
+            return None;
+        }
+        f()
+    }
+
     pub(super) async fn sample(&self, state: &AppState, source: playback::PlayingSource) -> Option<(i64, i64)> {
         let (answer, read) = oneshot::channel();
         let start = now(state);
@@ -71,12 +84,17 @@ impl Browsers {
         who: targets::Who,
         sign_in: Uuid,
         tab: Uuid,
-        link: SyncLink,
-        requests: mpsc::Sender<Query>,
-    ) {
+        player: &Arc<SocketPlayer>,
+    ) -> Option<mpsc::Receiver<Query>> {
+        let link = player.link()?;
+        let (requests, rx) = mpsc::channel(1);
         let tab = Tab { who, device: link.device, tab, sign_in };
         let attachment = Attachment { tab, releases: self.releases.clone() };
-        self.online.lock().unwrap_or_else(PoisonError::into_inner).insert(tab, Socket { link, attachment, requests });
+        self.online
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(tab, Socket { link, attachment, requests, player: Arc::downgrade(player) });
+        Some(rx)
     }
 
     pub(super) fn find(&self, who: targets::Who, source: playback::PlayingSource) -> Option<Socket> {
@@ -110,7 +128,7 @@ pub(crate) fn lost(state: &AppState, link: &SyncLink, revoked: bool) {
     groups.retain(|_, g| !g.lost(link, at, revoked, playback) || g.tick(playback, at));
 }
 
-pub(crate) async fn reconnect(
+pub(crate) fn reconnect(
     state: &AppState,
     viewer: Viewer,
     link: &SyncLink,
@@ -119,10 +137,6 @@ pub(crate) async fn reconnect(
     work: Uuid,
 ) -> bool {
     let Some(playback) = state.playback.get() else { return false };
-    let Ok(rights) = access(state, viewer.profile).await else { return false };
-    if !state.catalog.sees(&rights, work).await.unwrap_or(false) {
-        return false;
-    }
     let mut groups = state.synchronized.lock();
     let browsers = &state.synchronized.browsers;
     let Some(socket) = browsers

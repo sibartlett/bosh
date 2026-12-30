@@ -260,7 +260,8 @@ pub struct PlayingCast {
 
 /// A cast the server follows.
 pub(crate) struct Live {
-    pub airplay: Option<crate::airplay::player::Player>,
+    /// A running receiver and the number of ordinary controls queued for it.
+    pub airplay: Option<(crate::airplay::player::Player, u64)>,
     /// Playback identity to transfer when this TV joins a group.
     pub playback_device: Option<Uuid>,
     pub caster: Caster,
@@ -1714,7 +1715,7 @@ impl Following {
             && device.group_tv()
             && let Some(live) = casting.state().sessions.get_mut(&session)
         {
-            live.airplay = Some(air.clone());
+            live.airplay = Some((air.clone(), 0));
         }
         let mut ask = tokio::time::interval(ASK_EVERY);
         player.ask_volume().await;
@@ -1794,7 +1795,9 @@ impl Following {
         commands.close();
         let position = match ended {
             Some(Ended::Finished) => duration_ms.unwrap_or(last),
-            _ => last,
+            // During attachment, measurements go to the group and the
+            // live cast. The last ordinary status can be hours old.
+            _ => casting.state().sessions.get(&session).map_or(last, |live| live.position_ms),
         };
         // Its place is kept however it ended, unless it ended in Bosh.
         if !gone {

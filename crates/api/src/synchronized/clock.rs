@@ -32,7 +32,7 @@ pub(super) enum Reading {
 pub(super) struct Player {
     pub target: Uuid,
     guest: Option<joining::Guest>,
-    original: bool,
+    pub(super) original: bool,
     browser: Option<super::browser::Attachment>,
     away: Option<i64>,
     pub who: Who,
@@ -272,7 +272,6 @@ impl Player {
 pub(super) struct Group {
     pub id: Uuid,
     pub offer: Uuid,
-    pub source_name: Option<String>,
     pub account: Uuid,
     pub owner: Who,
     pub saved: Option<SavedGroupSnapshot>,
@@ -303,7 +302,6 @@ impl Group {
         Self {
             id,
             offer: id,
-            source_name: None,
             account,
             owner,
             saved: None,
@@ -522,7 +520,7 @@ impl Group {
                     && p.plan.mode != SyncMode::Play
                     && r.position_ms.abs_diff(p.plan.position_ms) > 100)
                 || (r.state == SyncState::Playing
-                    && p.pending()
+                    && p.unstarted()
                     && (r.position_ms.abs_diff(expected) > 100 || r.rate_per_mille != Some(NORMAL))))
         {
             return Reading::Refused;
@@ -554,7 +552,7 @@ impl Group {
                 if r.state == SyncState::Playing && p.membership != Confirmation::Played {
                     p.membership = Confirmation::Played;
                     if let Some(g) = &mut p.guest {
-                        g.started = true;
+                        g.admitted = true;
                         p.notify();
                     }
                 }
@@ -571,6 +569,11 @@ impl Group {
                     && playback.ready_paused_player(p.ticket, r.playback)
                 {
                     p.membership = Confirmation::PausedJoin;
+                    if let Some(g) = &mut p.guest {
+                        // Admission lasts across revisions. Ready only
+                        // confirms this particular paused stream.
+                        g.admitted = true;
+                    }
                     p.notify();
                 }
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
@@ -587,7 +590,7 @@ impl Group {
             SyncState::Buffering => {
                 p.clear_paused_join();
                 p.ready = false;
-                if p.pending() {
+                if p.unstarted() {
                     if p.plan.mode == SyncMode::Play {
                         p.instruct(SyncMode::Prepare, projected, now, now);
                     }
@@ -653,7 +656,7 @@ impl Group {
         let waited = preparing && now - self.at >= WAIT;
         let all_ready = preparing
             && self.players.iter().any(|p| p.ready)
-            && self.players.iter().all(|p| p.ready || p.pending() || p.away.is_some());
+            && self.players.iter().all(|p| p.ready || p.unstarted() || p.away.is_some());
         // A loss before the start can arrive after its scheduled time.
         // Wait for each original player's own confirmation, never a
         // timer tick or a peer's report. Later joins can catch up.
@@ -696,7 +699,7 @@ impl Group {
             }
             self.mode = SyncMode::Play;
             self.at =
-                now + self.players.iter().filter(|p| p.ready && !p.pending()).map(|p| p.delay).max().unwrap_or(500);
+                now + self.players.iter().filter(|p| p.ready && !p.unstarted()).map(|p| p.delay).max().unwrap_or(500);
             for p in self.players.iter_mut().filter(|p| p.ready) {
                 p.instruct(SyncMode::Play, self.position, self.at, now);
                 p.recovering = false;
@@ -739,7 +742,7 @@ impl Group {
                 SyncMode::Pause => (None, PlayState::Paused),
                 _ => (None, PlayState::Buffering),
             };
-            if !p.pending() && p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
+            if !p.unstarted() && p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
                 p.last_progress = Some((now, state));
                 playback.player_position(p.ticket, position, state);
             }

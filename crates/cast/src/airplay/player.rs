@@ -477,6 +477,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             let mut tv = synchronized::Transport::running(self,&playing,&url,asked);
                             let result = tv.follow(probe,&mut commands,&mut pending).await;
                             (self,asked) = tv.return_to(&mut playing);
+                            feedback.reset();
                             match result {
                                 Ok(true) => Ok(()),
                                 Ok(false) => break Ended::Stopped,

@@ -61,6 +61,7 @@ pub(crate) struct Transport<S> {
     url: String,
     retired: std::collections::VecDeque<String>,
     sequence: u64,
+    missed_reply: bool,
     feedback: i64,
     release: Release,
     position: i64,
@@ -92,6 +93,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             url,
             retired: Default::default(),
             sequence: 0,
+            missed_reply: false,
             feedback: 0,
             release: Release::default(),
             position,
@@ -245,6 +247,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             }
             return Ok(Some(self.end_sample(now)));
         }
+        let mut ambiguous = std::mem::take(&mut self.missed_reply);
+        let mut drained = false;
         self.sequence += 1;
         let start = self.now();
         self.session.command(info_request(self.sequence)).await?;
@@ -255,6 +259,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         loop {
             let notice = tokio::select! {
                 () = &mut deadline => {
+                    self.missed_reply = !drained;
                     self.last = None;
                     self.moving = 0;
                     return Ok(None);
@@ -265,6 +270,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             let end = self.now();
             let response = notice.get("kind").and_then(Value::as_string) == Some("response");
             let id = notice.get("messageID");
+            // A late response to the previous request cannot establish
+            // a fresh measurement without its message number.
+            if ambiguous && response && id.is_none() {
+                ambiguous = false;
+                drained = true;
+                continue;
+            }
             if id.is_some_and(|v| v.as_unsigned_integer() != Some(self.sequence)) {
                 continue;
             }

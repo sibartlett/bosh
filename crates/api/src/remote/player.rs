@@ -32,6 +32,7 @@ pub struct Wait {
     pub answer: oneshot::Sender<Result<(), TargetError>>,
     pub sent: Duration,
     pub passed: bool,
+    pub starts: bool,
 }
 
 pub type Waiting = HashMap<u64, Wait>;
@@ -220,6 +221,9 @@ impl Target for SocketPlayer {
     fn replaced(&self) {
         // Its commands now go to the socket that replaced it; those it was
         // given are answered as if it went.
+        if let (Some(state), Some(link)) = (self.api.0.upgrade(), self.link()) {
+            crate::synchronized::browser::lost(&crate::AppState(state), &link, false);
+        }
         self.went();
         self.replaced.notify_one();
     }
@@ -256,7 +260,8 @@ impl Target for SocketPlayer {
         // sender's (targets::player_reach): its reports keep the progress.
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
-        self.waiting().insert(id, Wait { answer, sent: self.context.clock().elapsed(), passed: false });
+        let starts = matches!(command, Command::Play { .. });
+        self.waiting().insert(id, Wait { answer, sent: self.context.clock().elapsed(), passed: false, starts });
         let queued = match self.commands.try_send((id, command)) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),

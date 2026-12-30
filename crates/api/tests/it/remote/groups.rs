@@ -221,7 +221,7 @@ pub(super) async fn with_tvs(
     catalog: catalog::Catalog,
     playback: playback::Playback,
     screens: Option<cast::airplay::player::fake::Receivers>,
-) -> Api {
+) -> (Api, cast::Casting) {
     use cast::Protocol::{AirPlay, Cast};
     home(db, true).await;
     if screens.is_some() {
@@ -273,7 +273,7 @@ pub(super) async fn with_tvs(
     casting.load().await.unwrap();
     let api = api.with_casting(casting.clone());
     casting.set_casting(true).await.unwrap();
-    api
+    (api, casting)
 }
 
 #[tokio::test]

@@ -2032,7 +2032,7 @@ test("losing a receiver after handoff never stops the other members still starti
   expect(sent.filter((r) => r.route === groupRoute)).toEqual([]);
 });
 
-test("the advertised tab attaches to the element already playing and keeps its ordinary route on release", async () => {
+test.each(["stop", "release"])("the advertised tab attaches to its playing element through %s", async (end) => {
   const sockets = remoteSockets();
   const sent = signedIn(timing);
   start("/play/w1");
@@ -2065,6 +2065,12 @@ test("the advertised tab attaches to the element already playing and keeps its o
   await vi.waitFor(() =>
     expect(sent.filter((s) => s.route === groupRoute).map((s) => s.body)).toEqual([{ action: "pause" }]),
   );
+  if (end === "stop") {
+    socket.say({ type: "sync", plan: { ...attached, mode: "stop", ticket: null, work: null, revision: 2 } });
+    await vi.waitFor(() => expect(at.current).toBe("/"));
+    expect(plays()).toHaveLength(1);
+    return;
+  }
   socket.say({ type: "sync", plan: { ...attached, release: true, revision: 2 } });
   await vi.waitFor(() => expect(video.autoplay).toBe(true));
   expect(plays()).toHaveLength(1);

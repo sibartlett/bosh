@@ -107,6 +107,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         loop {
             let Some(mut plan) = probe.plans.borrow_and_update().clone() else { return Ok(true) };
             if plan.release {
+                probe.settling(plan.position_ms);
                 self.settle(&plan).await?;
                 probe.release();
                 return Ok(true);

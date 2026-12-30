@@ -50138,13 +50138,14 @@
               "request",
               "playback",
               "copy",
-              "position_ms",
-              "at_ms",
               "type"
             ],
             "properties": {
               "at_ms": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int64"
               },
               "copy": {
@@ -50156,7 +50157,10 @@
                 "format": "uuid"
               },
               "position_ms": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int64"
               },
               "request": {

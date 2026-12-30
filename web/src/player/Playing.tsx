@@ -157,6 +157,7 @@ export function Playing(props: {
   const where = useRef<() => number>(() => decision.start_ms);
   // The latest callbacks and props, so a new render doesn't start the video again.
   const on = useRef(props);
+  const localState = useRef<() => void>(() => {});
   on.current = props;
 
   useEffect(() => {
@@ -277,6 +278,8 @@ export function Playing(props: {
         if (!on.current.receiver) void video.play()?.catch(() => undefined);
       }
     };
+    localState.current = () =>
+      report(video.paused ? "paused" : video.seeking || measurer.isWaiting ? "buffering" : "playing");
     const shown = () => on.current.active && !document.hidden;
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active || (on.current.receiver && !on.current.receiver.active)) return;
@@ -623,7 +626,12 @@ export function Playing(props: {
     // The default too: a part's new file starts at it.
     video.defaultPlaybackRate = prefs.rate;
     video.playbackRate = prefs.rate;
-    const handle: Handle = { video, position: () => where.current(), seek: (ms) => seekTo.current(ms) };
+    const handle: Handle = {
+      video,
+      position: () => where.current(),
+      seek: (ms) => seekTo.current(ms),
+      report: () => localState.current(),
+    };
     on.current.onActive(handle);
     video.muted = prefs.muted || prefs.level === 0;
     if (on.current.receiver) return on.current.receiver.attach(handle, decision.session, () => on.current.onMuted());

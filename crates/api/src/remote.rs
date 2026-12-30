@@ -183,8 +183,8 @@ pub(crate) enum RemoteIn {
         request: Uuid,
         playback: Uuid,
         copy: Uuid,
-        position_ms: i64,
-        at_ms: i64,
+        position_ms: Option<i64>,
+        at_ms: Option<i64>,
     },
     Decline {
         session: Uuid,
@@ -595,6 +595,7 @@ struct Remote {
     player: Option<(Registration, Arc<SocketPlayer>)>,
     plans: watch::Receiver<Option<targets::SyncPlan>>,
     ticket: Option<Uuid>,
+    attachment: Option<(Uuid, Uuid)>,
     probes: Option<mpsc::Receiver<browser::Query>>,
     query: Option<browser::Query>,
     revoked: bool,
@@ -656,6 +657,7 @@ impl Remote {
             player: None,
             plans: watch::channel(None).1,
             ticket: None,
+            attachment: None,
             probes: None,
             query: None,
             revoked: false,
@@ -863,7 +865,7 @@ impl Remote {
                 return Next::Carry;
             }
         }
-        self.ticket = plan.ticket.filter(|_| !plan.release);
+        self.ticket = plan.ticket;
         Next::say(RemoteOut::Sync { plan })
     }
 
@@ -922,9 +924,7 @@ impl Remote {
         if let close @ Next::Close(..) = self.still_signed_in(false).await {
             return close;
         }
-        if !self.unchecked.pending()
-            && self.plans.borrow().as_ref().is_some_and(|p| !p.release && p.ticket != self.ticket)
-        {
+        if !self.unchecked.pending() && self.plans.borrow().as_ref().is_some_and(|p| p.ticket != self.ticket) {
             self.plans.mark_changed();
         }
         self.silent += 1;
@@ -987,6 +987,9 @@ impl Remote {
             if let Some(plans) = player.switch(self.who) {
                 self.plans = plans;
                 self.ticket = None;
+                if let Some((sign_in, tab)) = self.attachment {
+                    self.probes = self.state.synchronized.browsers.register(self.who, sign_in, tab, player);
+                }
             }
             registration.changed();
         }
@@ -1095,6 +1098,7 @@ impl Remote {
                     }
                     if !self.unchecked.pending()
                         && let Some(q) = self.query.take()
+                        && let (Some(at_ms), Some(position_ms)) = (at_ms, position_ms)
                     {
                         let _ = q.answer.send((at_ms, position_ms));
                     }
@@ -1112,9 +1116,17 @@ impl Remote {
                     return close;
                 }
                 let link = self.player.as_ref().and_then(|(_, p)| p.link());
-                if !self.unchecked.pending()
-                    && let Some(link) = link
-                    && browser::reconnect(&self.state, self.viewer, &link, ticket, playback, work).await
+                if self.unchecked.pending() {
+                    return Next::Close(CLOSE_NO_ANSWER, "Please reconnect.");
+                }
+                if let Err(error) = crate::profile_limits::seen(&self.state, &self.viewer, work).await {
+                    if error.status() == axum::http::StatusCode::NOT_FOUND {
+                        return Next::say(RemoteOut::Detached { ticket, playback });
+                    }
+                    return Next::Close(CLOSE_NO_ANSWER, "Please reconnect.");
+                }
+                if let Some(link) = link
+                    && browser::reconnect(&self.state, self.viewer, &link, ticket, playback, work)
                 {
                     return Next::Carry;
                 }
@@ -1322,12 +1334,11 @@ impl Remote {
         };
         let link = player.link();
         if let (Some(sign_in), Some(tab), Some(link)) = (hello.sign_in, hello.tab, link) {
-            let (tx, rx) = mpsc::channel(1);
+            self.attachment = Some((sign_in, tab));
             if let Some(playback) = self.state.playback.get() {
                 playback.replace_socket(playback::Who { profile: self.who.profile, device: link.device }, sign_in, tab);
             }
-            self.state.synchronized.browsers.register(self.who, sign_in, tab, link, tx);
-            self.probes = Some(rx);
+            self.probes = self.state.synchronized.browsers.register(self.who, sign_in, tab, &player);
         }
         let device = player.device;
         if let Some(naming) = hello.naming {

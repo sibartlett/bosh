@@ -198,6 +198,10 @@ export class Receiver {
     if (Math.round(video.playbackRate * 1000) !== this.plan.rate_per_mille) video.playbackRate = rate;
   }
 
+  retryPlan() {
+    if (this.active) this.prepare();
+  }
+
   private prepare() {
     clearTimeout(this.schedule);
     clearTimeout(this.retryReport);

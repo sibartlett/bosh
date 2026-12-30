@@ -354,7 +354,7 @@ function receive(message: ServerMessage) {
       if (!hushes && socketProfile === profileNow() && announcedDevice)
         void import("../player/attachment").then(async ({ sample }) => {
           const reading = await sample(message);
-          if (reading && at === connection && !hushes && socketProfile === profileNow()) send(reading);
+          if (at === connection && !hushes && socketProfile === profileNow()) send(reading ?? message);
         });
       break;
     }

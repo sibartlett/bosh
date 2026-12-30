@@ -1255,7 +1255,9 @@ The browser sends its per-page `tab` on the play request and advertises
 `hello`. The server sends `sample` with an opaque request id, playback
 and copy. The browser echoes those fields with the measured position
 and time on the server clock, both in milliseconds. It answers only
-while the element advances at normal speed. The first plan's
+while the element advances at normal speed. Otherwise it echoes
+the request without a position or time to decline the sample.
+The first plan's
 `attached` names the existing playback. If that no longer matches,
 the tab sends `decline` with the session, ticket and playback.
 

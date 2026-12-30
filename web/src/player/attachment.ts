@@ -15,17 +15,25 @@ interface Source {
   changing: () => boolean;
   lifetime: AbortController;
   changed: number;
+  muted: () => void;
+  pause?: number;
+  seek?: number;
   sampled?: number;
+  declined?: string;
   offset?: number;
 }
 
 let active: Source | undefined;
 let interrupted: { source: Source; receiver: Receiver; changed: number } | undefined;
 
-export function playingHere(handle: Handle, playback: string, copy: string, changing = () => false) {
-  const source: Source = { handle, playback, copy, changing, lifetime: new AbortController(), changed: 0 };
+export function playingHere(handle: Handle, playback: string, copy: string, changing = () => false, muted = () => {}) {
+  const source: Source = { handle, playback, copy, changing, muted, lifetime: new AbortController(), changed: 0 };
   active = source;
-  const changed = () => source.changed++;
+  const changed = (event: Event) => {
+    source.changed++;
+    if (event.type === "pause") source.pause = source.changed;
+    if (event.type === "seeking") source.seek = source.changed;
+  };
   const events = ["pause", "play", "seeking", "waiting", "ended", "error"];
   for (const event of events) handle.video.addEventListener(event, changed);
   return () => {
@@ -85,15 +93,29 @@ export function attach(receiver: Receiver) {
   const source = active;
   if (!source || source.playback !== receiver.plan.attached) return false;
   const returning = interrupted?.source === source && interrupted.receiver.plan.ticket === receiver.plan.ticket;
-  if (!returning && (source.changing() || source.sampled !== source.changed || !moving(source.handle))) return false;
+  if (!returning && (source.changing() || source.sampled !== source.changed || !moving(source.handle))) {
+    source.declined = receiver.plan.ticket;
+    return false;
+  }
   if (!followHere(undefined, receiver)) return false;
+  const before = returning ? interrupted?.changed : undefined;
+  const pause = before !== undefined && (source.pause ?? 0) > before && source.handle.video.paused;
+  const seek = before !== undefined && (source.seek ?? 0) > before ? Math.round(source.handle.position()) : undefined;
   interrupted = undefined;
   source.sampled = undefined;
+  source.declined = undefined;
   // A returning player already in motion sends a fresh reading first.
   // The clock can then correct only that player if it fell behind.
   const keepPlaying =
     receiver.plan.mode === "play" && (returning ? moving(source.handle) : receiver.plan.revision === 1);
-  receiver.attach(source.handle, source.playback, () => {}, keepPlaying);
+  receiver.attach(source.handle, source.playback, source.muted, keepPlaying || pause || seek !== undefined);
+  if (pause || seek !== undefined) {
+    // Apply local controls only after recovering this exact ticket.
+    void (async () => {
+      if (pause && receiver.plan.mode !== "pause") await receiver.control({ action: "pause" });
+      if (seek !== undefined && receiver.active) await receiver.control({ action: "seek", position_ms: seek });
+    })().catch(() => receiver.retryPlan());
+  }
   return true;
 }
 
@@ -125,6 +147,11 @@ export function expired(ticket: string, playback: string) {
 export function release(plan: Plan, receiver?: Receiver) {
   const source = active;
   if (!source || source.playback !== plan.attached) return;
+  if (source.declined && source.declined === plan.ticket) {
+    source.declined = undefined;
+    source.handle.report?.();
+    return;
+  }
   if (interrupted?.receiver.plan.ticket === plan.ticket && interrupted) {
     const before = interrupted;
     interrupted = undefined;

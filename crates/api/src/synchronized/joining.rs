@@ -82,6 +82,7 @@ struct Candidate {
 
 fn browser(state: &AppState, c: &Connection, source: PlayingSource, target: Uuid) -> Option<browser::Socket> {
     let socket = state.synchronized.browsers.find(c.who, source)?;
+    socket.without_start(|| Some(()))?;
     let link = state.targets.synchronization(&c.who, target)?;
     let t = state.targets.find(&c.who, target)?;
     (link.plans.same_channel(&socket.link.plans)
@@ -113,15 +114,21 @@ fn candidates(state: &AppState, c: &Connection, access: &Access) -> Result<Vec<C
             continue;
         }
         let Some(entry) = playback.group_entry(g.id, g.work) else { continue };
-        let label = g.saved.as_ref().map(|s| s.name.clone()).or_else(|| g.source_name.clone()).or_else(|| {
-            let first = g
-                .players
-                .iter()
-                .filter(|p| !p.guest() && p.who.profile == c.who.profile)
-                .find_map(|p| name(p.target))?;
-            let others = g.players.len() - 1;
-            Some(if others == 0 { first } else { format!("{first} +{others}") })
-        });
+        let label = g
+            .saved
+            .as_ref()
+            .map(|s| s.name.clone())
+            .or_else(|| g.players.iter().find(|p| p.original).and_then(|p| name(p.target)))
+            .or_else(|| {
+                let first = g
+                    .players
+                    .iter()
+                    .filter(|p| !p.guest() && p.who.profile == c.who.profile)
+                    .find_map(|p| name(p.target))
+                    .or_else(|| g.players.iter().any(|p| p.guest()).then(|| "Player".to_owned()))?;
+                let others = g.players.len() - 1;
+                Some(if others == 0 { first } else { format!("{first} +{others}") })
+            });
         let Some(name) = label else { continue };
         out.push(Candidate {
             offer: Offer { id: g.offer, name, work: g.work, position_ms: g.position(at) },
@@ -309,7 +316,7 @@ impl Joining for Coordinator {
                         if !current.link.plans.same_channel(&tab.link.plans) {
                             return Err(Error::Changed);
                         }
-                        let (ticket, original) = adopt().ok_or(Error::Changed)?;
+                        let (ticket, original) = tab.without_start(adopt).ok_or(Error::Changed)?;
                         (tab.link, ticket, original, Some(tab.attachment))
                     }
                     SourceLink::Tv(tv) => {
@@ -323,7 +330,6 @@ impl Joining for Coordinator {
                 };
                 let mut g = Group::new(id, c.who.account, source.who, work, Some(source.duration), position, at);
                 g.offer = offer;
-                g.source_name = Some(choice.offer.name);
                 g.adopt(source, target, receivers::Choice { link, tv: attachment.is_none() }, original, attachment);
                 g.catch_up(c, m, ticket, at);
                 groups.insert(id, g);

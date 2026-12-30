@@ -309,10 +309,6 @@ export function PlayerPage(props: {
   // Of a copy of several parts played as it is, the part playing.
   const [part, setPart] = useState<{ index: number; of: number } | null>(null);
   const media = useMedia(handle);
-  useEffect(() => {
-    if (decision?.seekable && handle && !staged)
-      return playingHere(handle, decision.session, decision.copy, () => changing.current);
-  }, [decision, handle, staged]);
 
   // The store knows what plays, so opening this work again with the same choice plays on.
   useEffect(() => {
@@ -788,6 +784,14 @@ export function PlayerPage(props: {
 
   // ---- What's shown over the picture ----
   const firstStream = handoff === null && !replaced;
+  const muted = () => {
+    setVolumeNow((v) => ({ ...v, muted: true }));
+    setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
+  };
+  useEffect(() => {
+    if (decision?.seekable && handle && !staged)
+      return playingHere(handle, decision.session, decision.copy, () => changing.current, muted);
+  }, [decision, handle, staged]);
   let card = null;
   if (prompt) {
     card = (
@@ -1341,10 +1345,7 @@ export function PlayerPage(props: {
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
-              onMuted={() => {
-                setVolumeNow((v) => ({ ...v, muted: true }));
-                setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
-              }}
+              onMuted={muted}
             />
           );
         })}

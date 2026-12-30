@@ -377,7 +377,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             g.owner,
             g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(),
             g.has_tv(),
-            g.players.iter().filter_map(|p| p.connection().cloned()).collect::<Vec<_>>(),
+            g.players.iter().filter_map(|p| Some((p.target, p.connection()?.clone()))).collect::<Vec<_>>(),
         )
     };
     let automatic = matches!(origin, Origin::Ended(_));
@@ -418,9 +418,12 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     // Losing household access leaves the existing cast alone. A
     // browser may still leave, but cannot control a hidden receiver.
     let lost_home = has_tv && !automatic && !state.accounts.is_home(viewer.account).await.map_err(failed)?;
+    let mut refused = HashSet::new();
     if let Some((_, work, _, _)) = &next {
-        for c in &guests {
-            joining::check_next(state, c, id, *work).await?;
+        for (target, c) in &guests {
+            if joining::check_next(state, c, id, *work).await.is_err() {
+                refused.insert(*target);
+            }
         }
     }
     let mut groups = state.synchronized.lock();
@@ -441,7 +444,9 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
     if let Origin::Member(_, caller, member) = &origin
-        && !g.players.iter().any(|p| p.member(caller) == Some(*member) && !p.pending() && p.replacing.is_none())
+        && !g.players.iter().any(|p| {
+            p.member(caller) == Some(*member) && !refused.contains(&p.target) && !p.pending() && p.replacing.is_none()
+        })
     {
         return Err(conflict());
     }
@@ -485,8 +490,12 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
                 if !playback.advance_group_queue(play, entry, version, automatic) {
                     return Err(conflict());
                 }
-                let out: Vec<_> =
-                    g.players.iter().filter(|p| unavailable.contains(&p.who.profile)).map(|p| p.target).collect();
+                let out: Vec<_> = g
+                    .players
+                    .iter()
+                    .filter(|p| unavailable.contains(&p.who.profile) || refused.contains(&p.target))
+                    .map(|p| p.target)
+                    .collect();
                 for target in out {
                     g.remove(playback, target, at, true);
                 }

@@ -39,13 +39,21 @@ function running() {
     paused = false;
   });
   const seek = vi.fn();
-  cleanup = playingHere({ video, position: () => 90000 + performance.now(), seek }, "media", "copy");
+  const muted = vi.fn();
+  const report = vi.fn();
+  cleanup = playingHere(
+    { video, position: () => 90000 + performance.now(), seek, report },
+    "media",
+    "copy",
+    undefined,
+    muted,
+  );
   const send = vi.fn();
   const receiver = new Receiver(plan, "device", send, vi.fn(), (changed) => {
     changed(1000);
     return () => {};
   });
-  return { video, pause, play, seek, receiver, send };
+  return { video, pause, play, seek, receiver, send, muted, report };
 }
 
 async function following() {
@@ -74,7 +82,7 @@ test("a live element adopts and sheds a clock without a playback command", async
 });
 
 test("a seek invalidates a measurement and a pending attachment", async () => {
-  const { video, receiver, pause, seek } = running();
+  const { video, receiver, pause, seek, report } = running();
   expect(await sample({ ...query, copy: "other" }, clock)).toBeUndefined();
   const reading = sample(query, clock);
   video.dispatchEvent(new Event("seeking"));
@@ -86,6 +94,8 @@ test("a seek invalidates a measurement and a pending attachment", async () => {
   video.dispatchEvent(new Event("waiting"));
   expect(attach(receiver)).toBe(false);
   receiver.close();
+  release({ ...plan, release: true, revision: 2 });
+  expect(report).toHaveBeenCalledOnce();
   expect(pause).not.toHaveBeenCalled();
   expect(seek).not.toHaveBeenCalled();
 });
@@ -125,4 +135,32 @@ test("reconnecting in motion sends a new reading without restarting playback", a
   expect(play).not.toHaveBeenCalled();
   expect(seek).not.toHaveBeenCalled();
   release({ ...plan, revision: 3, release: true }, restored);
+});
+
+test("a local pause is forwarded when a confirmed group reconnects", async () => {
+  const { receiver, video, play } = await following();
+  expect(interrupt(receiver)).toBe(true);
+  video.pause();
+  video.dispatchEvent(new Event("pause"));
+  const restored = new Receiver({ ...plan, revision: 2 }, "device", vi.fn(), vi.fn(), (changed) => {
+    changed(1000);
+    return () => {};
+  });
+  const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
+  expect(attach(restored)).toBe(true);
+  expect(control).toHaveBeenCalledWith({ action: "pause" });
+  expect(play).not.toHaveBeenCalled();
+  restored.close();
+});
+
+test("the attached element reports an autoplay restriction on resume", async () => {
+  const { receiver, play, muted, video } = await following();
+  receiver.update({ ...plan, revision: 2, mode: "pause" });
+  play.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+  receiver.update({ ...plan, revision: 3, mode: "play" });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(muted).toHaveBeenCalledOnce();
+  expect(video.muted).toBe(true);
+  expect(play).toHaveBeenCalledTimes(2);
+  receiver.close();
 });

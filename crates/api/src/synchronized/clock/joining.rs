@@ -12,7 +12,7 @@ pub(in crate::synchronized) struct Guest {
     _plans: watch::Receiver<Option<SyncPlan>>,
     accepted: i64,
     pub(super) prepare_by: i64,
-    pub(super) started: bool,
+    pub(super) admitted: bool,
 }
 
 impl Guest {
@@ -43,16 +43,13 @@ impl Player {
     }
 
     pub(super) fn unstarted(&self) -> bool {
-        self.pending() && self.guest.as_ref().is_some_and(|g| !g.started)
+        self.guest.as_ref().is_some_and(|g| !g.admitted)
     }
 
     pub(super) fn preparing(&mut self, now: i64) {
         if let Some(g) = &mut self.guest
-            && !g.started
+            && !g.admitted
         {
-            if self.membership == Confirmation::PausedJoin {
-                g.accepted = now;
-            }
             g.prepare_by = now + WAIT;
         }
     }
@@ -157,7 +154,7 @@ impl Group {
             _plans: receive,
             accepted: now,
             prepare_by: now + WAIT,
-            started: false,
+            admitted: false,
         });
         p.instruct(SyncMode::Prepare, self.position(now + 1000), now, now);
         self.players.push(p);

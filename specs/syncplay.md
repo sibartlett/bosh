@@ -180,6 +180,10 @@ only wakes the adapter. Read `current` again before sending a plan.
 Use the private ticket with `Playback::play_synchronized` for that
 player's stream. Drop the channel receiver on disconnect.
 
+Step 1 accepts timed readings. In step 2 extend the interface for
+untimed progress and measured paused positions during loading.
+Never invent a timestamp for an app that supplied none.
+
 Steps 2 and 3 remain. Keep the feature unadvertised until the paths
 work together.
 

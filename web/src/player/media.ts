@@ -10,6 +10,8 @@ export interface Handle {
   position: () => number;
   /** Moves to a time in the copy's timeline, in ms. */
   seek: (ms: number) => void;
+  /** Reassert the local state after declining a proposed attachment. */
+  report?: () => void;
 }
 
 export interface MediaState {

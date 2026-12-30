@@ -93,7 +93,7 @@ impl Casting {
         let (plans, receive) = watch::channel(None);
         let (events, read) = mpsc::channel(16);
         let player = Receiver { casting: self.clone(), target, device, caster, who, events };
-        tokio::spawn(player.run(receive));
+        tokio::spawn(player.run(receive, None));
         Some((SyncLink { device: who.device, plans }, read))
     }
 }
@@ -142,11 +142,10 @@ impl Sample {
 }
 
 impl Receiver {
-    async fn run(self, mut plans: Plans) {
+    async fn run(self, mut plans: Plans, mut joined: Option<u64>) {
         if plans.changed().await.is_err() {
             return;
         }
-        let mut joined = None;
         loop {
             let Some(plan) = plans.borrow_and_update().clone() else { break };
             if plan.release {
@@ -165,10 +164,19 @@ impl Receiver {
                 remember_basic: false,
             };
             let mut current = plans.clone();
+            let replaced = async {
+                let changed = plans.wait_for(|p| p.as_ref().and_then(|p| p.ticket) != Some(ticket)).await.is_ok();
+                // The last sender retires on release. Let the player
+                // finish settling that ticket on the same connection.
+                if !changed && plans.borrow().as_ref().is_some_and(|p| p.release) {
+                    std::future::pending::<()>().await;
+                }
+                changed
+            };
             let outcome = tokio::select! {
                 biased;
-                change = plans.wait_for(|p| p.as_ref().and_then(|p| p.ticket) != Some(ticket)) => {
-                    if change.is_err() { break; }
+                changed = replaced => {
+                    if !changed { break; }
                     continue;
                 }
                 _ = registration.asked.ours.clone().cancelled_owned() => Err(CastError::Superseded),

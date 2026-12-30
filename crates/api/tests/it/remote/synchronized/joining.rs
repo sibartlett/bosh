@@ -35,7 +35,10 @@ async fn open(s: &Server, name: &str, tab: u128) -> Socket {
 }
 
 async fn ordinary(s: &Server) -> (Socket, Value) {
-    let mut socket = open(s, "sam", 31).await;
+    play_here(s, open(s, "sam", 31).await).await
+}
+
+async fn play_here(s: &Server, mut socket: Socket) -> (Socket, Value) {
     let body = json!({"device":Uuid::from_u128(11),"tab":Uuid::from_u128(31),"profile":crate::queue::browser(),"work":s.films[0],"start_ms":90000});
     let (status, play) = call(s, "sam", "POST", "/api/v1/play", Some(body)).await;
     assert_eq!(status, 200, "{play}");
@@ -584,4 +587,188 @@ async fn reload_releases_the_original_ticket_and_leaves_the_queue_with_the_peer(
     assert_ne!(after["session"], play["session"]);
     assert_eq!(up_next(&s, &p.plan.session.to_string()).await, before);
     assert!(api.current(&c, m).await.unwrap().confirmed);
+}
+
+#[tokio::test]
+async fn paused_admission_survives_a_solo_resume_and_the_next_title_waits_for_the_player() {
+    let s = setup().await;
+    let (mut socket, play) = ordinary(&s).await;
+    let old = play["session"].as_str().unwrap();
+    add_next(&s, old).await;
+    let api = s.api.joining();
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let (m, original) = attach(&s, &mut socket, &c).await;
+    let group = original["session"].as_str().unwrap();
+    assert_eq!(control(&s, "sam", group, json!({"action":"pause"})).await, 204);
+    let p = api.current(&c, m).await.unwrap();
+    let media = load(&s, &c, &p).await;
+    api.report(&c, m, reading(&p, media, SyncState::Ready, 0)).await.unwrap();
+    let report = format!("/api/v1/playback/{old}/report");
+    assert_eq!(call(&s, "sam", "POST", &report, Some(json!({"state":"stopped","position_ms":90000}))).await.0, 200);
+    s.clock.advance(Duration::from_secs(20));
+    assert!(api.current(&c, m).await.unwrap().confirmed);
+    api.report(&c, m, reading(&p, media, SyncState::Buffering, 20000)).await.unwrap();
+    assert!(!api.current(&c, m).await.unwrap().confirmed);
+    s.clock.advance(Duration::from_millis(1));
+    api.report(&c, m, reading(&p, media, SyncState::Ready, 20001)).await.unwrap();
+    api.control(&c, m, p.entry, Command::Resume).await.unwrap();
+    let p = api.current(&c, m).await.unwrap();
+    assert_eq!(p.plan.mode, SyncMode::Prepare);
+    api.report(&c, m, reading(&p, media, SyncState::Ready, 20001)).await.unwrap();
+    let p = api.current(&c, m).await.unwrap();
+    s.clock.advance(Duration::from_millis(500));
+    api.report(&c, m, reading(&p, media, SyncState::Playing, 20501)).await.unwrap();
+    let (second, _other) = caller(&s, 22, "sam-too", SAM).await;
+    assert_eq!(api.list(&second).await.unwrap()[0].name, "Player");
+    api.control(&c, m, p.entry, Command::Next).await.unwrap();
+    let next = api.current(&c, m).await.unwrap();
+    assert_ne!(next.entry, p.entry);
+    let media = load(&s, &c, &next).await;
+    let mut ready = reading(&next, media, SyncState::Ready, 20501);
+    ready.delay_ms = Some(1400);
+    api.report(&c, m, ready).await.unwrap();
+    let release = api.current(&c, m).await.unwrap();
+    assert_eq!(release.plan.at_ms, 22001);
+    s.clock.advance(Duration::from_millis(1500));
+    let mut playing = reading(&release, media, SyncState::Playing, 22001);
+    playing.position_ms += 210;
+    api.report(&c, m, playing).await.unwrap();
+    assert!(api.current(&c, m).await.unwrap().confirmed);
+}
+
+#[tokio::test]
+async fn the_queue_advances_for_the_remaining_players_when_a_joining_sign_in_is_revoked() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1000, 90200).await;
+    b.read("playing", 1000, 90200).await;
+    add_next(&s, &id).await;
+    let api = s.api.joining();
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let offer = api.list(&c).await.unwrap().remove(0);
+    let m = api.join(&c, offer.id).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM sessions WHERE id = ?1").bind(c.sign_in).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(control(&s, "sam", &id, json!({"action":"next"})).await, 204);
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["work"], json!(s.films[2]));
+    assert!(api.current(&c, m).await.is_err());
+}
+
+#[tokio::test]
+async fn a_switched_socket_can_attach_again_but_not_during_an_unanswered_start() {
+    let s = setup().await;
+    let mut socket = open(&s, "sam", 31).await;
+    for viewer in [SAMS_CHILD, SAM] {
+        s.auth.sign_in("sam", viewer);
+        say(&mut socket, json!({"type":"check"})).await;
+        assert_eq!(next_of(&mut socket, "profile").await["profile"], json!(viewer.profile));
+    }
+    let (mut socket, _play) = play_here(&s, socket).await;
+    let api = s.api.joining();
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let offer = api.list(&c).await.unwrap().remove(0);
+    let mut phone = connect(&s, "sam-too").await;
+    let targets = next_of(&mut phone, "targets").await;
+    let target = targets["targets"].as_array().unwrap().iter().find(|t| t["name"] == "Window").unwrap();
+    say(&mut phone, json!({"type":"command","id":1,"target":target["id"],"command":{"type":"play","work":s.films[1]}}))
+        .await;
+    let told = next_of(&mut socket, "command").await;
+    assert!(api.list(&c).await.unwrap().is_empty());
+    assert!(api.join(&c, offer.id).await.is_err());
+    say(&mut socket, json!({"type":"answer","id":told["id"],"ok":true})).await;
+    next_of(&mut phone, "done").await;
+    let decline = async {
+        let q = next_of(&mut socket, "sample").await;
+        say(&mut socket, q).await;
+    };
+    let (joined, ()) = tokio::join!(api.join(&c, offer.id), decline);
+    assert_eq!(joined, Err(Error::Changed));
+}
+
+#[tokio::test]
+async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
+    use cast::airplay::player::fake::Receivers;
+    let screens = Receivers::default();
+    let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
+    let api = s.api.joining();
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let tv = cast::target_id("airplay:tv");
+    let (play, offer) = cast_offer(&s, &c, tv).await;
+    add_next(&s, play["session"].as_str().unwrap()).await;
+    tokio::time::pause();
+    let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
+    let m = joined.unwrap();
+    let group = api.current(&c, m).await.unwrap().plan.session;
+    assert_eq!(control(&s, "sam", &group.to_string(), json!({"action":"next"})).await, 204);
+    tokio::time::resume();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while screens.screen("tv").loads.len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::pause();
+    airplay::advance(&s, 20).await;
+    let stopped = screens.screen("tv").stopped;
+    api.leave(&c, m);
+    airplay::advance(&s, 10).await;
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    assert_eq!(screens.screen("tv").stopped, stopped);
+    assert_eq!(screens.screen("tv").loads, [90000, 0]);
+    assert_ne!(s.api.targets().session_of(&c.who, tv).unwrap(), group);
+    s.api.targets().send(&c.who, tv, Command::Pause).await.unwrap();
+    airplay::advance(&s, 5).await;
+    assert_eq!(screens.screen("tv").rates.last().unwrap().1, 0);
+}
+
+#[tokio::test]
+async fn an_ordinary_pause_after_the_sample_wins_the_transfer() {
+    use cast::airplay::player::fake::Receivers;
+    let screens = Receivers::default();
+    let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let tv = cast::target_id("airplay:tv");
+    let (play, _) = cast_offer(&s, &c, tv).await;
+    let (casting, playback) = s.receiver.as_ref().unwrap();
+    let caster = cast::Caster { account: c.who.account, profile: c.who.profile };
+    let source = playback.sources(caster.profile).pop().unwrap();
+    tokio::time::pause();
+    let (sample, ()) = tokio::join!(casting.sample_tv(caster, source), airplay::advance(&s, 8));
+    s.api.targets().send(&c.who, tv, Command::Pause).await.unwrap();
+    airplay::advance(&s, 2).await;
+    assert!(sample.unwrap().commit(Uuid::nil(), || panic!("must not reserve")).is_none());
+    airplay::advance(&s, 5).await;
+    assert_eq!(screens.screen("tv").rates.last().unwrap().1, 0);
+    assert_eq!(s.api.targets().session_of(&c.who, tv), Some(play["session"].as_str().unwrap().parse().unwrap()));
+}
+
+#[tokio::test]
+async fn an_adopted_tv_that_refuses_a_rate_keeps_the_same_item_at_normal_speed() {
+    use cast::airplay::player::fake::Receivers;
+    let screens = Receivers::default();
+    let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
+    let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+    let tv = cast::target_id("airplay:tv");
+    let (_, offer) = cast_offer(&s, &c, tv).await;
+    let api = s.api.joining();
+    tokio::time::pause();
+    let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
+    let m = joined.unwrap();
+    screens.update("tv", |screen| {
+        screen.reject_rates = true;
+        screen.shift = -125;
+    });
+    airplay::advance(&s, 30).await;
+    let screen = screens.screen("tv");
+    assert!(screen.rates.iter().any(|(_, rate)| *rate > 1000), "{:?}", screen.rates);
+    assert_eq!(screen.rates.last().unwrap().1, 1000);
+    assert!(api.current(&c, m).await.is_ok());
+    assert_eq!(screen.loads, [90000]);
+    assert_eq!(screen.stopped, 0);
 }

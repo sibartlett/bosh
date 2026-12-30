@@ -13,6 +13,7 @@ pub(crate) struct Probe {
 
 pub struct Adoption {
     source: playback::PlayingSource,
+    generation: u64,
     caster: Caster,
     casting: Casting,
     id: u64,
@@ -41,6 +42,7 @@ impl State {
             && !self.pending.contains_key(&key)
             && !self.synchronized.contains_key(id)
             && !self.asked_for.values().any(|a| a.key == key)
+            && live.commands.as_ref().is_some_and(|tx| tx.capacity() == tx.max_capacity())
             && live.airplay.is_some())
         .then_some((&live.device, *id))
     }
@@ -57,10 +59,11 @@ impl Casting {
         let (plans, rx) = watch::channel(None);
         let (events, read) = mpsc::channel(16);
         let (answer, result) = oneshot::channel();
-        let id = {
+        let (id, generation) = {
             let state = self.state();
             let (_, id) = state.source(caster, source)?;
-            state.sessions.get(&source.media)?.airplay.as_ref()?.probe(Probe {
+            let (player, generation) = state.sessions.get(&source.media)?.airplay.as_ref()?;
+            player.probe(Probe {
                 answer: Some(answer),
                 plans: rx,
                 events: events.clone(),
@@ -68,11 +71,12 @@ impl Casting {
                 casting: self.clone(),
                 id,
             })?;
-            id
+            (id, *generation)
         };
         let sample = tokio::time::timeout(Duration::from_secs(3), result).await.ok()?.ok()?;
         Some(Adoption {
             source,
+            generation,
             caster,
             casting: self.clone(),
             id,
@@ -95,7 +99,10 @@ impl Adoption {
     ) -> Option<(SyncLink, mpsc::Receiver<Event>, Uuid, Uuid)> {
         let mut state = self.casting.state();
         let (device, id) = state.source(self.caster, self.source)?;
-        if id != self.id || self.link.plans.is_closed() {
+        if id != self.id
+            || self.link.plans.is_closed()
+            || state.sessions.get(&self.source.media)?.airplay.as_ref()?.1 != self.generation
+        {
             return None;
         }
         let receiver = Receiver {
@@ -117,7 +124,7 @@ impl Adoption {
                 .is_ok_and(|p| p.as_ref().is_some_and(|p| p.ticket.is_some() && !p.release));
             if changed {
                 next.mark_changed();
-                receiver.run(next).await;
+                receiver.run(next, Some(id)).await;
             }
         });
         Some((self.link, self.read, newcomer, ticket))
@@ -134,6 +141,12 @@ impl Probe {
             menu::changed(&state, &key);
         }
     }
+    pub fn settling(&self, position: i64) {
+        if let Some(live) = self.casting.state().sessions.get_mut(&self.media) {
+            live.position_ms = position;
+        }
+    }
+
     pub fn release(&self) {
         self.casting.state().synchronized.remove(&self.id);
     }
