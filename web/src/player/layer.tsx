@@ -526,7 +526,7 @@ function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean
     if (full) back();
   };
   return (
-    <Opening key={playing.key} full={full} close={() => closePlayer(playing.key)}>
+    <Opening full={full} close={() => closePlayer(playing.key)}>
       <PlayerPage
         work={playing.work}
         opened={playing.opened}

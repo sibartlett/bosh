@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { noteListening, streaming, beside } from "../player/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { SWITCHED } from "../askedAs";
@@ -43,6 +44,7 @@ vi.mock("hls.js", () => ({
 }));
 
 beforeEach(() => {
+  noteListening();
   localStorage.clear();
 });
 
@@ -978,8 +980,7 @@ test("a plan opens only a ticketed paused stream, controls the group and keeps s
   const socket = await connected(sockets);
   expect(socket.sent[0]?.synchronized).toBe(true);
   socket.say({ type: "sync", plan });
-  const video = await screen.findByLabelText<HTMLVideoElement>("Video");
-  await vi.waitFor(() => expect(video.src).toBeTruthy());
+  const video = await streaming();
   expect(video.autoplay).toBe(false);
   expect(play).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(at.state).toEqual({ synchronized: true }));
@@ -1017,17 +1018,13 @@ test("a plan opens only a ticketed paused stream, controls the group and keeps s
   socket.say({ type: "command", id: 2, command: { type: "tracks", audio: 1, subtitles: null } });
   await vi.waitFor(() => expect(plays()).toHaveLength(2));
   expect(plays()[1]?.body).toMatchObject({ sync_ticket: "private", replaces: "s1", audio: 1, subtitles: null });
-  const beside = await vi.waitFor(() => {
-    const next = document.querySelector<HTMLVideoElement>('video[aria-hidden="true"]');
-    expect(next?.src).toBeTruthy();
-    return next!;
-  });
-  buffered(beside);
+  const replacement = (await beside()) as HTMLVideoElement;
+  buffered(replacement);
   await vi.waitFor(() =>
     expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "ready", revision: 2, playback: "s2" })),
   );
-  expect(beside.volume).toBe(0.28);
-  expect(beside.muted).toBe(true);
+  expect(replacement.volume).toBe(0.28);
+  expect(replacement.muted).toBe(true);
   expect(play).not.toHaveBeenCalled();
   socket.say({
     type: "sync",
@@ -1053,7 +1050,7 @@ test("a lost play answer retries the same private ticket, a refused handoff leav
   start("/");
   const socket = await connected(sockets);
   socket.say({ type: "sync", plan });
-  const first = await screen.findByLabelText<HTMLVideoElement>("Video");
+  const first = await streaming();
   buffered(first);
   socket.say({ type: "sync", plan: { ...plan, session: "other", ticket: "other-private" } });
   await vi.waitFor(() =>
@@ -1096,7 +1093,7 @@ test("a second selection keeps the old video until playback, then Next renews th
   start("/");
   const socket = await connected(sockets);
   socket.say({ type: "sync", plan });
-  const first = await screen.findByLabelText<HTMLVideoElement>("Video");
+  const first = await streaming();
   buffered(first);
   const another = { ...plan, session: "second", ticket: "second-private" };
   socket.say({ type: "sync", plan: another });

@@ -50,7 +50,7 @@ import { useHiding } from "./player/hiding";
 import { NotLoaded } from "./player/notLoaded";
 import { usePip } from "./player/pip";
 import { loadStyle, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
-import { useFullScreen, useVolume, watchVolume } from "./player/hooks";
+import { useFullScreen, useVolume } from "./player/hooks";
 import { problemOf, visible } from "./player/problems";
 import { refuse, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
@@ -483,13 +483,7 @@ export function PlayerPage(props: {
   };
 
   // ---- What the person sets ----
-  const { volume, setVolume, setVolumeNow } = useVolume();
-  // A remote can change the local volume while another ticket loads.
-  // The incoming play uses those choices when it asks to start.
-  useEffect(() => {
-    if (!staged) return;
-    return watchVolume(setVolumeNow);
-  }, [staged]);
+  const { volume, setVolume, setVolumeNow } = useVolume(staged);
   const [rate, setRate] = useState(1);
   const [style, setStyleState] = useState<SubtitleStyle>(loadStyle);
   const [offset, setOffset] = useState(0);
@@ -507,7 +501,7 @@ export function PlayerPage(props: {
     if (receiver) return;
     handle.video.defaultPlaybackRate = rate;
     handle.video.playbackRate = rate;
-  }, [handle, volume, rate, staged]);
+  }, [handle, volume, rate]);
 
   // ---- Said aloud, and shown in the corner ----
   const [said, setSaid] = useState({ text: "", n: 0 });
@@ -697,7 +691,7 @@ export function PlayerPage(props: {
   const nextWork = nextUp?.entry.work;
   const nextSaid = useRef(new Map<string, WorkDetail>());
   useEffect(() => {
-    if (receiver || !nextWork) return;
+    if (!nextWork) return;
     void isKept(nextWork).then((kept) => {
       if (!kept) return;
       const ask = client.fetchQuery({ ...workQuery(nextWork), staleTime: 0 });
@@ -705,9 +699,7 @@ export function PlayerPage(props: {
     });
   }, [nextWork]);
   // Counted once the video says where it is: from the 0 before, the count would be over at once.
-  const upNext = useUpNext(receiver ? null : nextUp, media.time, live && media.known, autoplay.on, (entry) =>
-    playEntry(entry, true),
-  );
+  const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));
   // Played to its end while counting: what's next plays now.
   const wasCounting = useRef(false);
   if (live) wasCounting.current = upNext.counting;
@@ -1012,31 +1004,31 @@ export function PlayerPage(props: {
     gone.current = false;
     return () => void (gone.current = true);
   }, []);
-  const sessionActions: SessionActions = receiver
-    ? {
-        play: () => shared({ action: "resume" }),
-        pause: () => shared({ action: "pause" }),
-        seekbackward: () => seekBy(-10_000),
-        seekforward: () => seekBy(10_000),
-        nexttrack: goNext,
-        previoustrack: () => shared({ action: "seek", position_ms: 0 }),
-        stop,
-      }
-    : {
-        play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-        pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
-        seekbackward: () => seekBy(-10_000),
-        seekforward: () => seekBy(10_000),
-        // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
-        nexttrack: () =>
-          !blocked &&
-          coming &&
-          skipThen(() => {
-            const other = gone.current ? openAddress("film") : null;
-            if (other) void navigate(other);
-            else playEntry(coming.entry);
-          }),
-      };
+  const sessionActions: SessionActions = {
+    seekbackward: () => seekBy(-10_000),
+    seekforward: () => seekBy(10_000),
+    ...(receiver
+      ? {
+          play: () => shared({ action: "resume" }),
+          pause: () => shared({ action: "pause" }),
+          nexttrack: goNext,
+          previoustrack: () => run("previous"),
+          stop,
+        }
+      : {
+          play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
+          pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
+          // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
+          nexttrack: () =>
+            !blocked &&
+            coming &&
+            skipThen(() => {
+              const other = gone.current ? openAddress("film") : null;
+              if (other) void navigate(other);
+              else playEntry(coming.entry);
+            }),
+        }),
+  };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useMediaSession({ title, artwork, handle, actions: sessionActions, seekTo, staged });
 
@@ -1167,9 +1159,7 @@ export function PlayerPage(props: {
       // The web player doesn't say it takes these.
       case "next":
       case "previous":
-        if (!receiver) return false;
-        run(command.type);
-        return true;
+        return false;
     }
   };
   useEffect(() => (staged ? undefined : obey((command) => told.current(command))), [staged]);
@@ -1706,7 +1696,6 @@ export function PlayerPage(props: {
           )}
           {panel?.name === "settings" && decision && (
             <SettingsPanel
-              synchronized={!!receiver}
               view={panel.view}
               onView={(view) => setPanel({ name: "settings", view })}
               onClose={() => closePanel()}
@@ -1727,7 +1716,7 @@ export function PlayerPage(props: {
                 );
               }}
               rate={rate}
-              onRate={changeRate}
+              onRate={receiver ? undefined : changeRate}
               chapters={markers.chapters}
               time={media.time}
               onChapter={(chapter) => {

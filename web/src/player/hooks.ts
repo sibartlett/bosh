@@ -6,14 +6,15 @@ import { loadVolume, saveVolume, type Volume } from "./prefs";
 
 const listeners = new Set<(volume: Volume) => void>();
 
-export function watchVolume(listener: (volume: Volume) => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
 /** The volume as last set here: `setVolume` keeps it for the next play too, `setVolumeNow` for this one only. */
-export function useVolume() {
+export function useVolume(staged = false) {
   const [volume, setVolumeNow] = useState<Volume>(loadVolume);
+  // A remote may change the volume while a replacement loads.
+  useEffect(() => {
+    if (!staged) return;
+    listeners.add(setVolumeNow);
+    return () => void listeners.delete(setVolumeNow);
+  }, [staged]);
   const setVolume = (to: Volume) => {
     setVolumeNow(to);
     saveVolume(to);

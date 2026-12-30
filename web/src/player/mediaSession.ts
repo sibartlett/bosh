@@ -32,9 +32,7 @@ export function useMediaSession(props: {
     } catch {
       // A browser that refuses the picture keeps what it had.
     }
-    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "nexttrack"];
-    if (props.actions.previoustrack) actions.push("previoustrack");
-    if (props.actions.stop) actions.push("stop");
+    const actions = Object.keys(props.actions) as MediaSessionAction[];
     for (const action of actions) {
       try {
         session.setActionHandler(action, () => sessionActions.current[action]?.());

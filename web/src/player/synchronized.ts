@@ -70,7 +70,7 @@ export class Receiver {
   ) {
     this.stopClock = clock((offset) => {
       this.offset = offset;
-      if (!this.running && this.requested === null) this.scheduleStart();
+      this.scheduleStart();
       this.report();
     });
     this.heartbeat = setInterval(() => this.report(), 1000);
@@ -94,7 +94,6 @@ export class Receiver {
     if (!this.active) return;
     this.detach?.();
     this.media = handle;
-    this.last = -1;
     this.playback = playback;
     this.muted = muted;
     const { video } = handle;
@@ -106,7 +105,7 @@ export class Receiver {
         this.report();
       },
       seeked: () => {
-        if (!this.running && this.requested === null) this.scheduleStart();
+        this.scheduleStart();
         this.report();
       },
       playing: () => {
@@ -144,6 +143,7 @@ export class Receiver {
       clearTimeout(this.schedule);
       clearTimeout(this.retryReport);
       this.media = undefined;
+      this.muted = undefined;
       this.detach = undefined;
       video.pause();
       video.playbackRate = 1;
@@ -189,6 +189,7 @@ export class Receiver {
     clearTimeout(this.schedule);
     if (
       !this.active ||
+      this.requested !== null ||
       !this.media ||
       this.offset === null ||
       this.plan.mode !== "play" ||
@@ -202,7 +203,7 @@ export class Receiver {
   }
 
   private start() {
-    if (!this.media || this.requested !== null) return;
+    if (!this.media) return;
     const { video } = this.media;
     if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || video.seeking) return;
     const { revision, position_ms, at_ms } = this.plan;
@@ -255,25 +256,25 @@ export class Receiver {
     this.report();
   }
 
+  private reportAfter(ms: number) {
+    clearTimeout(this.retryReport);
+    this.retryReport = setTimeout(() => this.report(), ms);
+  }
+
   private report() {
     if (this.closed || this.offset === null || (!this.media && !this.failed)) return;
     const at_ms = this.now();
     // Media events can share a millisecond. Sample again once the server
     // can distinguish them, especially for the first playing or last ended.
     if (at_ms <= this.last) {
-      clearTimeout(this.retryReport);
-      this.retryReport = setTimeout(() => this.report(), Math.max(2, this.last - at_ms + 1));
+      this.reportAfter(Math.max(2, this.last - at_ms + 1));
       return;
     }
     const { session, ticket, revision, mode } = this.plan;
     const video = this.media?.video;
     const ready = video && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
-    const started = mode === "play" && at_ms >= this.plan.at_ms;
-    if (mode === "play" && !started && !this.failed) {
-      if (this.running) {
-        clearTimeout(this.retryReport);
-        this.retryReport = setTimeout(() => this.report(), this.plan.at_ms - at_ms);
-      }
+    if (mode === "play" && at_ms < this.plan.at_ms && !this.failed) {
+      if (this.running) this.reportAfter(this.plan.at_ms - at_ms);
       return;
     }
     const state = this.failed
