@@ -165,13 +165,24 @@ impl Player {
     fn current(&mut self, playback: &Playback, projection: i64, now: i64) -> bool {
         let Some((media, canceled)) = playback.player_stream(self.ticket) else { return false };
         if let Some(g) = &mut self.guest {
-            g.sparse.replace_by = canceled.map(|stream| stream.at_ms + WAIT);
+            // A replacement can open and be canceled between two ticks.
+            // Only the same stream keeps its confirmation and end report.
+            let previous = self.media.or(g.sparse.canceled.map(|(id, _)| id));
+            g.sparse.canceled = canceled.map(|stream| (stream.media, stream.at_ms));
+            if previous != media.or(canceled.map(|stream| stream.media)) {
+                self.confirmed_start = false;
+                g.sparse.revised();
+                if media.is_some() && g.admitted && g.sparse.recover_by.is_some() {
+                    g.sparse.recover_by = Some(now + WAIT);
+                }
+            }
+        } else if media != self.media {
+            self.confirmed_start = false;
         }
         if media != self.media {
             if self.original {
                 self.plan.attached = media;
             }
-            self.confirmed_start &= canceled.is_some_and(|stream| Some(stream.media) == self.media);
             self.media = media;
             self.confirmed = false;
             self.membership = Confirmation::Pending;
@@ -183,13 +194,8 @@ impl Player {
             self.direction = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
-            if let Some(g) = &mut self.guest
-                && canceled.is_none()
-            {
-                g.sparse.revised();
-                if media.is_some() && g.sparse.loaded && self.recovering {
-                    self.project(projection, now);
-                }
+            if media.is_some() && self.recovering && self.guest.as_ref().is_some_and(|g| g.sparse.loaded) {
+                self.project(projection, now);
             }
         }
         true
@@ -712,7 +718,7 @@ impl Group {
                     || p.unstarted()
                     || p.suspended()
                     || p.away.is_some()
-                    || p.guest.as_ref().is_some_and(|g| g.sparse.replace_by.is_some())
+                    || p.guest.as_ref().is_some_and(|g| g.sparse.canceled.is_some())
             });
         // A loss before the start can arrive after its scheduled time.
         // Wait for each original player's own confirmation, never a

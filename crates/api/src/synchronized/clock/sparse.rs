@@ -10,7 +10,7 @@ pub(super) struct Timing {
     pub(super) loaded: bool,
     retried_clock: bool,
     pub(super) recover_by: Option<i64>,
-    pub(super) replace_by: Option<i64>,
+    pub(super) canceled: Option<(Uuid, i64)>,
     ended: bool,
     ping: Option<(i64, i64)>,
     pub(super) progress: Option<i64>,
@@ -21,7 +21,7 @@ pub(super) struct Timing {
 
 impl Timing {
     pub(super) fn replacement_expired(&self, now: i64) -> bool {
-        !self.ended && self.replace_by.is_some_and(|by| now >= by)
+        !self.ended && self.canceled.is_some_and(|(_, at)| now - at >= WAIT)
     }
 
     pub(super) fn revised(&mut self) {
@@ -39,7 +39,7 @@ impl Timing {
     pub(super) fn new_title(&mut self) {
         self.reset();
         self.recover_by = None;
-        self.replace_by = None;
+        self.canceled = None;
         self.loaded = false;
         self.retried_clock = false;
     }
@@ -256,7 +256,12 @@ impl Group {
                         p.project(target, now);
                     } else {
                         tracing::debug!(gap_ms = measured - position, "releasing after two unsuccessful seeks");
-                        p.instruct(SyncMode::Play, measured, self.at.max(now) + lead.max(0), now);
+                        // A failed seek can leave the app minutes ahead.
+                        // Wait for a nearby keyframe only within this recovery.
+                        let start = self.at.max(now);
+                        let until = g.sparse.recover_by.unwrap_or(now + WAIT);
+                        let release = if lead > 0 && lead <= until - start { start + lead } else { start };
+                        p.instruct(SyncMode::Play, measured, release, now);
                     }
                 } else if delta.abs() > 100 {
                     if !g.admitted || g.sparse.attempts < 2 {

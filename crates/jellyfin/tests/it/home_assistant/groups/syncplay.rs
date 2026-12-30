@@ -589,16 +589,21 @@ async fn encoding() -> (Room, Value, Value, String, crate::transcoder::Fake) {
         playback::Transcoders::fixed(playback::Transcoder::connect(url, crate::transcoder::TOKEN).await.unwrap());
     let mut r = Room::with_server(fixture(None, transcoders).await).await;
     let queue = r.join().await;
+    let (info, cancel) = conversion(&r).await;
+    let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
+    assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 200);
+    (r, queue, info, cancel, fake)
+}
+
+async fn conversion(r: &Room) -> (Value, String) {
     let path = format!("/Items/{}/PlaybackInfo", r.s.work);
     let ask = json!({"DeviceProfile":crate::cast_receiver::profile(),"AllowVideoStreamCopy":false});
     let info = json(r.s.call(Some(&r.token), Method::POST, &path, Some(ask)).await).await;
     assert!(info["ErrorCode"].is_null(), "{:?}", info["ErrorCode"]);
-    let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
-    assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 200);
     let id = info["PlaySessionId"].as_str().unwrap();
     let device = HOME_ASSISTANT.split("DeviceId=\"").nth(1).unwrap().split('"').next().unwrap();
     let cancel = format!("/Videos/ActiveEncodings?DeviceId={device}&PlaySessionId={id}");
-    (r, queue, info, cancel, fake)
+    (info, cancel)
 }
 
 #[tokio::test]
@@ -756,4 +761,57 @@ async fn a_canceled_conversion_can_still_report_the_end_ahead_of_the_clock() {
     r.s.clock.advance(Duration::from_secs(3));
     update(&mut r.socket, "GroupLeft").await;
     assert_eq!(r.s.web(Method::GET, RUNNING, None).await, json!([]));
+}
+
+#[tokio::test]
+async fn two_failed_seeks_cannot_schedule_an_unpause_minutes_away() {
+    let mut r = Room::new().await;
+    let (queue, _) = r.start().await;
+    r.s.clock.advance(Duration::from_millis(600));
+    r.post("Ready", r.sample(&queue, 67_300, true), 204).await;
+    for _ in 0..2 {
+        command(&mut r.socket, "Seek").await;
+        r.s.clock.advance(Duration::from_millis(200));
+        r.post("Ready", r.sample(&queue, 3_600_000, false), 204).await;
+    }
+    let release = command(&mut r.socket, "Unpause").await;
+    assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
+}
+
+#[tokio::test]
+async fn a_replacement_can_prepare_after_the_old_corrective_seek_timed_out() {
+    let (mut r, queue, _, cancel, _) = encoding().await;
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(1));
+    r.post("Ready", r.sample(&queue, 66_000, true), 204).await;
+    r.s.clock.advance(Duration::from_millis(600));
+    r.post("Ready", r.sample(&queue, 67_000, true), 204).await;
+    let seek = command(&mut r.socket, "Seek").await;
+    r.s.clock.advance(Duration::from_secs(1));
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    r.s.clock.advance(Duration::from_millis(9500));
+    r.load().await;
+    r.post("Ready", r.sample(&queue, seek["PositionTicks"].as_i64().unwrap() / TICKS_PER_MS, false), 204).await;
+    let again = command(&mut r.socket, "Seek").await;
+    r.s.clock.advance(Duration::from_millis(200));
+    r.post("Ready", r.sample(&queue, again["PositionTicks"].as_i64().unwrap() / TICKS_PER_MS, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+}
+
+#[tokio::test]
+async fn an_immediately_canceled_replacement_cannot_inherit_a_verified_end() {
+    let (mut r, queue, info, cancel, _) = encoding().await;
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(1));
+    r.post("Ready", r.sample(&queue, 66_000, true), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    r.report(&info["PlaySessionId"], "/Stopped", 6_000_000).await;
+    let (retry, cancel) = conversion(&r).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    r.report(&retry["PlaySessionId"], "/Stopped", 6_000_000).await;
+    r.s.clock.advance(Duration::from_secs(10));
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["members"].as_array().unwrap().len(), 2);
+    update(&mut r.socket, "GroupLeft").await;
 }
