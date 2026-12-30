@@ -460,7 +460,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     let position = g.position(at);
     match action {
         Control::Pause if !g.paused() => g.hold(position, true, at),
-        Control::Resume if g.paused() => g.hold(position, false, at),
+        Control::Resume if g.paused() => g.resume(position, at),
         Control::Pause | Control::Resume => {}
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
@@ -542,6 +542,10 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
             clock::Reading::Ended => epoch,
         }
     };
+    ended(state, playback, viewer, id, epoch).await
+}
+
+async fn ended(state: &AppState, playback: &Playback, viewer: Viewer, id: Uuid, epoch: u64) -> bool {
     for attempt in 0..3 {
         match act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await {
             Ok(()) => return true,

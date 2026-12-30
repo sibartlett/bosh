@@ -189,6 +189,14 @@ impl Playback {
         }
     }
 
+    /// Unlike the initial choice of timeline, checking an end report
+    /// must not consume the loaded copy or rely on it still being pending.
+    pub fn player_duration(&self, ticket: Uuid) -> Option<i64> {
+        let state = self.state();
+        let media = state.slots.get(&ticket)?.session?;
+        state.sessions.get(&media)?.duration
+    }
+
     pub fn loaded_copy(&self, ticket: Uuid) -> Option<(i64, Option<i64>, Option<Vec<Uuid>>)> {
         self.state().slots.get_mut(&ticket)?.loaded.take()
     }
