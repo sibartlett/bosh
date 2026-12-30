@@ -13,7 +13,7 @@ struct Tab {
     sign_in: Uuid,
 }
 
-type Releases = Arc<Mutex<HashMap<Uuid, (Tab, SyncPlan, i64)>>>;
+type Releases = Arc<Mutex<HashMap<Tab, (SyncPlan, i64)>>>;
 
 #[derive(Default)]
 pub(crate) struct Browsers {
@@ -39,10 +39,10 @@ impl Attachment {
         self.tab == other.tab
     }
     pub(super) fn remember(&self, plan: &SyncPlan, now: i64) {
-        if let Some(ticket) = plan.ticket {
+        if plan.ticket.is_some() {
             let mut map = self.releases.lock().unwrap_or_else(PoisonError::into_inner);
-            map.retain(|_, (tab, _, until)| *until > now && *tab != self.tab);
-            map.insert(ticket, (self.tab, plan.clone(), now + 15 * 60_000));
+            map.retain(|_, (_, until)| *until > now);
+            map.insert(self.tab, (plan.clone(), now + 15 * 60_000));
         }
     }
 }
@@ -60,7 +60,7 @@ impl Socket {
         self.requests.try_send(Query { request: playback(state).ok()?.player_id(), source, answer }).ok()?;
         let (at, position) = tokio::time::timeout(Duration::from_secs(5), read).await.ok()?.ok()?;
         let end = now(state);
-        (at >= start && at <= end + 100 && end - at <= 2000 && (0..source.duration).contains(&position))
+        (at >= start && at <= end + 100 && end - at <= clock::FRESH && (0..source.duration).contains(&position))
             .then_some((at.min(end), position))
     }
 }
@@ -101,16 +101,13 @@ pub(crate) fn lost(state: &AppState, link: &SyncLink, revoked: bool) {
     let mut groups = state.synchronized.lock();
     state
         .synchronized
-        .1
+        .browsers
         .online
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .retain(|_, s| !s.link.plans.same_channel(&link.plans));
     let at = now(state);
-    groups.retain(|_, g| {
-        g.lost(link, at, revoked, playback);
-        g.tick(playback, at)
-    });
+    groups.retain(|_, g| !g.lost(link, at, revoked, playback) || g.tick(playback, at));
 }
 
 pub(crate) async fn reconnect(
@@ -127,7 +124,7 @@ pub(crate) async fn reconnect(
         return false;
     }
     let mut groups = state.synchronized.lock();
-    let browsers = &state.synchronized.1;
+    let browsers = &state.synchronized.browsers;
     let Some(socket) = browsers
         .online
         .lock()
@@ -148,8 +145,8 @@ pub(crate) async fn reconnect(
         return true;
     }
     let releases = browsers.releases.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((tab, plan, until)) = releases.get(&ticket)
-        && *tab == socket.attachment.tab
+    if let Some((plan, until)) = releases.get(&socket.attachment.tab)
+        && plan.ticket == Some(ticket)
         && at < *until
         && plan.attached == Some(media)
         && plan.work == Some(work)

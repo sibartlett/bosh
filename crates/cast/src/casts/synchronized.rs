@@ -109,6 +109,38 @@ struct Receiver {
     events: mpsc::Sender<Event>,
 }
 
+impl Live {
+    fn measured(&mut self, sample: Sample) -> bool {
+        let previous = self.state;
+        self.state = match sample.state {
+            SyncState::Playing => Playing::Playing,
+            SyncState::Ready => Playing::Paused,
+            _ => Playing::Buffering,
+        };
+        if previous == self.state && self.position_ms.abs_diff(sample.position) < 1000 {
+            return false;
+        }
+        self.position_ms = sample.position;
+        true
+    }
+}
+
+impl Sample {
+    pub(crate) fn reading(self, plan: &SyncPlan, ticket: Uuid, media: Uuid) -> SyncReading {
+        SyncReading {
+            session: plan.session,
+            revision: plan.revision,
+            ticket,
+            playback: Some(media),
+            state: self.state,
+            at_ms: self.at,
+            position_ms: self.position,
+            delay_ms: Some(self.delay),
+            rate_per_mille: Some(self.rate),
+        }
+    }
+}
+
 impl Receiver {
     async fn run(self, mut plans: Plans) {
         if plans.changed().await.is_err() {
@@ -265,6 +297,7 @@ impl Registration<'_> {
             state.sessions.insert(
                 played.session,
                 Live {
+                    airplay: None,
                     caster: self.receiver.caster,
                     playback_device: Some(self.receiver.who.device),
                     asked: id,
@@ -295,14 +328,7 @@ impl Registration<'_> {
             }
         }
         let live = state.sessions.get_mut(&played.session).ok_or(CastError::Superseded)?;
-        let previous = live.state;
-        live.state = match sample.state {
-            SyncState::Playing => Playing::Playing,
-            SyncState::Ready => Playing::Paused,
-            _ => Playing::Buffering,
-        };
-        if previous != live.state || live.position_ms.abs_diff(sample.position) >= 1000 {
-            live.position_ms = sample.position;
+        if live.measured(sample) {
             menu::changed(&state, &key);
         }
         Ok(())
@@ -508,17 +534,7 @@ impl Registration<'_> {
             self.report(&played, left_out, sample)?;
             self.receiver
                 .events
-                .send(Event::Reading(SyncReading {
-                    session: plan.session,
-                    revision: plan.revision,
-                    ticket,
-                    playback: Some(played.session),
-                    state: sample.state,
-                    at_ms: sample.at,
-                    position_ms: sample.position,
-                    delay_ms: Some(sample.delay),
-                    rate_per_mille: Some(sample.rate),
-                }))
+                .send(Event::Reading(sample.reading(&plan, ticket, played.session)))
                 .await
                 .map_err(|_| CastError::Stopped)?;
         }

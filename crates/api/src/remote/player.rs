@@ -91,6 +91,10 @@ impl SocketPlayer {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn link(&self) -> Option<targets::SyncLink> {
+        self.owned().synchronization.clone()
+    }
+
     pub fn owned(&self) -> std::sync::MutexGuard<'_, Owned> {
         self.owned.lock().unwrap_or_else(PoisonError::into_inner)
     }

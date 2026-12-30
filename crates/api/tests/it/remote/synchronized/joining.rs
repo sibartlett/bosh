@@ -229,6 +229,8 @@ async fn an_ordinary_airplay_item_needs_no_second_load_or_preflight() {
     let tv = cast::target_id("airplay:tv");
     let (play, offer) = cast_offer(&s, &c, tv).await;
     tokio::time::pause();
+    // The ordinary five-second status request falls inside the sample.
+    airplay::advance(&s, 48).await;
     let join = api.join(&c, offer);
     let (m, ()) = tokio::join!(join, airplay::advance(&s, 10));
     let m = m.unwrap();

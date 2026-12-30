@@ -357,6 +357,8 @@ fn read_notice(notice: &Dictionary) -> Told {
     told
 }
 
+type Startup = (oneshot::Sender<Result<(), Failure>>, Arc<AtomicBool>);
+
 /// What the remotes ask of the player.
 enum Command {
     Probe(crate::synchronized::Probe),
@@ -397,7 +399,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     return;
                 }
             }
-            self.drive(playing, url, received, events, started, theirs).await;
+            self.drive(playing, url, received, events, Some((started, theirs))).await;
         });
         match tokio::time::timeout(LOAD_WITHIN, starting).await {
             Ok(Ok(Ok(()))) => {
@@ -450,10 +452,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         url: String,
         mut commands: mpsc::Receiver<Command>,
         events: mpsc::Sender<Event>,
-        started: oneshot::Sender<Result<(), Failure>>,
-        taken: Arc<AtomicBool>,
+        startup: Option<Startup>,
     ) {
-        let mut started = (!taken.load(Ordering::SeqCst)).then_some(started);
+        let (mut started, taken) = startup.unzip();
+        let mut pending = None;
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
         let mut asking = tokio::time::interval(ASK_WHILE_STARTING);
         let mut asked = 0u64;
@@ -461,19 +463,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
             tokio::select! {
                 // What the remotes asked before what the device said since.
                 biased;
-                command = commands.recv() => {
+                command = async { match pending.take() {Some(cmd)=>Some(cmd),None=>commands.recv().await} } => {
                     let done = match command {
                         // Given up as it loaded, or just as it played; or the
                         // cast left the device to another.
                         None => {
-                            if !taken.load(Ordering::SeqCst) {
+                            if taken.as_ref().is_some_and(|taken|!taken.load(Ordering::SeqCst)) {
                                 self.end().await;
                             }
                             return;
                         }
                         Some(Command::Probe(probe)) => {
                             let mut tv = synchronized::Transport::running(self,&playing,&url,asked);
-                            let result = tv.follow(probe,&mut commands).await;
+                            let result = tv.follow(probe,&mut commands,&mut pending).await;
                             (self,asked) = tv.return_to(&mut playing);
                             match result {
                                 Ok(true) => Ok(()),

@@ -41,7 +41,7 @@ impl State {
             && !self.pending.contains_key(&key)
             && !self.synchronized.contains_key(id)
             && !self.asked_for.values().any(|a| a.key == key)
-            && self.sources.contains_key(&source.media))
+            && live.airplay.is_some())
         .then_some((&live.device, *id))
     }
 }
@@ -60,7 +60,7 @@ impl Casting {
         let id = {
             let state = self.state();
             let (_, id) = state.source(caster, source)?;
-            state.sources.get(&source.media)?.probe(Probe {
+            state.sessions.get(&source.media)?.airplay.as_ref()?.probe(Probe {
                 answer: Some(answer),
                 plans: rx,
                 events: events.clone(),
@@ -127,13 +127,9 @@ impl Adoption {
 impl Probe {
     pub fn status(&self, sample: Sample) {
         let mut state = self.casting.state();
-        if let Some(live) = state.sessions.get_mut(&self.media) {
-            live.position_ms = sample.position;
-            live.state = match sample.state {
-                SyncState::Playing => Playing::Playing,
-                SyncState::Ready => Playing::Paused,
-                _ => Playing::Buffering,
-            };
+        if let Some(live) = state.sessions.get_mut(&self.media)
+            && live.measured(sample)
+        {
             let key = live.device.key();
             menu::changed(&state, &key);
         }

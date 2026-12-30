@@ -61,8 +61,7 @@ export function connectPlayer(
         pending = undefined;
         current = receiver;
         takeOver(receiver);
-        if (receiver.original) show(work, true);
-        else show(work);
+        show(work, receiver.original);
       });
       receiver.original = previous?.original ?? false;
       receiver.volume = volume;
@@ -74,8 +73,7 @@ export function connectPlayer(
       } else if (playTogether(receiver)) pending = receiver;
       else {
         current = receiver;
-        if (receiver.original) show(work, true);
-        else show(work);
+        show(work, receiver.original);
       }
     },
     close(transportLoss = false) {

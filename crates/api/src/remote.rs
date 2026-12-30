@@ -976,7 +976,7 @@ impl Remote {
     fn switch(&mut self, now: Viewer) {
         self.who = Who { account: now.account, profile: now.profile };
         if let Some((registration, player)) = &self.player {
-            let link = player.owned().synchronization.clone();
+            let link = player.link();
             if let Some(link) = link {
                 browser::lost(&self.state, &link, true);
             }
@@ -1102,7 +1102,7 @@ impl Remote {
                 Next::Carry
             }
             RemoteIn::Decline { session, ticket, playback } => {
-                if let Some(link) = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone()) {
+                if let Some(link) = self.player.as_ref().and_then(|(_, p)| p.link()) {
                     browser::decline(&self.state, &link, session, ticket, playback);
                 }
                 Next::Carry
@@ -1111,7 +1111,7 @@ impl Remote {
                 if let close @ Next::Close(..) = self.still_signed_in(false).await {
                     return close;
                 }
-                let link = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone());
+                let link = self.player.as_ref().and_then(|(_, p)| p.link());
                 if !self.unchecked.pending()
                     && let Some(link) = link
                     && browser::reconnect(&self.state, self.viewer, &link, ticket, playback, work).await
@@ -1121,7 +1121,7 @@ impl Remote {
                 Next::say(RemoteOut::Detached { ticket, playback })
             }
             RemoteIn::Sync { reading } => {
-                let link = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone());
+                let link = self.player.as_ref().and_then(|(_, p)| p.link());
                 if let Some(link) = link {
                     crate::synchronized::reading(&self.state, self.viewer, &link, reading).await;
                 }
@@ -1320,13 +1320,13 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        let link = player.owned().synchronization.clone();
+        let link = player.link();
         if let (Some(sign_in), Some(tab), Some(link)) = (hello.sign_in, hello.tab, link) {
             let (tx, rx) = mpsc::channel(1);
             if let Some(playback) = self.state.playback.get() {
                 playback.replace_socket(playback::Who { profile: self.who.profile, device: link.device }, sign_in, tab);
             }
-            self.state.synchronized.1.register(self.who, sign_in, tab, link, tx);
+            self.state.synchronized.browsers.register(self.who, sign_in, tab, link, tx);
             self.probes = Some(rx);
         }
         let device = player.device;
@@ -1383,7 +1383,7 @@ impl Drop for Remote {
         // Commands still waiting on this player's answer never get one,
         // and a socket of its tab asking whether it's there learns it isn't.
         if let Some((_, player)) = &self.player {
-            let link = player.owned().synchronization.clone();
+            let link = player.link();
             if self.probes.is_some()
                 && let Some(link) = link
             {

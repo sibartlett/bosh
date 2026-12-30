@@ -1111,7 +1111,7 @@ test("a channel remote leaves this browser available for a visible paused join",
   const link = connectPlayer("desk", vi.fn(), show, vi.fn());
   try {
     link.receive({ ...plan, mode: "pause" });
-    expect(show).toHaveBeenCalledWith(plan.work);
+    expect(show).toHaveBeenCalledWith(plan.work, false);
     expect(receivingSession()).toBe(plan.session);
     expect(openAddress("channel")).toBe("/live/watch/seven?on=t-kitchen");
   } finally {
@@ -1517,7 +1517,7 @@ test("a later profile refresh delivers the newest plan after the first refresh f
     expect(show).not.toHaveBeenCalled();
     takeUp(kid.profile.id);
     profileSwitched();
-    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("newer"));
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("newer", false));
     expect(show).toHaveBeenCalledOnce();
   } finally {
     close();
@@ -1561,7 +1561,7 @@ test("a socket reconnected before the profile refresh must confirm the switch or
     profileSwitched();
     expect(fresh.sent.filter((m) => m.type === "check")).toHaveLength(2);
     fresh.say({ type: "sync", plan });
-    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("w1"));
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("w1", false));
   } finally {
     close();
     forgetTakenUp();

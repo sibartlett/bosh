@@ -69,6 +69,11 @@ impl Access {
     }
 }
 
+enum SourceLink {
+    Browser(browser::Socket),
+    Tv(cast::synchronized::Adoption),
+}
+
 struct Candidate {
     offer: Offer,
     entry: Uuid,
@@ -76,7 +81,7 @@ struct Candidate {
 }
 
 fn browser(state: &AppState, c: &Connection, source: PlayingSource, target: Uuid) -> Option<browser::Socket> {
-    let socket = state.synchronized.1.find(c.who, source)?;
+    let socket = state.synchronized.browsers.find(c.who, source)?;
     let link = state.targets.synchronization(&c.who, target)?;
     let t = state.targets.find(&c.who, target)?;
     (link.plans.same_channel(&socket.link.plans)
@@ -216,7 +221,6 @@ impl Joining for Coordinator {
             let state = self.state()?;
             let gate = state.synchronized.gate(offer);
             let _guard = gate.lock().await;
-            let rights = Access::read(&state, c).await?;
             let existing = state.synchronized.lock().values().flat_map(|g| &g.players).find_map(|p| p.member(c));
             if let Some(m) = existing {
                 let (_, current, _, _) = self.member(c, m).await?;
@@ -229,34 +233,35 @@ impl Joining for Coordinator {
                     .map(|_| m)
                     .ok_or(Error::Changed);
             }
+            let mut rights = Access::read(&state, c).await?;
             let choice = candidates(&state, c, &rights)?
                 .into_iter()
                 .find(|item| item.offer.id == offer)
                 .ok_or(Error::NotFound)?;
             let work = choice.offer.work;
             rights.title(&state, work, choice.source.map(|(s, _)| s.copy)).await?;
-            let mut socket = None;
-            let mut tv = None;
-            let mut sample = None;
-            if let Some((s, target)) = choice.source {
-                if s.browser.is_some() {
-                    let tab = browser(&state, c, s, target).ok_or(Error::Changed)?;
-                    sample = Some(tab.sample(&state, s).await.ok_or(Error::Changed)?);
-                    socket = Some(tab);
+            let sampled = if let Some((source, target)) = choice.source {
+                let (link, (time, position)) = if source.browser.is_some() {
+                    let tab = browser(&state, c, source, target).ok_or(Error::Changed)?;
+                    let point = tab.sample(&state, source).await.ok_or(Error::Changed)?;
+                    (SourceLink::Browser(tab), point)
                 } else {
                     let cast = state
                         .casting
                         .get()
                         .ok_or(Error::Changed)?
-                        .sample_tv(caster(c), s)
+                        .sample_tv(caster(c), source)
                         .await
                         .ok_or(Error::Changed)?;
-                    sample = Some((cast.at, cast.position));
-                    tv = Some(cast);
-                }
-            }
-            let rights = Access::read(&state, c).await?;
-            rights.title(&state, work, choice.source.map(|(s, _)| s.copy)).await?;
+                    let point = (cast.at, cast.position);
+                    (SourceLink::Tv(cast), point)
+                };
+                rights = Access::read(&state, c).await?;
+                rights.title(&state, work, Some(source.copy)).await?;
+                Some((source, target, link, time, position))
+            } else {
+                None
+            };
             let playback = playback(&state).map_err(error)?;
             let mut groups = state.synchronized.lock();
             let at = now(&state);
@@ -285,11 +290,12 @@ impl Joining for Coordinator {
                     source,
                 )
             };
-            if let Some((source, target)) = choice.source {
-                let (time, position) = sample.ok_or(Error::Changed)?;
+            if let Some((source, target, source_link, time, position)) = sampled {
                 let age = at - time;
                 let position = position.saturating_add(age);
-                if !(0..=2000).contains(&age) || groups.values().any(|g| g.players.iter().any(|p| p.target == target)) {
+                if !(0..=clock::FRESH).contains(&age)
+                    || groups.values().any(|g| g.players.iter().any(|p| p.target == target))
+                {
                     return Err(Error::Changed);
                 }
                 let id = state.context.new_id();
@@ -297,21 +303,23 @@ impl Joining for Coordinator {
                     let (ticket, original) = reserve(id, position.saturating_add(1000), Some((source, position)))?;
                     Some((ticket, original?))
                 };
-                let (link, ticket, original, attachment) = if let Some(tab) = socket {
-                    let current = browser(&state, c, source, target).ok_or(Error::Changed)?;
-                    if !current.link.plans.same_channel(&tab.link.plans) {
-                        return Err(Error::Changed);
+                let (link, ticket, original, attachment) = match source_link {
+                    SourceLink::Browser(tab) => {
+                        let current = browser(&state, c, source, target).ok_or(Error::Changed)?;
+                        if !current.link.plans.same_channel(&tab.link.plans) {
+                            return Err(Error::Changed);
+                        }
+                        let (ticket, original) = adopt().ok_or(Error::Changed)?;
+                        (tab.link, ticket, original, Some(tab.attachment))
                     }
-                    let (ticket, original) = adopt().ok_or(Error::Changed)?;
-                    (tab.link, ticket, original, Some(tab.attachment))
-                } else {
-                    if rights.tvs.get(&target) != Some(&true) {
-                        return Err(Error::NotFound);
+                    SourceLink::Tv(tv) => {
+                        if rights.tvs.get(&target) != Some(&true) {
+                            return Err(Error::NotFound);
+                        }
+                        let (link, events, ticket, original) = tv.commit(id, adopt).ok_or(Error::Changed)?;
+                        receivers::receive(&state, viewer_of(c), target, events);
+                        (link, ticket, original, None)
                     }
-                    let (link, events, ticket, original) =
-                        tv.ok_or(Error::Changed)?.commit(id, adopt).ok_or(Error::Changed)?;
-                    receivers::receive(&state, viewer_of(c), target, events);
-                    (link, ticket, original, None)
                 };
                 let mut g = Group::new(id, c.who.account, source.who, work, Some(source.duration), position, at);
                 g.offer = offer;
@@ -342,17 +350,7 @@ impl Joining for Coordinator {
     fn report<'a>(&'a self, c: &'a Connection, m: Membership, r: SyncReading) -> Answer<'a, ()> {
         Box::pin(async move {
             let (state, _, _, link) = self.member(c, m).await?;
-            let playback = playback(&state).map_err(error)?;
-            {
-                let groups = state.synchronized.lock();
-                let g = groups.get(&r.session).ok_or(Error::Changed)?;
-                let p = g.players.iter().find(|p| p.member(c) == Some(m)).ok_or(Error::Changed)?;
-                if !p.matches_plan(playback, &r, now(&state), g.position(r.at_ms.min(now(&state)))) {
-                    return Err(Error::Changed);
-                }
-            }
-            reading(&state, viewer_of(c), &link, r).await;
-            Ok(())
+            reading(&state, viewer_of(c), &link, r).await.then_some(()).ok_or(Error::Changed)
         })
     }
 

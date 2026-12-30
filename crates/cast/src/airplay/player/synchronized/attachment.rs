@@ -1,7 +1,6 @@
 //! Enter and leave timed playback without replacing the loaded item.
 use super::*;
 use crate::synchronized::{Event as GroupEvent, Probe};
-use targets::SyncReading;
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     pub(in crate::airplay::player) fn running(session: Session<S>, playing: &Playing, url: &str, asked: u64) -> Self {
@@ -48,14 +47,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             duration_ms: self.duration.unwrap_or(0),
             state: None,
         };
-        tokio::spawn(self.session.drive(
-            playing,
-            self.url,
-            received,
-            events,
-            oneshot::channel().0,
-            Arc::new(AtomicBool::new(true)),
-        ));
+        tokio::spawn(self.session.drive(playing, self.url, received, events, None));
         (super::super::Player { commands }, ours)
     }
 
@@ -63,6 +55,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         &mut self,
         mut probe: Probe,
         commands: &mut mpsc::Receiver<Command>,
+        pending: &mut Option<Command>,
     ) -> io::Result<bool> {
         // A probe never sends a rate, seek or load. A queued local command
         // invalidates it, as does a gap in the two measured intervals.
@@ -79,11 +72,22 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             rate_per_mille: 1000,
             status: targets::SyncStatus::Waiting,
         };
+        // The probe already asks for status. Preserve any other command
+        // for the ordinary loop and give it precedence over attachment.
+        let mut interrupted = || {
+            while let Ok(cmd) = commands.try_recv() {
+                if !matches!(cmd, Command::Status) {
+                    *pending = Some(cmd);
+                    return true;
+                }
+            }
+            commands.is_closed()
+        };
         for i in 0..3 {
             if i > 0 {
                 tokio::time::sleep(POLL).await;
             }
-            if !commands.is_empty() || probe.plans.has_changed().is_err() {
+            if interrupted() || probe.plans.has_changed().is_err() {
                 return Ok(true);
             }
             let sample = self.poll(&plan).await?;
@@ -91,7 +95,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 let Some(sample) = sample.filter(|s| s.state == SyncState::Playing && s.rate == 1000) else {
                     return Ok(true);
                 };
-                if !commands.is_empty() || probe.answer.take().is_none_or(|a| a.send(sample).is_err()) {
+                if interrupted() || probe.answer.take().is_none_or(|a| a.send(sample).is_err()) {
                     return Ok(true);
                 }
             }
@@ -150,17 +154,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 continue;
             }
             probe.status(s);
-            let reading = SyncReading {
-                session: plan.session,
-                revision: plan.revision,
-                ticket,
-                playback: Some(probe.media),
-                state: s.state,
-                at_ms: s.at,
-                position_ms: s.position,
-                delay_ms: Some(s.delay),
-                rate_per_mille: Some(s.rate),
-            };
+            let reading = s.reading(&plan, ticket, probe.media);
             if probe.events.send(GroupEvent::Reading(reading)).await.is_err() {
                 return Ok(false);
             }

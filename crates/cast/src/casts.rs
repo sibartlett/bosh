@@ -260,6 +260,7 @@ pub struct PlayingCast {
 
 /// A cast the server follows.
 pub(crate) struct Live {
+    pub airplay: Option<crate::airplay::player::Player>,
     /// Playback identity to transfer when this TV joins a group.
     pub playback_device: Option<Uuid>,
     pub caster: Caster,
@@ -834,6 +835,7 @@ impl Casting {
                     state.sessions.insert(
                         played.session,
                         Live {
+                            airplay: None,
                             playback_device: started
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
@@ -1710,8 +1712,9 @@ impl Following {
         let end = duration_ms.filter(|d| *d > 0).unwrap_or(i64::MAX);
         if let Player::AirPlay(air) = &player
             && device.group_tv()
+            && let Some(live) = casting.state().sessions.get_mut(&session)
         {
-            casting.state().sources.insert(session, air.clone());
+            live.airplay = Some(air.clone());
         }
         let mut ask = tokio::time::interval(ASK_EVERY);
         player.ask_volume().await;
@@ -1799,7 +1802,6 @@ impl Following {
         }
         let mut state = casting.state();
         state.sessions.remove(&session);
-        state.sources.remove(&session);
         state.synchronized.remove(&cast_id);
         menu::changed(&state, &device.key());
         state.subtitled.remove(&key);

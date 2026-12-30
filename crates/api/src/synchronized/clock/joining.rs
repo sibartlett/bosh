@@ -42,6 +42,10 @@ impl Player {
         self.guest.is_some() && self.membership == Confirmation::Pending
     }
 
+    pub(super) fn unstarted(&self) -> bool {
+        self.pending() && self.guest.as_ref().is_some_and(|g| !g.started)
+    }
+
     pub(super) fn preparing(&mut self, now: i64) {
         if let Some(g) = &mut self.guest
             && !g.started
@@ -65,7 +69,7 @@ impl Player {
         if g.caller.changed.is_closed() {
             return true;
         }
-        if g.started || !self.pending() {
+        if !self.unstarted() {
             return false;
         }
         let elapsed = now - g.accepted;
@@ -94,39 +98,6 @@ impl Player {
             && !self.link.plans.is_closed()
             && !self.expires(now)
     }
-
-    pub(in crate::synchronized) fn matches_plan(
-        &self,
-        playback: &Playback,
-        r: &SyncReading,
-        at: i64,
-        expected: i64,
-    ) -> bool {
-        r.session == self.plan.session
-            && r.revision == self.plan.revision
-            && r.ticket == self.ticket
-            && r.playback == playback.reserved_session(self.ticket).flatten()
-            && (r.playback.is_some() || r.state == SyncState::Failed)
-            && r.at_ms >= self.since
-            && r.at_ms >= at - FRESH
-            && r.at_ms <= at + 100
-            && r.position_ms >= 0
-            && self.last.is_none_or(|last| last < r.at_ms.min(at))
-            && !self.expires(at)
-            && match r.state {
-                SyncState::Ended => self.confirmed_start && self.plan.mode == SyncMode::Play,
-                SyncState::Playing => {
-                    self.plan.mode == SyncMode::Play
-                        && r.at_ms.min(at) >= self.plan.at_ms
-                        && (!self.pending()
-                            || (r.position_ms.abs_diff(expected) <= 100 && r.rate_per_mille == Some(NORMAL)))
-                }
-                SyncState::Ready if self.plan.mode != SyncMode::Play => {
-                    r.position_ms.abs_diff(self.plan.position_ms) <= 100
-                }
-                _ => true,
-            }
-    }
 }
 
 impl Group {
@@ -135,7 +106,7 @@ impl Group {
             && now >= self.at
             && self.required.is_empty()
             && self.reference.is_none()
-            && self.players.len() < 10
+            && self.players.len() < super::super::MAX_PLAYERS
             && self.duration.is_none_or(|d| self.position(now) < d)
             && self.players.iter().all(|p| {
                 p.replacing.is_none()
@@ -234,20 +205,23 @@ impl Group {
         }) else {
             return;
         };
-        if self.players.iter().any(|p| !p.original && !p.pending()) {
+        if self.players.iter().any(|p| !p.original && !p.unstarted()) {
             self.remove(playback, source.target, now, false);
         } else {
-            let pending: Vec<_> = self.players.iter().filter(|p| p.pending()).map(|p| p.target).collect();
-            for target in pending {
-                self.remove(playback, target, now, false);
-            }
+            self.remove_pending(playback, now);
         }
     }
 
-    pub(in crate::synchronized) fn lost(&mut self, link: &SyncLink, now: i64, revoked: bool, playback: &Playback) {
+    pub(in crate::synchronized) fn lost(
+        &mut self,
+        link: &SyncLink,
+        now: i64,
+        revoked: bool,
+        playback: &Playback,
+    ) -> bool {
         let Some(p) = self.players.iter_mut().find(|p| p.browser.is_some() && p.link.plans.same_channel(&link.plans))
         else {
-            return;
+            return false;
         };
         if revoked {
             let target = p.target;
@@ -258,6 +232,7 @@ impl Group {
             p.aligned = false;
             p.plan.rate_per_mille = NORMAL;
         }
+        true
     }
 
     pub(in crate::synchronized) fn reconnect(

@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{MemberInfo, SavedGroupSnapshot, SessionInfo, Viewer};
 
 const WAIT: i64 = 10_000;
-const FRESH: i64 = 2_000;
+pub(super) const FRESH: i64 = 2_000;
 const QUIET: i64 = 90_000;
 const PAUSED: i64 = 15 * 60_000;
 const NORMAL: i32 = 1000;
@@ -21,6 +21,12 @@ enum Confirmation {
     Pending,
     PausedJoin,
     Played,
+}
+
+pub(super) enum Reading {
+    Refused,
+    Taken,
+    Ended,
 }
 
 pub(super) struct Player {
@@ -456,7 +462,13 @@ impl Group {
         playback.set_queue_group(self.id, self.players.iter().map(|p| p.who.profile).collect());
     }
 
-    /// Returns true only for a current end-of-media reading.
+    fn remove_pending(&mut self, playback: &Playback, now: i64) {
+        let pending: Vec<_> = self.players.iter().filter(|p| p.unstarted()).map(|p| p.target).collect();
+        for target in pending {
+            self.remove(playback, target, now, false);
+        }
+    }
+
     pub fn read(
         &mut self,
         playback: &Playback,
@@ -465,14 +477,14 @@ impl Group {
         link: &SyncLink,
         r: &SyncReading,
         now: i64,
-    ) -> bool {
+    ) -> Reading {
         if r.at_ms < 0 || now - r.at_ms > FRESH {
-            return false;
+            return Reading::Refused;
         }
         let expected = self.position(r.at_ms);
         let position = self.position(now);
         let Some(index) = self.players.iter().position(|p| p.link.plans.same_channel(&link.plans)) else {
-            return false;
+            return Reading::Refused;
         };
         let projected = self.position(now + self.players[index].delay);
         // A corrective seek clears the latest sample. Give the peer a
@@ -497,20 +509,23 @@ impl Group {
             || p.media != r.playback
             || (r.playback.is_none() && r.state != SyncState::Failed)
         {
-            return false;
+            return Reading::Refused;
         }
         if matches!(r.state, SyncState::Playing | SyncState::Ended)
             && (p.plan.mode != SyncMode::Play || r.at_ms < p.plan.at_ms)
         {
-            return false;
+            return Reading::Refused;
         }
         if p.guest()
             && ((r.state == SyncState::Ended && !p.confirmed_start)
+                || (r.state == SyncState::Ready
+                    && p.plan.mode != SyncMode::Play
+                    && r.position_ms.abs_diff(p.plan.position_ms) > 100)
                 || (r.state == SyncState::Playing
                     && p.pending()
                     && (r.position_ms.abs_diff(expected) > 100 || r.rate_per_mille != Some(NORMAL))))
         {
-            return false;
+            return Reading::Refused;
         }
         if !p.fresh(now) {
             self.aligned = None;
@@ -523,7 +538,7 @@ impl Group {
         // waiting for the shared clock to reach the next title.
         if r.state == SyncState::Ended && self.duration.is_some_and(|end| expected < end.saturating_sub(1000)) {
             p.playing = false;
-            return false;
+            return Reading::Taken;
         }
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
         if p.playing {
@@ -532,7 +547,7 @@ impl Group {
                 // the reservation or advance the queue on an old ticket.
                 if !p.confirmed || r.state == SyncState::Ended {
                     p.playing = false;
-                    return false;
+                    return Reading::Refused;
                 }
             } else if playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
@@ -545,7 +560,7 @@ impl Group {
                 }
                 p.confirmed_start = true;
             } else {
-                return false;
+                return Reading::Refused;
             }
         }
         match r.state {
@@ -592,9 +607,9 @@ impl Group {
                 let target = p.target;
                 self.remove(playback, target, now, false);
             }
-            SyncState::Ended => return true,
+            SyncState::Ended => return Reading::Ended,
         }
-        false
+        Reading::Taken
     }
 
     pub fn abort(&mut self, playback: &Playback, now: i64) {
@@ -627,15 +642,8 @@ impl Group {
         for target in gone {
             self.remove(playback, target, now, false);
         }
-        if !self
-            .players
-            .iter()
-            .any(|p| (!p.pending() || p.guest.as_ref().is_some_and(|g| g.started)) && p.away.is_none())
-        {
-            let pending: Vec<_> = self.players.iter().filter(|p| p.pending()).map(|p| p.target).collect();
-            for target in pending {
-                self.remove(playback, target, now, false);
-            }
+        if !self.players.iter().any(|p| !p.unstarted() && p.away.is_none()) {
+            self.remove_pending(playback, now);
         }
         playback.settle_group_moves();
         if self.restore(playback, now) {

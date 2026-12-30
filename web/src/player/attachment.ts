@@ -13,23 +13,24 @@ interface Source {
   playback: string;
   copy: string;
   changing: () => boolean;
+  lifetime: AbortController;
   changed: number;
   sampled?: number;
   offset?: number;
 }
 
 let active: Source | undefined;
-let interrupted:
-  { source: Source; ticket: string; work: string; changed: number; held: boolean; revision: number } | undefined;
+let interrupted: { source: Source; receiver: Receiver; changed: number } | undefined;
 
 export function playingHere(handle: Handle, playback: string, copy: string, changing = () => false) {
-  const source: Source = { handle, playback, copy, changing, changed: 0 };
+  const source: Source = { handle, playback, copy, changing, lifetime: new AbortController(), changed: 0 };
   active = source;
   const changed = () => source.changed++;
   const events = ["pause", "play", "seeking", "waiting", "ended", "error"];
   for (const event of events) handle.video.addEventListener(event, changed);
   return () => {
     for (const event of events) handle.video.removeEventListener(event, changed);
+    source.lifetime.abort();
     if (active === source) active = undefined;
     if (interrupted?.source === source) interrupted = undefined;
   };
@@ -60,7 +61,7 @@ export async function sample(query: Query, clock = sampleOffset) {
   const from = handle.position();
   const start = performance.now();
   const [offset] = await Promise.all([
-    clock(new AbortController().signal),
+    clock(source.lifetime.signal),
     new Promise((resolve) => setTimeout(resolve, 150)),
   ]);
   const at = performance.now();
@@ -83,7 +84,7 @@ export async function sample(query: Query, clock = sampleOffset) {
 export function attach(receiver: Receiver) {
   const source = active;
   if (!source || source.playback !== receiver.plan.attached) return false;
-  const returning = interrupted?.source === source && interrupted.ticket === receiver.plan.ticket;
+  const returning = interrupted?.source === source && interrupted.receiver.plan.ticket === receiver.plan.ticket;
   if (!returning && (source.changing() || source.sampled !== source.changed || !moving(source.handle))) return false;
   if (!followHere(undefined, receiver)) return false;
   interrupted = undefined;
@@ -100,14 +101,7 @@ export function interrupt(receiver: Receiver) {
   const source = active;
   if (!source || receiver.plan.attached !== source.playback) return false;
   if (!followHere(receiver, undefined)) return false;
-  interrupted = {
-    source,
-    ticket: receiver.plan.ticket,
-    work: receiver.plan.work,
-    changed: source.changed,
-    held: receiver.held(),
-    revision: receiver.plan.revision,
-  };
+  interrupted = { source, receiver, changed: source.changed };
   receiver.close(true);
   return true;
 }
@@ -116,14 +110,14 @@ export function reconnect() {
   if (!interrupted || interrupted.source !== active) return;
   return {
     type: "reconnect" as const,
-    ticket: interrupted.ticket,
+    ticket: interrupted.receiver.plan.ticket,
     playback: interrupted.source.playback,
-    work: interrupted.work,
+    work: interrupted.receiver.plan.work,
   };
 }
 
 export function expired(ticket: string, playback: string) {
-  if (interrupted?.ticket !== ticket || interrupted.source.playback !== playback) return;
+  if (interrupted?.receiver.plan.ticket !== ticket || interrupted.source.playback !== playback) return;
   interrupted.source.handle.video.pause();
   interrupted = undefined;
 }
@@ -131,20 +125,18 @@ export function expired(ticket: string, playback: string) {
 export function release(plan: Plan, receiver?: Receiver) {
   const source = active;
   if (!source || source.playback !== plan.attached) return;
-  let held: boolean;
-  if (interrupted?.ticket === plan.ticket && interrupted) {
+  if (interrupted?.receiver.plan.ticket === plan.ticket && interrupted) {
     const before = interrupted;
     interrupted = undefined;
     if (before.source !== source || before.changed !== source.changed) return;
-    held = before.held || plan.revision > before.revision + 1;
+    receiver = before.receiver;
   } else {
     if (!receiver || receiver.plan.ticket !== plan.ticket || !followHere(receiver, undefined)) return;
-    held = receiver.held() || plan.revision > receiver.plan.revision + 1;
     receiver.close(true);
   }
   const { video, position, seek } = source.handle;
   video.playbackRate = 1;
-  if (!held) return;
+  if (!receiver.held() && plan.revision <= receiver.plan.revision + 1) return;
   const playing = plan.mode === "play";
   const elapsed =
     playing && source.offset !== undefined ? Math.max(0, performance.now() + source.offset - plan.at_ms) : 0;

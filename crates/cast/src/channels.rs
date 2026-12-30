@@ -759,6 +759,7 @@ impl Casting {
                     state.sessions.insert(
                         session,
                         Live {
+                            airplay: None,
                             playback_device: None,
                             caster,
                             asked: asked.id,

@@ -28,15 +28,17 @@ use crate::{AppState, Viewer};
 use clock::Group;
 
 #[derive(Default)]
-pub(crate) struct Sessions(
-    Mutex<HashMap<Uuid, Group>>,
-    pub(crate) browser::Browsers,
-    Mutex<HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
-);
+pub(crate) struct Sessions {
+    groups: Mutex<HashMap<Uuid, Group>>,
+    pub(crate) browsers: browser::Browsers,
+    gates: Mutex<HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+}
+
+const MAX_PLAYERS: usize = 10;
 
 impl Sessions {
     fn gate(&self, id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
-        let mut gates = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut gates = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
         gates.retain(|_, gate| gate.strong_count() > 0);
         if let Some(gate) = gates.get(&id).and_then(std::sync::Weak::upgrade) {
             return gate;
@@ -47,7 +49,7 @@ impl Sessions {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Group>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.groups.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -160,7 +162,7 @@ async fn selected(
     selection: &StartSynchronizedSession,
 ) -> Result<Vec<(Uuid, receivers::Choice)>, ApiError> {
     let min = if selection.group.is_some() { 1 } else { 2 };
-    if !(min..=10).contains(&selection.members.len())
+    if !(min..=MAX_PLAYERS).contains(&selection.members.len())
         || selection.members.iter().collect::<HashSet<_>>().len() != selection.members.len()
     {
         return Err(invalid());
@@ -453,7 +455,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         Control::Pause | Control::Resume => {}
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
-            if g.players.len() >= 10 {
+            if g.players.len() >= MAX_PLAYERS {
                 return Err(invalid());
             }
             g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?.1, at);
@@ -505,30 +507,31 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     Ok(())
 }
 
-pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) {
-    let Some(playback) = state.playback.get() else { return };
+pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) -> bool {
+    let Some(playback) = state.playback.get() else { return false };
     let id = reading.session;
     let epoch = {
         let mut groups = state.synchronized.lock();
         let at = now(state);
-        let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return };
+        let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return false };
         // Asymmetric round trips can put the estimated clock slightly
         // ahead. Never project a reading into the future.
         if reading.at_ms > at.saturating_add(100) {
-            return;
+            return false;
         }
         reading.at_ms = reading.at_ms.min(at);
-        let ended = g.read(playback, &state.targets, viewer, link, &reading, at);
+        let outcome = g.read(playback, &state.targets, viewer, link, &reading, at);
         let epoch = g.epoch;
         tick(&mut groups, playback, id, at);
-        if !ended {
-            return;
+        match outcome {
+            clock::Reading::Refused => return false,
+            clock::Reading::Taken => return true,
+            clock::Reading::Ended => epoch,
         }
-        epoch
     };
     for attempt in 0..3 {
         match act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await {
-            Ok(()) => return,
+            Ok(()) => return true,
             Err(err) if attempt < 2 && matches!(err.code, ErrorCode::Conflict | ErrorCode::Internal) => {
                 tokio::task::yield_now().await;
                 continue;
@@ -543,8 +546,9 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
             g.abort(playback, at);
             tick(&mut groups, playback, id, at);
         }
-        return;
+        break;
     }
+    true
 }
 
 /// Transport commands from an existing remote operate on the whole group.
