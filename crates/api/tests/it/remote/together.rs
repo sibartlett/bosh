@@ -1044,3 +1044,26 @@ async fn a_partial_redirect_cannot_take_up_next_from_the_original_who_already_st
         }
     }
 }
+
+#[tokio::test]
+async fn a_ready_joiner_can_return_to_a_paused_session() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+    let mut c = Player::open(&s, "sam", 13).await;
+    assert_eq!(control(&s, "sam", &id, json!({"action":"join","target":c.id})).await, 204);
+    c.expect("pause").await;
+    let (status, play) = call(&s, "sam", "POST", "/api/v1/play", Some(c.body())).await;
+    assert_eq!(status, 200);
+    c.playback = play["session"].clone();
+    c.read("ready", 1000, 0).await;
+    let mut d = Player::open(&s, "sam", 14).await;
+    select_pair(&s, &mut c, &mut d, s.films[1]).await;
+    c.read("failed", 1000, 0).await;
+    let list = sessions(&s, "sam").await;
+    let original = list.as_array().unwrap().iter().find(|g| g["id"] == id).unwrap();
+    assert_eq!(original["members"].as_array().unwrap().len(), 3);
+    assert_eq!(report_status(&s, &play["session"]).await, 200);
+}
