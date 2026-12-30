@@ -1543,8 +1543,10 @@ control [saved group players](jellyfin.md#saved-group-players).
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. [Jellyfin
-SyncPlay](jellyfin.md#syncplay) is planned for phase 1e and support
-in the native apps for phase 6. **Watch together** is reserved for
+SyncPlay](jellyfin.md#syncplay) is planned for phase 1e. The
+[proposal](syncplay.md) lets an app join the starting profile's
+running play, including a single browser or Apple TV. Support in
+the native apps follows in phase 6. **Watch together** is reserved for
 a separate idea [under consideration](../PLAN.md#under-consideration),
 where friends on other accounts join by invitation.
 
@@ -1683,7 +1685,8 @@ it or **Edit** to rename it, change its devices or delete it.
   a seek or a join, the group waits for every player to say it's ready,
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
-  seconds, then is left to catch up.
+  seconds, then is left to catch up. The proposed [SyncPlay join](syncplay.md#joining-without-interrupting-playback)
+  prepares only the newcomer while the original players keep watching.
 - **Drift**: players report their place. With the usual SyncPlay timing,
   a player over 100 ms behind or ahead adjusts its speed by up to 5%
   until back within 100 ms. At 2 seconds or more it seeks.

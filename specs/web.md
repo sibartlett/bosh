@@ -2413,8 +2413,14 @@ the device name and playback protocol.
     the midpoint of the shortest. It repeats the measurement every 30
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
-  - A new ticket asks for the work as this profile, with this device's
-    capabilities. After a lost answer it retries for an unplayed stream.
+  - For the proposed [SyncPlay join](syncplay.md), only a browser that
+    advertises [attachment support](api.md#attaching-to-a-running-browser)
+    can take its ordinary play into a session. Keep the same player,
+    current source, sound choices and place. Follow the shared queue
+    from then on. Opening the app's SyncPlay menu changes nothing here.
+  - For a new stream the player uses its ticket to ask for the work as
+    this profile, with this device's capabilities. After a lost answer
+    it retries for an unplayed stream.
     If that finds none during a change, it retries with the original
     stream id in case the first request never reached the server.
     A retry after a stream fails, a track choice or an Automatic quality

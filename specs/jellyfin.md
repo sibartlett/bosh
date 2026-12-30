@@ -2576,29 +2576,21 @@ checks setup and playback with Moonfin Web.
 
 ## SyncPlay
 
-Not built yet: until it is, `GET /SyncPlay/List` lists no groups.
+Bosh currently reports `Policy.SyncPlayAccess` as `None` and returns an
+empty list for `GET /SyncPlay/List`. [Saved group players](#saved-group-players)
+already work with Jellyfin remotes, including Home Assistant.
 
-From phase 1e, Jellyfin's SyncPlay and the web client share the same
-[synchronized playback sessions](playback.md#synchronized-playback).
-Either can join a session the other started.
+The [phase 1e proposal](syncplay.md) starts with joining a running
+Bosh play from the app's SyncPlay menu. The play can be on one browser,
+one Apple TV over AirPlay or a synchronized selection. The starting
+profile chooses Join in the app. The app becomes a player for this
+session only. Idle saved groups stay in the remote menu.
 
-- `GET /SyncPlay/List` lists only the groups of the profile's own
-  account; `/SyncPlay/New` starts one, open to the account's players.
-- `/SyncPlay/Join`, `/Leave`, `/Pause`, `/Unpause`, `/Seek`, `/Buffering`,
-  `/Ready`, `/Ping`, `/SetNewQueue`, `/NextItem` and `/PreviousItem` map
-  to the group's commands; `GET /GetUtcTime` is the server's clock.
-- `SyncPlayGroupUpdate` and `SyncPlayCommand` go over `/socket`, with the
-  group's "play at" times as Jellyfin's `When` and `PositionTicks`.
-- Speeding up or slowing down to keep together is the app's: Jellyfin's
-  apps do it themselves from the group's commands.
-- Which apps offer SyncPlay is recorded in [Apps tested](#apps-tested);
-  an app without it plays alone. As known at the time of writing, the apps
-  built on Jellyfin's web client have it (Jellyfin Media Player, and
-  Jellyfin for Android and for iOS), and Swiftfin and Infuse don't. Phase
-  1e checks each app in the table. The planned Apple TV experiment uses
-  Bosh's AirPlay sender. It doesn't require SyncPlay in a TV app.
-- SyncPlay lists running sessions only. A saved selection of devices
-  stays in Bosh until someone starts playback.
+See [requests and events](syncplay.md#jellyfin-requests-and-events)
+for the proposed protocol and [implementation and acceptance](syncplay.md#implementation-and-acceptance)
+for the client checks. Creating a session in a Jellyfin app and
+joining it from Bosh comes later. Apps without SyncPlay can still
+play independently and use the remote controls they support.
 
 ## Not offered
 

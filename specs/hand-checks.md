@@ -1194,6 +1194,32 @@ Against the Synology unless the results say otherwise.
   and check all the players close. Try an ordinary cast afterward.
 - Covers [playing devices](playback.md#playing-devices).
 
+**CLI-37 · Join a running play from a Jellyfin app (planned)**
+- Sign in to Bosh and an unmodified Jellyfin Web client as the same
+  profile. Use the server's own routes with no test adapter. Repeat with
+  Jellyfin Media Player. Record the app, version and platform.
+- Start an on-demand video in one Bosh browser, then repeat with one
+  paired Apple TV, a one-time selection and a saved group. Queue the same
+  next title twice. Check SyncPlay lists the running play once. An idle
+  group stays available to the remote. Check a second account and a
+  different profile see no SyncPlay entry for this play.
+- Join through SyncPlay. Watch for a pause, seek or reload on any
+  original player. Delay readiness beyond ten seconds on a separate
+  attempt. Only the newcomer should fail. Try again and pause, seek
+  both ways while paused and resume from each side. Seek during play.
+  Check the queue still has both entries. Advance once and check the
+  next occurrence starts once.
+- Record time to first advance and recovery after each change. Compare
+  positions at the same instant throughout steady playback. Flag gaps
+  over 100 ms, record the largest and how long they last. Include a
+  30-minute run. Check speaker delay separately as in CLI-36.
+- Leave from the app. Check the original players continue and keep
+  their sound settings. Repeat with an app disconnect. Stop from
+  Bosh and check one History entry and resume point per partially
+  watched title for this profile. Check a late app report changes
+  neither. Verify the saved group's membership never changed.
+- Covers [joining from Jellyfin apps](syncplay.md).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**

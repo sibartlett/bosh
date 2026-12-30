@@ -1134,7 +1134,9 @@ access and availability. None of these requests starts playback.
 A session lasts in memory. All routes here require a web sign-in. The
 [remote socket](#remote-control) carries a separate plan for each
 participating tab. See [playing devices](playback.md#playing-devices)
-for the timing and access rules.
+for the timing and access rules. The proposed [SyncPlay adapter](syncplay.md#jellyfin-requests-and-events)
+shares the coordinator through the server. Jellyfin app tokens do
+not grant access to these web routes.
 
 1. Announce `hello` with `play` in `can` and `synchronized: true` only if
    the player can schedule playback, change rate and seek. Sample
@@ -1237,6 +1239,24 @@ and leaves the selection alone. Omit `if_confirmed` for an ordinary leave.
 Remote pause, resume, seek, next and stop for a participating player
 control the group. Previous returns the group to the start of the
 current title. Volume and track choices stay local.
+
+#### Attaching to a running browser
+
+Proposed for [SyncPlay joins](syncplay.md#joining-without-interrupting-playback).
+A browser must explicitly advertise that it can attach a plan to a
+playing stream. Today's `synchronized` flag alone promises only that
+the player can start from a ticket. Older browsers can still play
+in groups. Their ordinary plays stay out of the SyncPlay menu.
+
+Ask the exact playing socket for a timed reading of the current
+playback. Bind the reply to that request, tab, stream and current
+playback state. Reject stale readings and replies from another tab.
+On success, the first plan explicitly identifies the playback already
+bound to its ticket. The matching player keeps its stream and starts
+sending synchronized readings. This is the sole exception to opening
+a new play for a new ticket. A mismatch cancels the attachment
+without opening a stream or stopping a newer play. Never accept a
+Jellyfin caller's position as the source reading.
 
 ## Languages
 
