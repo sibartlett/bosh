@@ -270,7 +270,16 @@ impl Group {
         }
     }
 
+    // A buffering report can put us back into Prepare before the next
+    // timer tick. Only a start whose deadline passed ends strict startup.
+    fn check_start(&mut self, now: i64) {
+        if self.mode == SyncMode::Play && now >= self.at {
+            self.required.clear();
+        }
+    }
+
     pub fn hold(&mut self, position: i64, paused: bool, now: i64) {
+        self.check_start(now);
         self.epoch += 1;
         self.position = position.min(self.duration.unwrap_or(i64::MAX));
         // A join or seek while paused doesn't restart the idle deadline.
@@ -473,6 +482,7 @@ impl Group {
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
+        self.check_start(now);
         let expired = self.paused() && now - self.at >= PAUSED;
         let gone: Vec<_> = self
             .players
@@ -493,10 +503,12 @@ impl Group {
         let preparing = self.mode == SyncMode::Prepare;
         let waited = preparing && now - self.at >= WAIT;
         let all_ready = preparing && self.players.iter().all(|p| p.ready);
-        if !self.required.is_empty()
-            && (self.required.iter().any(|id| !self.players.iter().any(|p| p.target == *id && p.replacing.is_none()))
-                || (waited && !all_ready))
-        {
+        // Later joins may catch up. The original selection must all be
+        // ready when scheduled and stay ready until the start.
+        let need_ready = waited || self.mode == SyncMode::Play;
+        if self.required.iter().any(|id| {
+            !self.players.iter().any(|p| p.target == *id && p.replacing.is_none() && (!need_ready || p.ready))
+        }) {
             self.abort(playback, now);
         }
         if self.players.is_empty() {
@@ -524,7 +536,6 @@ impl Group {
                     return true;
                 }
             }
-            self.required.clear();
             self.mode = SyncMode::Play;
             self.at = now + self.players.iter().filter(|p| p.ready).map(|p| p.delay).max().unwrap_or(500);
             for p in self.players.iter_mut().filter(|p| p.ready) {

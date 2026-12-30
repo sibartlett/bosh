@@ -83,7 +83,7 @@ impl Tab {
         until(&mut self.socket, |m| m["type"] == "sync" && m["plan"]["mode"] == mode).await["plan"].clone()
     }
 
-    async fn load(&mut self, s: &Server, plan: &Value) {
+    async fn load(&mut self, s: &Server, plan: &Value) -> Value {
         let body = json!({
             "work":plan["work"], "device": self.device, "sync_ticket":plan["ticket"],
             "profile":{"containers":["mp4"], "video":[{"codec":"h264"}], "audio_decode":["aac"],
@@ -91,6 +91,13 @@ impl Tab {
         });
         let play = s.web(Method::POST, "/api/v1/play", Some(body)).await;
         self.report(plan, "ready", play["session"].clone()).await;
+        play["session"].clone()
+    }
+
+    // Wait for the server to process the preceding reading before moving the clock.
+    async fn barrier(&mut self) {
+        say(&mut self.socket, json!({"type":"command","target":Uuid::nil(),"id":73,"command":{"type":"stop"}})).await;
+        until(&mut self.socket, |m| m["type"] == "error" && m["id"] == 73).await;
     }
 
     async fn report(&mut self, plan: &Value, state: &str, playback: Value) {
@@ -103,6 +110,56 @@ impl Tab {
         )
         .await;
     }
+}
+
+#[tokio::test]
+async fn a_failure_between_scheduling_and_start_cancels_every_room() {
+    for failure in ["failed", "disconnect", "buffering"] {
+        let s = server().await;
+        let (token, _, _) = s.sign_in("sam").await;
+        let (mut a, mut b, _, id) = s.save_pair(&token).await;
+        s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+        let first = a.plan("prepare").await;
+        let second = b.plan("prepare").await;
+        let media_a = a.load(&s, &first).await;
+        let media_b = b.load(&s, &second).await;
+        a.plan("play").await;
+        let mut scheduled = b.plan("play").await;
+        assert!(scheduled["at_ms"].as_i64().unwrap() > second["at_ms"].as_i64().unwrap());
+        if failure == "disconnect" {
+            drop(b);
+        } else {
+            scheduled["at_ms"] = second["at_ms"].clone();
+            b.report(&scheduled, failure, media_b).await;
+            if failure == "buffering" {
+                let again = a.plan("prepare").await;
+                a.report(&again, "ready", media_a).await;
+                a.barrier().await;
+                s.clock.advance(Duration::from_secs(11));
+            }
+        }
+        a.plan("stop").await;
+        assert_eq!(s.web(Method::GET, RUNNING, None).await, json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_late_joiner_does_not_cancel_the_complete_saved_selection() {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (mut a, mut b, _, id) = s.save_pair(&token).await;
+    let c = Tab::open(&s, 3, true).await;
+    s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+    let session = a.plan("prepare").await["session"].as_str().unwrap().to_owned();
+    b.plan("prepare").await;
+    s.web(Method::POST, &format!("{RUNNING}/{session}"), Some(json!({"action":"join","target":c.id}))).await;
+    for tab in [&mut a, &mut b] {
+        let prepare = tab.plan("prepare").await;
+        tab.load(&s, &prepare).await;
+        tab.barrier().await;
+    }
+    s.clock.advance(Duration::from_secs(11));
+    assert_eq!(a.plan("play").await["at_ms"], b.plan("play").await["at_ms"]);
 }
 
 #[tokio::test]
