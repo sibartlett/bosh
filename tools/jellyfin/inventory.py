@@ -11,7 +11,7 @@ def inventory():
     text = (ROOT / "docs/jellyfin-endpoints.md").read_text()
     rows = re.findall(r"\[`([A-Z]+) (/[^`]+)`\]\[b(\d+)\] \| (\d+) \| (\d+) \|", text)
     routes = {int(n): (method, path) for method, path, n, _, _ in rows}
-    if len(rows) != len(routes) or not set(range(169)) <= routes.keys():
+    if len(rows) != len(routes) or not set(range(183)) <= routes.keys():
         raise ValueError("missing or duplicate audit row")
     return routes
 

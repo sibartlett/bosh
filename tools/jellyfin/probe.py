@@ -157,6 +157,9 @@ class Probe:
     def payload(self, n, obj):
         if obj is None or isinstance(obj, bool):
             return obj
+        if n == 169:
+            times = [datetime.fromisoformat(obj[key]) for key in ("RequestReceptionTime", "ResponseTransmissionTime")]
+            return {"utc": times[0] <= times[1] and all(t.tzinfo == UTC for t in times)}
         if n in (0, 1):
             if n == 1 and "Genres" in obj:
                 obj = obj | {"Genres": [genre["Name"] for genre in obj["Genres"]]}

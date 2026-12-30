@@ -3,6 +3,7 @@
 //! correction never moves the anchor seen by its peers.
 
 mod joining;
+mod sparse;
 
 use playback::{PlayState, Playback, Who};
 use targets::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
@@ -64,6 +65,7 @@ pub(super) struct Player {
     heard: i64,
     /// Within 10 ms of the clock, at normal speed.
     aligned: bool,
+    aligned_since: Option<i64>,
     direction: i64,
     playing: bool,
     last_progress: Option<(i64, PlayState)>,
@@ -117,6 +119,7 @@ impl Player {
             last: None,
             heard: now,
             aligned: false,
+            aligned_since: None,
             direction: 0,
             playing: false,
             last_progress: None,
@@ -133,12 +136,22 @@ impl Player {
 
     fn instruct(&mut self, mode: SyncMode, position: i64, at: i64, now: i64) {
         self.clear_paused_join();
+        if let Some(g) = &mut self.guest {
+            g.sparse.revised();
+            if mode == SyncMode::Play {
+                if !g.admitted {
+                    g.confirm_by.get_or_insert(at + 12_000);
+                }
+                g.sparse.recover_by = None;
+            }
+        }
         self.plan.revision += 1;
         self.plan.mode = mode;
         self.plan.position_ms = position;
         self.plan.at_ms = at;
         self.plan.rate_per_mille = NORMAL;
         self.since = now;
+        self.aligned_since = None;
         self.last = None;
         self.aligned = false;
         self.direction = 0;
@@ -149,8 +162,23 @@ impl Player {
 
     /// Readiness and timing samples belong to a particular media stream,
     /// even when a quality change retains the plan ticket.
-    fn current(&mut self, playback: &Playback) -> bool {
-        let Some(media) = playback.reserved_session(self.ticket) else { return false };
+    fn current(&mut self, playback: &Playback, projection: i64, now: i64) -> bool {
+        let Some((media, canceled)) = playback.player_stream(self.ticket) else { return false };
+        if let Some(g) = &mut self.guest {
+            // A replacement can open and be canceled between two ticks.
+            // Only the same stream keeps its confirmation and end report.
+            let previous = self.media.or(g.sparse.canceled.map(|(id, _)| id));
+            g.sparse.canceled = canceled.map(|stream| (stream.media, stream.at_ms));
+            if previous != media.or(canceled.map(|stream| stream.media)) {
+                self.confirmed_start = false;
+                g.sparse.revised();
+                if media.is_some() && g.admitted && g.sparse.recover_by.is_some() {
+                    g.sparse.recover_by = Some(now + WAIT);
+                }
+            }
+        } else if media != self.media {
+            self.confirmed_start = false;
+        }
         if media != self.media {
             if self.original {
                 self.plan.attached = media;
@@ -159,7 +187,6 @@ impl Player {
             self.confirmed = false;
             self.membership = Confirmation::Pending;
             self.ready = false;
-            self.confirmed_start = false;
             self.playing = false;
             self.last = None;
             self.last_progress = None;
@@ -167,6 +194,9 @@ impl Player {
             self.direction = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
+            if media.is_some() && self.recovering && self.guest.as_ref().is_some_and(|g| g.sparse.loaded) {
+                self.project(projection, now);
+            }
         }
         true
     }
@@ -286,7 +316,6 @@ pub(super) struct Group {
     mode: SyncMode,
     position: i64,
     at: i64,
-    aligned: Option<i64>,
 }
 
 impl Group {
@@ -314,7 +343,6 @@ impl Group {
             mode: SyncMode::Prepare,
             position,
             at: now,
-            aligned: None,
         }
     }
 
@@ -335,6 +363,11 @@ impl Group {
         if let Some((_, resume)) = &mut self.reference {
             *resume = false;
         }
+        for p in &mut self.players {
+            if let Some(g) = &mut p.guest {
+                g.sparse.reset();
+            }
+        }
         self.hold(position, self.paused(), now);
         let state = if self.paused() { PlayState::Paused } else { PlayState::Buffering };
         for p in &self.players {
@@ -349,12 +382,21 @@ impl Group {
         if !paused || !self.paused() {
             self.at = now;
         }
+        let resuming = self.paused() && !paused;
         self.mode = if paused { SyncMode::Pause } else { SyncMode::Prepare };
-        self.aligned = None;
         for p in &mut self.players {
+            // Reuse a paused reading only on the same stream at the same place.
+            let ready = resuming
+                && p.ready
+                && p.plan.position_ms == self.position
+                && p.guest.as_ref().is_some_and(|g| g.sparse.loaded);
+            if let Some(g) = &mut p.guest {
+                g.sparse.recover_by = None;
+            }
             p.preparing(now);
             p.confirmed_start = false;
             p.instruct(self.mode, self.position, now, now);
+            p.ready = ready;
         }
     }
 
@@ -368,6 +410,9 @@ impl Group {
             self.remove(playback, target, now, false);
         }
         for p in &mut self.players {
+            if let Some(g) = &mut p.guest {
+                g.sparse.new_title();
+            }
             let Some(ticket) = playback.renew_player(p.ticket, work, start) else { continue };
             p.ticket = ticket;
             p.plan.attached = None;
@@ -451,7 +496,6 @@ impl Group {
         let Some(index) = self.players.iter().position(|p| p.target == target) else { return false };
         self.players.remove(index).stop(playback, now, unavailable);
         self.epoch += 1;
-        self.aligned = None;
         self.membership(playback);
         true
     }
@@ -461,7 +505,8 @@ impl Group {
     }
 
     fn remove_pending(&mut self, playback: &Playback, now: i64) {
-        let pending: Vec<_> = self.players.iter().filter(|p| p.unstarted()).map(|p| p.target).collect();
+        let pending: Vec<_> =
+            self.players.iter().filter(|p| p.unstarted() || p.suspended()).map(|p| p.target).collect();
         for target in pending {
             self.remove(playback, target, now, false);
         }
@@ -485,6 +530,7 @@ impl Group {
             return Reading::Refused;
         };
         let projected = self.position(now + self.players[index].delay);
+        let projection = self.projection(now);
         // A corrective seek clears the latest sample. Give the peer a
         // chance to report its scheduled restart before holding everyone.
         let peers_playing = self.players.iter().enumerate().any(|(i, p)| {
@@ -497,7 +543,7 @@ impl Group {
         if p.away.is_some()
             || p.expires(now)
             || !p.follows_plan()
-            || !p.current(playback)
+            || !p.current(playback, projection, now)
             || r.revision != p.plan.revision
             || now - p.heard >= QUIET
             || p.ticket != r.ticket
@@ -526,7 +572,7 @@ impl Group {
             return Reading::Refused;
         }
         if !p.fresh(now) {
-            self.aligned = None;
+            p.aligned_since = None;
             p.direction = 0;
         }
         p.last = Some(r.at_ms);
@@ -624,6 +670,8 @@ impl Group {
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
+        let projection = self.projection(now);
+        let position = self.position(now);
         let expired = self.paused() && now - self.at >= PAUSED;
         let gone: Vec<_> = self
             .players
@@ -634,18 +682,27 @@ impl Group {
                 {
                     p.replacing = None;
                 }
+                let current = p.current(playback, projection, now);
+                if self.mode == SyncMode::Play
+                    && p.media.is_some()
+                    && p.plan.mode == SyncMode::Prepare
+                    && p.guest.as_ref().is_some_and(|g| g.sparse.recover_by.is_some_and(|by| now >= by))
+                {
+                    tracing::debug!("releasing a player after waiting for a corrective seek");
+                    p.instruct(SyncMode::Play, position, now, now);
+                }
                 (expired
                     || p.expires(now)
                     || (p.away.is_none() && p.link.plans.is_closed())
                     || now - p.heard >= QUIET
-                    || !p.current(playback))
-                .then_some(p.target)
+                    || !current)
+                    .then_some(p.target)
             })
             .collect();
         for target in gone {
             self.remove(playback, target, now, false);
         }
-        if !self.players.iter().any(|p| !p.unstarted() && p.away.is_none()) {
+        if !self.players.iter().any(|p| !p.unstarted() && !p.suspended() && p.away.is_none()) {
             self.remove_pending(playback, now);
         }
         playback.settle_group_moves();
@@ -656,7 +713,13 @@ impl Group {
         let waited = preparing && now - self.at >= WAIT;
         let all_ready = preparing
             && self.players.iter().any(|p| p.ready)
-            && self.players.iter().all(|p| p.ready || p.unstarted() || p.away.is_some());
+            && self.players.iter().all(|p| {
+                p.ready
+                    || p.unstarted()
+                    || p.suspended()
+                    || p.away.is_some()
+                    || p.guest.as_ref().is_some_and(|g| g.sparse.canceled.is_some())
+            });
         // A loss before the start can arrive after its scheduled time.
         // Wait for each original player's own confirmation, never a
         // timer tick or a peer's report. Later joins can catch up.
@@ -700,24 +763,33 @@ impl Group {
             self.mode = SyncMode::Play;
             self.at =
                 now + self.players.iter().filter(|p| p.ready && !p.unstarted()).map(|p| p.delay).max().unwrap_or(500);
-            for p in self.players.iter_mut().filter(|p| p.ready) {
+            for p in &mut self.players {
+                if !p.ready {
+                    if let Some(g) = &mut p.guest
+                        && g.admitted
+                        && g.sparse.loaded
+                    {
+                        g.sparse.recover_by = Some(now + WAIT);
+                    }
+                    p.notify();
+                    continue;
+                }
                 p.instruct(SyncMode::Play, self.position, self.at, now);
                 p.recovering = false;
             }
         }
-        let aligned = self.mode == SyncMode::Play && self.players.iter().all(|p| p.fresh(now) && p.aligned);
-        if !aligned {
-            self.aligned = None;
-        }
-        let in_sync = aligned && now - *self.aligned.get_or_insert(now) >= 3000;
         // Only advance a profile to a time one of its players confirmed.
         // The clock keeps running while a device is silent, but its
         // history must not include the wait for its connection to expire.
         let active: Vec<_> = self
             .players
             .iter()
-            .filter(|p| p.playing && p.fresh(now))
-            .map(|p| (p.who.profile, self.position(p.last.unwrap_or(now))))
+            .filter(|p| p.playing)
+            .filter_map(|p| {
+                let measured = p.last.filter(|at| now - at <= FRESH).map(|at| self.position(at));
+                let reported = p.guest.as_ref().and_then(|g| g.sparse.progress);
+                Some((p.who.profile, measured.or(reported)?.min(self.position(now))))
+            })
             .collect();
         for p in &mut self.players {
             if !p.fresh(now) {
@@ -726,9 +798,14 @@ impl Group {
                 }
                 p.plan.rate_per_mille = NORMAL;
             }
+            // The group is in sync when every player is. An unmeasured
+            // joiner mustn't hide the measurements on the other players.
+            if !p.fresh(now) || !p.aligned {
+                p.aligned_since = None;
+            }
             p.plan.status = if !p.fresh(now) || p.plan.mode != SyncMode::Play {
                 SyncStatus::Waiting
-            } else if in_sync {
+            } else if p.aligned && now - *p.aligned_since.get_or_insert(now) >= 3000 {
                 SyncStatus::InSync
             } else {
                 SyncStatus::CatchingUp

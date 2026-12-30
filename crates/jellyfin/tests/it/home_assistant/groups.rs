@@ -3,6 +3,7 @@
 use super::*;
 
 pub(super) mod airplay;
+mod syncplay;
 
 const GROUPS: &str = "/api/v1/playback/groups";
 const RUNNING: &str = "/api/v1/playback/synchronized-sessions";
@@ -464,6 +465,18 @@ async fn offline_and_incompatible_members_never_start_a_subset() {
     s.command(&token, &id, &play, 404).await;
 }
 
+async fn junior_token(s: &Server, profile: &str) -> String {
+    // Make another profile's token, then return to Sam before opening the players.
+    let kid = s.web(Method::POST, "/api/v1/account/profiles", Some(json!({"name":"Junior"}))).await;
+    s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile":kid["id"]}))).await;
+    let password = s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({"name":"Remote"}))).await;
+    let login = json!({"username":"sam","Pw":password["password"]});
+    let kid_login = json(s.call(None, Method::POST, "/Users/AuthenticateByName", Some(login)).await).await;
+    let junior = kid_login["AccessToken"].as_str().unwrap();
+    s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile":Uuid::parse_str(profile).unwrap()}))).await;
+    junior.to_owned()
+}
+
 #[tokio::test]
 async fn account_profile_and_work_access_are_checked_on_every_command() {
     let s = server().await;
@@ -472,14 +485,8 @@ async fn account_profile_and_work_access_are_checked_on_every_command() {
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE accounts SET home = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    // Make another profile's token, then return to Sam before opening the players.
-    let kid = s.web(Method::POST, "/api/v1/account/profiles", Some(json!({"name":"Junior"}))).await;
-    s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile":kid["id"]}))).await;
-    let password = s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({"name":"Remote"}))).await;
-    let login = json!({"username":"sam","Pw":password["password"]});
-    let kid_login = json(s.call(None, Method::POST, "/Users/AuthenticateByName", Some(login)).await).await;
-    let junior = kid_login["AccessToken"].as_str().unwrap();
-    s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile":Uuid::parse_str(&profile).unwrap()}))).await;
+    let junior_token = junior_token(&s, &profile).await;
+    let junior = junior_token.as_str();
     let (a, _b, _path, id) = s.save_pair(&token).await;
     assert_eq!(s.get(&other, &format!("/Sessions?DeviceId={id}")).await, json!([]));
     let play = format!("Playing?ItemIds={}", s.work);

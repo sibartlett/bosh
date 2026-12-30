@@ -287,6 +287,13 @@ def system(p, c):
         p(n, "I3" if n < 151 else "I1", id=c.user)
     p(161, "I1", query="userId=" + c.user)
     p(162, "I1", id=c.user)
+    p(169, "I3")
+    p(170, "I3", id=MISSING)
+    # No player socket. Rejected commands must never create a group.
+    for n in range(171, 183):
+        p(n, "I3", body={"GroupId": MISSING, "PlaylistItemId": MISSING, "PositionTicks": 0,
+                         "When": "2026-01-01T00:00:00Z", "IsPlaying": False, "Ping": 20, "IgnoreWait": True})
+    p(148, "I3", "x-after-denial")
 
 
 def display_preferences(p, c):

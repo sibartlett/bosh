@@ -193,11 +193,14 @@ impl Coordinator {
         let (current, epoch, link) = {
             let mut groups = state.synchronized.lock();
             tick(&mut groups, playback, id, now(&state));
-            let g = groups.get(&id).filter(|g| g.work == work && rights.group(c, g)).ok_or(Error::NotFound)?;
+            let g = groups.get(&id).filter(|g| rights.group(c, g)).ok_or(Error::NotFound)?;
+            if g.work != work {
+                return Err(Error::Changed);
+            }
             let p =
                 g.players.iter().find(|p| p.member(c) == Some(m) && p.replacing.is_none()).ok_or(Error::NotFound)?;
             let entry = playback.group_entry(id, g.work).ok_or(Error::Changed)?;
-            (p.instruction(entry), g.epoch, p.link.clone())
+            (p.instruction(entry, g.mode()), g.epoch, p.link.clone())
         };
         Ok((state, current, epoch, link))
     }
@@ -246,10 +249,19 @@ impl Joining for Coordinator {
                     .ok_or(Error::Changed);
             }
             let mut rights = Access::read(&state, c).await?;
-            let choice = candidates(&state, c, &rights)?
-                .into_iter()
-                .find(|item| item.offer.id == offer)
-                .ok_or(Error::NotFound)?;
+            let Some(choice) = candidates(&state, c, &rights)?.into_iter().find(|item| item.offer.id == offer) else {
+                // Only an accessible, still-current offer may reveal
+                // that a session filled or paused since the last list.
+                let work = state
+                    .synchronized
+                    .lock()
+                    .values()
+                    .find(|g| g.offer == offer && rights.group(c, g))
+                    .map(|g| g.work)
+                    .ok_or(Error::NotFound)?;
+                rights.title(&state, work, None).await?;
+                return Err(Error::Changed);
+            };
             let work = choice.offer.work;
             rights.title(&state, work, choice.source.map(|(s, _)| s.copy)).await?;
             let sampled = if let Some((source, target)) = choice.source {
@@ -362,6 +374,33 @@ impl Joining for Coordinator {
         Box::pin(async move {
             let (state, _, _, link) = self.member(c, m).await?;
             reading(&state, viewer_of(c), &link, r).await.then_some(()).ok_or(Error::Changed)
+        })
+    }
+
+    fn feedback<'a>(
+        &'a self,
+        c: &'a Connection,
+        m: Membership,
+        plan: &'a Current,
+        report: targets::joining::Feedback,
+    ) -> Answer<'a, ()> {
+        Box::pin(async move {
+            let (state, current, _, _) = self.member(c, m).await?;
+            let playback = playback(&state).map_err(error)?;
+            let id = current.plan.session;
+            let epoch = {
+                let mut groups = state.synchronized.lock();
+                let at = now(&state);
+                let g = groups.get_mut(&id).ok_or(Error::Changed)?;
+                let outcome = g.feedback(playback, c, m, plan, report, at)?;
+                let epoch = g.epoch;
+                tick(&mut groups, playback, id, at);
+                if !outcome {
+                    return Ok(());
+                }
+                epoch
+            };
+            ended(&state, playback, viewer_of(c), id, epoch).await.then_some(()).ok_or(Error::Changed)
         })
     }
 

@@ -34,7 +34,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/branding/css.css", get(css))
         .route("/plugins", get(none))
         .route("/packages", get(none))
-        .route("/syncplay/list", get(none))
         .route("/system/configuration/encoding", get(encoding_options))
         .route("/localization/cultures", get(crate::languages::cultures))
         .route("/users/public", get(public_users))
@@ -211,7 +210,7 @@ async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], "").into_response()
 }
 
-/// Lists the server has nothing in (plugins, SyncPlay's groups), answered
+/// Lists the server has nothing in (plugins), answered
 /// empty so apps that look don't stop there.
 async fn none(_caller: Caller) -> Json<[(); 0]> {
     Json([])
@@ -453,10 +452,11 @@ fn user_dto(
     token: uuid::Uuid,
     me: &Me,
     (live, record): (bool, bool),
-    ordered_views: Vec<String>,
+    (ordered_views, video): (Vec<String>, bool),
     settings: AppSettings,
 ) -> UserDto {
     let now = iso(jellyfin.inner.context.now_ms());
+    let can_join = jellyfin.inner.syncplay.enabled() && video;
     jellyfin.tell_settings(token, settings.clone());
     UserDto {
         name: user_name(me).to_owned(),
@@ -516,7 +516,7 @@ fn user_dto(
             remote_client_bitrate_limit: 0,
             authentication_provider_id: "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
             password_reset_provider_id: "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider",
-            sync_play_access: "None",
+            sync_play_access: if can_join { "JoinGroups" } else { "None" },
         },
     }
 }
@@ -531,7 +531,7 @@ pub(crate) fn user_name(me: &Me) -> &str {
 }
 
 /// Who the caller's token is for.
-async fn me_of(jellyfin: &Jellyfin, token: &TokenViewer) -> JfResult<Me> {
+pub(crate) async fn me_of(jellyfin: &Jellyfin, token: &TokenViewer) -> JfResult<Me> {
     jellyfin.inner.accounts.me(token.account, token.profile).await?.ok_or(JfError::Unauthorized)
 }
 
@@ -663,7 +663,7 @@ pub(crate) async fn signed_in_answer(
             crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin(), &limits).await,
             ordered_views(jellyfin, me.profile, &limits.access).await.unwrap_or_default(),
         ),
-        Err(_) => ((false, false), Vec::new()),
+        Err(_) => ((false, false), Default::default()),
     };
     let settings = AppSettings::shown(jellyfin, me.profile).await;
     let user = user_dto(jellyfin, signed_in.id, me, live, views, settings);
@@ -719,12 +719,16 @@ async fn caller_dto(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<UserDto> {
 /// The ids of the libraries the profile sees, in the order of its own;
 /// none when it follows the shared one, so an app that sends back what it
 /// read doesn't make that the profile's own.
-async fn ordered_views(jellyfin: &Jellyfin, profile: uuid::Uuid, access: &catalog::Access) -> JfResult<Vec<String>> {
+async fn ordered_views(
+    jellyfin: &Jellyfin,
+    profile: uuid::Uuid,
+    access: &catalog::Access,
+) -> JfResult<(Vec<String>, bool)> {
     let libraries = crate::items::libraries_in_order(jellyfin, profile, access).await?;
     if !libraries.iter().any(|l| l.placed) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), !libraries.is_empty()));
     }
-    Ok(libraries.iter().map(|l| hex(l.library.id)).collect())
+    Ok((libraries.iter().map(|l| hex(l.library.id)).collect(), true))
 }
 
 /// Whether the caller's profile has Live TV here (it watches it, and is

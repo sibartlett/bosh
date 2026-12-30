@@ -1194,7 +1194,7 @@ Against the Synology unless the results say otherwise.
   and check all the players close. Try an ordinary cast afterward.
 - Covers [playing devices](playback.md#playing-devices).
 
-**CLI-37 · Join a running play from a Jellyfin app (planned)**
+**CLI-37 · Join a running play from a Jellyfin app**
 - Sign in to Bosh and an unmodified Jellyfin Web client as the same
   profile. Use the server's own routes with no test adapter. Repeat with
   Jellyfin Media Player. Record the app, version and platform.
@@ -1566,8 +1566,7 @@ diagnose problems before the reference run.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
   CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps),
-  CLI-35 (Moonfin downloads) and CLI-37 (joining through SyncPlay,
-  planned). Jellyfin Media Player and
+  CLI-35 (Moonfin downloads) and CLI-37 (joining through SyncPlay). Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
   [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait

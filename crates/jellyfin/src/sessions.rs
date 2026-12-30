@@ -801,7 +801,7 @@ pub(crate) fn socket_message(inner: &Inner, kind: &str, data: Option<Value>) -> 
     Value::Object(message).to_string()
 }
 
-fn playstate_message(inner: &Inner, command: &str, seek_ticks: Option<i64>, from: Uuid) -> String {
+pub(crate) fn playstate_message(inner: &Inner, command: &str, seek_ticks: Option<i64>, from: Uuid) -> String {
     let mut data = json!({ "Command": command, "ControllingUserId": hex(from) });
     if let Some(ticks) = seek_ticks {
         data["SeekPositionTicks"] = ticks.into();

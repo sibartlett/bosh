@@ -40,6 +40,7 @@ mod sessionless;
 mod sessions;
 mod shows;
 mod socket;
+mod syncplay;
 mod trickplay;
 mod users;
 mod watched;
@@ -125,6 +126,7 @@ const ONLY_JELLYFIN: &[&str] = &[
     "startup",
     "studios",
     "syncplay",
+    "getutctime",
     "system",
     "tags",
     "trailers",
@@ -171,6 +173,7 @@ struct Inner {
     /// What remotes play on and control: the server's own
     /// ([`Jellyfin::with_targets`]), else this API's alone.
     targets: OnceLock<targets::Targets>,
+    syncplay: syncplay::Players,
     groups: OnceLock<Arc<dyn playback::groups::Players<targets::Command>>>,
     /// The apps heard from: what each can do, its socket, and its place
     /// among the targets.
@@ -247,6 +250,7 @@ impl Jellyfin {
                 server_language,
                 targets: OnceLock::new(),
                 groups: OnceLock::new(),
+                syncplay: Default::default(),
                 apps: Mutex::default(),
                 capabilities_written: tokio::sync::Mutex::const_new(()),
                 moonbase: moonbase::Moonbase::default(),
@@ -362,6 +366,7 @@ impl Jellyfin {
         // socket run as long as they take.
         let quick = Router::new()
             .merge(users::routes())
+            .merge(syncplay::routes())
             .merge(moonbase::routes())
             .merge(items::routes())
             .merge(lists::routes())
@@ -533,6 +538,7 @@ pub(crate) enum JfError {
     /// Why, as a key of the server's catalogs.
     ForbiddenWhy(&'static str),
     NotFound,
+    Conflict,
     MissingItem,
     /// Jellyfin's binding errors name only the parameters the route reads.
     Validation(&'static [&'static str]),
@@ -613,6 +619,7 @@ impl IntoResponse for JfError {
             Self::UnauthorizedWhy(why) => (StatusCode::UNAUTHORIZED, Some(Text::new(why))),
             Self::ForbiddenWhy(why) => (StatusCode::FORBIDDEN, Some(Text::new(why))),
             Self::NotFound => (StatusCode::NOT_FOUND, None),
+            Self::Conflict => (StatusCode::CONFLICT, None),
             Self::BadRequest(why) => (StatusCode::BAD_REQUEST, Some(Text::new(why))),
             Self::BadRequestWhy(why) => (StatusCode::BAD_REQUEST, Some(why)),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, Some(Text::new("jellyfin.tooManyAttempts"))),
@@ -664,6 +671,7 @@ pub(crate) struct Caller {
     /// Whether it's a Google Cast receiver, handed its app's token: what it
     /// plays isn't what its app does ([`sessions::handed_on`]).
     pub(crate) receiver: bool,
+    pub(crate) same_device: bool,
 }
 
 impl Caller {
@@ -834,9 +842,18 @@ impl FromRequestParts<Jellyfin> for Caller {
         });
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
+        let same_device = client.same_device(&token);
         let receiver = sessions::handed_on(&token, &client);
         let client = proxies::Client::of_request(&parts.extensions);
-        Ok(Self { token, limits, app_device, address: client.address, path_home: client.path_home, receiver })
+        Ok(Self {
+            token,
+            limits,
+            app_device,
+            address: client.address,
+            path_home: client.path_home,
+            receiver,
+            same_device,
+        })
     }
 }
 

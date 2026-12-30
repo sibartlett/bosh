@@ -36,6 +36,10 @@ pub struct Current {
     /// Private to the adapter. Open with Playback::play_synchronized.
     pub plan: SyncPlan,
     pub confirmed: bool,
+    pub suspended: bool,
+    pub group_mode: super::SyncMode,
+    pub ready: bool,
+    pub media: Option<Uuid>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,11 +51,30 @@ pub enum Error {
 
 pub type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
 
+/// Players with sparse progress and no rate control. Only a measurement
+/// carries a sample time. A progress report can confirm movement, never sync.
+pub enum Feedback {
+    Ping(i64),
+    Suspend(bool),
+    Loaded,
+    Ready { at: Option<i64>, position: i64, playing: bool },
+    Buffering { at: i64 },
+    Progress { position: i64, paused: bool },
+    Stopped { media: Uuid, position: Option<i64> },
+}
+
 pub trait Joining: Send + Sync {
     fn list<'a>(&'a self, caller: &'a Connection) -> Answer<'a, Vec<Offer>>;
     fn join<'a>(&'a self, caller: &'a Connection, offer: Uuid) -> Answer<'a, Membership>;
     fn current<'a>(&'a self, caller: &'a Connection, member: Membership) -> Answer<'a, Current>;
     fn report<'a>(&'a self, caller: &'a Connection, member: Membership, reading: SyncReading) -> Answer<'a, ()>;
+    fn feedback<'a>(
+        &'a self,
+        caller: &'a Connection,
+        member: Membership,
+        plan: &'a Current,
+        report: Feedback,
+    ) -> Answer<'a, ()>;
     fn control<'a>(
         &'a self,
         caller: &'a Connection,

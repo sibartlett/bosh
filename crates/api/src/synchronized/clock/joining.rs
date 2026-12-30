@@ -7,11 +7,13 @@ use targets::joining::{Connection, Current, Membership};
 use tokio::sync::watch;
 
 pub(in crate::synchronized) struct Guest {
+    pub(super) sparse: super::sparse::Timing,
     caller: Connection,
     member: Membership,
     _plans: watch::Receiver<Option<SyncPlan>>,
-    accepted: i64,
+    pub(super) accepted: i64,
     pub(super) prepare_by: i64,
+    pub(super) confirm_by: Option<i64>,
     pub(super) admitted: bool,
 }
 
@@ -34,8 +36,20 @@ impl Player {
         Some(self.guest.as_ref().filter(|g| g.matches(caller))?.member)
     }
 
-    pub(in crate::synchronized) fn instruction(&self, entry: Uuid) -> Current {
-        Current { entry, plan: self.plan.clone(), confirmed: self.membership != Confirmation::Pending }
+    pub(in crate::synchronized) fn instruction(&self, entry: Uuid, group_mode: SyncMode) -> Current {
+        Current {
+            entry,
+            group_mode,
+            ready: self.ready,
+            media: self.media,
+            suspended: self.suspended(),
+            plan: self.plan.clone(),
+            confirmed: self.membership != Confirmation::Pending,
+        }
+    }
+
+    pub(super) fn suspended(&self) -> bool {
+        self.guest.as_ref().is_some_and(|g| g.sparse.suspended)
     }
 
     pub(in crate::synchronized) fn pending(&self) -> bool {
@@ -51,6 +65,7 @@ impl Player {
             && !g.admitted
         {
             g.prepare_by = now + WAIT;
+            g.confirm_by = None;
         }
     }
 
@@ -63,19 +78,16 @@ impl Player {
             return true;
         }
         let Some(g) = &self.guest else { return false };
-        if g.caller.changed.is_closed() {
+        if g.caller.changed.is_closed() || g.sparse.replacement_expired(now) {
             return true;
         }
-        if !self.unstarted() {
+        if !self.unstarted() || self.suspended() {
             return false;
         }
         let elapsed = now - g.accepted;
         elapsed >= 30_000
-            || if self.plan.mode == SyncMode::Play {
-                self.plan.at_ms > g.prepare_by || now - self.plan.at_ms >= 12_000
-            } else {
-                now >= g.prepare_by
-            }
+            || g.confirm_by.is_some_and(|by| now >= by)
+            || if self.plan.mode == SyncMode::Play { self.plan.at_ms > g.prepare_by } else { now >= g.prepare_by }
     }
 
     pub(super) fn notify(&self) {
@@ -98,6 +110,10 @@ impl Player {
 }
 
 impl Group {
+    pub(in crate::synchronized) fn mode(&self) -> SyncMode {
+        self.mode
+    }
+
     pub(in crate::synchronized) fn advancing(&self, playback: &Playback, now: i64) -> bool {
         self.mode == SyncMode::Play
             && now >= self.at
@@ -149,17 +165,18 @@ impl Group {
         let choice = super::super::receivers::Choice { link: SyncLink { device: who.device, plans }, tv: false };
         let mut p = Player::new(member.id, who, choice, self.id, self.work, now, ticket);
         p.guest = Some(Guest {
+            sparse: Default::default(),
             caller: caller.clone(),
             member,
             _plans: receive,
             accepted: now,
             prepare_by: now + WAIT,
+            confirm_by: None,
             admitted: false,
         });
         p.instruct(SyncMode::Prepare, self.position(now + 1000), now, now);
         self.players.push(p);
         self.epoch += 1;
-        self.aligned = None;
     }
 
     /// A solo original has no remaining wait. A newer seek or explicit
