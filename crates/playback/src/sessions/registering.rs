@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use catalog::past_watched;
 use uuid::Uuid;
 
 use super::access::Mark;
@@ -173,11 +172,7 @@ impl Playback {
                     } else {
                         // An independent play also supersedes a preparation
                         // still waiting for the device's first request.
-                        if state
-                            .slots
-                            .values()
-                            .any(|slot| slot.who == who && slot.order > session.reserved_before_start)
-                        {
+                        if state.newer_reservation(who, session.reserved_before_start) {
                             return Err(NotHeld::Refused(PlayError::Gone));
                         }
                         state.cancel_unloaded(who);
@@ -251,11 +246,7 @@ impl Playback {
                         // that still plays it, should this one fail too.
                         let lender = state.sessions.get(&old).and_then(|old| lender(&state, old));
                         if let Some(old) = state.sessions.get_mut(&old) {
-                            let until = old.ended.unwrap_or(now);
-                            session.record =
-                                old.record.carried(old.id, old.state, until.saturating_sub(old.last_report));
-                            // Reached, and not written yet.
-                            session.record.finished |= past_watched(old.position, old.duration, old.credits);
+                            session.record = old.carried_record(now);
                             if old.ended.is_some() {
                                 // Ended to make room for this one: it wrote
                                 // the play's end itself, and this one writes

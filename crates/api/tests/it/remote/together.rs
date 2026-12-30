@@ -627,22 +627,15 @@ async fn a_second_selection_after_only_one_handoff_keeps_the_original_queue() {
     s.clock.advance(Duration::from_secs(1));
     a.read("playing", 1000, 90200).await;
     b.read("playing", 1000, 90200).await;
-    let queue = format!("/api/v1/playback/{old}/queue");
-    let add = json!({"works":[s.films[2]],"at":"last"});
-    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
+    add_next(&s, &old).await;
     for (i, work) in [s.films[3], s.films[1]].into_iter().enumerate() {
-        let body = json!({"members":[a.id,b.id],"work":work});
-        let (status, created) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
-        assert_eq!(status, 201, "{created}");
-        a.load(&s).await;
-        b.load(&s).await;
+        let id = select_pair(&s, &mut a, &mut b, work).await;
         let at = (i as i64 + 1) * 1000;
         ready(&mut a, &mut b, at).await;
         s.clock.advance(Duration::from_secs(1));
         a.read("playing", at + 1000, 200).await;
         if i == 1 {
             b.read("playing", at + 1000, 200).await;
-            let id = created["id"].as_str().unwrap();
             let queue = format!("/api/v1/playback/{id}/queue");
             let (status, q) = call(&s, "sam", "GET", &queue, None).await;
             assert_eq!(status, 200, "{q}");
@@ -700,19 +693,12 @@ async fn a_handoff_can_complete_after_its_first_player_leaves() {
     s.clock.advance(Duration::from_secs(1));
     a.read("playing", 1000, 90200).await;
     b.read("playing", 1000, 90200).await;
-    let queue = format!("/api/v1/playback/{old}/queue");
-    let add = json!({"works":[s.films[2]],"at":"last"});
-    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
-    let body = json!({"members":[a.id,b.id],"work":s.films[1]});
-    let (status, created) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
-    assert_eq!(status, 201, "{created}");
-    a.load(&s).await;
-    b.load(&s).await;
+    add_next(&s, &old).await;
+    let id = select_pair(&s, &mut a, &mut b, s.films[1]).await;
     ready(&mut a, &mut b, 1000).await;
     s.clock.advance(Duration::from_secs(1));
     a.read("playing", 2000, 200).await;
-    let id = created["id"].as_str().unwrap();
-    assert_eq!(control(&s, "sam", id, json!({"action":"leave","target":a.id})).await, 204);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"leave","target":a.id})).await, 204);
     b.read("playing", 2000, 200).await;
     let queue = format!("/api/v1/playback/{id}/queue");
     let (status, q) = call(&s, "sam", "GET", &queue, None).await;
@@ -735,7 +721,7 @@ async fn up_next(s: &Server, id: &str) -> Value {
 }
 
 async fn select_pair(s: &Server, a: &mut Player, b: &mut Player, work: Uuid) -> String {
-    let body = json!({"members":[a.id,b.id],"work":work,"start_ms":0});
+    let body = json!({"members":[a.id,b.id],"work":work});
     let (status, created) = call(s, "sam", "POST", SESSIONS, Some(body)).await;
     assert_eq!(status, 201, "{created}");
     a.load(s).await;

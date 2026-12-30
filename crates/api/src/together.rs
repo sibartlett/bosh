@@ -350,7 +350,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     if !tick(&mut groups, playback, id, at) {
         return Err(ApiError::not_found());
     }
-    if let Control::Join { target } = action {
+    let joining = if let Control::Join { target } = action {
         let player = link(state, viewer, target)?;
         if groups.values().any(|g| {
             g.account == viewer.account
@@ -360,7 +360,10 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         }) {
             return Err(conflict());
         }
-    }
+        Some(player)
+    } else {
+        None
+    };
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
     let position = g.position(at);
     match action {
@@ -372,8 +375,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             if g.players.len() >= 10 {
                 return Err(invalid());
             }
-            let link = link(state, viewer, target)?;
-            g.add(playback, viewer.profile, target, link, at);
+            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?, at);
             g.membership(playback);
             g.hold(position, g.paused(), at);
         }

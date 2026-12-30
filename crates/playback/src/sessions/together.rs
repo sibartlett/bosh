@@ -32,6 +32,12 @@ pub(super) struct Slot {
     pub state: PlayState,
 }
 
+impl State {
+    pub(super) fn newer_reservation(&self, who: Who, order: u64) -> bool {
+        self.slots.values().any(|s| s.who == who && s.order > order)
+    }
+}
+
 impl Slot {
     fn matches(&self, who: Who, work: Uuid, replaces: Option<Uuid>) -> bool {
         self.who == who && self.work == work && self.session == replaces
@@ -41,7 +47,7 @@ impl Slot {
 impl Binding {
     pub fn hold(self, state: &mut State, who: Who, work: Uuid, replaces: Option<Uuid>, id: Uuid) -> bool {
         let Some(order) = state.slots.get(&self.ticket).map(|slot| slot.order) else { return false };
-        if state.slots.values().any(|slot| slot.who == who && slot.order > order) {
+        if state.newer_reservation(who, order) {
             return false;
         }
         let Some(slot) = state.slots.get_mut(&self.ticket) else { return false };
@@ -68,10 +74,8 @@ impl Binding {
     }
 
     pub fn ended(self, state: &mut State, id: Uuid) {
-        if state.slots.get(&self.ticket).is_some_and(|s| s.session == Some(id))
-            && let Some(slot) = state.slots.remove(&self.ticket)
-        {
-            state.departed(slot.group, slot.who);
+        if state.slots.get(&self.ticket).is_some_and(|s| s.session == Some(id)) {
+            state.remove_player(self.ticket);
         }
         let Some(old) = state.sessions.get(&id).filter(|s| !s.follower) else { return };
         let Some(peer) = self.peer(state, old.profile, id) else { return };
@@ -93,14 +97,7 @@ impl Binding {
 
 impl Playback {
     pub(crate) async fn flush_group(&self, group: Uuid, profile: Uuid) {
-        let writer = self
-            .state()
-            .sessions
-            .values()
-            .find(|s| {
-                s.profile == profile && !s.follower && s.ended.is_none() && s.together.is_some_and(|b| b.group == group)
-            })
-            .map(|s| s.id);
+        let writer = self.state().group_writer(group, profile).map(|s| s.id);
         if let Some(id) = writer {
             self.write(id).await;
         }
@@ -133,7 +130,7 @@ impl Playback {
         state.reservation += 1;
         let order = state.reservation;
         let attempt = state.slots.values().any(|s| s.who == who)
-            || state.sessions.values().any(|s| s.ended.is_none() && s.profile == who.profile && s.device == who.device);
+            || state.sessions.values().any(|s| s.ended.is_none() && super::is_replaced(s, who, None));
         state.slots.insert(
             ticket,
             Slot {
@@ -174,7 +171,7 @@ impl Playback {
     pub fn started_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
         let mut state = self.state();
         let Some(slot) = state.slots.get(&ticket) else { return false };
-        if state.slots.values().any(|s| s.who == slot.who && s.order > slot.order) {
+        if state.newer_reservation(slot.who, slot.order) {
             return false;
         }
         let Some(slot) = state.slots.get_mut(&ticket) else { return false };
@@ -298,8 +295,7 @@ impl Playback {
     }
 
     pub(super) fn release_slot(&self, state: &mut State, ticket: Uuid) {
-        if let Some(slot) = state.slots.remove(&ticket) {
-            state.departed(slot.group, slot.who);
+        if let Some(slot) = state.remove_player(ticket) {
             self.release_media(state, &slot);
         }
     }

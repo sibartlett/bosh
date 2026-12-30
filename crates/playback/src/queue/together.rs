@@ -43,6 +43,19 @@ impl super::Queues {
     }
 }
 
+impl crate::sessions::State {
+    fn share_queue(&mut self, group: Uuid) {
+        let profiles = self.profiles(group);
+        self.queues.share(group, profiles);
+    }
+
+    fn activate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
+        if self.group_active(group) && self.queues.plays(group, new_id) {
+            self.share_queue(group);
+        }
+    }
+}
+
 impl Playback {
     /// Makes `session`'s queue a synchronized session's: the
     /// group's queue is the one its first player had, and a title is added
@@ -110,13 +123,11 @@ impl Playback {
         let owner = Who { profile: take.profile, device: take.device };
         let now = self.now_elapsed();
         let mut state = self.queues();
-        let source = state.begin_move(group, owner, now);
-        self.supersede(&mut state, group);
-        if let Some(source) = source {
+        if let Some(source) = self.stage_move(&mut state, group, owner, now) {
             state.queues.prepare_group(take, source, now);
         } else {
             state.queues.take_over(take, now, || self.new_id());
-            state.queues.share(group, vec![]);
+            state.share_queue(group);
         }
     }
 
@@ -135,8 +146,7 @@ impl Playback {
         take.entry = Some(entry);
         take.autoplayed = automatic;
         state.queues.take_over(take, self.now_elapsed(), || self.new_id());
-        let profiles = state.profiles(group);
-        state.queues.share(group, profiles);
+        state.share_queue(group);
         true
     }
 
@@ -144,27 +154,21 @@ impl Playback {
         let mut state = self.queues();
         while let Some(transfer) = state.resolved() {
             let winner = transfer.winner(&state);
+            // Activate the winner first, before any other destination
+            // can pick up a queue the device left.
             if let Some(group) = winner {
                 transfer.continue_history(&mut state, group, self.now_elapsed());
                 if let Some(queue) = state.queues.of_mut(transfer.source) {
                     queue.shared = false;
                 }
+                state.activate_queue(group, || self.new_id());
             }
-            // Resolve the winner first, before any other destination
-            // can pick up a queue the device left.
-            for group in
-                winner.into_iter().chain(transfer.destinations().iter().copied().filter(|g| Some(*g) != winner))
-            {
-                if Some(group) != winner
-                    && let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group)
-                {
+            for group in transfer.destinations().iter().copied().filter(|g| Some(*g) != winner) {
+                if let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
                     take.from_sessions.clear();
                     take.waited_for = None;
                 }
-                if state.group_active(group) && state.queues.plays(group, || self.new_id()) {
-                    let profiles = state.profiles(group);
-                    state.queues.share(group, profiles);
-                }
+                state.activate_queue(group, || self.new_id());
             }
             if !state.group_active(transfer.source) && state.queues.of(transfer.source).is_some_and(|q| q.shared) {
                 state.queues.release_group(transfer.source, self.now_elapsed());

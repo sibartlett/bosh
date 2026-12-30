@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{Playback, Record, Session, State, Who};
+use super::{Playback, Record, Session, State, Who, is_replaced};
 
 /// A device can have a confirmed play and one attempt. On failure it
 /// returns to that play, unless the old stream has already gone.
@@ -18,7 +18,6 @@ struct Move {
 
 pub(crate) struct Transfer {
     pub source: Uuid,
-    independent: bool,
     members: Vec<Move>,
     /// Selection order breaks ties when a later attempt only partly succeeds.
     destinations: Vec<Uuid>,
@@ -28,19 +27,28 @@ pub(crate) struct Transfer {
 /// Keep the play even if the stream limit ends its last writer before
 /// the first new stream registers, or upkeep forgets that session.
 struct Writer {
-    id: Uuid,
     at: Duration,
     work: Uuid,
     record: Record,
     viewing: catalog::Viewing,
 }
 
+impl Session {
+    pub(super) fn queue_id(&self) -> Uuid {
+        self.together.map_or(self.id, |b| b.group)
+    }
+
+    pub(super) fn carried_record(&self, now: Duration) -> Record {
+        let elapsed = self.ended.unwrap_or(now).saturating_sub(self.last_report);
+        let mut record = self.record.carried(self.id, self.state, elapsed);
+        record.finished |= catalog::past_watched(self.position, self.duration, self.credits);
+        record
+    }
+}
+
 impl Writer {
     fn of(session: &Session, now: Duration) -> Self {
-        let elapsed = now.saturating_sub(session.last_report);
-        let mut record = session.record.carried(session.id, session.state, elapsed);
-        record.finished |= catalog::past_watched(session.position, session.duration, session.credits);
-        Self { id: session.id, at: now, work: session.work, record, viewing: session.viewing.clone() }
+        Self { at: now, work: session.work, record: session.carried_record(now), viewing: session.viewing.clone() }
     }
 }
 
@@ -60,8 +68,13 @@ impl Transfer {
         }
     }
 
-    pub fn involves(&self, group: Uuid) -> bool {
+    fn involves(&self, group: Uuid) -> bool {
         self.destinations.contains(&group)
+    }
+
+    fn owns_history(&self, s: &Session) -> bool {
+        s.together.is_some_and(|b| self.involves(b.group))
+            && self.writers.get(&s.profile).is_some_and(|w| w.work == s.work)
     }
 
     fn ready(&self) -> bool {
@@ -82,11 +95,7 @@ impl Transfer {
     pub fn continue_history(&self, state: &mut State, destination: Uuid, now: Duration) {
         for (&profile, writer) in &self.writers {
             let same = |s: &Session| s.profile == profile && s.work == writer.work && !s.follower;
-            let Some(id) = state
-                .sessions
-                .values()
-                .find(|s| same(s) && s.ended.is_none() && s.together.is_some_and(|b| b.group == destination))
-                .map(|s| s.id)
+            let Some(id) = state.group_writer(destination, profile).filter(|s| s.work == writer.work).map(|s| s.id)
             else {
                 continue;
             };
@@ -116,7 +125,7 @@ impl Transfer {
             next.viewing = writer.viewing.clone();
             // A queued final write from the released stream must not
             // overwrite the position once the destination owns the row.
-            if let Some(old) = state.sessions.get_mut(&writer.id) {
+            if let Some(old) = writer.record.from.and_then(|id| state.sessions.get_mut(&id)) {
                 old.record.handed = true;
                 old.dirty = false;
             }
@@ -125,18 +134,28 @@ impl Transfer {
 }
 
 impl State {
+    pub(super) fn group_writer(&self, group: Uuid, profile: Uuid) -> Option<&Session> {
+        self.sessions.values().find(|s| {
+            s.profile == profile && !s.follower && s.ended.is_none() && s.together.is_some_and(|b| b.group == group)
+        })
+    }
+
     pub(crate) fn group_active(&self, group: Uuid) -> bool {
-        self.slots.values().any(|s| s.group == group)
+        self.members(group).next().is_some()
+    }
+
+    fn members(&self, group: Uuid) -> impl Iterator<Item = Who> {
+        self.slots.values().filter(move |s| s.group == group).map(|s| s.who)
     }
 
     pub(crate) fn profiles(&self, group: Uuid) -> Vec<Uuid> {
-        self.slots.values().filter(|s| s.group == group).map(|s| s.who.profile).collect()
+        self.members(group).map(|who| who.profile).collect()
     }
 
     /// Only release a stream if every source member is still moving to
     /// this destination. A join after the selection also prevents release.
     pub(super) fn transfer(&self, group: Uuid) -> Option<Uuid> {
-        let t = self.transfers.iter().find(|t| !t.independent && t.involves(group))?;
+        let t = self.transfers.iter().find(|t| t.involves(group))?;
         self.slots
             .values()
             .filter(|s| s.group == t.source)
@@ -151,28 +170,25 @@ impl State {
     /// A move already has a writer, so it waits for the device outcomes.
     pub(super) fn transfers_history(&self, previous: &Session, next: &Session) -> bool {
         let Some(binding) = next.together else { return false };
-        let from = previous.together.map_or(previous.id, |b| b.group);
+        let from = previous.queue_id();
         from != binding.group
-            && self.transfers.iter().any(|t| {
-                t.involves(binding.group)
-                    && (from == t.source || t.involves(from))
-                    && t.writers.get(&next.profile).is_some_and(|writer| writer.work == next.work)
-            })
+            && self.transfers.iter().any(|t| t.owns_history(next) && (from == t.source || t.involves(from)))
     }
 
     pub(super) fn cancel_unloaded(&mut self, who: Who) {
-        let cancelled: Vec<_> =
-            self.slots.values().filter(|s| s.who == who && s.session.is_none()).map(|s| s.group).collect();
-        self.slots.retain(|_, s| s.who != who || s.session.is_some());
-        for group in cancelled {
-            self.departed(group, who);
+        for (_, slot) in self.slots.extract_if(|_, s| s.who == who && s.session.is_none()) {
+            for t in &mut self.transfers {
+                t.left(slot.group, who);
+            }
         }
     }
 
-    pub(super) fn departed(&mut self, group: Uuid, who: Who) {
+    pub(super) fn remove_player(&mut self, ticket: Uuid) -> Option<super::together::Slot> {
+        let slot = self.slots.remove(&ticket)?;
         for t in &mut self.transfers {
-            t.left(group, who);
+            t.left(slot.group, slot.who);
         }
+        Some(slot)
     }
 
     pub(super) fn moved(&mut self, group: Uuid, who: Who) {
@@ -186,10 +202,10 @@ impl State {
 
     pub(super) fn writer_ended(&mut self, id: Uuid, now: Duration) {
         let Some(s) = self.sessions.get(&id).filter(|s| !s.follower) else { return };
-        let source = s.together.map_or(id, |b| b.group);
+        let source = s.queue_id();
         if let Some(t) = self.transfers.iter_mut().find(|t| t.source == source) {
             t.writers.insert(s.profile, Writer::of(s, now));
-            if t.independent {
+            if s.together.is_none() {
                 t.left(id, Who { profile: s.profile, device: s.device });
             }
         }
@@ -199,10 +215,7 @@ impl State {
     /// leaves the new group with its own play, a move continues the old row.
     pub(super) fn waits_for_writer(&self, id: Uuid) -> bool {
         let Some(s) = self.sessions.get(&id) else { return false };
-        let Some(b) = s.together else { return false };
-        self.transfers
-            .iter()
-            .any(|t| t.involves(b.group) && t.writers.get(&s.profile).is_some_and(|w| w.work == s.work))
+        self.transfers.iter().any(|t| t.owns_history(s))
     }
 
     pub(crate) fn resolved(&mut self) -> Option<Transfer> {
@@ -210,8 +223,7 @@ impl State {
         Some(self.transfers.swap_remove(index))
     }
 
-    pub(crate) fn begin_move(&mut self, group: Uuid, owner: Who, now: Duration) -> Option<Uuid> {
-        let selected: Vec<_> = self.slots.values().filter(|s| s.group == group).map(|s| s.who).collect();
+    fn begin_move(&mut self, group: Uuid, owner: Who, selected: &[Who], now: Duration) -> Option<Uuid> {
         // Follow an unfinished selection before looking at media. Its
         // devices can already be playing in different groups.
         let existing = self.transfers.iter().position(|t| t.includes(owner));
@@ -223,37 +235,32 @@ impl State {
                 .values()
                 .filter(|s| s.group != group && s.who == owner && !s.attempt)
                 .max_by_key(|s| s.order);
-            let (source, independent, participants) = if let Some(previous) = previous {
+            let (source, participants) = if let Some(previous) = previous {
                 let source = previous.group;
-                let participants: Vec<_> = self.slots.values().filter(|s| s.group == source).map(|s| s.who).collect();
+                let participants: Vec<_> = self.members(source).collect();
                 if !participants.iter().all(|who| selected.contains(who))
                     || !self.queues.shared_by(source, owner.profile)
                 {
                     return None;
                 }
-                (source, false, participants)
+                (source, participants)
             } else {
                 let old = self
                     .sessions
                     .values()
-                    .filter(|s| {
-                        s.ended.is_none()
-                            && s.together.is_none()
-                            && s.profile == owner.profile
-                            && s.device == owner.device
-                    })
+                    .filter(|s| s.ended.is_none() && s.together.is_none() && is_replaced(s, owner, None))
                     .max_by_key(|s| (s.kept.is_none(), s.id))?;
-                (old.id, true, vec![owner])
+                (old.id, vec![owner])
             };
             let writers = self
                 .sessions
                 .values()
-                .filter(|s| s.ended.is_none() && !s.follower && s.together.map_or(s.id, |b| b.group) == source)
+                .filter(|s| s.ended.is_none() && !s.follower && s.queue_id() == source)
                 .map(|s| (s.profile, Writer::of(s, now)))
                 .collect();
             let members =
                 participants.into_iter().map(|who| Move { who, current: Some(source), pending: None }).collect();
-            self.transfers.push(Transfer { source, independent, members, writers, destinations: vec![] });
+            self.transfers.push(Transfer { source, members, writers, destinations: vec![] });
             self.transfers.last_mut()?
         };
         transfer.destinations.push(group);
@@ -269,8 +276,9 @@ impl State {
 impl Playback {
     /// Retire an earlier, unconfirmed replacement, never its fallback.
     /// Redirect the queue first so disposal can't cancel the new claim.
-    pub(crate) fn supersede(&self, state: &mut State, group: Uuid) {
-        let selected: Vec<_> = state.slots.values().filter(|s| s.group == group).map(|s| s.who).collect();
+    pub(crate) fn stage_move(&self, state: &mut State, group: Uuid, owner: Who, now: Duration) -> Option<Uuid> {
+        let selected: Vec<_> = state.members(group).collect();
+        let source = state.begin_move(group, owner, &selected, now);
         let obsolete: Vec<_> = state
             .slots
             .iter()
@@ -281,5 +289,6 @@ impl Playback {
         for id in obsolete {
             self.release_slot(state, id);
         }
+        source
     }
 }

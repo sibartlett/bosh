@@ -63,7 +63,7 @@ impl Playback {
             if session.ended.is_some() {
                 return Err(PlayError::Gone);
             }
-            let queue = session.together.map_or(id, |b| b.group);
+            let queue = session.queue_id();
             let since = now.saturating_sub(session.last_report);
             let position = match session.duration {
                 Some(duration) => report.position_ms.clamp(0, duration),
