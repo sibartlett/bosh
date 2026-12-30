@@ -1712,7 +1712,9 @@ two readings on the same side of the clock for a browser, or five
 for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
 three seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
-ends that membership. Rejoining requires an explicit choice.
+ends that membership. The proposed [attachment](api.md#attaching-to-a-running-browser)
+allows a brief socket interruption on the original browser. Rejoining
+after membership ends requires an explicit choice.
 
 ### Joining a running play
 
@@ -1804,8 +1806,11 @@ sees no offer for that play.
    current plan. If the group pauses during preparation, cancel the
    scheduled start and apply the [paused join rules](api.md#synchronized-sessions).
    An idle player can confirm with Ready at the paused position.
-   A failed load, disconnect or missed ten-second join deadline releases
-   only that reservation. If the last confirmed player leaves before
+   Allow ten seconds to prepare and reach the scheduled start.
+   Players with sparse progress reports have a separate, bounded
+   [confirmation window](syncplay.md#keeping-time) after release.
+   A failed load, disconnect or missed deadline releases only that
+   reservation. If the last confirmed player leaves before
    the newcomer starts, cancel the pending join.
 5. **Continue or leave.** Follow the [shared queue and progress rules](#playing-devices).
    Each profile consumes one stream allowance and writes one History
@@ -1816,12 +1821,21 @@ sees no offer for that play.
    queue. Joining and leaving never edit a saved group.
 
 When only the original ordinary player remains and no join is pending,
-return the stream, queue, progress and accounting to that player together.
+return its current stream, queue, progress and accounting together.
 Keep the offer for this occurrence. This also applies if no join succeeds.
+Clear any wait for a departed player. Finish the latest accepted seek,
+honor an explicit pause and otherwise keep playing. Cancel pending
+commands and restore normal speed on the browser or AirPlay connection
+without reloading. A session that started as a group keeps the usual
+group rules even with one player left.
+
 Keep the original pause timeout and browser reload behavior throughout
 attachment. Reloading ends the tab's membership. It cannot reclaim a
-stream or queue that other players still use. A session that started
-as a group keeps the usual group rules even with one player left.
+stream or queue that other players still use. If the original browser
+loses its socket while all newcomers are pending, cancel their joins
+and immediately restore ordinary playback. With another confirmed
+player, the session retains the queue and writes progress during
+[reconnection](api.md#attaching-to-a-running-browser).
 
 When a TV that was already playing resumes, distinguish a paused
 frame from a seek that replaced the item. Use the receiver's measured

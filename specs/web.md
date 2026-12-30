@@ -2420,6 +2420,8 @@ the device name and playback protocol.
     source, sound choices and place. Follow the shared queue while
     joined. The original tab keeps its ordinary address and reload
     behavior. Reload leaves the session and never reuses its ticket.
+    A brief [socket interruption](api.md#attaching-to-a-running-browser)
+    keeps the original media element and its stream in place.
     When the last newcomer leaves, [return to ordinary playback](playback.md#joining-without-interrupting-playback)
     without reloading. Listing available plays changes nothing here.
   - **Joining from this browser** is a later proposal. A person could

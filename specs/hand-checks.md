@@ -1558,7 +1558,7 @@ diagnose problems before the reference run.
   CLI-14 and CLI-15; an HDHomeRun added by name, SVC-8.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
-  CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps)
+  CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps),
   CLI-35 (Moonfin downloads) and CLI-37 (joining through SyncPlay,
   planned). Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through

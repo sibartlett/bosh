@@ -39,7 +39,9 @@ is needed in the released feature.
   for the app sign-in and device. Refuse an ambiguous Join. If another
   tab makes commands indistinguishable, end the binding and require
   a fresh Join once only one socket remains. Never move membership
-  to whichever tab opened last.
+  to whichever tab opened last. For an ambiguous Join only, send
+  a generic `JoinGroupDenied` without group details to all sockets
+  for that exact sign-in and device.
 - Bind `PlaybackInfo` and direct stream requests to the reservation
   before opening a stream. Map `PlaySessionId` to that member and
   item. Accept `/Sessions/Playing`, progress and stopped reports only
@@ -73,7 +75,7 @@ binding on leave, socket loss, profile change or sign-out. Discard
 late events, including stopped reports from an earlier play. A
 reconnected app must choose Join again. Send `NotInGroup` to clear
 stale membership on reconnect and on member-only calls without a
-binding, including Ping and repeated Leave. Send updates only to
+binding, including Ping and repeated Leave. Send group data only to
 the authenticated app's identified socket. Unimplemented creation and
 queue-editing requests leave the live queue unchanged and return an
 error. Never acknowledge a change the server discarded.
@@ -95,22 +97,32 @@ occurrence. A stopped report alone never skips a title.
   the group and playlist entry and carry `EmittedAt` and `When`.
   Translate Bosh's monotonic clock into UTC at the boundary.
   Jellyfin uses 10,000 ticks per millisecond.
-- Send the current item as a paused `PlayQueue` with `Reason: NewPlaylist`
-  on join and each title change. Advance `LastUpdate` each time.
-  Its `ItemId` identifies the work. Its `PlaylistItemId` identifies
-  this occurrence, including
-  when the same work appears twice. Bosh owns Up next. On a title
-  change, check access before publishing a new entry or opening its
-  stream. Remove a player that lost access without naming the new title.
+- Bosh owns Up next. Send only the current item in `PlayQueue`.
+  Advance `LastUpdate` each time. `ItemId` identifies the work and
+  `PlaylistItemId` this occurrence, even on a repeat. Check access
+  before publishing an entry or opening its stream. Remove a player
+  that lost access without naming the new title.
+- On join send a paused queue with `Reason: NewPlaylist` only to
+  the newcomer. On a title change send it to each active member.
+  For a suspended member use `Reason: Queue`
+  and withhold playback commands. A title change must never reopen
+  a stopped player. On local resume, Jellyfin Web loads its queue
+  after the `SetIgnoreWait` response. Let it load once, then use
+  `Seek` to prepare the current place. Reject loads for old entries.
 - Set `StartPositionTicks` to the projected place at a future start.
   Ready and Buffering report the app's **measured** `When`,
   `PositionTicks` and `IsPlaying`. Require the exact `PlaylistItemId`.
   Reject stale or future samples using the [clock limits](playback.md#playing-devices)
-  and discard any taken before the current instruction. Check
-  Buffering against the timeline at the sample time. For a paused
-  load, allow Ready to land up to 100 ms before the requested place
-  or ahead by the elapsed load time plus 100 ms. It can land ahead
-  because Jellyfin Web adds time since `LastUpdate`.
+  and discard any taken before the current instruction. A valid
+  Buffering report can lag by several seconds while the app waits
+  to report the stall. The gap alone never invalidates it.
+- Only Ready with `IsPlaying: false` completes preparation. On the
+  first load the app can report before measuring its clock offset.
+  If that paused sample has an unusable time, request a fresh reading
+  once with `Seek` for the current plan. Never use the rejected sample
+  for timing. Jellyfin Web adds time since `LastUpdate` on load, so
+  allow a position from 100 ms before the target through the elapsed
+  load time plus 100 ms ahead.
 - Schedule `Unpause` when the source reaches the measured paused
   position. For example, if the app loaded at 67.3 seconds and the
   source is at 66, send 67.3 seconds with 1.3 seconds of lead. If the
@@ -121,18 +133,34 @@ occurrence. A stopped report alone never skips a title.
   Ready within 100 ms of it. On resume, reuse confirmed readiness
   for the same paused stream and place if nothing has buffered,
   moved or changed since. Otherwise request it with `Seek` again.
-  Never let a late Ready undo a pause. An initial `/Sessions/Playing`
-  can precede release. Confirm moving playback from an unpaused
-  progress report on the bound stream that advances beyond the
-  prepared position after release. Test that default reporting
-  intervals allow confirmation within the ten-second join deadline.
+  Never let a late Ready undo a pause.
+- During uninterrupted play, require preparation and release within
+  ten seconds of joining. If playback pauses, follow the [paused
+  join rules](playback.md#joining-without-interrupting-playback).
+  Confirm moving playback on a timed Ready with `IsPlaying: true`
+  for the released plan, sampled at or after release within 100 ms
+  of the timeline.
+  A moving Ready during loading or an initial `/Sessions/Playing`
+  cannot confirm. Otherwise accept advancing unpaused progress on
+  the bound stream after release. Jellyfin Web can space these reports
+  ten seconds apart. Allow up to twelve seconds from the first release
+  for confirmation. Retries never extend either deadline. Until
+  confirmed, the app cannot control or hold up the other players.
 - Once confirmed, a stalled member follows the [normal group wait](playback.md#playing-devices).
   Jellyfin Web 12.4 defaults to leaving automatic drift correction off.
-  If two reliable readings show drift over 100 ms on the same side,
-  prepare only that player again at a fresh projection. Allow one
-  correction at a time. Never correct from a stale or untimed report.
-  Ping keeps membership alive but supplies no position. Show timing
-  as unverified for players without fresh samples. Keep reporting
+  A fresh moving Ready over 100 ms off the clock after a stall can
+  trigger a correction on its own. For progress without a timestamp,
+  compare the reported position with the clock at receipt. Require
+  two consecutive advancing reports on the same side, each off by
+  more than 100 ms plus the recent Ping round trip. Skip this estimate
+  without a recent Ping or across a stall, seek or plan change.
+- Correct only that player at a fresh projection. Compensate for
+  measured release delay on that player. Bound each recovery to two
+  attempts, one at a time. If both fail, leave playback running and
+  report the gap. Resume correction only after measured recovery or
+  a new seek, stall or item. Ping keeps membership alive but supplies
+  no position. Arrival estimates never establish sync. Show timing
+  as unverified without fresh timed samples. Keep reporting
   measured players' status separately. The whole group can claim
   **In sync** only when every player meets the measurement rule.
 
@@ -148,7 +176,9 @@ work together.
    session. Race first joins, retry, leave and rejoin. Exercise stale
    samples, replacement, limit exhaustion and failed preparation.
    Pause during join. Remove the last newcomer and check the original
-   stream, queue, pause and reload behavior. Repeat after a failed join.
+   stream, queue, pause and reload behavior. Repeat after a failed join,
+   during a hold, seek or rate correction and on a brief socket loss
+   before and after confirmation.
    Assert one session, one queue, one writer and uninterrupted playback.
 2. **Jellyfin adapter.** Map the shared operations to the app policy,
    SyncPlay routes, clock, socket events, media requests and teardown.
@@ -159,8 +189,11 @@ work together.
    account, revoked permissions, late reports after leave, disconnect
    during startup, buffering, a repeated title and racing Next calls.
    Reject an old menu selection after a repeat, even after relisting.
-   Exercise ambiguous tabs, local stop and resume, late Ready,
-   resuming without a new Ready and sparse progress with drift.
+   Exercise ambiguous tabs, clock skew on first join, late Ready,
+   resume without a new Ready and delayed or missing confirmation.
+   Advance after both kinds of local stop. Check silence until resume
+   and a single load then. Test sparse reports, a short stall, delayed
+   Buffering and a constant startup delay that resists correction.
    Verify Home Assistant can still start an idle saved group and
    control it during playback.
 3. **Interoperability.** Run the [Jellyfin comparison](../docs/jellyfin-comparison.md)

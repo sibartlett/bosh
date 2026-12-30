@@ -1169,7 +1169,8 @@ not grant access to these web routes.
    time `at_ms`, accounting for receiver delay. If late, advance by
    the elapsed time. A change to `rate_per_mille` (1000 is normal) or
    `status` alone keeps the schedule. On `stop`, `unavailable`, profile
-   change or disconnection, stop locally and discard the ticket.
+   change or disconnection, stop locally and discard the ticket,
+   except for a [brief interruption on an attached browser](#attaching-to-a-running-browser).
    `unavailable` gives no details of the next title.
 5. Send `{"type":"sync","reading":…}` on the same socket. Echo `session`,
    `ticket` and `revision`. Give the media session as `playback`, the
@@ -1259,10 +1260,25 @@ a new play for a new ticket. A mismatch cancels the attachment
 without opening a stream or stopping a newer play. Never accept the
 joining player's position as the source reading.
 
-When the original stream returns to ordinary playback, send the
-matching tab a release for that ticket and stream. Retire the
-ticket without stopping the stream. Ignore a late release for a
-previous attachment.
+When the original player returns to ordinary playback, send the
+matching tab a release for the current ticket and stream. Include
+the [settled state](playback.md#joining-without-interrupting-playback),
+position, anchor time and normal speed. Cancel schedules and retire
+the ticket without pausing the element on detach. Ignore a late
+release for a previous attachment.
+
+On transport loss alone, let the original browser keep playing or
+stay paused. Cancel local schedules and temporary rates. With other
+confirmed players, reserve its place for up to ten seconds without
+holding the group. Invalidate the old connection immediately. Require
+the same sign-in, profile, tab, attachment ticket, stream and current
+access before sending a plan or release on reconnect. An unrelated
+connection cannot claim or cancel the reservation. At expiry remove
+the disconnected member and stop its joined stream. If the server
+already restored ordinary playback, deliver the matching release
+instead of a plan and leave the ordinary stream open. Keep the
+ordinary stream controls available to the original player. Sign-out,
+revocation, profile change and explicit stop always take effect at once.
 
 #### Joining from a browser
 
