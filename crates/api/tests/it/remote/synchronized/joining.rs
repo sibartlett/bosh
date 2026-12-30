@@ -538,13 +538,21 @@ async fn a_motionless_cast_cannot_be_promoted_and_a_stall_after_adoption_holds_o
     let tv = cast::target_id("airplay:tv");
     let (play, offer) = cast_offer(&s, &c, tv).await;
     tokio::time::pause();
-    screens.update("tv", |s| s.sleeping = true);
+    // A sleeping receiver reports buffering, which hides the offer on
+    // the next ordinary status poll. Keep it ready and freeze only motion.
+    screens.update("tv", |s| s.frozen = true);
+    let before = screens.screen("tv").positions.len();
     let (refused, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
-    assert!(refused.is_err());
-    assert_eq!(screens.screen("tv").loads, [90000]);
-    assert_eq!(screens.screen("tv").rates.len(), 1);
+    assert_eq!(refused, Err(Error::Changed));
+    let screen = screens.screen("tv");
+    let samples = &screen.positions[before..];
+    assert!(samples.len() >= 3 && samples.iter().all(|(_, p)| *p == samples[0].1));
+    assert_eq!(screen.loads, [90000]);
+    assert_eq!(screen.rates.len(), 1);
     assert_eq!(s.api.targets().session_of(&c.who, tv), Some(play["session"].as_str().unwrap().parse().unwrap()));
-    screens.update("tv", |s| s.sleeping = false);
+    // Cross a five-second status poll before retrying the same offer.
+    airplay::advance(&s, 51).await;
+    screens.update("tv", |s| s.frozen = false);
     let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
     let m = joined.unwrap();
     screens.update("tv", |s| s.sleeping = true);
