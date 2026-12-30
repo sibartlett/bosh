@@ -93,7 +93,7 @@ jobs:
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
           version: ${{ steps.mbx.outputs.version }}
-          cache-generation: v1-lint
+          cache-generation: v2-lint
       - run: cargo fmt --all --check
       - run: mbx clippy --workspace --all-targets --locked -- -D warnings
       # The server alone, without the crates' `test-util` features, which
@@ -253,6 +253,9 @@ jobs:
         if: runner.os != 'Windows'
         with:
           version: ${{ steps.mbx.outputs.version }}
+          # Moved on when dependencies are compiled differently: the cache
+          # would keep their old builds too, and take longer to restore.
+          cache-generation: v2
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a

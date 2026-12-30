@@ -155,8 +155,15 @@ codegen-units = 1
 [profile.dev.build-override]
 debug = true
 
-# Argon2 unoptimized takes seconds a password; tests and dev builds check
-# many.
+# Crates from outside are optimized, so tests and dev builds run faster:
+# they're compiled once and kept. Bosh's own stay unoptimized, quick to
+# compile again. This takes in the crates build scripts and proc macros use,
+# so one a binary uses too is still built once.
+[profile.dev.package."*"]
+opt-level = 2
+
+# The slowest go further. Argon2 unoptimized takes seconds a password;
+# tests and dev builds check many.
 [profile.dev.package.argon2]
 opt-level = 3
 
