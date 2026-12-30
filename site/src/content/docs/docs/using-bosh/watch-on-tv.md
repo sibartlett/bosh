@@ -64,6 +64,10 @@ Open Bosh in each browser on the same account and profile. Leave the
 tabs open. You can play a movie or episode on up to 10 devices together.
 Live channels and offline downloads play separately.
 
+On servers with synchronized AirPlay playback, compatible Apple TVs
+appear in the same checklist. If a TV needs to pair, cast to it on its
+own first. Use the TV’s controls for its sound.
+
 1. Open **Casting and remote control → Select multiple**.
 2. Choose at least two devices. Include **This browser** to play here too.
    Choose **Use 2 devices** for one session. The number follows your selection.
@@ -73,8 +77,8 @@ Live channels and offline downloads play separately.
    count. **Waiting** or **Catching up** changes to **In sync** when
    the players have settled.
 
-Pause, resume, skip or stop on one player to control the whole group.
-The players share one queue. Each keeps its own volume, audio and
+Pause, resume, skip or stop in Bosh to control the whole group.
+The players share one queue. Each browser keeps its own volume, audio and
 subtitles. To change who’s watching or mute one player, choose
 **Devices** under **Now playing**, make your changes and choose
 **Apply changes**. To join from an open player, choose **Watch on
