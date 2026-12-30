@@ -1,6 +1,6 @@
 # Joining Bosh playback from Jellyfin apps
 
-**Phase 1e.** The server adapter is implemented. Client checks are pending. A person starts a movie in Bosh on one
+**Phase 1e.** The server adapter works with Jellyfin Web 12.4 in the [browser checks](../bench-results/2026-12-30-mac.md). A person starts a movie in Bosh on one
 browser, one Apple TV over AirPlay, or several devices. On another
 device they open SyncPlay in a Jellyfin app, choose the running play
 and select Join. The app starts at the place the original players
@@ -197,7 +197,9 @@ without timestamps and local suspension. Only timed samples can
 establish sync. A suspended player gives up its stream and gets a
 fresh ticket on resume. The socket stays bound to the same membership.
 
-Step 3 remains. The automated checks use simulated players.
+The automated checks use simulated players. Step 3 also has
+[results with the released web client](../bench-results/2026-12-30-mac.md).
+The desktop app, paired TV and speaker checks remain open.
 
 1. **Shared discovery and joining.** Implement the [coordinator operations](playback.md#joining-a-running-play)
    and source attachment without Jellyfin types or routes. Test with
@@ -241,10 +243,10 @@ Step 3 remains. The automated checks use simulated players.
    Next, so advance from Bosh. An empty list with `JoinGroups` can
    show a message about lacking permission to create a group.
 
-The local prototype exercised the menu, join, controls and leave with
-a protocol adapter and silent video. It used one profile and included
-a calibrated physical Apple TV. It establishes feasibility. Verification with unmodified clients on the native
-server, long sessions and speaker timing remains open.
+Jellyfin Web 12.4 showed “No groups available” for an empty list
+and hid Next for the one-item playlist. The native server checks
+used silent video. The earlier prototype used a protocol adapter,
+so its Apple TV run does not verify the native server.
 
 Later work includes joining already paused playback, other eligible
 profiles of the account, creating sessions with `/SyncPlay/New`,

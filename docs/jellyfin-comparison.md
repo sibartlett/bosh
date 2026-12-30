@@ -24,6 +24,12 @@ directory holds both databases, media and logs, and goes away when the servers s
 A successful run ends with `PASS both clean runs matched every expectation`. Each run compares both servers
 with the same [checked-in expectations](../tools/jellyfin/expected/). The [follow-up audit](jellyfin-audit.md#coverage)
 separates the original 310 cases from the added controls on the same 132 paths.
+On December 30, both clean runs matched the updated expectations for all 1,575 cases.
+With the [SyncPlay routes](jellyfin-endpoints.md#joining-playback) included, each run had
+183 primary requests (34 status and 33 field differences), 141 variants (15 and 41)
+and 1,251 other checks (82 and 494). The separate [Jellyfin Web run](../bench-results/2026-12-30-mac.md)
+used the actual menu and players against Bosh.
+
 The table records [the audit in #1118](https://github.com/sibartlett/bosh/pull/1118).
 See the [NFO](#populated-items-and-pictures), [picture](#picture-bounds-and-caching),
 [paging and audio](#movie-pages-and-audio-languages) and [playback profile](#playback-profiles) follow-ups for later counts.

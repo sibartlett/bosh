@@ -320,7 +320,8 @@ the whole update unsaved. Check that the tool sends dates like
 
 On a development build with SyncPlay, you can keep watching on one
 screen and add another. You need an app with its own **SyncPlay** menu.
-Compatibility with individual apps is still being checked.
+Bosh doesn’t include Jellyfin Web. If your app uses Jellyfin Web 12.4,
+look for **Join group** and **Leave group** in that menu.
 
 1. In Bosh, start a movie or episode in a browser, on an Apple TV
    over AirPlay or on [several devices together](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync).
@@ -337,7 +338,8 @@ Compatibility with individual apps is still being checked.
 If the list is empty, check the profile and resume the video in Bosh.
 An app may say you can’t create a group. Start playback in Bosh first.
 If joining fails, close other tabs of the app and reopen the list.
-After a disconnect, choose **Join** again.
+After a disconnect, open a fresh list and join again. If the app still
+shows **Leave group**, choose it first and reopen **SyncPlay**.
 
 ## Saved groups in Home Assistant
 

@@ -534,6 +534,8 @@ Home, library access or Jellyfin display preferences.
   may be used, for what its profile may see. They are GUID-shaped, unlike
   Pley's 64-character ones, because Jellyfin for Android TV reads them as
   GUIDs.
+  [SyncPlay](syncplay.md#how-syncplay-uses-bosh-playback) uses a separate
+  source id for each joined stream. That id requires the app’s sign-in.
 - **A media source's id in place of a title's**: Jellyfin gives a title's
   first source the title's own id, so Moonfin on Roku asks for a title by
   its source's. The sign-in an id was given to can use it for its title:
@@ -2664,8 +2666,14 @@ native players, Infuse sync and recovery after a server outage.
 and download progress separately from the [browser checks](../docs/moonbase-compatibility.md).
 
 [CLI-37](hand-checks.md#clients) covers joining through SyncPlay.
-Check which versions expose the menu. Swiftfin and Infuse are
-expected to lack it, pending device checks.
+[Jellyfin Web 12.4.0 in Chromium on macOS](../bench-results/2026-12-30-mac.md)
+joined a Bosh browser, a one-time selection and a saved group through
+**SyncPlay → Join group**. Pause, seek, resume and Leave worked with
+the default settings. Web hid Next with one item and showed “No groups
+available” for an empty list. Advance from Bosh. After a failed join,
+Web can still show Leave group. Leave and reopen the list.
+Jellyfin Media Player, a paired TV and speaker timing still need checks.
+Swiftfin and Infuse are expected to lack the menu, pending device checks.
 
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.
