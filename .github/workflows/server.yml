@@ -90,10 +90,31 @@ jobs:
           grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
           tar -xzf "$archive"
           echo "$RUNNER_TEMP/mbx" >> "$GITHUB_PATH"
+      # mbx's cache starts from the last one when its key changes, and keeps
+      # a crate's older builds beside the new one. So its generation, which
+      # has no fallback, names the crates from outside and how they're
+      # compiled: when either changes, the cache starts afresh. Bosh's own
+      # crates are left out, as their manifests change most days. So are the
+      # features they turn on: raise the generation's number by hand if a
+      # change to those makes the cache grow.
+      - &dependencies
+        name: Hash the dependencies
+        id: dependencies
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          hash=$({
+            set -e
+            awk 'BEGIN { RS = "" } /\nsource = /' Cargo.lock
+            awk '/^\[/ { keep = /^\[profile\.(dev|test)[].]/ } keep && NF && !/^#/' Cargo.toml
+            sed '/^#/d; /^$/d' .cargo/config.toml
+            env | sed -nE '/^(CARGO_PROFILE_|(CARGO_(BUILD|ENCODED|TARGET_[A-Z0-9_]+)_)?RUSTFLAGS=)/p' | sort
+          } | git hash-object --stdin | cut -c1-16)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
           version: ${{ steps.mbx.outputs.version }}
-          cache-generation: v1-lint
+          cache-generation: v1-lint-${{ steps.dependencies.outputs.hash }}
       - run: cargo fmt --all --check
       - run: mbx clippy --workspace --all-targets --locked -- -D warnings
       # The server alone, without the crates' `test-util` features, which
@@ -249,10 +270,12 @@ jobs:
           workspaces: . -> ../dev-drive/target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - *mbx
+      - *dependencies
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         if: runner.os != 'Windows'
         with:
           version: ${{ steps.mbx.outputs.version }}
+          cache-generation: v1-${{ steps.dependencies.outputs.hash }}
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
@@ -330,11 +353,13 @@ jobs:
           # Each job keeps the snapshot of the newest commit, not the newest
           # snapshot, which can be from an older commit run again. The other
           # parts go only when older than the ones that snapshot needs, and
-          # only if those were saved.
+          # only if those were saved. A job's cache generations (v1, v2 and
+          # the hash of the dependencies) count as one job, so an earlier
+          # one's caches go too.
           commits=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" --jq 'map(.sha)')
           gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json
           jq -r --argjson commits "$commits" '
-            group_by(.key | split("-target-rust-")[0])[]
+            group_by(.key | split("-target-rust-")[0] | sub("-mbx-v[0-9]+"; "-mbx") | sub("-[0-9a-f]{16}$"; ""))[]
             | (map(select(.key | contains("-incremental-")))
               | min_by(.key | split("-incremental-")[1] as $commit | $commits | index($commit) // length)) as $kept
             | select($kept)
