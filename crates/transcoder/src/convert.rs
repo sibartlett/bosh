@@ -635,7 +635,8 @@ fn conversion_id(req: &JobRequest, size: u64, modified_ms: u128) -> String {
     // An MP4 is another file; Matroska ones keep the ids they had.
     if let Some(container) = req.container.filter(|c| *c != FileContainer::Matroska) {
         what["container"] = serde_json::json!(container);
-        what["fragmented"] = serde_json::json!(true);
+        // The least seconds in a fragment (`true` was one).
+        what["fragmented"] = serde_json::json!(10);
         what["options"] = serde_json::json!(req.options);
         what["media"] = serde_json::json!(req.media);
         what["segment_seconds"] = serde_json::json!(req.segment_seconds);
@@ -833,12 +834,21 @@ mod tests {
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
         let made = std::process::Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y"])
-            .args(["-f", "lavfi", "-i", "testsrc2=duration=2:size=320x180:rate=24"])
-            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=2"])
+            .args(["-f", "lavfi", "-i", "testsrc2=duration=36:size=320x180:rate=24"])
+            .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=36"])
             .arg("-i")
             .arg(&srt)
             .args(["-map", "0", "-map", "1", "-map", "2"])
-            .args(["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error"])
+            .args([
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-x265-params",
+                "log-level=error:keyint=9999:scenecut=0",
+                "-force_key_frames",
+                "0,2,4,6,8,10,12",
+            ])
             .args(["-c:a", "aac", "-c:s", "srt"])
             .arg(&source)
             .status()
@@ -911,6 +921,9 @@ mod tests {
         }
         let place = |name: &str| boxes.iter().position(|b| b == name).unwrap();
         assert!(place("moov") < place("moof") && place("moof") < place("mdat"), "{boxes:?}");
+        // Browsers read them all before the file opens: one ends at the
+        // keyframe at 12 s, the next 20 s later with no keyframe there.
+        assert_eq!(boxes.iter().filter(|b| *b == "moof").count(), 3, "{boxes:?}");
         assert_eq!(collected, bytes);
 
         assert!(conversions.remove(&id).await);

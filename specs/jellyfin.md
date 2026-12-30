@@ -1591,9 +1591,11 @@ stop, don't move the viewer's place.
   the original. Moonfin Web omits the device and play session IDs
   for a smaller copy. Use Original there.
 - The response is a fragmented MP4 without a promised length.
-  A wait of two minutes without the next bytes, an attempt change
-  after delivery starts or a failure breaks the response. Closing it
-  releases only this reader. A matching reader can keep going.
+  A wait of ten minutes without the next bytes, an attempt change
+  after delivery starts or a failure breaks the response. The wait
+  counts time in the queue. Bytes come about 12 s of the video at a
+  time, minutes apart on a slow server. Closing the response releases
+  only this reader. A matching reader can keep going.
 
 ### Trickplay
 
