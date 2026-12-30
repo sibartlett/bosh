@@ -33,6 +33,10 @@ pub(super) struct Slot {
 }
 
 impl State {
+    pub(crate) fn group_started(&self, group: Uuid) -> bool {
+        self.slots.values().any(|s| s.group == group && s.started)
+    }
+
     pub(super) fn newer_reservation(&self, who: Who, order: u64) -> bool {
         self.slots.values().any(|s| s.who == who && s.order > order)
     }

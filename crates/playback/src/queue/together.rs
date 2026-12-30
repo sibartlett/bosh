@@ -60,7 +60,12 @@ impl super::Queues {
         self.waiting.clear();
     }
 
-    fn release_group(&mut self, group: Uuid, now: std::time::Duration) {
+    fn release_group(&mut self, group: Uuid, now: std::time::Duration, pinned: bool) {
+        // Only a live queue needs pinning. An unplayed takeover
+        // otherwise remains in the waiting list after its group ends.
+        if pinned && self.of(group).is_some() {
+            return;
+        }
         if let Some(queue) = self.of_mut(group) {
             queue.shared = false;
             queue.group.clear();
@@ -84,6 +89,17 @@ impl crate::sessions::State {
     }
 
     pub(crate) fn activate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
+        // A peer can start before the first device. Leave that
+        // device's idle list pending until it starts or withdraws.
+        if self.queues.waiting.iter().any(|(t, at)| {
+            t.session == group
+                && !t.pick_up_device
+                && self.members(group).any(|who| who.device == t.device && who.profile == t.profile)
+                && self.queues.named(t, *at).is_none()
+                && self.queues.device_queue(t, *at).is_some()
+        }) {
+            return;
+        }
         if self.group_active(group) && self.queues.plays(group, new_id) {
             self.share_queue(group);
         }
@@ -190,6 +206,18 @@ impl Playback {
 
     pub fn settle_group_moves(&self) {
         let mut state = self.queues();
+        // A withdrawal can leave a peer already playing, with no
+        // further first sample to activate its separate queue.
+        let started: Vec<_> = state
+            .queues
+            .waiting
+            .iter()
+            .map(|(t, _)| t.session)
+            .filter(|&g| !state.awaiting_transfer(g) && state.group_started(g))
+            .collect();
+        for group in started {
+            state.activate_queue(group, || self.new_id());
+        }
         while let Some(transfer) = state.resolved() {
             let winner = transfer.winner(&state);
             // Activate the winner first, before any other destination
@@ -204,7 +232,7 @@ impl Playback {
                 state.separate_queue(group, || self.new_id());
             }
             if !state.group_active(transfer.source) && state.queues.of(transfer.source).is_some_and(|q| q.shared) {
-                state.queues.release_group(transfer.source, self.now_elapsed());
+                state.queues.release_group(transfer.source, self.now_elapsed(), false);
             }
         }
     }
@@ -242,10 +270,25 @@ impl Playback {
         let mut state = self.queues();
         // Pin the queue during a release at capacity. It cannot be
         // picked up by another play on the device while the move waits.
-        if !state.transfers.iter().any(|t| t.source == group) {
-            state.queues.release_group(group, self.now_elapsed());
-        }
+        let pinned = state.transfers.iter().any(|t| t.source == group);
+        state.queues.release_group(group, self.now_elapsed(), pinned);
         drop(state);
         self.settle_group_moves();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Queues, tests::takeover};
+    use std::time::Duration;
+
+    #[test]
+    fn a_move_keeps_only_a_live_queue_pinned_after_the_group_ends() {
+        let mut queues = Queues::default();
+        let take = takeover(1, 2, 3);
+        let group = take.session;
+        queues.take_over_once_it_plays(take, Duration::ZERO);
+        queues.release_group(group, Duration::ZERO, true);
+        assert!(queues.waiting.is_empty());
     }
 }

@@ -988,6 +988,37 @@ async fn a_staged_list_stays_with_the_owner_if_only_a_new_player_starts() {
 }
 
 #[tokio::test]
+async fn a_peer_start_keeps_the_owners_list_pending_until_the_owner_starts_or_leaves() {
+    for joins in [true, false] {
+        let s = setup(None).await;
+        let p = &s.playback;
+        let [a, b] = [sam_on(TV), sam_on(PHONE)];
+        let request = s.request(plays_it_all());
+        let _ = p
+            .queue_for_device(SAM, TV, "Remote", &[request.work], request.limits.access.clone(), playback::At::Next)
+            .await
+            .unwrap();
+        let next = Uuid::from_u128(171);
+        let tickets = select(&s, next, &[a, b]).await;
+        let peer = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+        assert!(p.started_player(tickets[1], Some(peer.session)));
+        p.settle_group_moves();
+        if joins {
+            let owner = p.play_together(a, request.clone(), tickets[0]).await.unwrap();
+            assert!(p.started_player(tickets[0], Some(owner.session)));
+        } else {
+            p.release_player(tickets[0]);
+        }
+        p.settle_group_moves();
+        assert_eq!(p.queue(next).await.unwrap().next.len(), usize::from(joins));
+        if !joins {
+            let solo = p.play(a, request).await.unwrap();
+            assert_eq!(p.queue(solo.session).await.unwrap().next.len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
 async fn returning_to_independent_play_saves_progress_while_an_added_player_waits() {
     let s = setup(None).await;
     let p = &s.playback;

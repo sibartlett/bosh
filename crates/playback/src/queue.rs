@@ -1871,7 +1871,7 @@ fn view(session: Uuid, queue: &Queue, autoplay: bool) -> QueueView {
 mod tests {
     use super::*;
 
-    fn takeover(session: u128, device: u128, work: u128) -> Takeover {
+    pub(super) fn takeover(session: u128, device: u128, work: u128) -> Takeover {
         Takeover {
             session: Uuid::from_u128(session),
             profile: Uuid::from_u128(1),

@@ -131,7 +131,7 @@ impl State {
         self.members(group).next().is_some()
     }
 
-    fn members(&self, group: Uuid) -> impl Iterator<Item = Who> {
+    pub(crate) fn members(&self, group: Uuid) -> impl Iterator<Item = Who> {
         self.slots.values().filter(move |s| s.group == group).map(|s| s.who)
     }
 
