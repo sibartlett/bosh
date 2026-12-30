@@ -1212,6 +1212,13 @@ Against the Synology unless the results say otherwise.
   Check the queue still has both entries. Advance once and check the
   next occurrence starts once. Try a stale selection for the previous
   occurrence from another app. It must fail without interrupting play.
+- Interrupt the original browser's socket during preparation and again
+  after the app starts. Reconnect the same tab within ten seconds.
+  Repeat with a longer interruption and with a reload. Check the
+  surviving player keeps the queue. Leave during a seek and during a
+  pause. A local action after disconnect must survive a late release.
+  On the TV, compare resuming from a frozen frame with resuming after
+  a seek. Check a short startup delay and a sustained stall separately.
 - Record time to first advance and recovery after each change. Compare
   positions at the same instant throughout steady playback. Flag gaps
   over 100 ms, record the largest and how long they last. Include a

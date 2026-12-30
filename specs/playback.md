@@ -1718,7 +1718,9 @@ after membership ends requires an explicit choice.
 
 ### Joining a running play
 
-**Proposed for phase 1e.** A person watching a movie on a TV can open
+**Phase 1e.** The shared operations and source players are in place.
+No public client can request a join yet. With the planned adapter,
+a person watching a movie on a TV can open
 a player on another device, choose the TV and start watching at the
 same place. The TV keeps playing. Joining adds the device making the
 request. Casting or remote control directs playback to another device.

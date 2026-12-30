@@ -15,7 +15,7 @@ the app itself as a player. Both use the same Bosh session.
 
 ## How SyncPlay uses Bosh playback
 
-Jellyfin apps are the first to use Bosh's [shared join operations](playback.md#joining-a-running-play).
+Jellyfin apps will be the first to use Bosh's [shared join operations](playback.md#joining-a-running-play).
 Bosh supplies the [eligible plays](playback.md#finding-playback) for
 the starting profile and manages the [join](playback.md#joining-without-interrupting-playback).
 A future [Bosh web client](api.md#joining-from-a-browser) can join
@@ -173,7 +173,14 @@ occurrence. A stopped report alone never skips a title.
 
 ## Implementation and acceptance
 
-Build in this order. Keep the feature unadvertised until the paths
+Step 1 is implemented. The server exposes `Api::joining()` as the
+internal `targets::joining::Joining` interface. Each adapter keeps one
+authenticated connection and its change channel per player. A change
+only wakes the adapter. Read `current` again before sending a plan.
+Use the private ticket with `Playback::play_synchronized` for that
+player's stream. Drop the channel receiver on disconnect.
+
+Steps 2 and 3 remain. Keep the feature unadvertised until the paths
 work together.
 
 1. **Shared discovery and joining.** Implement the [coordinator operations](playback.md#joining-a-running-play)

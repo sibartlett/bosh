@@ -2413,8 +2413,8 @@ the device name and playback protocol.
     the midpoint of the shortest. It repeats the measurement every 30
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
-  - **When another player joins this browser** (proposed for
-    [SyncPlay](syncplay.md)), only the tab that advertises
+  - **When another player joins this browser** through the shared
+    coordinator, only the tab that advertises
     [attachment support](api.md#attaching-to-a-running-browser)
     can take its ordinary play into a session. Keep the same player,
     source, sound choices and place. Follow the shared queue while

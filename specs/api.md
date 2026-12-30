@@ -1244,11 +1244,20 @@ current title. Volume and track choices stay local.
 
 #### Attaching to a running browser
 
-In the proposed [join flow](playback.md#joining-without-interrupting-playback),
+In the [join flow](playback.md#joining-without-interrupting-playback),
 a browser must explicitly advertise that it can attach a plan to a
 playing stream. Today's `synchronized` flag alone promises only that
 the player can start from a ticket. Older browsers can still play
 in groups. Their ordinary plays stay out of the list of joinable plays.
+
+The browser sends its per-page `tab` on the play request and advertises
+`attachment: true` alongside `synchronized` in the remote socket's
+`hello`. The server sends `sample` with an opaque request id, playback
+and copy. The browser echoes those fields with the measured position
+and time on the server clock, both in milliseconds. It answers only
+while the element advances at normal speed. The first plan's
+`attached` names the existing playback. If that no longer matches,
+the tab sends `decline` with the session, ticket and playback.
 
 Ask the exact playing socket for a timed reading of the current
 playback. Bind the reply to that request, tab, stream and current
@@ -1268,6 +1277,11 @@ normal speed and retire the ticket without pausing the element on
 detach. Apply the released state and position only to finish an
 outstanding group hold or seek. A newer ordinary playback action
 always wins. Ignore a late release for a previous attachment.
+
+The last plan has `release: true`. After a socket interruption the
+same page sends `reconnect` with its ticket, playback and work. The
+server replies with the latest plan, the matching release, or
+`detached` for a reservation that cannot be recovered.
 
 On transport loss alone, let the original browser keep playing or
 stay paused. Cancel local schedules and temporary rates. With other
