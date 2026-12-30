@@ -1172,8 +1172,8 @@ Against the Synology unless the results say otherwise.
   Covers [download progress](jellyfin.md#moonbase-similar-titles-and-download-progress).
 
 **CLI-36 · Synchronized playback in several rooms**
-- Once the players support it, use a test account with two browsers.
-  Repeat with a compatible TV when the TV adapter is available.
+- Use a test account with two paired Apple TVs over AirPlay. Repeat
+  with a browser and a TV, then two browsers, as the clients support it.
   Start a movie, pause and resume several times, seek both ways,
   buffer one player for over ten seconds and let it catch up. Remove
   one device and join again. Check the others keep their sound choices.
@@ -1181,6 +1181,9 @@ Against the Synology unless the results say otherwise.
   each interruption and audible delay separately. Check a sleeping TV,
   a profile that can't see the next movie and an older player that
   cannot join. The older player must never start on its own.
+- Check a second home account sees only the shared TV and can stop
+  it without stopping the group. Stop from the original account
+  and check all the players close. Try an ordinary cast afterward.
 - Covers [playing devices](playback.md#playing-devices).
 
 ## Outside services

@@ -12,8 +12,9 @@ its commands over the remote socket; the routes `/api/v1/cast…`
 devices fetch by key) and, for administrators, `/api/v1/network/…` with
 Settings → Network's casting part; in the web client, the device menu's
 cast devices and the PIN asked for where Play needs one; and Live TV
-channels ([Live TV](#live-tv)). The server also lists eligible TVs for
-[saved device groups](playback.md#saved-device-groups). Not yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
+channels ([Live TV](#live-tv)). The server lists eligible TVs for
+[saved device groups](playback.md#saved-device-groups) and can play
+on-demand video on several Apple TVs together over AirPlay (experimental). Not yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
 seconds of nothing fetched (a channel's has it), commands sent while a
 cast loads, tracks and next from the menu (a channel's up and down have
 them), and the setup's question.
@@ -64,9 +65,22 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   of Apple TVs over AirPlay and Bosh web players. Only a home account
   sees the TVs, while casting is on and devices can reach the server.
   Each TV must be paired or open to be added. Saving sends no commands.
-  [Synchronized sessions](api.md#synchronized-sessions) require explicit
-  timing support. No cast device advertises it yet. The server rejects
-  a selection that includes one without sending a cast command.
+  For [synchronized sessions](api.md#synchronized-sessions) only Apple
+  TVs that play video offer timing support. The server checks the
+  selection and saved version before sending any command. A TV that
+  still needs a PIN must pair through ordinary casting first.
+- An Apple TV in a session plays as the profile that added it, with
+  its own model, stream key and subtitle playlist. The server checks
+  permission and pairing again for each title. If the TV is waking,
+  the server retries the connection twice before giving up. It never
+  retries a refused pairing as an open device or starts a separate cast
+  when a TV fails to join. See [household playback](playback.md#household-playback-on-apple-tvs-and-browsers)
+  for how the server checks timing.
+- A participating TV takes transport commands for the session from
+  the account playing there. The TV keeps its own sound settings.
+  A different home account can stop that TV alone. It has no access
+  to the group's controls, queue or list of players. When another
+  cast takes the TV, the rest of the group continues.
 
 ## Finding devices
 

@@ -18,6 +18,7 @@ pub(super) struct Player {
     pub target: Uuid,
     pub who: Who,
     pub link: SyncLink,
+    tv: Option<cast::synchronized::Correction>,
     ticket: Uuid,
     plan: SyncPlan,
     ready: bool,
@@ -57,6 +58,7 @@ impl Player {
             target,
             who,
             link,
+            tv: None,
             ticket,
             plan,
             ready: false,
@@ -160,6 +162,8 @@ impl Player {
         self.recovering = magnitude >= 2000;
         if self.recovering {
             self.instruct(SyncMode::Play, projected, now + self.delay, now);
+        } else if let Some(tv) = &mut self.tv {
+            self.plan.rate_per_mille = tv.rate(reading.at_ms, gap, self.plan.rate_per_mille);
         } else if magnitude <= 10 {
             self.plan.rate_per_mille = NORMAL;
             self.direction = 0;
@@ -277,13 +281,30 @@ impl Group {
         self.hold(start, false, now);
     }
 
-    pub fn add(&mut self, playback: &Playback, profile: Uuid, target: Uuid, link: SyncLink, now: i64) {
+    pub fn add(
+        &mut self,
+        playback: &Playback,
+        profile: Uuid,
+        target: Uuid,
+        choice: super::receivers::Choice,
+        now: i64,
+    ) {
+        let link = choice.link;
         let who = Who { profile, device: link.device };
         let ticket = playback.reserve_player(self.id, who, self.work, self.position(now));
         if let Some((copy, resume)) = self.reference {
             playback.prepare_copy(ticket, copy, resume && profile == self.owner.profile);
         }
-        self.players.push(Player::new(target, who, link, self.id, self.work, now, ticket));
+        let mut player = Player::new(target, who, link, self.id, self.work, now, ticket);
+        player.tv = choice.tv.then(Default::default);
+        self.players.push(player);
+    }
+
+    pub fn receiver(&self, target: Uuid, ticket: Uuid) -> Option<&SyncLink> {
+        self.players
+            .iter()
+            .find(|p| p.tv.is_some() && p.target == target && p.ticket == ticket && p.replacing.is_none())
+            .map(|p| &p.link)
     }
 
     pub fn stage(&mut self, playback: &Playback, incoming: &mut Group, now: i64) {
@@ -477,6 +498,9 @@ impl Group {
         playback.settle_group_moves();
         for p in &mut self.players {
             if !p.fresh(now) {
+                if let Some(tv) = &mut p.tv {
+                    tv.reset();
+                }
                 p.plan.rate_per_mille = NORMAL;
             }
             p.plan.status = if !p.fresh(now) || p.plan.mode != SyncMode::Play {
@@ -503,7 +527,7 @@ impl Group {
         true
     }
 
-    pub fn info(&self, playback: &Playback, profile: Uuid, now: i64) -> SessionInfo {
+    pub fn info(&self, playback: &Playback, profile: Uuid, now: i64, home: bool) -> SessionInfo {
         SessionInfo {
             id: self.id,
             work: self.work,
@@ -513,7 +537,7 @@ impl Group {
             members: self
                 .players
                 .iter()
-                .filter(|p| p.replacing.is_none())
+                .filter(|p| p.replacing.is_none() && (home || p.tv.is_none()))
                 .map(|p| MemberInfo { target: p.target, status: p.plan.status })
                 .collect(),
             queue_version: (profile == self.owner.profile).then(|| playback.group_queue_version(self.id)).flatten(),

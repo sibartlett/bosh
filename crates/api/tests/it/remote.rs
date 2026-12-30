@@ -116,6 +116,7 @@ enum Devices {
     Browsers,
     BrowsersAndTvs,
     Synchronized,
+    Screens(cast::airplay::player::fake::Receivers),
 }
 
 async fn server_made(every: Duration, devices: Devices) -> Server {
@@ -149,7 +150,7 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
         Arc::new(auth.clone()),
     )
     .with_session_check(every);
-    let films = if matches!(devices, Devices::Synchronized) {
+    let films = if matches!(devices, Devices::Synchronized | Devices::Screens(_)) {
         let connection = sources_local::this_computer(&connections).await.unwrap();
         let media = dir.path().join("media");
         std::fs::create_dir(&media).unwrap();
@@ -186,8 +187,9 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
             connections,
             playback::Transcoders::new(),
         );
-        if matches!(devices, Devices::BrowsersAndTvs) {
-            api = groups::with_tvs(api, context, &db, catalog, playback.clone()).await;
+        if matches!(devices, Devices::BrowsersAndTvs | Devices::Screens(_)) {
+            let screens = if let Devices::Screens(screens) = devices { Some(screens) } else { None };
+            api = groups::with_tvs(api, context, &db, catalog, playback.clone(), screens).await;
         }
         let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
         kept = Some(downloads.clone());

@@ -156,7 +156,8 @@ impl Devices {
                     apple_tv: description.kind == TargetKind::Airplay,
                     available,
                     synchronized: available
-                        && state.targets.synchronization(&Who { account, profile: viewer.profile }, id).is_some(),
+                        && (description.kind == TargetKind::Airplay
+                            || state.targets.synchronization(&Who { account, profile: viewer.profile }, id).is_some()),
                 },
             );
         }

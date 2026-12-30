@@ -15,6 +15,10 @@
 //! It shows no subtitles from beside the stream, and keeps its volume to
 //! itself.
 
+#[cfg(feature = "test-util")]
+pub mod fake;
+pub(crate) mod synchronized;
+
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -85,7 +89,7 @@ fn read_time(value: &Value) -> Option<i64> {
             let scale = number(d.get("timescale")?)?;
             // Flags without "valid" (1) are no time: an unknown length.
             let valid = d.get("flags").and_then(Value::as_signed_integer).is_none_or(|f| f & 1 != 0);
-            (valid && scale > 0.0).then(|| (v * 1000.0 / scale) as i64)
+            (valid && v.is_finite() && scale.is_finite() && scale > 0.0).then(|| (v * 1000.0 / scale) as i64)
         }
         Value::Real(seconds) if seconds.is_finite() => Some((seconds * 1000.0) as i64),
         Value::Integer(seconds) => seconds.as_signed().map(|s| s.saturating_mul(1000)),
@@ -371,20 +375,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         let item = uuid(&self.context);
         // A live stream starts at its live edge, which no place names.
         let insert = insert(&item, &media.url, (!media.live).then_some(media.start_ms));
-        let date_range = dict([
-            ("type", "setProperty".into()),
-            ("property", "isInterestedInDateRange".into()),
-            ("value", true.into()),
-            ("item", dict([("uuid", item.clone().into())])),
-        ]);
-        // Paused at its end, the stream stays the device's last item, and
-        // its place says it played to the end.
-        let at_end = dict([
-            ("type", "setProperty".into()),
-            ("property", "actionAtItemEnd".into()),
-            ("value", Value::Integer(1.into())),
-        ]);
-
+        let [date_range, at_end] = properties(&item);
         let (commands, received) = mpsc::channel(8);
         let (events, ours) = mpsc::channel(32);
         let (started, starting) = oneshot::channel();
@@ -571,6 +562,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
     }
 }
 
+fn properties(item: &str) -> [Value; 2] {
+    let date_range = dict([
+        ("type", "setProperty".into()),
+        ("property", "isInterestedInDateRange".into()),
+        ("value", true.into()),
+        ("item", dict([("uuid", item.into())])),
+    ]);
+    // Paused at its end, the stream stays the device's last item, and
+    // its place says it played to the end.
+    let at_end = dict([
+        ("type", "setProperty".into()),
+        ("property", "actionAtItemEnd".into()),
+        ("value", Value::Integer(1.into())),
+    ]);
+
+    [date_range, at_end]
+}
+
 fn insert(item: &str, url: &str, start_ms: Option<i64>) -> Value {
     let (uuid, kind, location) =
         (("uuid", item.into()), ("mediaType", "file".into()), ("Content-Location", url.into()));
@@ -678,7 +687,7 @@ mod tests {
         Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(7)))
     }
 
-    fn info(position: f64, duration: f64, rate: f64) -> Dictionary {
+    pub(super) fn info(position: f64, duration: f64, rate: f64) -> Dictionary {
         let info = dict([
             ("position", cm_time((position * 1000.0) as i64)),
             ("duration", Value::Real(duration)),
@@ -754,7 +763,7 @@ mod tests {
 
     /// A session yet to start, how the device's events are told, and the
     /// device's end of the control connection.
-    fn session()
+    pub(super) fn session()
     -> (Session<tokio::io::DuplexStream>, mpsc::Sender<Option<Dictionary>>, Channel<tokio::io::DuplexStream>) {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (tell, notices) = mpsc::channel(8);
@@ -772,7 +781,7 @@ mod tests {
 
     /// A device's end of the control connection: the commands Bosh posts
     /// come out of `next`, each answered 200.
-    async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
+    pub(super) async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
         let request = device.read().await.unwrap();
         device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
         (request.first.clone(), notice(&request.body))

@@ -881,6 +881,7 @@ async fn a_playing_apple_tv_takes_no_volume_and_stays_in_group_choices() {
     s.casting.state().sessions.insert(
         session,
         crate::casts::Live {
+            playback_device: None,
             caster: SAM,
             asked: 0,
             named: None,

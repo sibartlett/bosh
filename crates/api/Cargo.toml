@@ -71,6 +71,7 @@ zeroize.workspace = true
 test = false
 
 [dev-dependencies]
+cast = { workspace = true, features = ["test-util"] }
 # Itself, with the tests' way in to what it keeps private (src/testing.rs).
 api = { path = ".", default-features = false, features = ["test-util"] }
 # A browser's side of web push, for the fake push service: its keys, and

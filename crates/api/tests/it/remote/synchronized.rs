@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod airplay;
+
 const SESSIONS: &str = "/api/v1/playback/synchronized-sessions";
 
 async fn setup() -> Server {

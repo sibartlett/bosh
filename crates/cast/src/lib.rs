@@ -43,6 +43,7 @@ use playback::{PlayLimits, Playback};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+pub use casts::synchronized;
 pub use casts::{CAST_WITHIN, Cast, PlayingCast, Started};
 pub use channels::{
     ChannelCast, ChannelCaster, ChannelError, ChannelStarted, ChannelStopped, LiveLimit, LiveRules, OnChannel,
@@ -311,6 +312,8 @@ pub(crate) struct Inner {
     playback: Playback,
     sealer: Sealer,
     identity: Identity,
+    #[cfg(feature = "test-util")]
+    fake_receiver: OnceLock<airplay::player::fake::Receivers>,
     listening: Listening,
     setup_port: u16,
     look: Box<dyn Look>,
@@ -373,6 +376,7 @@ pub(crate) struct State {
     /// What AirPlay casts' subtitled playlists are made of, by their
     /// stream's key, while they start and play.
     subtitled: HashMap<String, casts::Subbed>,
+    synchronized: HashMap<u64, synchronized::Route>,
     next_cast: u64,
     /// How many times casting was turned off: a cast starting meanwhile
     /// gives up.
@@ -418,6 +422,8 @@ impl Casting {
                 playback,
                 sealer: Sealer::derive(secret_key),
                 identity: Identity::from_secret(secret_key),
+                #[cfg(feature = "test-util")]
+                fake_receiver: OnceLock::new(),
                 listening: options.listening,
                 setup_port: options.setup_port,
                 look: options.look,
@@ -617,7 +623,7 @@ impl Casting {
         let state = self.state();
         let mut tvs = HashMap::new();
         for (key, (found, _)) in &state.registered {
-            if found.protocol == Protocol::AirPlay && profiles::apple_tv(found.model.as_deref()) {
+            if found.video && found.protocol == Protocol::AirPlay && profiles::apple_tv(found.model.as_deref()) {
                 tvs.insert(target_id(key), paired.contains(&found.id) || state.open.contains(key));
             }
         }
