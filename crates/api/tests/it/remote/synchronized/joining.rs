@@ -1,5 +1,7 @@
 //! Independent protocol connections joining ordinary and grouped playback.
 use super::*;
+use cast::airplay::player::fake::Receivers;
+use context::{Clock, SystemClock};
 use targets::joining::{Connection, Current, Error, Membership};
 use targets::{Command, SyncMode, SyncReading, SyncState};
 use tokio::sync::watch;
@@ -224,7 +226,6 @@ async fn an_existing_session_keeps_its_original_plan_and_retires_the_offer_on_ne
 
 #[tokio::test]
 async fn an_ordinary_airplay_item_needs_no_second_load_or_preflight() {
-    use cast::airplay::player::fake::Receivers;
     let screens = Receivers::default();
     let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
     let api = s.api.joining();
@@ -234,11 +235,12 @@ async fn an_ordinary_airplay_item_needs_no_second_load_or_preflight() {
     tokio::time::pause();
     // The ordinary five-second status request falls inside the sample.
     airplay::advance(&s, 48).await;
-    let join = api.join(&c, offer);
-    let (m, ()) = tokio::join!(join, airplay::advance(&s, 10));
-    let m = m.unwrap();
-    assert_eq!(screens.screen("tv").loads, [90000]);
-    assert_eq!(screens.screen("tv").rates.len(), 1);
+    let before = screens.screen("tv").positions.len();
+    let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
+    let screen = screens.screen("tv");
+    assert!(screen.positions[before].0 < 5000 && screen.positions[before + 2].0 > 5000);
+    assert_eq!(screen.loads, [90000]);
+    assert_eq!(screen.rates.len(), 1);
     let current = api.current(&c, m).await.unwrap();
     let id = current.plan.session;
     assert_eq!(s.api.targets().session_of(&c.who, tv), Some(id));
@@ -510,6 +512,23 @@ async fn the_same_profile_shares_one_allowance_but_rechecks_a_lower_limit() {
     api.leave(&c, m);
 }
 
+// The catalog and sign-in checks run on database threads. If we advance
+// both clocks before the first position request, those checks can use up
+// the entire window and all three samples see the same manual time.
+async fn sample_cast<T>(s: &Server, screens: &Receivers, sample: impl Future<Output = T>) -> T {
+    let before = screens.screen("tv").positions.len();
+    let advance = async {
+        let watchdog = SystemClock::new();
+        while screens.screen("tv").positions.len() == before {
+            assert!(watchdog.elapsed() < Duration::from_secs(5), "no AirPlay position request");
+            tokio::task::yield_now().await;
+        }
+        airplay::advance(s, 10).await;
+    };
+    let (result, ()) = tokio::join!(sample, advance);
+    result
+}
+
 async fn cast_offer(s: &Server, c: &Connection, tv: Uuid) -> (Value, Uuid) {
     let api = s.api.joining();
     let (status, play) =
@@ -530,7 +549,6 @@ async fn cast_offer(s: &Server, c: &Connection, tv: Uuid) -> (Value, Uuid) {
 
 #[tokio::test]
 async fn a_motionless_cast_cannot_be_promoted_and_a_stall_after_adoption_holds_once() {
-    use cast::airplay::player::fake::Receivers;
     let screens = Receivers::default();
     let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
     let api = s.api.joining();
@@ -542,7 +560,7 @@ async fn a_motionless_cast_cannot_be_promoted_and_a_stall_after_adoption_holds_o
     // the next ordinary status poll. Keep it ready and freeze only motion.
     screens.update("tv", |s| s.frozen = true);
     let before = screens.screen("tv").positions.len();
-    let (refused, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
+    let refused = sample_cast(&s, &screens, api.join(&c, offer)).await;
     assert_eq!(refused, Err(Error::Changed));
     let screen = screens.screen("tv");
     let samples = &screen.positions[before..];
@@ -553,8 +571,7 @@ async fn a_motionless_cast_cannot_be_promoted_and_a_stall_after_adoption_holds_o
     // Cross a five-second status poll before retrying the same offer.
     airplay::advance(&s, 51).await;
     screens.update("tv", |s| s.frozen = false);
-    let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
-    let m = joined.unwrap();
+    let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
     screens.update("tv", |s| s.sleeping = true);
     airplay::advance(&s, 22).await;
     assert_eq!(sessions(&s, "sam").await[0]["mode"], "prepare");
@@ -700,7 +717,6 @@ async fn a_switched_socket_can_attach_again_but_not_during_an_unanswered_start()
 
 #[tokio::test]
 async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
-    use cast::airplay::player::fake::Receivers;
     let screens = Receivers::default();
     let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
     let api = s.api.joining();
@@ -709,8 +725,7 @@ async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
     let (play, offer) = cast_offer(&s, &c, tv).await;
     add_next(&s, play["session"].as_str().unwrap()).await;
     tokio::time::pause();
-    let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
-    let m = joined.unwrap();
+    let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
     let group = api.current(&c, m).await.unwrap().plan.session;
     assert_eq!(control(&s, "sam", &group.to_string(), json!({"action":"next"})).await, 204);
     tokio::time::resume();
@@ -737,7 +752,6 @@ async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
 
 #[tokio::test]
 async fn an_ordinary_pause_after_the_sample_wins_the_transfer() {
-    use cast::airplay::player::fake::Receivers;
     let screens = Receivers::default();
     let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
     let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
@@ -747,7 +761,7 @@ async fn an_ordinary_pause_after_the_sample_wins_the_transfer() {
     let caster = cast::Caster { account: c.who.account, profile: c.who.profile };
     let source = playback.sources(caster.profile).pop().unwrap();
     tokio::time::pause();
-    let (sample, ()) = tokio::join!(casting.sample_tv(caster, source), airplay::advance(&s, 8));
+    let sample = sample_cast(&s, &screens, casting.sample_tv(caster, source)).await;
     s.api.targets().send(&c.who, tv, Command::Pause).await.unwrap();
     airplay::advance(&s, 2).await;
     assert!(sample.unwrap().commit(Uuid::nil(), || panic!("must not reserve")).is_none());
@@ -758,7 +772,6 @@ async fn an_ordinary_pause_after_the_sample_wins_the_transfer() {
 
 #[tokio::test]
 async fn an_adopted_tv_that_refuses_a_rate_keeps_the_same_item_at_normal_speed() {
-    use cast::airplay::player::fake::Receivers;
     let screens = Receivers::default();
     let s = server_made(Duration::from_secs(30), Devices::Screens(screens.clone())).await;
     let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
@@ -766,8 +779,7 @@ async fn an_adopted_tv_that_refuses_a_rate_keeps_the_same_item_at_normal_speed()
     let (_, offer) = cast_offer(&s, &c, tv).await;
     let api = s.api.joining();
     tokio::time::pause();
-    let (joined, ()) = tokio::join!(api.join(&c, offer), airplay::advance(&s, 10));
-    let m = joined.unwrap();
+    let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
     screens.update("tv", |screen| {
         screen.reject_rates = true;
         screen.shift = -125;
