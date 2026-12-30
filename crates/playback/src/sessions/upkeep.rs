@@ -27,7 +27,15 @@ impl Playback {
                 })
                 .map(|s| s.id)
                 .collect();
-            let ended: Vec<Ended> = quiet.into_iter().filter_map(|id| end(&mut state, id, now)).collect();
+            let ended: Vec<Ended> = quiet
+                .into_iter()
+                .filter_map(|id| {
+                    if state.sessions.get(&id).is_some_and(|s| s.kept.is_some_and(|(_, until)| now >= until)) {
+                        state.displacing_fallback(id);
+                    }
+                    end(&mut state, id, now)
+                })
+                .collect();
             let forgotten: Vec<(Uuid, String)> = state
                 .sessions
                 .values()

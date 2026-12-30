@@ -37,8 +37,8 @@ pub(crate) struct Transfer {
     originals: Vec<Move>,
     /// The first continuing selection takes precedence on a split.
     destinations: Vec<Uuid>,
-    /// A queue owner displaced by the stream limit can retry a failed
-    /// load. Leaving voluntarily gives up that claim.
+    /// Losing a fallback to a limit or its deadline permits a retry.
+    /// Leaving or starting another play gives up that claim.
     retry: Option<Who>,
     /// Profile to History row. State keeps one writer per row.
     rows: HashMap<Uuid, Uuid>,
@@ -68,9 +68,20 @@ impl Session {
 }
 
 impl Writer {
-    fn stays(&self, profile: Uuid, slots: &HashMap<Uuid, super::together::Slot>, moving: &[Uuid]) -> bool {
-        !moving.contains(&self.owner)
-            && slots.values().any(|s| s.group == self.owner && s.who.profile == profile && !s.attempt)
+    fn stays(
+        &self,
+        profile: Uuid,
+        slots: &HashMap<Uuid, super::together::Slot>,
+        sessions: &HashMap<Uuid, Session>,
+        moving: &[Uuid],
+    ) -> bool {
+        if moving.contains(&self.owner) {
+            return false;
+        }
+        slots.values().any(|s| s.group == self.owner && s.who.profile == profile && s.work == self.work && !s.attempt)
+            || sessions
+                .get(&self.owner)
+                .is_some_and(|s| s.ended.is_none() && !s.follower && !s.record.handed && s.record.id == self.record.id)
     }
 
     fn of(session: &Session, now: Duration) -> Self {
@@ -271,11 +282,15 @@ impl State {
 
     pub(super) fn releasing_at_limit(&mut self, source: Uuid, profile: Uuid) {
         if let Some(t) = self.transfers.iter_mut().find(|t| t.source == source && t.profile == profile) {
-            t.retry = t
-                .originals
-                .iter()
-                .find(|m| m.current == Some(source) && self.queues.owned_by(source, m.who))
-                .map(|m| m.who);
+            t.retry = t.originals.iter().find(|m| self.queues.owned_by(source, m.who)).map(|m| m.who);
+        }
+    }
+
+    pub(super) fn displacing_fallback(&mut self, id: Uuid) {
+        if let Some(s) = self.sessions.get(&id)
+            && self.queues.owned_by(s.queue_id(), Who { profile: s.profile, device: s.device })
+        {
+            self.releasing_at_limit(s.queue_id(), s.profile);
         }
     }
 
@@ -296,6 +311,7 @@ impl State {
     }
 
     pub(super) fn cancel_unloaded(&mut self, who: Who) {
+        self.cancel_retry(who);
         let tickets: Vec<_> =
             self.slots.iter().filter(|(_, s)| s.who == who && s.session.is_none()).map(|(&id, _)| id).collect();
         for id in tickets {
@@ -342,14 +358,10 @@ impl State {
             return;
         }
         if let Some(row) = self.returning_row(s) {
-            self.move_writer(row, id, playback.now());
-            return;
-        }
-        if let Some(s) = self.sessions.get_mut(&id) {
+            self.restore_writer(row, id, playback.now());
+        } else if let Some(s) = self.sessions.get_mut(&id) {
             s.record = Record::new(playback.new_id(), playback.wall_ms());
             s.follower = false;
-            // This is the first sample of the separate play. Neither
-            // count the overlap nor throttle it as a repeated sample.
             s.state = PlayState::Buffering;
             s.last_report = playback.now();
             s.dirty = true;
@@ -384,7 +396,9 @@ impl State {
                 let row = *t.rows.get(&who.profile)?;
                 let w = self.transfer_writers.get(&row)?;
                 if w.work != next.work
-                    || (w.owner != group && w.owner != t.source && w.stays(who.profile, &self.slots, &moving))
+                    || (w.owner != group
+                        && w.owner != t.source
+                        && w.stays(who.profile, &self.slots, &self.sessions, &moving))
                 {
                     return None;
                 }
@@ -426,6 +440,14 @@ impl State {
         writer.owner = next.queue_id();
     }
 
+    /// A quality change can replace the independent session while
+    /// its peers are still loading the group.
+    pub(super) fn independent_writer(&mut self, session: &Session, now: Duration) {
+        if let Some(writer) = self.transfer_writers.get_mut(&session.record.id) {
+            *writer = Writer::of(session, now);
+        }
+    }
+
     pub(super) fn writer_ended(&mut self, id: Uuid, now: Duration) {
         let Some(s) = self.sessions.get(&id) else { return };
         for t in &mut self.transfers {
@@ -446,10 +468,31 @@ impl State {
     /// also ends the active play and its fallbacks, in either order).
     fn returning_row(&self, s: &Session) -> Option<Uuid> {
         let source = s.queue_id();
-        let t = self.transfers.iter().find(|t| t.source == source)?;
-        let row = *t.rows.get(&s.profile)?;
-        let writer = self.transfer_writers.get(&row)?;
-        (s.work == writer.work && writer.owner != source && !writer.stays(s.profile, &self.slots, &[])).then_some(row)
+        let who = Who { profile: s.profile, device: s.device };
+        // The fallback may itself still be waiting for the queue. Only
+        // a confirmed player returning to that play can resume its row.
+        self.transfers
+            .iter()
+            .filter(|t| t.originals.iter().any(|m| m.who == who && m.current == Some(source) && m.pending.is_none()))
+            .filter_map(|t| {
+                let row = *t.rows.get(&s.profile)?;
+                let writer = self.transfer_writers.get(&row)?;
+                (s.work == writer.work
+                    && writer.owner != source
+                    && !writer.stays(s.profile, &self.slots, &self.sessions, &[]))
+                .then_some((t.source != source, t.source, row))
+            })
+            .min()
+            .map(|(_, _, row)| row)
+    }
+
+    fn restore_writer(&mut self, row: Uuid, id: Uuid, now: Duration) {
+        self.move_writer(row, id, now);
+        // Take the first sample on return even if the old play was
+        // already playing when the other device took over.
+        if let Some(s) = self.sessions.get_mut(&id) {
+            s.state = PlayState::Buffering;
+        }
     }
 
     fn restore_returned(&mut self, source: Uuid, now: Duration) {
@@ -462,7 +505,7 @@ impl State {
         returned.sort_unstable();
         for (profile, row, id) in returned {
             if self.group_writer(source, profile).is_none() {
-                self.move_writer(row, id, now);
+                self.restore_writer(row, id, now);
             }
         }
     }
@@ -484,9 +527,7 @@ impl State {
             };
             Some((index, winner))
         })?;
-        if winner.is_none() {
-            self.restore_returned(self.transfers[index].source, now);
-        }
+        self.restore_returned(winner.unwrap_or(self.transfers[index].source), now);
         let resolved = self.transfers.swap_remove(index);
         self.forget_unused_writers();
         Some((resolved, winner))
@@ -552,7 +593,7 @@ impl State {
             if !selected.iter().any(|n| t.participant(n.who)) {
                 continue;
             }
-            // The stream limit may have ended the source before the
+            // A limit or deadline may have ended the source before the
             // first device's load failed. Its own list is still pinned
             // for a retry with every remaining original player.
             let retry = selected.first().is_some_and(|n| n.source.is_none())
@@ -579,7 +620,7 @@ impl State {
             // cannot strand the last saved copy of a departed player's row.
             t.rows.retain(|profile, row| {
                 let Some(w) = self.transfer_writers.get(row) else { return false };
-                !prior.contains(&w.owner) || !w.stays(*profile, &self.slots, &moving)
+                !prior.contains(&w.owner) || !w.stays(*profile, &self.slots, &self.sessions, &moving)
             });
             detached.extend(prior.into_iter().map(|g| (source, g)));
         }

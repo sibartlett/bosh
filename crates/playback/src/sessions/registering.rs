@@ -328,11 +328,18 @@ impl Playback {
                                 kept.kept = Some((id, until));
                                 kept.change = None;
                             }
-                            _ => ended.extend(end(&mut state, old, now)),
+                            _ => {
+                                if session.together.is_some() && !keep && Some(old) != replaces {
+                                    state.displacing_fallback(old);
+                                }
+                                ended.extend(end(&mut state, old, now));
+                            }
                         }
                     }
                     if let Some(binding) = session.together {
                         session.follower = binding.peer(&state, who.profile, id).is_some();
+                    } else {
+                        state.independent_writer(&session, now);
                     }
                     state.keys.insert(played.key.clone(), id);
                     state.sessions.insert(id, session);
