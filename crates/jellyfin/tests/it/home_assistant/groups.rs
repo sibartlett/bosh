@@ -246,12 +246,20 @@ async fn account_profile_and_work_access_are_checked_on_every_command() {
     let kid_login = json(s.call(None, Method::POST, "/Users/AuthenticateByName", Some(login)).await).await;
     let junior = kid_login["AccessToken"].as_str().unwrap();
     s.web(Method::POST, "/api/v1/auth/switch", Some(json!({"profile":Uuid::parse_str(&profile).unwrap()}))).await;
-    let (_a, _b, _path, id) = s.save_pair(&token).await;
+    let (a, _b, _path, id) = s.save_pair(&token).await;
     assert_eq!(s.get(&other, &format!("/Sessions?DeviceId={id}")).await, json!([]));
     let play = format!("Playing?ItemIds={}", s.work);
     s.command(&other, &id, &play, 404).await;
     s.command(&token, &id, &play, 204).await;
     s.command(&other, &id, "Playing/Stop", 404).await;
+    // Addressing a member still goes through that player's own checks,
+    // including for transport that would affect every room.
+    let room = a.id.as_str().unwrap();
+    for command in ["Playing/Stop", "Command/VolumeUp", &play] {
+        s.command(&other, room, command, 404).await;
+        s.command(junior, room, command, 403).await;
+    }
+    assert_eq!(s.group(&token, &id).await["NowPlayingItem"]["Name"], "Heat");
     for viewer in [junior, &token] {
         if viewer == token {
             restrict(&s, &profile).await;
