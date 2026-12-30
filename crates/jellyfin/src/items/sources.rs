@@ -234,10 +234,10 @@ pub(crate) async fn trickplay(
         let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
         let mut widths = BTreeMap::new();
         widths.insert(set.width.to_string(), TrickplayInfo::of(set));
-        if let Some(player) = jellyfin.inner.syncplay.bound(caller.token.id)
-            && let Some(stream) = player.preview_source(jellyfin, work, copy.id)
-        {
-            by_source.insert(stream, widths.clone());
+        if let Some(player) = jellyfin.inner.syncplay.bound(caller.token.id) {
+            for stream in player.preview_sources(jellyfin, work, copy.id) {
+                by_source.insert(stream, widths.clone());
+            }
         }
         by_source.insert(id, widths);
     }

@@ -53,7 +53,9 @@ is needed in the released feature.
   report start an ordinary play. This source id alone grants no access.
   Match ids with or without dashes, in either case. A shared prefix
   does not turn a title, catalog source or channel source into a stream.
-  Keep the copy's seek previews under both source ids for this entry.
+  Keep [seek previews](jellyfin.md#trickplay) under the catalog id
+  and the stream ids for the current load and two retries. Drop the
+  old stream's preview key on replacement, cancellation or local stop.
 
 Offer `JoinGroups` to app users with access to a video library. Keep `None` for callers without access. The following is the
 initial compatibility surface. Paths under `/SyncPlay` take POST

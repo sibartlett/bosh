@@ -65,15 +65,21 @@ struct Sent {
     suspended: bool,
 }
 
+struct Loaded {
+    copy: Uuid,
+    ticket: Uuid,
+    session: Uuid,
+    id: String,
+}
+
 struct Binding {
     member: Membership,
     name: String,
     participant: String,
     sent: Option<Sent>,
-    // Web reads seek previews before asking for PlaybackInfo. Reserve an
-    // id per copy of this entry, then consume it once on stream start.
-    previews: HashMap<Uuid, String>,
-    loaded: Option<(Uuid, String)>,
+    // Unused stream ids by copy, only for this queue entry.
+    previews: HashMap<Uuid, Vec<String>>,
+    loaded: Option<Loaded>,
     resume: bool,
 }
 
@@ -264,25 +270,43 @@ impl Player {
         self.joining.feedback(&self.connection, member, plan, report).await.map_err(error)
     }
 
-    pub(super) fn preview_source(&self, j: &Jellyfin, work: Uuid, copy: Uuid) -> Option<String> {
+    // Web reads the item before PlaybackInfo and keeps it for both
+    // retries (first without video copy, then without audio copy).
+    // Advertise three distinct ids so a late report still names only
+    // its own stream. A fresh item read replenishes the list.
+    pub(super) fn preview_sources(&self, j: &Jellyfin, work: Uuid, copy: Uuid) -> Vec<String> {
         let mut binding = self.binding();
-        let b = binding.as_mut()?;
-        if b.sent.as_ref()?.work != Some(work) {
-            return None;
+        let Some(b) = binding.as_mut().filter(|b| b.sent.as_ref().is_some_and(|s| s.work == Some(work))) else {
+            return vec![];
+        };
+        let active = b
+            .loaded
+            .as_ref()
+            .filter(|l| l.copy == copy && j.inner.playback.reserved_session(l.ticket) == Some(Some(l.session)));
+        let pending = b.previews.entry(copy).or_default();
+        let count = if active.is_some() { 2 } else { 3 };
+        pending.resize_with(count, || crate::play::joined_id(j));
+        let mut ids = pending.clone();
+        if let Some(loaded) = active {
+            ids.push(loaded.id.clone());
         }
-        if let Some((playing, id)) = &b.loaded
-            && *playing == copy
-        {
-            return Some(id.clone());
-        }
-        Some(b.previews.entry(copy).or_insert_with(|| crate::play::joined_id(j)).clone())
+        ids
     }
 
-    pub(super) fn loaded_source(&self, j: &Jellyfin, member: Membership, entry: Uuid, copy: Uuid) -> Option<String> {
+    pub(super) fn loaded_source(
+        &self,
+        j: &Jellyfin,
+        member: Membership,
+        current: &Current,
+        played: &playback::Played,
+    ) -> Option<String> {
+        let ticket = current.plan.ticket?;
         let mut binding = self.binding();
-        let b = binding.as_mut().filter(|b| b.member == member && b.sent.as_ref().is_some_and(|s| s.entry == entry))?;
-        let id = b.previews.remove(&copy).unwrap_or_else(|| crate::play::joined_id(j));
-        b.loaded = Some((copy, id.clone()));
+        let b = binding
+            .as_mut()
+            .filter(|b| b.member == member && b.sent.as_ref().is_some_and(|s| s.entry == current.entry))?;
+        let id = b.previews.get_mut(&played.copy).and_then(Vec::pop).unwrap_or_else(|| crate::play::joined_id(j));
+        b.loaded = Some(Loaded { copy: played.copy, ticket, session: played.session, id: id.clone() });
         Some(id)
     }
 

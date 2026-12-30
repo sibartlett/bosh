@@ -447,7 +447,7 @@ async fn start(
     let play = Play {
         joined: load.map(|l| l.member),
         id: match load {
-            Some(load) => load.source(jellyfin, played.copy)?,
+            Some(load) => load.source(jellyfin, &played)?,
             None => continues.map_or_else(|| joined::id(jellyfin, false), |p| p.id.clone()),
         },
         // Given as it's remembered.

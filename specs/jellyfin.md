@@ -1614,9 +1614,13 @@ apps choose from the widths an item lists, so one is enough.
   on a single item (`/Items/{id}`, `/Users/{userId}/Items/{id}`), which
   gives every field. It's an object keyed by media source id (the
   `MediaSources[].Id` of the same sign-in), then by width as a string.
-  For the current SyncPlay item, also list each copy's previews under
-  its joined stream id. Web reads the item before `PlaybackInfo` and
-  looks up the previews by the source id in that later answer.
+  Web reads the item before `PlaybackInfo` and keeps it across retries.
+  For the current SyncPlay item, also list each copy's previews for
+  three loads, counting the active stream if there is one. This covers
+  Web's two retries, first without copying video and then without
+  copying audio. A new item request refreshes the list. An app that
+  changes streams more often without rereading the item can lose its
+  seek previews until it reads the item again.
 
   ```json
   "Trickplay": {

@@ -58,11 +58,11 @@ impl Load {
         Ok(())
     }
 
-    pub(super) fn source(&self, j: &Jellyfin, copy: Uuid) -> Result<String, PlayError> {
-        self.player.loaded_source(j, self.member, self.plan.entry, copy).ok_or(PlayError::NotFound)
+    pub(super) fn source(&self, j: &Jellyfin, played: &Played) -> Result<String, PlayError> {
+        self.player.loaded_source(j, self.member, &self.plan, played).ok_or(PlayError::NotFound)
     }
 
-    // Cancelling a conversion vacates the slot. Only its last source
+    // Canceling a conversion vacates the slot. Only its last source
     // can select a copy for a replacement, never for a range or report.
     pub(super) fn retry(&self, j: &Jellyfin, play: &Play) -> bool {
         self.plan.media.is_none()
