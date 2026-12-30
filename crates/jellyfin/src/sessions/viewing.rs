@@ -30,7 +30,7 @@ pub(super) async fn viewing(
         return Ok(StatusCode::BAD_REQUEST);
     }
     let id = session_id(&id)?;
-    check_control(&jellyfin, &caller, id)?;
+    check_control(&jellyfin, &caller, id).await?;
     let (number, player) = {
         let apps = jellyfin.apps();
         let app = apps

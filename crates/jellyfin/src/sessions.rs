@@ -48,9 +48,9 @@ use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 mod groups;
 mod moving;
 mod transport;
-use transport::playstate;
 mod viewing;
 use moving::following;
+use transport::playstate;
 
 /// Apps whose capabilities are kept at most; past that, those of apps
 /// without a socket open longest unseen are forgotten.
@@ -1264,10 +1264,14 @@ async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabil
     StatusCode::NO_CONTENT
 }
 
-fn check_control(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<()> {
+/// General commands, messages and remote browsing are device-local.
+async fn check_control(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<TargetState> {
     let who = Who { account: caller.token.account, profile: caller.token.profile };
-    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
-    listed.reachable.then_some(()).ok_or(JfError::Forbidden)
+    let Some(listed) = jellyfin.targets().find(&who, id) else {
+        groups::resolve(jellyfin, caller, id).await?;
+        return Err(JfError::BadRequest("jellyfin.notSupported"));
+    };
+    listed.reachable.then_some(listed.state).ok_or(JfError::Forbidden)
 }
 
 async fn not_supported(_caller: Caller) -> JfError {
@@ -2180,24 +2184,21 @@ async fn run_general(
     name: &str,
     arguments: &Value,
 ) -> JfResult<StatusCode> {
-    let volume = || {
-        let who = Who { account: caller.token.account, profile: caller.token.profile };
-        jellyfin.targets().find(&who, id).and_then(|l| l.state.volume)
-    };
+    let volume = check_control(jellyfin, caller, id).await?.volume;
     let command = match name {
         "setvolume" => {
             let level = argument(arguments, "Volume").ok_or(JfError::BadRequest("jellyfin.noVolume"))?;
             Command::Volume { level: Some(u8::try_from(level.clamp(0, 100)).unwrap_or(100)), muted: None }
         }
         "volumeup" | "volumedown" => {
-            let at = volume().map_or(50, |v| v.level);
+            let at = volume.map_or(50, |v| v.level);
             let level =
                 if name == "volumeup" { at.saturating_add(VOLUME_STEP) } else { at.saturating_sub(VOLUME_STEP) };
             Command::Volume { level: Some(level.min(100)), muted: None }
         }
         "mute" => Command::Volume { level: None, muted: Some(true) },
         "unmute" => Command::Volume { level: None, muted: Some(false) },
-        "togglemute" => Command::Volume { level: None, muted: Some(!volume().is_some_and(|v| v.muted)) },
+        "togglemute" => Command::Volume { level: None, muted: Some(!volume.is_some_and(|v| v.muted)) },
         "setaudiostreamindex" => Command::Tracks {
             audio: Some(argument(arguments, "Index").ok_or(JfError::BadRequest("jellyfin.noIndex"))?),
             subtitles: None,
@@ -2208,7 +2209,7 @@ async fn run_general(
         }
         "displaymessage" => {
             let text = |name: &str| field(arguments, name).and_then(Value::as_str).unwrap_or_default().to_owned();
-            return show(jellyfin, caller, id, &text("Header"), &text("Text"), argument(arguments, "TimeoutMs"));
+            return show(jellyfin, id, &text("Header"), &text("Text"), argument(arguments, "TimeoutMs"));
         }
         _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
     };
@@ -2227,20 +2228,13 @@ async fn message(
     let id = session_id(&id)?;
     let header = body.str("Header").unwrap_or_default().to_owned();
     let text = body.str("Text").unwrap_or_default().to_owned();
-    show(&jellyfin, &caller, id, &header, &text, body.number("TimeoutMs"))
+    check_control(&jellyfin, &caller, id).await?;
+    show(&jellyfin, id, &header, &text, body.number("TimeoutMs"))
 }
 
 /// Shows a message on the session `id`, by the targets' rules for who
 /// reaches it.
-fn show(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    id: Uuid,
-    header: &str,
-    text: &str,
-    timeout_ms: Option<i64>,
-) -> JfResult<StatusCode> {
-    check_control(jellyfin, caller, id)?;
+fn show(jellyfin: &Jellyfin, id: Uuid, header: &str, text: &str, timeout_ms: Option<i64>) -> JfResult<StatusCode> {
     let target = jellyfin.apps().by_target(id).filter(|t| t.takes("DisplayMessage"));
     let target = target.ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
     let clean = |text: &str, most: usize| -> String {

@@ -84,7 +84,11 @@ pub(super) async fn append(
     Ok(())
 }
 
-async fn resolve<'a>(jellyfin: &'a Jellyfin, caller: &Caller, id: Uuid) -> JfResult<(&'a dyn Players, Player)> {
+pub(super) async fn resolve<'a>(
+    jellyfin: &'a Jellyfin,
+    caller: &Caller,
+    id: Uuid,
+) -> JfResult<(&'a dyn Players, Player)> {
     let players = jellyfin.inner.groups.get().ok_or(JfError::NotFound)?;
     let token = &caller.token;
     let player = players

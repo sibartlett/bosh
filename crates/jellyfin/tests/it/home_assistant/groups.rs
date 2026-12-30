@@ -138,7 +138,21 @@ async fn idle_player_starts_one_shared_clock_and_queue() {
     assert!(active["PlayState"].get("SubtitleStreamIndex").is_none());
     assert!(!active.to_string().contains(first["ticket"].as_str().unwrap()));
     for command in ["Command/VolumeUp", "Command/Mute", "Command/SetSubtitleStreamIndex"] {
-        assert_ne!(s.call(Some(&token), Method::POST, &format!("/Sessions/{id}/{command}"), None).await.status(), 204);
+        s.command(&token, &id, command, 400).await;
+    }
+    // Room controls still go down the individual socket.
+    let room = a.id.as_str().unwrap();
+    for (name, kind, argument) in [("SetVolume", "volume", "Volume"), ("SetAudioStreamIndex", "tracks", "Index")] {
+        let path = format!("/Sessions/{room}/Command");
+        let body = json!({"Name":name, "Arguments":{(argument): "1"}});
+        let request = s.call(Some(&token), Method::POST, &path, Some(body));
+        let reply = async {
+            let sent = until(&mut a.socket, |m| m["type"] == "command").await;
+            assert_eq!(sent["command"]["type"], kind);
+            say(&mut a.socket, json!({"type":"answer","id":sent["id"],"ok":true})).await;
+        };
+        let (answer, ()) = tokio::join!(request, reply);
+        assert_eq!(answer.status(), 204);
     }
     s.command(&token, &id, "Playing/Pause", 204).await;
     for tab in [&mut a, &mut b] {
