@@ -464,8 +464,8 @@ impl Group {
         }
         match r.state {
             SyncState::Ready => {
-                if self.mode == SyncMode::Pause {
-                    p.member_confirmed |= playback.ready_paused_player(p.ticket, r.playback);
+                if self.mode == SyncMode::Pause && !p.member_confirmed {
+                    p.member_confirmed = playback.ready_paused_player(p.ticket, r.playback);
                 }
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
                 if p.plan.mode == SyncMode::Prepare && self.mode == SyncMode::Play {

@@ -196,6 +196,20 @@ async fn clock_rejects_stale_readings_and_corrects_only_the_outlier() {
     b.expect("stop").await;
 }
 
+async fn hide_from_child(s: &Server, work: Uuid) {
+    crate::queue::run(
+        &s.db,
+        sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')").bind(work),
+    )
+    .await;
+    s.api
+        .seer()
+        .limits()
+        .set(SAMS_CHILD.profile, limits::Limits { hidden: vec!["older".into()], ..Default::default() })
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn saved_selection_is_a_snapshot_and_legacy_or_unreachable_players_never_start() {
     let s = setup().await;
@@ -227,17 +241,7 @@ async fn saved_selection_is_a_snapshot_and_legacy_or_unreachable_players_never_s
     assert_eq!(sessions(&s, "sam-too").await[0]["saved_group"], snapshot);
     let id = g["id"].as_str().unwrap();
     assert_eq!(sessions(&s, "sam").await[0]["id"], id);
-    crate::queue::run(
-        &s.db,
-        sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')").bind(s.films[0]),
-    )
-    .await;
-    s.api
-        .seer()
-        .limits()
-        .set(SAMS_CHILD.profile, limits::Limits { hidden: vec!["older".into()], ..Default::default() })
-        .await
-        .unwrap();
+    hide_from_child(&s, s.films[0]).await;
     assert_eq!(sessions(&s, "child").await, json!([]));
     assert_eq!(sessions(&s, "alex").await, json!([]));
     assert_eq!(control(&s, "alex", id, json!({"action":"stop"})).await, 404);
@@ -348,17 +352,7 @@ async fn only_the_first_profile_edits_and_skip_never_names_a_hidden_title() {
     let queue = format!("/api/v1/playback/{id}/queue");
     let add = json!({"works":[next],"at":"last"});
     assert_eq!(call(&s, "sam", "POST", &queue, Some(add.clone())).await.0, 200);
-    crate::queue::run(
-        &s.db,
-        sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')").bind(next),
-    )
-    .await;
-    s.api
-        .seer()
-        .limits()
-        .set(SAMS_CHILD.profile, limits::Limits { hidden: vec!["older".into()], ..Default::default() })
-        .await
-        .unwrap();
+    hide_from_child(&s, next).await;
     let mut c = Player::open(&s, "child", 21).await;
     let join = json!({"action":"join","target":c.id});
     assert_eq!(control(&s, "sam", &id, join.clone()).await, 422);
