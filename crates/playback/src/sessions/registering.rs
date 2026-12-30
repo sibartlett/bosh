@@ -288,6 +288,7 @@ impl Playback {
                             anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
                             from_sessions,
                             waited_for: None,
+                            pick_up_device: true,
                         };
                         if request.queued.once_plays {
                             state.queues.take_over_once_it_plays(takeover, now);

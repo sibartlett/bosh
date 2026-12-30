@@ -922,3 +922,54 @@ async fn a_device_keeps_its_independent_queue_when_it_changes_the_other_player()
     assert_eq!(up_next(&s, &next).await, expected);
     assert_eq!(up_next(&s, &first).await, json!([]));
 }
+
+#[tokio::test]
+async fn correcting_an_unplayed_selection_keeps_the_confirmed_groups_queue_and_stream() {
+    for (other_first, include_other) in [(false, false), (false, true), (true, true)] {
+        let s = setup().await;
+        s.api
+            .seer()
+            .limits()
+            .set(SAMS_CHILD.profile, limits::Limits { streams: 1, ..Default::default() })
+            .await
+            .unwrap();
+        let (mut a, mut b, source) = pair(&s, "child").await;
+        let mut c = Player::open(&s, "child", 13).await;
+        ready(&mut a, &mut b, 0).await;
+        s.clock.advance(Duration::from_secs(1));
+        a.read("playing", 1000, 90200).await;
+        b.read("playing", 1000, 90200).await;
+        let add = json!({"works":[s.films[2]],"at":"last"});
+        let queue = format!("/api/v1/playback/{source}/queue");
+        assert_eq!(call(&s, "child", "POST", &queue, Some(add)).await.0, 200);
+        let members = if other_first { json!([c.id, a.id, b.id]) } else { json!([a.id, c.id]) };
+        let first = json!({"members":members,"work":s.films[1]});
+        assert_eq!(call(&s, "child", "POST", SESSIONS, Some(first)).await.0, 201);
+        a.until("work", json!(s.films[1])).await;
+        c.until("work", json!(s.films[1])).await;
+        if other_first {
+            b.until("work", json!(s.films[1])).await;
+        }
+        let members = if include_other { json!([a.id, b.id, c.id]) } else { json!([a.id, b.id]) };
+        let body = json!({"members":members,"work":s.films[3]});
+        let (status, next) = call(&s, "child", "POST", SESSIONS, Some(body)).await;
+        assert_eq!(status, 201, "{next}");
+        let mut players = vec![&mut a, &mut b];
+        if include_other {
+            players.push(&mut c);
+        }
+        for player in &mut players {
+            player.load(&s).await;
+            player.read("ready", 1000, 0).await;
+        }
+        s.clock.advance(Duration::from_secs(1));
+        for player in &mut players {
+            player.until("mode", json!("play")).await;
+            player.read("playing", 2000, 200).await;
+        }
+        let queue = format!("/api/v1/playback/{}/queue", next["id"].as_str().unwrap());
+        let (status, q) = call(&s, "child", "GET", &queue, None).await;
+        assert_eq!(status, 200, "{q}");
+        assert_eq!(q["next"][0]["work"], json!(s.films[2]));
+    }
+}

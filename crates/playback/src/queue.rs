@@ -566,6 +566,8 @@ pub(crate) struct Takeover {
     pub from_sessions: Vec<Uuid>,
     /// The queue it waited for ([`Queues::take_over_once_it_plays`]).
     pub waited_for: Option<Waited>,
+    /// An idle list belongs to the device until it actually joins.
+    pub pick_up_device: bool,
 }
 
 /// A queue as it was when a session began to wait for it.
@@ -765,15 +767,6 @@ impl Queues {
         queue.session
     }
 
-    /// Where the queue `takeover` names is: the first of its
-    /// `from_sessions` with one it may take.
-    fn named(&self, takeover: &Takeover, now: Duration) -> Option<usize> {
-        takeover
-            .from_sessions
-            .iter()
-            .find_map(|s| self.all.iter().position(|q| q.is_of(*s, now) && takeover.may_take(q)))
-    }
-
     /// A new session takes over a queue: the first of `from_sessions` with
     /// one, else the one its device left for the profile within
     /// [`KEPT_FOR`], else a new one. One of the other kind is left (a track
@@ -794,7 +787,10 @@ impl Queues {
             })
         });
         let found = waited_for.or_else(|| self.named(&takeover, now)).map(|at| (at, false)).or_else(|| {
-            self.left_last(|q| q.device == takeover.device && q.kept(now) && usable(q)).map(|at| (at, true))
+            if !takeover.pick_up_device {
+                return None;
+            }
+            self.device_queue(&takeover, now).map(|at| (at, true))
         });
         let (mut queue, picked_up) = match found {
             Some((at, picked_up)) => (self.all.swap_remove(at), picked_up),
@@ -1896,6 +1892,7 @@ mod tests {
             at_ms: 0,
             anew: false,
             waited_for: None,
+            pick_up_device: true,
         }
     }
 

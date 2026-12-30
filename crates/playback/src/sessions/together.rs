@@ -187,6 +187,7 @@ impl Playback {
         if already_started {
             return true;
         }
+        state.queues.confirmed_device(group, who);
         state.moved(group, who, self.now());
         if !state.awaiting_transfer(group) {
             state.activate_queue(group, || self.new_id());

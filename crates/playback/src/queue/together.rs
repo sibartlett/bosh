@@ -26,6 +26,17 @@ impl super::Queues {
 
     pub(crate) fn shared_by(&self, group: Uuid, profile: Uuid) -> bool {
         self.of(group).is_some_and(|q| q.shared && q.profile == profile)
+            || self.waiting.iter().any(|(t, _)| t.session == group && t.profile == profile)
+    }
+
+    pub(crate) fn confirmed_device(&mut self, group: Uuid, who: Who) {
+        if let Some((take, _)) = self
+            .waiting
+            .iter_mut()
+            .find(|(t, _)| t.session == group && t.profile == who.profile && t.device == who.device)
+        {
+            take.pick_up_device = true;
+        }
     }
 
     fn share(&mut self, group: Uuid, profiles: Vec<Uuid>) {
@@ -136,6 +147,7 @@ impl Playback {
             anew: position < catalog::RESUME_AFTER_MS,
             from_sessions: vec![],
             waited_for: None,
+            pick_up_device: false,
         };
         Ok(GroupPlay { takeover, position, duration, resume: start.is_none(), copy: copy.id })
     }
@@ -148,9 +160,7 @@ impl Playback {
         let mut state = self.queues();
         if let Some(source) = self.stage_move(&mut state, group, owner, now) {
             state.queues.prepare_group(take, source, now);
-        } else if state.awaiting_transfer(group)
-            || state.queues.left_last(|q| q.device == owner.device && q.kept(now) && take.may_take(q)).is_some()
-        {
+        } else if state.awaiting_transfer(group) || state.queues.device_queue(&take, now).is_some() {
             // A failed selection must leave the device's own list intact.
             state.queues.take_over_once_it_plays(take, now);
         } else {

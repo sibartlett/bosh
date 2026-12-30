@@ -294,10 +294,21 @@ impl State {
         Some(self.transfers.swap_remove(index))
     }
 
-    /// A previous group can already own Up next before its first player
-    /// starts. Prefer the newest such selection over a device's fallback.
-    fn previous_selection(&self, group: Uuid, who: Who) -> Option<Uuid> {
-        self.slots.values().filter(|s| s.group != group && s.who == who).max_by_key(|s| s.order).map(|s| s.group)
+    /// Don't let an unplayed attempt hide the viable play. An
+    /// unfinished move already represents that play, and a whole
+    /// group with a confirmed peer may have its own queue by now.
+    fn previous_selection(&self, group: Uuid, who: Who, selected: &[Who]) -> Option<Uuid> {
+        self.slots
+            .values()
+            .filter(|s| s.group != group && s.who == who)
+            .filter(|s| {
+                !s.attempt
+                    || self.awaiting_transfer(s.group)
+                    || (self.slots.values().any(|peer| peer.group == s.group && !peer.attempt)
+                        && self.members(s.group).all(|m| selected.contains(&m)))
+            })
+            .max_by_key(|s| s.order)
+            .map(|s| s.group)
     }
 
     fn begin_move(
@@ -311,7 +322,7 @@ impl State {
         // Look in selection order. A device with no previous play can
         // lead a whole group to another title without taking its queue.
         for &who in selected {
-            let previous = self.previous_selection(group, who);
+            let previous = self.previous_selection(group, who, selected);
             if let Some(source) = previous
                 && let Some(index) = self
                     .transfers
@@ -319,7 +330,10 @@ impl State {
                     .position(|t| t.profile == owner.profile && (t.involves(source) || t.source == source))
             {
                 let t = &self.transfers[index];
-                let inherit = who == owner && (source == t.source || self.queues.waiting_for(source, t.source));
+                let inherit = who == owner
+                    && (source == t.source
+                        || self.queues.waiting_for(source, t.source)
+                        || t.members.iter().any(|m| m.who == owner && m.current == Some(t.source)));
                 let partial = self
                     .slots
                     .values()

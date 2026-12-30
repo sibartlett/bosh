@@ -934,3 +934,55 @@ async fn a_peer_with_an_independent_play_closes_its_own_history_row_when_it_move
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|r| r.3.is_some()), "{rows:?}");
 }
+
+#[tokio::test]
+async fn changing_the_title_of_a_waiting_selection_can_release_its_stream_and_keep_its_list() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let devices = [sam_on(TV), sam_on(PHONE)];
+    let mut request = s.request(plays_it_all());
+    request.limits.streams = 1;
+    let _ = p
+        .queue_for_device(SAM, TV, "Remote", &[request.work], request.limits.access.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    let old = Uuid::from_u128(160);
+    let next = Uuid::from_u128(161);
+    for group in [old, next] {
+        for (who, ticket) in devices.into_iter().zip(select(&s, group, &devices).await) {
+            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            if group == next {
+                assert!(p.started_player(ticket, Some(played.session)));
+            }
+        }
+    }
+    p.settle_group_moves();
+    assert_eq!(p.queue(next).await.unwrap().next.len(), 1);
+}
+
+#[tokio::test]
+async fn a_staged_list_stays_with_the_owner_if_only_a_new_player_starts() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+    let request = s.request(plays_it_all());
+    for (who, ticket) in [a, b].into_iter().zip(select(&s, Uuid::from_u128(162), &[a, b]).await) {
+        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        assert!(p.started_player(ticket, Some(played.session)));
+    }
+    let _ = p
+        .queue_for_device(SAM, TV, "Remote", &[request.work], request.limits.access.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    let next = Uuid::from_u128(163);
+    let tickets = select(&s, next, &[a, b, c]).await;
+    p.release_player(tickets[0]);
+    p.release_player(tickets[1]);
+    p.settle_group_moves();
+    let peer = p.play_together(c, request.clone(), tickets[2]).await.unwrap();
+    assert!(p.started_player(tickets[2], Some(peer.session)));
+    p.settle_group_moves();
+    assert!(p.queue(next).await.unwrap().next.is_empty());
+    let own = p.play(a, request).await.unwrap();
+    assert_eq!(p.queue(own.session).await.unwrap().next.len(), 1);
+}
