@@ -94,7 +94,9 @@ jobs:
       # a crate's older builds beside the new one. So its generation, which
       # has no fallback, names the crates from outside and how they're
       # compiled: when either changes, the cache starts afresh. Bosh's own
-      # crates are left out, as their manifests change most days.
+      # crates are left out, as their manifests change most days. So are the
+      # features they turn on: raise the generation's number by hand if a
+      # change to those makes the cache grow.
       - &dependencies
         name: Hash the dependencies
         id: dependencies
@@ -103,11 +105,12 @@ jobs:
         run: |
           home="${CARGO_HOME:-$HOME/.cargo}/config.toml"
           hash=$({
+            set -e
             awk 'BEGIN { RS = "" } /\nsource = /' Cargo.lock
             awk '/^\[/ { keep = /^\[profile\.(dev|test)[].]/ } keep && NF && !/^#/' Cargo.toml
-            cat .cargo/config.toml
+            sed '/^#/d; /^$/d' .cargo/config.toml
             if [ -f "$home" ]; then cat "$home"; fi
-            env | sed -n '/^CARGO_PROFILE_/p' | sort
+            env | sed -nE '/^(CARGO_PROFILE_|(CARGO_(BUILD|ENCODED|TARGET_[A-Z0-9_]+)_)?RUSTFLAGS=)/p' | sort
           } | git hash-object --stdin | cut -c1-16)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2

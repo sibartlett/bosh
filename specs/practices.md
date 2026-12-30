@@ -374,6 +374,7 @@ Checked by hand, in two tiers:
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
   mbx's cache keeps a dependency's older builds beside its new one, so the server tests and Clippy name theirs
   by a hash of the crates from outside and how they're compiled, and start afresh when it changes.
+  The sign-in providers and the package builds have a number to raise by hand (`cache-generation`).
   A compiler setting kept outside `Cargo.toml` and the environment needs a new `rust-cache` key.
   The [server cache measurements](../bench-results/2026-12-28-server-cache.md)
   show how to time restores, builds, tests and saves from the job logs.
@@ -395,8 +396,8 @@ Checked by hand, in two tiers:
   settings. After a push to `main`, the Server workflow deletes the
   replaced mbx caches of the jobs that keep incremental state (the server
   tests, Clippy and the sign-in providers), which leaves room for the
-  package builds'. A pull request on older dependencies then restores the
-  newest cache and compiles what differs.
+  package builds'. A pull request on other dependencies than
+  `main`'s then builds the server tests and Clippy from scratch, until it's merged or brought up to date.
 - Before a release, and nightly once that is built: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks. The release
