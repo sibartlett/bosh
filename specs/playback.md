@@ -1683,10 +1683,12 @@ it or **Edit** to rename it, change its devices or delete it.
   until back within 100 ms. At 2 seconds or more it seeks.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
-- **API**: Manage saved groups at `/api/v1/playback/groups`. Start, join
-  and leave sessions at `/api/v1/playback/synchronized-sessions`. Only
-  a running session appears in SyncPlay. The remote socket carries its
-  commands, timing and status ([api.md](api.md#remote-control)).
+- **API**: Manage saved groups under `/api/v1/playback/groups`. Start a
+  session with `POST /api/v1/playback/synchronized-sessions`. To join or
+  leave, send the [action](api.md#synchronized-sessions) to
+  `POST /api/v1/playback/synchronized-sessions/{id}`. Only a running
+  session appears in SyncPlay. The remote socket carries its commands,
+  timing and status ([api.md](api.md#remote-control)).
 
 The server uses the longest reported startup delay plus 100 ms, with
 a lead of 500 ms to 5 seconds. The first ready player in selection
