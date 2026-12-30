@@ -1263,9 +1263,11 @@ joining player's position as the source reading.
 When the original player returns to ordinary playback, send the
 matching tab a release for the current ticket and stream. Include
 the [settled state](playback.md#joining-without-interrupting-playback),
-position, anchor time and normal speed. Cancel schedules and retire
-the ticket without pausing the element on detach. Ignore a late
-release for a previous attachment.
+position, anchor time and normal speed. Cancel schedules, restore
+normal speed and retire the ticket without pausing the element on
+detach. Apply the released state and position only to finish an
+outstanding group hold or seek. A newer ordinary playback action
+always wins. Ignore a late release for a previous attachment.
 
 On transport loss alone, let the original browser keep playing or
 stay paused. Cancel local schedules and temporary rates. With other

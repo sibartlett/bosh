@@ -1736,7 +1736,8 @@ plans, report playback, control its session and leave. A successful
 join returns a membership tied to that connection. Use it for all
 subsequent operations. Send plan changes to every affected player
 regardless of which client issued the command. Disconnecting ends
-that membership. Discard late reports from it even after a rejoin.
+membership except for a [brief interruption on the original browser](api.md#attaching-to-a-running-browser).
+Discard late reports from the old connection even after a rejoin.
 
 #### Finding playback
 
