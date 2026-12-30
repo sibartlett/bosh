@@ -83,10 +83,10 @@ impl Transfer {
         }
         // Only a whole move of the current writer can carry its row.
         // A player who keeps playing in a detached group keeps writing it.
-        for writer in self.writers.values_mut() {
-            if moving.contains(&writer.owner)
-                || !self.originals.iter().any(|m| m.pending == Some(writer.destination)) && writer.owner == self.source
-            {
+        for (&profile, writer) in &mut self.writers {
+            let still_pending =
+                self.originals.iter().any(|m| m.who.profile == profile && m.pending == Some(writer.destination));
+            if moving.contains(&writer.owner) || (writer.owner == self.source && !still_pending) {
                 writer.destination = group;
             }
         }
@@ -302,9 +302,9 @@ impl State {
             member.current = Some(group);
         }
 
-        // Queue ownership waits for all the outcomes. History follows
-        // the first confirmed play immediately, so a stalled peer cannot
-        // postpone writes or cost the play its elapsed time at shutdown.
+        // History follows the chosen destination as soon as a player of
+        // this profile confirms. A stalled peer can delay the queue, but
+        // cannot cost this play its elapsed time at shutdown.
         let Some(writer) = t.writers.get_mut(&who.profile) else { return };
         if writer.owner == group || writer.destination != group {
             return;

@@ -1377,3 +1377,38 @@ async fn only_a_confirmed_joiner_can_keep_the_source_queue() {
         }
     }
 }
+
+#[tokio::test]
+async fn another_profiles_pending_player_cannot_hold_a_history_writer() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let a = sam_on(TV);
+    let b = Who { profile: ALEX, device: PHONE };
+    let c = sam_on(LAPTOP);
+    let request = s.request(plays_it_all());
+    let [source, first, second] = [230, 231, 232].map(Uuid::from_u128);
+    for (who, ticket) in [a, b].into_iter().zip(select(&s, source, &[a, b]).await) {
+        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        assert!(p.started_player(ticket, Some(played.session)));
+        p.player_position(ticket, Some(90_000), PlayState::Playing);
+        s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
+    }
+    p.tick().await;
+    let before = history_rows(&s).await;
+    assert_eq!(before.len(), 2);
+    let one = select(&s, first, &[a, b]).await;
+    let two = select(&s, second, &[c, b]).await;
+    for (who, ticket, position) in [(b, two[1], 130_000), (a, one[0], 110_000)] {
+        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        assert!(p.started_player(ticket, Some(played.session)));
+        p.player_position(ticket, Some(position), PlayState::Playing);
+        s.report(who, &played, position, PlayState::Playing).await.unwrap();
+        p.settle_group_moves();
+    }
+    p.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.iter().all(|r| r.3.is_none() && before.iter().any(|old| old.0 == r.0)));
+    assert_eq!(s.resume_point(ALEX).await, Some(130_000));
+    assert_eq!(s.resume_point(SAM).await, Some(110_000));
+}

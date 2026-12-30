@@ -1661,8 +1661,9 @@ it or **Edit** to rename it, change its devices or delete it.
   still playing with an original player keeps Up next. A later addition
   can continue the list if all the originals leave. A pending addition
   cannot claim it or prevent the original players moving together.
-  For the same title, History continues on the first confirmed play.
-  If two groups keep playing, each writes its own record.
+  For the same title, each profile's History follows its continuing
+  group as soon as one of its players confirms. A player who splits
+  off and plays separately writes a separate record.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
