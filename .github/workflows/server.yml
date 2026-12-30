@@ -167,10 +167,11 @@ jobs:
     timeout-minutes: 45
     env:
       BOSH_CARGO: ${{ startsWith(matrix.os, 'windows-') && 'cargo' || 'mbx' }}
-      # Backtraces keep file and line, without the rest of the debug info:
-      # less to build, link and cache. Build scripts and proc macros take
-      # the same, so a crate both use is still built once (Cargo.toml's
-      # [profile.dev.build-override]).
+      # Backtraces keep file and line for Bosh's own crates, without the rest
+      # of the debug info: less to build, link and cache. Those from outside
+      # have none (the "Leave out the dependencies' debug info" step). Build
+      # scripts and proc macros take the same, so a crate both use is still
+      # built once (Cargo.toml's [profile.dev.build-override]).
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
       # Panicking tests print their backtrace. Errors (anyhow's) still
@@ -240,7 +241,8 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
       # Crates from outside have no debug info at all, not even line tables:
-      # less to cache. Backtraces still name their functions. Cargo takes a
+      # less to cache. Backtraces still name their functions that weren't
+      # inlined. Cargo takes a
       # package's settings from a file, not the environment, and this one
       # is outside the checkout, so the caches' keys below say it's there.
       - name: Leave out the dependencies' debug info
@@ -340,11 +342,12 @@ jobs:
           # Each job keeps the snapshot of the newest commit, not the newest
           # snapshot, which can be from an older commit run again. The other
           # parts go only when older than the ones that snapshot needs, and
-          # only if those were saved.
+          # only if those were saved. A job's cache generations (v1, v2) count
+          # as one job, so an earlier one's caches go too.
           commits=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" --jq 'map(.sha)')
           gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json
           jq -r --argjson commits "$commits" '
-            group_by(.key | split("-target-rust-")[0])[]
+            group_by(.key | split("-target-rust-")[0] | sub("-mbx-v[0-9]+"; "-mbx"))[]
             | (map(select(.key | contains("-incremental-")))
               | min_by(.key | split("-incremental-")[1] as $commit | $commits | index($commit) // length)) as $kept
             | select($kept)
