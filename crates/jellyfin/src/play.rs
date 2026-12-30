@@ -212,7 +212,10 @@ impl Plays {
 
     /// The play `id`, if it's the token's and for `work`.
     fn named(&self, id: &str, token: Uuid, work: Option<Uuid>) -> Option<&Play> {
-        self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w))
+        self.plays
+            .get(id)
+            .or_else(|| self.plays.get(&hex(parse(id)?)))
+            .filter(|p| p.token == token && work.is_none_or(|w| p.work == w))
     }
 
     /// The token's latest play of `work` (in `copy`, if named), of a direct
@@ -385,6 +388,10 @@ enum Start<'a> {
     Joined(&'a joined::Load),
 }
 
+pub(crate) fn joined_id(jellyfin: &Jellyfin) -> String {
+    joined::id(jellyfin, true)
+}
+
 /// The device a token's app plays on, for playback: one session at a time.
 fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
     jellyfin.inner.keys.device(token.id, &token.device_id)
@@ -422,8 +429,8 @@ async fn start(
     if let Err(err) = jellyfin.inner.playback.describe_device(who, &about).await {
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
-    let (played, joined, continues) = match start {
-        Start::Joined(load) => (load.play(jellyfin, who, request).await?, Some(load.member), None),
+    let (played, load, continues) = match start {
+        Start::Joined(load) => (load.play(jellyfin, who, request).await?, Some(load), None),
         _ if jellyfin.inner.syncplay.bound(token.id).is_some() => return Err(PlayError::NotFound),
         Start::Continue(play) => (jellyfin.inner.playback.play(who, request).await?, None, Some(play)),
         Start::New => (jellyfin.inner.playback.play(who, request).await?, None, None),
@@ -438,8 +445,11 @@ async fn start(
     }
     let viewing = jellyfin.inner.playback.viewing_of(played.session);
     let play = Play {
-        joined,
-        id: continues.map_or_else(|| joined::id(jellyfin, joined.is_some()), |p| p.id.clone()),
+        joined: load.map(|l| l.member),
+        id: match load {
+            Some(load) => load.source(jellyfin, &played)?,
+            None => continues.map_or_else(|| joined::id(jellyfin, false), |p| p.id.clone()),
+        },
         // Given as it's remembered.
         number: 0,
         token: token.id,
@@ -650,6 +660,22 @@ pub(crate) async fn copy_named(
     {
         return Ok(Some(given.copy));
     }
+    if joined::special(id) {
+        let stream = jellyfin.plays().named(id, token.id, Some(work)).map(|p| (p.joined, p.session, p.copy));
+        if let Some((member, session, copy)) = stream {
+            joined::check(jellyfin, token.id, member, session).await?;
+            return Ok(Some(copy));
+        }
+    }
+    catalog_copy(jellyfin, token, work, id).await
+}
+
+async fn catalog_copy(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Uuid,
+    id: &str,
+) -> JfResult<Option<Uuid>> {
     let access = jellyfin.limits_of(token).await?.access;
     let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(None) };
     Ok(source_copy(jellyfin, token.id, &found, id).map(|copy| copy.id))
@@ -703,15 +729,20 @@ async fn playback_info(
         q.get("PlaylistItemId").or_else(|| body.str("PlaylistItemId")),
     )
     .await?;
-    if let Some(id) = q.get("PlaySessionId").or_else(|| body.str("PlaySessionId")).filter(|id| joined::special(id)) {
+    let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
+    let explicit = q.get("PlaySessionId").or_else(|| body.str("PlaySessionId"));
+    let session = joined::play_id(&jellyfin, &caller.token, Some(work), explicit, source).await?;
+    let joined_copy = if let Some(id) = session.filter(|id| joined::special(id)) {
+        let load = load.as_ref().ok_or(JfError::NotFound)?;
         let plays = jellyfin.plays();
-        if !load
-            .as_ref()
-            .is_some_and(|load| plays.named(id, caller.token.id, Some(work)).is_some_and(|p| load.matches(p)))
-        {
-            return Err(JfError::NotFound);
-        }
-    }
+        let play = plays
+            .named(id, caller.token.id, Some(work))
+            .filter(|play| load.matches(play) || (source == Some(id) && load.retry(&jellyfin, play)))
+            .ok_or(JfError::NotFound)?;
+        (source == Some(id)).then_some(play.copy)
+    } else {
+        None
+    };
     // A channel plays as a live stream (jellyfin.md#live-tv).
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
@@ -722,8 +753,9 @@ async fn playback_info(
     let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     // Some apps send the title's own id for its first source. An unknown
     // source must not start a different copy or replace the playing session.
-    let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
-    let copy = if let Some(id) = source.filter(|s| !s.trim().is_empty() && parse(s) != Some(work)) {
+    let copy = if joined_copy.is_some() {
+        joined_copy
+    } else if let Some(id) = source.filter(|s| !s.trim().is_empty() && parse(s) != Some(work)) {
         let Some(copy) = source_copy(&jellyfin, caller.token.id, &found, id) else {
             return play_info_error(PlayError::NotPlayable(Vec::new()));
         };
@@ -810,6 +842,11 @@ async fn playback_info(
     }
     let showable = showable(&jellyfin, caller.limits.playing.conversion);
     deliver_subtitles(&mut source, work, &play, &played, &profile, showable);
+    if play.joined.is_some() {
+        // Keep the catalog credential in subtitle URLs. The stream id
+        // that Web reports requires the player's sign-in.
+        source.id.clone_from(&play.id);
+    }
     Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
         .into_response())
 }
@@ -1031,7 +1068,8 @@ async fn direct_file(
     headers: &HeaderMap,
 ) -> JfResult<Response> {
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), id).await?;
-    let named_id = q.get("PlaySessionId");
+    let named_id =
+        joined::play_id(jellyfin, &token, Some(work), q.get("PlaySessionId"), q.get("MediaSourceId")).await?;
     let device = crate::Client::of(headers).device_id;
     let mut load = joined::Load::get(
         jellyfin,
@@ -1182,7 +1220,7 @@ async fn hls(
 ) -> JfResult<Response> {
     let play = jellyfin.plays().by_key(&key).ok_or(JfError::NotFound)?;
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
-    joined::check(&jellyfin, &play).await?;
+    joined::check(&jellyfin, play.token, play.joined, play.session).await?;
     if let Some((index, extension)) = named_file(&file).filter(|(i, _)| play.named.iter().any(|(n, _)| n == i)) {
         if extension == "m3u8" {
             let vtt = format!("subtitles-{index}.vtt");
@@ -1388,14 +1426,17 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     if jellyfin.inner.progressive.reported(caller, body, work, reported) {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
-    if joined::report(jellyfin, caller, body, reported, work, named.as_ref()).await {
+    let source = body.str("MediaSourceId");
+    let Ok(id) = joined::play_id(jellyfin, token, work, body.str("PlaySessionId"), source).await else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let named = id.and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
+    if joined::report(jellyfin, caller, body, reported, work, named.as_ref(), id).await {
         return Ok(StatusCode::NO_CONTENT);
     }
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
-    let source = body.str("MediaSourceId");
     let (play, late) = match (named, item) {
         (Some(play), _) => (Some(play), false),
         (None, Some(item)) => {
@@ -1724,7 +1765,7 @@ async fn subtitle_file(
     let index: i64 = asked.index.parse().map_err(|_| JfError::NotFound)?;
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, Some(asked.source), asked.id).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
-    joined::check(jellyfin, &play).await?;
+    joined::check(jellyfin, play.token, play.joined, play.session).await?;
     let writer = cues::Writer::new(format, asked.from / TICKS_PER_MS, asked.keep_times);
     send_subtitles(jellyfin, play.key, index, writer, method).await
 }

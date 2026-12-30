@@ -263,6 +263,34 @@ async fn losing_access_and_disconnecting_close_only_the_reserved_stream() {
 }
 
 #[tokio::test]
+async fn an_expired_join_clears_the_pending_playlist_before_leaving() {
+    let mut r = Room::new().await;
+    let queued = r.join().await;
+    r.s.clock.advance(Duration::from_secs(11));
+    let _ = r.s.web(Method::GET, RUNNING, None).await;
+    let next = until(&mut r.socket, |m| matches!(m["Data"]["Type"].as_str(), Some("PlayQueue" | "GroupLeft"))).await;
+    assert_eq!(next["Data"]["Type"], "PlayQueue");
+    assert_eq!(next["Data"]["GroupId"], r.offer);
+    let cleared = &next["Data"]["Data"];
+    assert_eq!(cleared["Reason"], "Queue");
+    assert_eq!(cleared["Playlist"], json!([]));
+    assert_eq!(cleared["PlayingItemIndex"], -1);
+    assert!(cleared["LastUpdate"].as_str().unwrap() > queued["LastUpdate"].as_str().unwrap());
+    update(&mut r.socket, "GroupLeft").await;
+}
+
+#[tokio::test]
+async fn an_immediate_rejoin_supersedes_the_empty_queue_even_in_the_same_millisecond() {
+    let mut r = Room::new().await;
+    r.join().await;
+    r.post("Leave", json!({}), 204).await;
+    let cleared = update(&mut r.socket, "PlayQueue").await;
+    update(&mut r.socket, "GroupLeft").await;
+    let again = r.join().await;
+    assert!(again["LastUpdate"].as_str().unwrap() > cleared["LastUpdate"].as_str().unwrap());
+}
+
+#[tokio::test]
 async fn bad_first_clock_is_retried_once_and_a_missing_confirmation_expires() {
     let mut r = Room::new().await;
     let queue = r.join().await;
@@ -473,6 +501,115 @@ async fn replacing_a_release_restarts_confirmation_but_never_extends_the_whole_j
     assert_eq!(r.stream(play.as_str().unwrap()).await, 404);
 }
 
+async fn make_previews(r: &Room) {
+    let catalog =
+        catalog::Catalog::new(Context::new(r.s.clock.clone(), Arc::new(SeededRandom::new(1))), r.s.db.clone());
+    let (_, file) = catalog.work_files_to_preview(r.s.work, 1).await.unwrap()[0];
+    let key = catalog.file_to_preview(file, 1).await.unwrap().unwrap().key();
+    let made = catalog::PreviewsMade {
+        version: 1,
+        width: 320,
+        height: 180,
+        interval_ms: 10_000,
+        columns: 10,
+        rows: 10,
+        count: 100,
+        sheets: 1,
+        bytes: 1000,
+    };
+    catalog.previews_made(&key, &made).await.unwrap();
+}
+
+#[tokio::test]
+async fn joined_previews_follow_a_local_stop_and_resume_of_the_same_entry() {
+    let mut r = Room::new().await;
+    make_previews(&r).await;
+    let (_, play) = r.start().await;
+    r.report(&play, "/Stopped", 66_300).await;
+    update(&mut r.socket, "PlayQueue").await;
+    r.post("SetIgnoreWait", json!({"IgnoreWait": false}), 204).await;
+    let item = r.s.get(&r.token, &format!("/Items/{}", r.s.work)).await;
+    let resumed = r.load().await;
+    assert_ne!(resumed, play);
+    assert!(item["Trickplay"][resumed.as_str().unwrap()]["320"].is_object());
+    assert!(item["Trickplay"][play.as_str().unwrap()].is_null());
+}
+
+#[tokio::test]
+async fn joined_previews_are_keyed_by_the_playing_source_even_before_playback_info() {
+    let mut r = Room::new().await;
+    make_previews(&r).await;
+    r.join().await;
+    let path = format!("/Items/{}", r.s.work);
+    let before = r.s.get(&r.token, &path).await;
+    let first = r.load().await;
+    let id = first.as_str().unwrap();
+    let catalog_id = before["MediaSources"][0]["Id"].as_str().unwrap();
+    assert!(before["Trickplay"][catalog_id]["320"].is_object());
+    assert_eq!(before["Trickplay"][id], before["Trickplay"][catalog_id]);
+    let after = r.s.get(&r.token, &path).await;
+    assert_eq!(after["Trickplay"], before["Trickplay"]);
+    let tiles = format!("/Videos/{}/Trickplay/320/tiles.m3u8?MediaSourceId={id}", r.s.work);
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &tiles, None).await.status(), 200);
+    let second = r.load().await;
+    assert_ne!(second, first);
+    // An intervening item read must not displace ids the player cached.
+    r.s.get(&r.token, &path).await;
+    let third = r.load().await;
+    assert_ne!(third, second);
+    assert_ne!(third, first);
+    for play in [&second, &third] {
+        assert_eq!(before["Trickplay"][play.as_str().unwrap()], before["Trickplay"][catalog_id]);
+    }
+    let retry = r.s.get(&r.token, &path).await;
+    assert!(retry["Trickplay"][id].is_null());
+    assert!(retry["Trickplay"][second.as_str().unwrap()].is_null());
+    assert_eq!(retry["Trickplay"][third.as_str().unwrap()], before["Trickplay"][catalog_id]);
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &tiles, None).await.status(), 404);
+    r.post("Leave", json!({}), 204).await;
+    assert_eq!(r.s.get(&r.token, &path).await["Trickplay"].as_object().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn web_reports_the_joined_source_without_a_play_session_id() {
+    let mut r = Room::new().await;
+    let queue = r.join().await;
+    let old = r.load().await;
+    let path = format!("/Items/{}/PlaybackInfo", r.s.work);
+    let guid = |id: &Value| json!(Uuid::parse_str(id.as_str().unwrap()).unwrap().to_string().to_uppercase());
+    let retry = json!({"MediaSourceId":guid(&old), "PlaySessionId":old});
+    let response = r.s.call(Some(&r.token), Method::POST, &path, Some(retry.clone())).await;
+    assert_eq!(response.status(), 200);
+    let info = json(response).await;
+    let source = &info["MediaSources"][0]["Id"];
+    assert_ne!(*source, old);
+    assert_eq!(*source, info["PlaySessionId"]);
+    assert_eq!(r.s.call(Some(&r.token), Method::POST, &path, Some(retry)).await.status(), 404);
+    let stream = |id: &Value| format!("/Videos/{}/stream.mp4?MediaSourceId={}", r.s.work, id.as_str().unwrap());
+    assert_eq!(r.s.call(None, Method::GET, &stream(source), None).await.status(), 401);
+    let (other, _, _) = r.s.sign_in("sam").await;
+    assert_eq!(r.s.call(Some(&other), Method::GET, &stream(source), None).await.status(), 404);
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(&guid(source)), None).await.status(), 200);
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(2));
+    let report = |id: &Value, play: &Value| {
+        let data = json!({"ItemId":r.s.work, "MediaSourceId":id, "PlaySessionId":play,
+            "PlaylistItemId":queue["Playlist"][0]["PlaylistItemId"], "PositionTicks":670_000_000,"IsPaused":false});
+        r.s.call(Some(&r.token), Method::POST, "/Sessions/Playing/Progress", Some(data))
+    };
+    let empty = json!("");
+    for (id, play) in [(&old, &empty), (source, &old), (&old, source)] {
+        assert_eq!(report(id, play).await.status(), 204);
+        r.post("Pause", json!({}), 409).await;
+    }
+    assert_eq!(report(&guid(source), &empty).await.status(), 204);
+    r.post("Pause", json!({}), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(&old), None).await.status(), 404);
+    r.post("Leave", json!({}), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(source), None).await.status(), 404);
+}
+
 #[tokio::test]
 async fn only_the_bound_stream_can_confirm_or_finish_the_current_plan() {
     let mut r = Room::new().await;
@@ -609,11 +746,22 @@ async fn conversion(r: &Room) -> (Value, String) {
 #[tokio::test]
 async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
     let (mut r, queue, info, cancel, fake) = encoding().await;
+    make_previews(&r).await;
+    let cached = r.s.get(&r.token, &format!("/Items/{}", r.s.work)).await;
     let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
     assert!(fake.running.lock().unwrap().is_empty());
     assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 404);
-    let play = r.load().await;
+    let path = format!("/Items/{}/PlaybackInfo", r.s.work);
+    let item = r.s.get(&r.token, &format!("/Items/{}", r.s.work)).await;
+    let retry = json!({"MediaSourceId":info["MediaSources"][0]["Id"]});
+    let response = r.s.call(Some(&r.token), Method::POST, &path, Some(retry.clone())).await;
+    assert_eq!(response.status(), 200);
+    let play = json(response).await["PlaySessionId"].clone();
+    assert_ne!(play, info["PlaySessionId"]);
+    assert!(item["Trickplay"][play.as_str().unwrap()]["320"].is_object());
+    assert!(cached["Trickplay"][play.as_str().unwrap()]["320"].is_object());
+    assert_eq!(r.s.call(Some(&r.token), Method::POST, &path, Some(retry)).await.status(), 404);
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
     r.report(&info["PlaySessionId"], "/Stopped", 66_000).await;
     assert_eq!(r.stream(play.as_str().unwrap()).await, 200);

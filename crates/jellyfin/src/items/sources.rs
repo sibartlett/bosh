@@ -186,7 +186,7 @@ pub(super) async fn sources(
         }
     }
     if fields.trickplay {
-        item.trickplay = trickplay(jellyfin, caller, &full.copies).await?;
+        item.trickplay = trickplay(jellyfin, caller, work, &full.copies).await?;
     }
     if !fields.sources {
         return Ok(());
@@ -221,6 +221,7 @@ pub(super) async fn sources(
 pub(crate) async fn trickplay(
     jellyfin: &Jellyfin,
     caller: &Caller,
+    work: Uuid,
     copies: &[CopyToPlay],
 ) -> JfResult<Option<BTreeMap<String, BTreeMap<String, TrickplayInfo>>>> {
     let files: Vec<Uuid> =
@@ -233,6 +234,11 @@ pub(crate) async fn trickplay(
         let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
         let mut widths = BTreeMap::new();
         widths.insert(set.width.to_string(), TrickplayInfo::of(set));
+        if let Some(player) = jellyfin.inner.syncplay.bound(caller.token.id) {
+            for stream in player.preview_sources(jellyfin, work, copy.id) {
+                by_source.insert(stream, widths.clone());
+            }
+        }
         by_source.insert(id, widths);
     }
     Ok((!by_source.is_empty()).then_some(by_source))

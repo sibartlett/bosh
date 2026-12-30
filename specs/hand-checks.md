@@ -1215,8 +1215,10 @@ Against the Synology unless the results say otherwise.
 - Interrupt the original browser's socket during preparation and again
   after the app starts. Reconnect the same tab within ten seconds.
   Repeat with a longer interruption and with a reload. Check the
-  surviving player keeps the queue. Leave during a seek and during a
-  pause. A local action after disconnect must survive a late release.
+  surviving player keeps the queue. With only the app playing, check
+  History follows its progress past the join point. Leave during a
+  seek and during a pause. A local action after disconnect must
+  survive a late release.
   On the TV, compare resuming from a frozen frame with resuming after
   a seek. Check a short startup delay and a sustained stall separately.
 - Record time to first advance and recovery after each change. Compare
@@ -1566,7 +1568,9 @@ diagnose problems before the reference run.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
   CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps),
-  CLI-35 (Moonfin downloads) and CLI-37 (joining through SyncPlay). Jellyfin Media Player and
+  CLI-35 (Moonfin downloads) and CLI-37 (Jellyfin Media Player, paired TV,
+  stalls and speaker timing after the [browser run](../bench-results/2026-12-30-mac.md)).
+  Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
   [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait

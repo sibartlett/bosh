@@ -3,7 +3,7 @@
 
 mod events;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use accounts::TokenViewer;
@@ -57,6 +57,7 @@ impl Jellyfin {
 }
 
 struct Sent {
+    work: Option<Uuid>,
     instructed: i64,
     entry: Uuid,
     revision: u64,
@@ -64,12 +65,21 @@ struct Sent {
     suspended: bool,
 }
 
+struct Loaded {
+    copy: Uuid,
+    ticket: Uuid,
+    session: Uuid,
+    id: String,
+}
+
 struct Binding {
     member: Membership,
     name: String,
     participant: String,
     sent: Option<Sent>,
-    last_update: i64,
+    // Unused stream ids by copy, only for this queue entry.
+    previews: HashMap<Uuid, VecDeque<String>>,
+    loaded: Option<Loaded>,
     resume: bool,
 }
 
@@ -79,6 +89,7 @@ pub(super) struct Player {
     raw: Weak<str>,
     outbox: Outbox,
     binding: Mutex<Option<Binding>>,
+    last_update: Mutex<i64>,
     gate: tokio::sync::Mutex<()>,
     retry_pending: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -128,6 +139,7 @@ impl Players {
             raw,
             outbox,
             binding: Mutex::default(),
+            last_update: Mutex::default(),
             gate: Default::default(),
             retry_pending: Default::default(),
         });
@@ -241,13 +253,64 @@ impl Player {
             self.joining.leave(c, member);
             return Err(JfError::Conflict);
         }
-        *self.binding() = Some(Binding { member, name, participant, sent: None, last_update: 0, resume: false });
+        *self.binding() = Some(Binding {
+            member,
+            name,
+            participant,
+            sent: None,
+            previews: HashMap::new(),
+            loaded: None,
+            resume: false,
+        });
         self.wake();
         Ok(())
     }
 
     pub(super) async fn feedback(&self, member: Membership, plan: &Current, report: Feedback) -> JfResult<()> {
         self.joining.feedback(&self.connection, member, plan, report).await.map_err(error)
+    }
+
+    // Web reads the item before PlaybackInfo and keeps it for both
+    // retries (first without video copy, then without audio copy).
+    // Advertise three distinct ids so a late report still names only
+    // its own stream. A fresh item read replenishes the list.
+    pub(super) fn preview_sources(&self, j: &Jellyfin, work: Uuid, copy: Uuid) -> Vec<String> {
+        let mut binding = self.binding();
+        let Some(b) = binding.as_mut().filter(|b| b.sent.as_ref().is_some_and(|s| s.work == Some(work))) else {
+            return vec![];
+        };
+        let active = b
+            .loaded
+            .as_ref()
+            .filter(|l| l.copy == copy && j.inner.playback.reserved_session(l.ticket) == Some(Some(l.session)));
+        let pending = b.previews.entry(copy).or_default();
+        let count = if active.is_some() { 2 } else { 3 };
+        pending.resize_with(count, || crate::play::joined_id(j));
+        let mut ids = Vec::from(pending.clone());
+        if let Some(loaded) = active {
+            ids.push(loaded.id.clone());
+        }
+        ids
+    }
+
+    pub(super) fn loaded_source(
+        &self,
+        j: &Jellyfin,
+        member: Membership,
+        current: &Current,
+        played: &playback::Played,
+    ) -> Option<String> {
+        let ticket = current.plan.ticket?;
+        let mut binding = self.binding();
+        let b = binding
+            .as_mut()
+            .filter(|b| b.member == member && b.sent.as_ref().is_some_and(|s| s.entry == current.entry))?;
+        // Use the oldest first. Another item read can append ids
+        // between retries while Web still holds the original list.
+        let id =
+            b.previews.get_mut(&played.copy).and_then(VecDeque::pop_front).unwrap_or_else(|| crate::play::joined_id(j));
+        b.loaded = Some(Loaded { copy: played.copy, ticket, session: played.session, id: id.clone() });
+        Some(id)
     }
 
     pub(super) fn published(&self, member: Membership, entry: Uuid) -> bool {

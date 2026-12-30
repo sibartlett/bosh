@@ -2,7 +2,7 @@
 //! containing a work id or a ticket waits in the remote's outbox.
 
 use super::*;
-use crate::sessions::socket_message;
+use crate::sessions::{lock, socket_message};
 
 fn state(mode: SyncMode) -> &'static str {
     match mode {
@@ -22,16 +22,34 @@ fn update(j: &Jellyfin, id: Uuid, kind: &str, data: Value) -> String {
 }
 
 impl Player {
+    // Web compares queue updates even across a Leave and immediate rejoin.
+    fn queue_time(&self, now: i64) -> String {
+        let mut last = lock(&self.last_update);
+        *last = now.max(last.saturating_add(1));
+        iso(*last)
+    }
+
     pub(super) fn notice(&self, j: &Jellyfin, kind: &str) {
         let _ = self.outbox.try_send(update(j, Uuid::nil(), kind, Value::Null));
     }
 
     pub(super) fn left(&self, j: &Jellyfin, b: &Binding) {
         let id = b.member.offer;
-        let _ = self.outbox.try_send(update(j, id, "GroupLeft", hex(id).into()));
-        if b.sent.as_ref().is_some_and(|s| !s.suspended) {
-            let stop = crate::sessions::playstate_message(&j.inner, "Stop", None, self.connection.who.profile);
-            let _ = self.outbox.try_send(stop);
+        let Ok(left) = self.outbox.try_reserve() else { return };
+        let stop = b.sent.as_ref().filter(|s| !s.suspended).and_then(|_| self.outbox.try_reserve().ok());
+        if b.sent.is_some() {
+            // Web looks up the item asynchronously. An empty queue takes effect immediately,
+            // so the old lookup can't start a separate play after GroupLeft and Stop.
+            let clear = json!({
+                "Reason":"Queue","Playlist":[],"PlayingItemIndex":-1,
+                "LastUpdate":self.queue_time(j.inner.context.now_ms()),
+                "StartPositionTicks":0,"IsPlaying":false,"ShuffleMode":"Sorted","RepeatMode":"RepeatNone"
+            });
+            let _ = self.outbox.try_send(update(j, id, "PlayQueue", clear));
+        }
+        left.send(update(j, id, "GroupLeft", hex(id).into()));
+        if let Some(stop) = stop {
+            stop.send(crate::sessions::playstate_message(&j.inner, "Stop", None, self.connection.who.profile));
         }
     }
 
@@ -75,11 +93,10 @@ impl Player {
         let ticks = plan.position_ms.saturating_mul(TICKS_PER_MS);
         let entry = hex(current.entry);
         if changed || current.suspended && (revised || transition) {
-            b.last_update = now.max(b.last_update + 1);
             let queue = json!({
                 "Reason": if current.suspended { "Queue" } else { "NewPlaylist" },
                 "Playlist":[{"ItemId":hex(plan.work?),"PlaylistItemId":entry}],
-                "PlayingItemIndex":0,"LastUpdate":iso(b.last_update),
+                "PlayingItemIndex":0,"LastUpdate":self.queue_time(now),
                 "StartPositionTicks":ticks,"IsPlaying":current.suspended && mode == SyncMode::Play,
                 "ShuffleMode":"Sorted","RepeatMode":"RepeatNone"
             });
@@ -109,7 +126,12 @@ impl Player {
             };
             messages.push(update(j, id, "StateUpdate", json!({"State":state(mode),"Reason":reason})));
         }
+        if changed {
+            b.previews.clear();
+            b.loaded = None;
+        }
         b.sent = Some(Sent {
+            work: plan.work,
             instructed,
             entry: current.entry,
             revision: plan.revision,

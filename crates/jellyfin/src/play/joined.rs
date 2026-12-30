@@ -58,6 +58,23 @@ impl Load {
         Ok(())
     }
 
+    pub(super) fn source(&self, j: &Jellyfin, played: &Played) -> Result<String, PlayError> {
+        self.player.loaded_source(j, self.member, &self.plan, played).ok_or(PlayError::NotFound)
+    }
+
+    // Canceling a conversion vacates the slot. Only its last source
+    // can select a copy for a replacement, never for a range or report.
+    pub(super) fn retry(&self, j: &Jellyfin, play: &Play) -> bool {
+        self.plan.media.is_none()
+            && play.joined == Some(self.member)
+            && !play.direct
+            && self
+                .plan
+                .plan
+                .ticket
+                .is_some_and(|ticket| j.inner.playback.player_duration(ticket, play.session).is_some())
+    }
+
     pub(super) fn matches(&self, play: &Play) -> bool {
         play.joined == Some(self.member) && self.plan.media == Some(play.session)
     }
@@ -80,11 +97,48 @@ pub(super) fn special(id: &str) -> bool {
     parse(id).is_some_and(|id| id.as_bytes().starts_with(&PREFIX))
 }
 
-pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
-    if let Some(m) = play.joined {
-        let p = j.inner.syncplay.bound(play.token).ok_or(JfError::NotFound)?;
+// Web builds the direct URL itself and takes PlaySessionId from its
+// query. With no such parameter it reports only the returned source.
+// Joined PlaybackInfo names the stream in both fields. A catalog source
+// can share the prefix and still identifies only a copy.
+pub(super) async fn play_id<'a>(
+    j: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Option<Uuid>,
+    play: Option<&'a str>,
+    source: Option<&'a str>,
+) -> JfResult<Option<&'a str>> {
+    let Some(source) = source.filter(|id| special(id)) else { return Ok(play) };
+    let (known, work) = {
+        let plays = j.plays();
+        if plays.source(source).is_some() {
+            return Ok(play);
+        }
+        let work = work.or_else(|| plays.named(play?, token.id, None).map(|p| p.work));
+        (plays.named(source, token.id, work).is_some(), work)
+    };
+    // Channel ids aren't cached. A catalog id may also have fallen out
+    // of the cache since the app fetched the item. Check it as usual.
+    if !known && let Some(work) = work {
+        let id = parse(source).ok_or(JfError::NotFound)?;
+        if id == work
+            || same(&j.inner.keys.live_source(token.id, work), &hex(id))
+            || catalog_copy(j, token, work, source).await?.is_some()
+        {
+            return Ok(play);
+        }
+    }
+    if play.is_some_and(|id| !id.is_empty() && parse(id) != parse(source)) {
+        return Err(JfError::NotFound);
+    }
+    Ok(Some(source))
+}
+
+pub(super) async fn check(j: &Jellyfin, token: Uuid, joined: Option<Membership>, session: Uuid) -> JfResult<()> {
+    if let Some(m) = joined {
+        let p = j.inner.syncplay.bound(token).ok_or(JfError::NotFound)?;
         let (member, plan) = p.current(j).await?;
-        if m != member || plan.media != Some(play.session) || plan.suspended {
+        if m != member || plan.media != Some(session) || plan.suspended {
             return Err(JfError::NotFound);
         }
     }
@@ -98,9 +152,10 @@ pub(super) async fn report(
     kind: Reported,
     work: Option<Uuid>,
     play: Option<&Play>,
+    id: Option<&str>,
 ) -> bool {
     let Some(p) = j.inner.syncplay.bound(caller.token.id) else {
-        return body.str("PlaySessionId").is_some_and(special);
+        return id.is_some_and(special);
     };
     let Some(play) = play.filter(|play| play.joined.is_some() && caller.same_device) else { return true };
     let Ok((member, current)) = p.current(j).await else { return true };

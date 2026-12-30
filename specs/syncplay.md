@@ -1,6 +1,6 @@
 # Joining Bosh playback from Jellyfin apps
 
-**Phase 1e.** The server adapter is implemented. Client checks are pending. A person starts a movie in Bosh on one
+**Phase 1e.** The server adapter works with Jellyfin Web 12.4 in the [browser checks](../bench-results/2026-12-30-mac.md). A person starts a movie in Bosh on one
 browser, one Apple TV over AirPlay, or several devices. On another
 device they open SyncPlay in a Jellyfin app, choose the running play
 and select Join. The app starts at the place the original players
@@ -44,6 +44,18 @@ is needed in the released feature.
   before opening a stream. Map `PlaySessionId` to that member and
   item. Accept `/Sessions/Playing`, progress and stopped reports only
   for the corresponding play.
+- Jellyfin Web builds a direct stream URL without `PlaySessionId`.
+  Its reports then give an empty play id. For a joined play only,
+  return that stream's `PlaySessionId` as the media source id too.
+  Require the same sign-in and current stream for either id. Ignore
+  conflicting reports and reject conflicting loads. A repeat, retry
+  or rejoin gets a new stream id. Never let a late range request or
+  report start an ordinary play. This source id alone grants no access.
+  Match ids with or without dashes, in either case. A shared prefix
+  does not turn a title, catalog source or channel source into a stream.
+  Keep [seek previews](jellyfin.md#trickplay) under the catalog id
+  and the stream ids for the current load and two retries. Drop the
+  old stream's preview key on replacement, cancellation or local stop.
 
 Offer `JoinGroups` to app users with access to a video library. Keep `None` for callers without access. The following is the
 initial compatibility surface. Paths under `/SyncPlay` take POST
@@ -65,8 +77,15 @@ Use the [Jellyfin sign-in rules](jellyfin.md#signing-in). Answer a
 missing or inaccessible group with 404. A visible session that changed
 or filled during join answers 409. On the requesting socket also send
 `GroupDoesNotExist` for a 404 or `JoinGroupDenied` for a 409. A failed
-join after acceptance sends `GroupLeft` and closes only the reserved stream. A
-nonmember cannot control a group by knowing its id. Bind commands
+join after acceptance sends `GroupLeft` and closes only the reserved stream.
+Before `GroupLeft`, clear a published playlist on that socket with
+an empty `Queue` update and `PlayingItemIndex: -1`. If the socket's
+outbox cannot fit all three messages, give `GroupLeft` and Stop
+priority over the queue update. Keep `LastUpdate`
+increasing across a leave and rejoin. Jellyfin Web can finish looking
+up a title after it receives Stop. Without the newer queue it can then
+start the video as a separate play and write another History entry.
+A nonmember cannot control a group by knowing its id. Bind commands
 without a group id to the sender's current membership. Revoke the
 binding on leave, socket loss, profile change or sign-out. Discard
 late events, including stopped reports from an earlier play. A
@@ -86,7 +105,10 @@ reservation. Ignore end reports until the member confirms playback
 on the current plan. Allow 100 ms on either side of the copy's duration for rounding.
 A verified end near that duration follows the usual end-of-item rules.
 If the app cancels a conversion, accept its stopped report until
-a replacement opens. Without either, release the reservation after
+a replacement opens. Allow the canceled source to select its copy
+on a `PlaybackInfo` retry while the same reservation is vacant.
+Once replaced, the old source cannot replace the new stream.
+Without a stop or replacement, release the reservation after
 ten seconds. A late progress report cannot undo a verified end. Only the coordinator advances the queue, once per
 occurrence. A stopped report alone never skips a title.
 
@@ -185,7 +207,9 @@ without timestamps and local suspension. Only timed samples can
 establish sync. A suspended player gives up its stream and gets a
 fresh ticket on resume. The socket stays bound to the same membership.
 
-Step 3 remains. The automated checks use simulated players.
+The automated checks use simulated players. Step 3 also has
+[results with the released web client](../bench-results/2026-12-30-mac.md).
+The desktop app, paired TV and speaker checks remain open.
 
 1. **Shared discovery and joining.** Implement the [coordinator operations](playback.md#joining-a-running-play)
    and source attachment without Jellyfin types or routes. Test with
@@ -229,10 +253,9 @@ Step 3 remains. The automated checks use simulated players.
    Next, so advance from Bosh. An empty list with `JoinGroups` can
    show a message about lacking permission to create a group.
 
-The local prototype exercised the menu, join, controls and leave with
-a protocol adapter and silent video. It used one profile and included
-a calibrated physical Apple TV. It establishes feasibility. Verification with unmodified clients on the native
-server, long sessions and speaker timing remains open.
+See [Apps tested](jellyfin.md#apps-tested) for the menu behavior.
+The native server checks used silent video. The earlier prototype used a protocol adapter,
+so its Apple TV run does not verify the native server.
 
 Later work includes joining already paused playback, other eligible
 profiles of the account, creating sessions with `/SyncPlay/New`,

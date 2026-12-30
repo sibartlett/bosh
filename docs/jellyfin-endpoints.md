@@ -1,7 +1,7 @@
 # Jellyfin 12.4 endpoint results
 
-The December 28 follow-up covers 169 operations on 132 paths. Of the primary requests,
-20 differ in HTTP status and another 33 in the selected fields. The other 116 agree on the
+The December 30 comparison covers 183 operations on 146 paths. Of the primary requests,
+34 differ in HTTP status and another 33 in the selected fields. The other 116 agree on the
 measurements taken. Compare the [original table](https://github.com/sibartlett/bosh/blob/974558dd9be385e4fcc65a1bf757e1d6917cfe9a/docs/jellyfin-endpoints.md).
 The **Result** link opens the paired evidence for that row. Search for its case number in quotes,
 such as `"b26"`. The statuses and result describe the primary case only, even when the note
@@ -189,8 +189,8 @@ case number. Keep the labels when moving rows.
 | [`POST /sessions/capabilities/full`][b121] | 204 | 204 | [same](../tools/jellyfin/expected/sessions.jsonl) | SupportsMediaControl=true in JSON. See D2 for readback | [Session][j121] |
 | [`POST /sessions/{id}/playing`][b122] | 404 | 404 | [same](../tools/jellyfin/expected/sessions.jsonl) | PlayNow with first movie, missing session | [Session][j122] |
 | [`POST /sessions/{id}/playing/{command}`][b123] | 404 | 404 | [same](../tools/jellyfin/expected/sessions.jsonl) | Pause, missing session | [Session][j123] |
-| [`POST /sessions/{id}/command`][b124] | 400 | 400 | [same](../tools/jellyfin/expected/sessions.jsonl) | DisplayHome, missing session | [Session][j124] |
-| [`POST /sessions/{id}/command/{command}`][b125] | 400 | 400 | [same](../tools/jellyfin/expected/sessions.jsonl) | DisplayHome, missing session | [Session][j125] |
+| [`POST /sessions/{id}/command`][b124] | 404 | 400 | [status](../tools/jellyfin/expected/sessions.jsonl) | DisplayHome, missing session | [Session][j124] |
+| [`POST /sessions/{id}/command/{command}`][b125] | 404 | 400 | [status](../tools/jellyfin/expected/sessions.jsonl) | DisplayHome, missing session | [Session][j125] |
 | [`POST /sessions/{id}/message`][b126] | 404 | 404 | [same](../tools/jellyfin/expected/sessions.jsonl) | Text only, missing session | [Session][j126] |
 | [`POST /sessions/{id}/viewing`][b127] | 400 | 400 | [same](../tools/jellyfin/expected/sessions.jsonl) | Only itemId, missing session. Both deliver a complete request to a connected player. D2 | [Session][j127] |
 | [`POST /sessions/{id}/system/{command}`][b128] | 400 | 400 | [same](../tools/jellyfin/expected/sessions.jsonl) | Unknown command, missing session. D2 | [Session][j128] |
