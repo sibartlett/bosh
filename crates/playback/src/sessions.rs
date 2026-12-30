@@ -364,23 +364,22 @@ enum Stream {
     Hls { transcoder: Transcoder, variants: u32, remake: Arc<Remake> },
 }
 
-/// What makes a copy of several parts' jobs again, one the transcoder let
-/// expire (a part played long before, sought back to): each part's request,
-/// to start when asked, and what its first job was, which the one made
-/// again must be; the playlists read of each part's job, which name the
-/// same files; and one remaking at a time.
+/// Job state a stream request can use without keeping the conversion alive.
+/// The last owner takes the ids, even if a request is still in flight.
 #[derive(Default)]
 struct Remake {
-    /// `None` for a part that can't be made again as it was: one converted
-    /// in fMP4, whose init the player has is the encoder's of the time.
     jobs: Mutex<Vec<String>>,
+    /// A failed delivery prevents new joins. Existing readers can continue.
     failed: std::sync::atomic::AtomicBool,
+    /// The transcoder lost the job, so it no longer counts against capacity.
     lost: std::sync::atomic::AtomicBool,
+    /// Multipart requests and layouts for remaking expired parts. None
+    /// for a part that cannot be reproduced, such as a converted fMP4
+    /// whose init pins the original encoder.
     parts: std::sync::OnceLock<Vec<Option<(JobRequest, Made)>>>,
     playlists: std::sync::Mutex<HashMap<(usize, String), String>>,
     /// Parts made again otherwise than before: not made again after.
-    refused: std::sync::Mutex<Vec<usize>>,
-    one_at_a_time: tokio::sync::Mutex<()>,
+    refused: tokio::sync::Mutex<Vec<usize>>,
 }
 
 /// What a job was made as: what a player of its playlists takes it to be.

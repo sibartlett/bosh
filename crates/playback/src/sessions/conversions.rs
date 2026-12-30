@@ -22,7 +22,7 @@ pub(super) struct Entry {
 }
 
 pub(super) struct Conversion {
-    transcoder: Transcoder,
+    pub transcoder: Transcoder,
     pub method: Method,
     work: Uuid,
     copy: Uuid,
@@ -41,15 +41,19 @@ enum Failure {
 impl State {
     // A solo browser or AirPlay stream can become the first player of
     // a group, or return to playing alone if the attachment fails.
-    pub(super) fn conversion_group(&mut self, id: Uuid, group: Option<Uuid>) {
+    pub(super) fn conversion_group(&mut self, id: Uuid, scope: Option<(Uuid, u64)>) {
         let Some(c) = self.sessions.get(&id).and_then(|s| s.conversion.as_ref()) else { return };
         if let Some(entry) = self.conversions.iter_mut().find(|e| e.conversion.ptr_eq(&Arc::downgrade(c))) {
-            entry.scope = group.map(|g| (g, 0));
+            entry.scope = scope;
         }
     }
 }
 
 impl Playback {
+    pub(super) fn current_transcoder(&self, transcoder: &Transcoder) -> bool {
+        self.inner.transcoders.current().is_some_and(|now| now.same_as(transcoder))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn conversion(
         &self,
@@ -63,15 +67,16 @@ impl Playback {
         requests: Vec<JobRequest>,
         starting: Option<(usize, i64)>,
     ) -> Result<Arc<Conversion>, PlayError> {
-        if method.converts_video() && !self.settings().convert_video {
+        let settings = self.settings();
+        if method.converts_video() && !settings.convert_video {
             return Err(PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() });
         }
         let files = copy.parts.iter().map(|p| (p.file, p.size)).collect::<Vec<_>>();
-        let limits = self.conversion_limits();
+        let limits = self.conversion_limits_with(settings);
         let mut state = self.state();
         // An older start may finish locating its input after a restart.
         // It must never invalidate work on the new transcoder.
-        if self.inner.transcoders.current().is_none_or(|now| !now.same_as(&transcoder)) {
+        if !self.current_transcoder(&transcoder) {
             return Err(PlayError::Gone);
         }
         state.conversions.retain(|e| {
@@ -99,7 +104,6 @@ impl Playback {
                         && c.copy == copy.id
                         && c.files == files
                         && c.method == method
-                        && c.transcoder.same_as(&transcoder)
                         && !c.remake.failed.load(Ordering::Acquire)
                         && c.requests == requests
                 })
@@ -127,10 +131,6 @@ impl Playback {
         let request = context::RequestId::current().unwrap_or_else(|| self.context().new_request_id());
         tokio::spawn(request.scope(async move {
             let result = worker.create(starting).await;
-            if result.is_err() {
-                worker.remake.failed.store(true, Ordering::Release);
-            }
-            drop(worker);
             send.send_replace(Some(result.map(Arc::new)));
         }));
         Ok(conversion)
@@ -154,15 +154,29 @@ impl Conversion {
             })
     }
 
-    async fn create(&self, starting: Option<(usize, i64)>) -> Result<Vec<JobCreated>, Failure> {
+    async fn create(mut self: Arc<Self>, starting: Option<(usize, i64)>) -> Result<Vec<JobCreated>, Failure> {
         let first = starting.map_or(0, |(at, _)| at);
         let order = std::iter::once(first).chain((0..self.requests.len()).filter(|i| *i != first));
         let mut made = vec![JobCreated::default(); self.requests.len()];
         for index in order {
-            let mut request = self.requests[index].clone();
-            request.start_ms = starting.filter(|(at, _)| *at == index).map(|(_, offset)| offset);
-            request.deferred = request.start_ms.is_none();
-            let created = self.transcoder.create_job(&request).await.map_err(|err| {
+            if index != first {
+                // Retire an abandoned start atomically before posting the
+                // remaining parts. A concurrent join keeps it alive.
+                self = match Arc::try_unwrap(self) {
+                    Ok(_) => return Err(Failure::Busy),
+                    Err(still_needed) => still_needed,
+                };
+            }
+            let request = &self.requests[index];
+            let initial;
+            let request = if let Some((_, offset)) = starting.filter(|(at, _)| *at == index) {
+                initial = JobRequest { start_ms: Some(offset), deferred: false, ..request.clone() };
+                &initial
+            } else {
+                request
+            };
+            let created = self.transcoder.create_job(request).await.map_err(|err| {
+                self.remake.failed.store(true, Ordering::Release);
                 tracing::warn!("the transcoder can't make a stream: {err}");
                 match err {
                     TranscoderError::Refused { status: 400 | 404 | 500, .. } => Failure::Copy,
@@ -172,7 +186,8 @@ impl Conversion {
             self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).push(created.id.clone());
             made[index] = created;
         }
-        *self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner) = made.iter().map(|c| c.id.clone()).collect();
+        // Put the part we primed first back in playback order.
+        self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner)[..=first].rotate_left(1);
         if made.len() > 1 {
             let parts = self.requests.iter().cloned().zip(&made).map(|(r, c)| Remake::of(r, c)).collect();
             let _ = self.remake.parts.set(parts);

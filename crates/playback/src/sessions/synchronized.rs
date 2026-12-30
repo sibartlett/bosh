@@ -604,9 +604,10 @@ impl Playback {
             slot.session = Some(source.media);
             slot.state = PlayState::Playing;
             slot.sign_in = source.browser.map(|(id, _)| id);
+            let occurrence = slot.occurrence;
             state.sessions.get_mut(&source.media)?.synchronized =
                 Some(Binding { ticket, group, implicit_retry: false });
-            state.conversion_group(source.media, Some(group));
+            state.conversion_group(source.media, Some((group, occurrence)));
             Some(ticket)
         } else {
             if !state.group_started(group) {

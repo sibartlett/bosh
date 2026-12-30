@@ -1182,12 +1182,6 @@ async fn decision_a_previous_partner_cannot_take_an_independent_list_when_the_ow
     assert!(p.queue(first).await.unwrap().next.is_empty());
 }
 
-async fn start_player(p: &Playback, who: Who, request: &PlayRequest, ticket: Uuid) -> Played {
-    let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
-    assert!(p.started_player(ticket, Some(played.session)));
-    played
-}
-
 async fn queued_pair(s: &Setup, request: &PlayRequest, source: Uuid) -> Uuid {
     queued_players(s, request, source).await.0
 }

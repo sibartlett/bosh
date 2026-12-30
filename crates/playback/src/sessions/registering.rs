@@ -131,10 +131,7 @@ impl Playback {
             )
             .and_then(|release| {
                 if let Some(c) = &session.conversion {
-                    if c.lost()
-                        || matches!(&session.stream, Stream::Hls { transcoder, .. }
-                        if self.inner.transcoders.current().is_none_or(|now| !now.same_as(transcoder)))
-                    {
+                    if c.lost() || !self.current_transcoder(&c.transcoder) {
                         return Err(PlayError::Gone);
                     }
                     if c.video() && !settings.convert_video {
@@ -143,9 +140,9 @@ impl Playback {
                             sessions: vec![],
                         });
                     }
-                }
-                if let Some(conversions) = conversions.filter(|_| session.method.is_stream()) {
-                    conversions_limit(&state, who, replaces, session.method, conversions, session.conversion.as_ref())?;
+                    if let Some(limits) = conversions {
+                        conversions_limit(&state, who, replaces, session.method, limits, Some(c))?;
+                    }
                 }
                 Ok(release)
             });

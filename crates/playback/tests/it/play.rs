@@ -51,7 +51,7 @@ pub(crate) struct Setup {
 
 mod fixture;
 pub(crate) use fixture::setup;
-use fixture::{setup_files, setup_with};
+use fixture::{setup_files, setup_with, start_player};
 
 /// A player that plays the file as it is.
 fn plays_it_all() -> DeviceProfile {

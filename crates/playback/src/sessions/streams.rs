@@ -73,7 +73,7 @@ impl Playback {
                 }
                 // The transcoder restarted, at a new address: its jobs went
                 // with it, and the player asks to play again.
-                if !self.inner.transcoders.current().is_some_and(|now| now.same_as(&transcoder)) {
+                if !self.current_transcoder(&transcoder) {
                     return Err(StreamError::Gone);
                 }
                 let jobs = remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -94,7 +94,7 @@ impl Playback {
                 }
                 // A canceled fetch may have waited for another player's
                 // seek. Recheck its own session before sending any bytes.
-                if self.state().sessions.get(&reader).is_none_or(|s| s.ended.is_some()) {
+                if !super::is_live(&self.state(), reader) {
                     return Err(StreamError::Gone);
                 }
                 match answer? {
@@ -197,8 +197,9 @@ impl Remake {
         let Some((request, was)) = self.parts.get().and_then(|parts| parts.get(index)).and_then(Option::as_ref) else {
             return Err(StreamError::Gone);
         };
-        let _one_at_a_time = self.one_at_a_time.lock().await;
-        if self.refused.lock().unwrap_or_else(PoisonError::into_inner).contains(&index) {
+        // Only one request may remake an expired part at a time.
+        let mut refused = self.refused.lock().await;
+        if refused.contains(&index) {
             return Err(StreamError::Gone);
         }
         let current =
@@ -212,7 +213,7 @@ impl Remake {
         })?;
         if Made::of(&created) != *was {
             // A different layout cannot satisfy the existing playlists.
-            self.refused.lock().unwrap_or_else(PoisonError::into_inner).push(index);
+            refused.push(index);
         } else if let Some(job) = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).get_mut(index) {
             job.clone_from(&created.id);
             return Ok(created.id);

@@ -22,8 +22,7 @@ async fn three_receivers_share_one_job_at_capacity_and_leave_independently() {
         let mut r = s.request(browser());
         r.limits.streams = 1;
         r.client.kind = kind;
-        let played = p.play_synchronized(who, r, ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(played.session)));
+        let played = start_player(p, who, &r, ticket).await;
         assert_eq!(s.body(&played, "0.ts").await.unwrap(), "segment 0.ts");
         (ticket, played)
     };
@@ -74,8 +73,7 @@ async fn late_joins_tracks_quality_and_separate_groups() {
     let play = async |device, group, at, request| {
         let who = sam_on(device);
         let ticket = p.reserve_player(group, who, s.work, at);
-        let played = p.play_synchronized(who, request, ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(played.session)));
+        let played = start_player(p, who, &request, ticket).await;
         (ticket, played)
     };
     let (_, first) = play(TV, GROUP, 0, base.clone()).await;
@@ -102,8 +100,7 @@ async fn late_joins_tracks_quality_and_separate_groups() {
         ),
     ] {
         request.replaces = Some(late.session);
-        late = p.play_synchronized(sam_on(PHONE), request, ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(late.session)));
+        late = start_player(p, sam_on(PHONE), &request, ticket).await;
         assert_eq!(fake.jobs.lock().unwrap().len(), jobs);
         for player in [&first, &third, &late] {
             assert_eq!(s.body(player, "225.ts").await.unwrap(), "segment 225.ts");
@@ -150,7 +147,7 @@ async fn permission_loss_cuts_one_response_and_a_repeat_gets_new_jobs() {
 async fn canceling_the_first_caller_during_creation_does_not_strand_its_job() {
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let fake = Fake { hold_create: Some(gate.clone()), max_jobs: 1, ..Fake::new(TOKEN) };
-    let s = setup(Some(fake.clone())).await;
+    let s = two_parts(&fake).await;
     let p = &s.playback;
     let a = p.reserve_player(GROUP, sam_on(TV), s.work, 0);
     let b = p.reserve_player(GROUP, sam_on(PHONE), s.work, 0);
@@ -175,9 +172,10 @@ async fn canceling_the_first_caller_during_creation_does_not_strand_its_job() {
     })
     .await
     .unwrap();
-    gate.add_permits(1);
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1, "the second part was never posted");
+    gate.add_permits(2);
     let second = p.play_synchronized(sam_on(PHONE), s.request(browser()), b).await.unwrap();
-    assert_eq!(s.body(&second, "0.ts").await.unwrap(), "segment 0.ts");
+    assert_eq!(s.body(&second, "p1-0.ts").await.unwrap(), "segment 0.ts");
     p.discard(SAM, second.session).await;
     assert!(fake.running.lock().unwrap().is_empty());
 }

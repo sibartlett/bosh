@@ -102,3 +102,9 @@ pub(super) async fn with_input(
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     Setup { _dir: dir, media, clock, db, catalog, playback, transcoders, fake: transcoder, work, bytes }
 }
+
+pub(super) async fn start_player(p: &Playback, who: Who, request: &PlayRequest, ticket: Uuid) -> Played {
+    let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
+    assert!(p.started_player(ticket, Some(played.session)));
+    played
+}

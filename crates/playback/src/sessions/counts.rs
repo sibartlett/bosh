@@ -247,7 +247,7 @@ pub(super) fn conversions_limit(
             .values()
             .filter(|s| {
                 s.conversion.as_ref().is_some_and(|c| !c.lost() && (!video || c.video()))
-                    && !is_replaced(s, who, replaces)
+                    && keep(s)
                     && s.profile == who.profile
             })
             .map(|s| s.id)
