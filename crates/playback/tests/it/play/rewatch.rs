@@ -1182,19 +1182,24 @@ async fn decision_a_previous_partner_cannot_take_an_independent_list_when_the_ow
     assert!(p.queue(first).await.unwrap().next.is_empty());
 }
 
+async fn start_player(p: &Playback, who: Who, request: &PlayRequest, ticket: Uuid) -> Played {
+    let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+    assert!(p.started_player(ticket, Some(played.session)));
+    played
+}
+
 async fn queued_pair(s: &Setup, request: &PlayRequest, source: Uuid) -> Uuid {
     let p = &s.playback;
     let pair = [sam_on(TV), sam_on(PHONE)];
     for (who, ticket) in pair.into_iter().zip(select(s, source, &pair).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(played.session)));
+        let played = start_player(p, who, request, ticket).await;
         p.player_position(ticket, Some(90_000), PlayState::Playing);
         s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
     }
     let changer = playback::Changer::Own { device: "Remote".into() };
-    p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
+    let queue = p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
     p.tick().await;
-    p.queue(source).await.unwrap().next[0].id
+    queue.next[0].id
 }
 
 async fn assert_only_owner(p: &Playback, groups: &[Uuid], entry: Uuid, owner: Uuid) {
@@ -1388,8 +1393,7 @@ async fn another_profiles_pending_player_cannot_hold_a_history_writer() {
     let request = s.request(plays_it_all());
     let [source, first, second] = [230, 231, 232].map(Uuid::from_u128);
     for (who, ticket) in [a, b].into_iter().zip(select(&s, source, &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(played.session)));
+        let played = start_player(p, who, &request, ticket).await;
         p.player_position(ticket, Some(90_000), PlayState::Playing);
         s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
     }
@@ -1399,8 +1403,7 @@ async fn another_profiles_pending_player_cannot_hold_a_history_writer() {
     let one = select(&s, first, &[a, b]).await;
     let two = select(&s, second, &[c, b]).await;
     for (who, ticket, position) in [(b, two[1], 130_000), (a, one[0], 110_000)] {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
-        assert!(p.started_player(ticket, Some(played.session)));
+        let played = start_player(p, who, &request, ticket).await;
         p.player_position(ticket, Some(position), PlayState::Playing);
         s.report(who, &played, position, PlayState::Playing).await.unwrap();
         p.settle_group_moves();

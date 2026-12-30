@@ -16,6 +16,13 @@ struct Move {
     pending: Option<Uuid>,
 }
 
+struct Selected {
+    ticket: Uuid,
+    who: Who,
+    order: u64,
+    fallback: Option<Uuid>,
+}
+
 enum Outcome {
     Pending,
     Stay,
@@ -72,12 +79,12 @@ impl Writer {
 
 impl Transfer {
     fn participant(&self, who: Who) -> bool {
-        self.originals.iter().any(|m| m.who == who && (m.current.is_some() || m.pending.is_some()))
+        self.originals.iter().any(|m| m.who == who)
     }
 
-    fn redirect(&mut self, group: Uuid, selected: &[Who], moving: &[Uuid]) -> Vec<Uuid> {
+    fn redirect(&mut self, group: Uuid, selected: &[Selected], moving: &[Uuid]) -> Vec<Uuid> {
         for m in &mut self.originals {
-            if (m.current.is_some() || m.pending.is_some()) && selected.contains(&m.who) {
+            if selected.iter().any(|n| n.who == m.who) {
                 m.pending = Some(group);
             }
         }
@@ -90,28 +97,28 @@ impl Transfer {
                 writer.destination = group;
             }
         }
-        let mut detached = Vec::new();
-        self.destinations.retain(|&g| {
-            let stays = self.originals.iter().any(|m| m.current == Some(g) || m.pending == Some(g));
-            if !stays {
-                detached.push(g);
-            }
-            stays
-        });
+        let detached: Vec<_> = self
+            .destinations
+            .extract_if(.., |&mut g| !self.originals.iter().any(|m| m.current == Some(g) || m.pending == Some(g)))
+            .collect();
         self.writers.retain(|_, w| !detached.contains(&w.owner) || w.destination == group);
         self.destinations.push(group);
         detached
     }
 
     fn left(&mut self, group: Uuid, who: Who) {
-        for member in self.originals.iter_mut().filter(|m| m.who == who) {
+        self.originals.retain_mut(|member| {
+            if member.who != who {
+                return true;
+            }
             if member.current == Some(group) {
                 member.current = None;
             }
             if member.pending == Some(group) {
                 member.pending = None;
             }
-        }
+            member.current.is_some() || member.pending.is_some()
+        });
     }
 
     pub(super) fn involves(&self, group: Uuid) -> bool {
@@ -157,7 +164,7 @@ impl Transfer {
         }
     }
 
-    pub(crate) fn hand_over(&self, state: &mut State, group: Uuid) {
+    pub(crate) fn mark_inherited(&self, state: &mut State, group: Uuid) {
         for slot in state.slots.values_mut().filter(|s| s.group == group) {
             slot.inherited = self.participant(slot.who);
         }
@@ -201,21 +208,29 @@ impl State {
         )
     }
 
+    fn selection(&self, group: Uuid) -> Vec<Selected> {
+        let mut selected: Vec<_> = self
+            .slots
+            .iter()
+            .filter(|(_, s)| s.group == group)
+            .map(|(&ticket, s)| Selected { ticket, who: s.who, order: s.order, fallback: s.fallback })
+            .collect();
+        selected.sort_unstable_by_key(|n| n.order);
+        selected
+    }
+
     /// A group can release only the plays its devices are replacing,
     /// in selection order. Recheck after media startup in case a player
     /// stayed, returned or joined meanwhile.
-    fn moving(&self, group: Uuid) -> Vec<Uuid> {
-        let mut sources: Vec<_> =
-            self.slots.values().filter(|s| s.group == group).filter_map(|s| Some((s.order, s.fallback?))).collect();
-        sources.sort_unstable();
+    fn moving(&self, selected: &[Selected]) -> Vec<Uuid> {
         let mut moving = Vec::new();
-        for (_, source) in sources {
+        for source in selected.iter().filter_map(|n| n.fallback) {
             if !moving.contains(&source)
-                && self.slots.values().filter(|s| s.group == source && !s.attempt).all(|s| {
-                    self.slots
-                        .values()
-                        .any(|n| n.group == group && n.who == s.who && n.order > s.order && n.fallback == Some(source))
-                })
+                && self
+                    .slots
+                    .values()
+                    .filter(|s| s.group == source && !s.attempt)
+                    .all(|s| selected.iter().any(|n| n.who == s.who && n.order > s.order && n.fallback == Some(source)))
             {
                 moving.push(source);
             }
@@ -224,7 +239,7 @@ impl State {
     }
 
     pub(super) fn transfer(&self, group: Uuid, counted: &[Uuid]) -> Option<Uuid> {
-        self.moving(group).into_iter().find(|&source| {
+        self.moving(&self.selection(group)).into_iter().find(|&source| {
             counted.iter().filter_map(|id| self.sessions.get(id)).any(|s| s.queue_id() == source)
                 && !self.slots.values().any(|s| s.group == source && s.attempt && s.session.is_some())
         })
@@ -381,13 +396,12 @@ impl State {
         &mut self,
         group: Uuid,
         owner: Who,
-        selected: &[Who],
+        selected: &[Selected],
         now: Duration,
         playback: &Playback,
     ) -> Option<Uuid> {
-        let moving = self.moving(group);
-        for &who in selected {
-            let fallback = self.slots.values().find(|s| s.group == group && s.who == who)?.fallback;
+        let moving = self.moving(selected);
+        for &Selected { who, fallback, .. } in selected {
             // A reservation can locate a move after the limit ended its
             // source. It never gives an added player the original's rights.
             if let Some(index) = self.transfers.iter().position(|t| {
@@ -423,7 +437,9 @@ impl State {
             } else {
                 self.slots
                     .values()
-                    .filter(|s| s.group == source && (!s.attempt || s.inherited && selected.contains(&s.who)))
+                    .filter(|s| {
+                        s.group == source && (!s.attempt || s.inherited && selected.iter().any(|n| n.who == s.who))
+                    })
                     .map(|s| Move { who: s.who, current: (!s.attempt).then_some(source), pending: Some(group) })
                     .collect()
             };
@@ -452,9 +468,7 @@ impl Playback {
     /// Retire an earlier, unconfirmed replacement, never its fallback.
     /// Redirect the queue first so disposal can't cancel the new claim.
     pub(crate) fn stage_move(&self, state: &mut State, group: Uuid, owner: Who, now: Duration) -> Option<Uuid> {
-        let mut ordered: Vec<_> = state.slots.values().filter(|s| s.group == group).map(|s| (s.order, s.who)).collect();
-        ordered.sort_unstable_by_key(|&(order, _)| order);
-        let selected: Vec<_> = ordered.into_iter().map(|(_, who)| who).collect();
+        let selected = state.selection(group);
         // A mixed selection is one attempt. A device with no previous
         // stream must not resurrect its part of a superseded attempt.
         if state.slots.values().any(|s| s.group == group && s.attempt) {
@@ -466,15 +480,14 @@ impl Playback {
         let obsolete: Vec<_> = state
             .slots
             .iter()
+            .filter(|(_, s)| s.group != group && (s.attempt || s.session.is_none()))
             .filter_map(|(&id, s)| {
-                (s.group != group && selected.contains(&s.who) && (s.attempt || s.session.is_none())).then_some(id)
+                let next = selected.iter().find(|n| n.who == s.who)?;
+                Some((id, s.session.unwrap_or(id), next.ticket))
             })
             .collect();
-        for id in obsolete {
-            if let Some(slot) = state.slots.get(&id) {
-                let next = state.slots.iter().find(|(_, n)| n.group == group && n.who == slot.who).map(|(&id, _)| id);
-                state.redirect_kept(slot.session.unwrap_or(id), next);
-            }
+        for (id, previous, next) in obsolete {
+            state.redirect_kept(previous, Some(next));
             self.release_slot(state, id);
         }
         source

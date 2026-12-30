@@ -13,6 +13,22 @@ pub struct GroupPlay {
     pub duration: Option<i64>,
 }
 
+impl super::Queue {
+    /// Leave the waiting players the current title without copying the
+    /// departing players' list, which can contain hundreds of entries.
+    fn without_up_next(&mut self) -> Self {
+        let next = std::mem::take(&mut self.next);
+        let source = self.source.take();
+        let mut separate = self.clone();
+        self.next = next;
+        self.source = source;
+        separate.after = None;
+        separate.run = 0;
+        separate.changed();
+        separate
+    }
+}
+
 impl super::Queues {
     pub(super) fn prepare_group(&mut self, mut take: Takeover, source: Uuid, now: std::time::Duration) {
         take.anew &= self.of(source).and_then(|q| q.now.as_ref()).is_none_or(|entry| entry.work != take.work);
@@ -228,23 +244,16 @@ impl Playback {
             // Activate the winner first, before any other destination
             // can pick up a queue the device left.
             if let Some(group) = winner {
-                transfer.hand_over(&mut state, group);
+                transfer.mark_inherited(&mut state, group);
                 // A late joiner still preparing at the source can start
                 // there, but has no claim on the departing players' list.
                 let waiting = state.group_active(transfer.source);
-                let mut separate = None;
-                if let Some(queue) = state.queues.of_mut(transfer.source) {
-                    if waiting {
-                        let mut empty = queue.clone();
-                        empty.next.clear();
-                        empty.after = None;
-                        empty.source = None;
-                        empty.run = 0;
-                        empty.changed();
-                        separate = Some(empty);
-                    }
+                let separate = state.queues.of_mut(transfer.source).and_then(|queue| {
+                    let separate = waiting.then(|| queue.without_up_next());
                     queue.shared = false;
-                }
+                    separate
+                });
+                // Move the original before reusing its group id.
                 state.activate_queue(group, || self.new_id());
                 if let Some(mut queue) = separate {
                     queue.key = state.queues.new_key();
