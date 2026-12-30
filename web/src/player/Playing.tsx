@@ -493,6 +493,9 @@ export function Playing(props: {
       if (!video.ended) report("paused");
     };
     const seeking = () => {
+      // Record a native seek before the socket can reconnect mid-seek.
+      // The seeked event must not then send the same control again.
+      if (native && on.current.active && !placing && started && localSeek(decision.session)) placing = true;
       // By the browser's own controls too, as in full screen on an iPhone.
       if (started && Math.abs(position() - placed) >= 1_000) sought = true;
       loadedTo = bufferedEnd(video) ?? 0;
@@ -506,7 +509,7 @@ export function Playing(props: {
       if (native && on.current.active && !placing && started) {
         if (on.current.receiver)
           void on.current.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
-        else localSeek(decision.session, position());
+        else localSeek(decision.session);
       }
       placing = false;
       report(video.paused ? "paused" : "playing");

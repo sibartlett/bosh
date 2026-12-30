@@ -455,6 +455,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         startup: Option<Startup>,
         mut requests: Requests,
     ) {
+        requests.retire();
         let (mut started, taken) = startup.unzip();
         let mut pending = None;
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
@@ -477,6 +478,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             let mut tv = synchronized::Transport::running(self,&playing,&url,requests);
                             let result = tv.follow(probe,&mut commands,&mut pending).await;
                             (self,requests) = tv.return_to(&mut playing);
+                            requests.retire();
                             feedback.reset();
                             match result {
                                 Ok(true) => Ok(()),
@@ -485,7 +487,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             }
                         }
                         Some(Command::Status) => {
-                            self.command(requests.next()).await
+                            self.command(requests.next(self.context.clock().elapsed())).await
                         }
                         Some(Command::Rate(r)) => self.command(rate(r)).await,
                         Some(Command::Seek(ms)) => self.replace_item(&playing.item, &url, ms).await.map(|next| {
@@ -506,7 +508,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     // The device closed the session: its remote, another
                     // sender, or gone.
                     let Some(Some(notice)) = notice else { break playing.closed() };
-                    requests.reply(&notice);
+                    if requests.reply(&notice) == Some(false) && requests.retired != 0 {
+                        continue;
+                    }
                     let told = read_notice(&notice);
                     tracing::debug!("an AirPlay device said {told:?}");
                     match playing.update(told) {
@@ -536,7 +540,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     }
                 }
                 _ = asking.tick(), if started.is_some() => {
-                    if self.command(requests.next()).await.is_err() {
+                    if self.command(requests.next(self.context.clock().elapsed())).await.is_err() {
                         break Ended::Lost;
                     }
                 }
@@ -611,10 +615,24 @@ fn rate(rate: f64) -> Value {
 struct Requests {
     sent: u64,
     answered: u64,
+    retired: u64,
+    since: Duration,
 }
 
 impl Requests {
-    fn next(&mut self) -> Value {
+    // Late group replies cannot replace the settled ordinary position.
+    fn retire(&mut self) {
+        self.retired = self.sent;
+    }
+
+    fn next(&mut self, now: Duration) -> Value {
+        // A missing, unnumbered reply would otherwise leave every
+        // subsequent poll one place behind. Allow several full timeouts
+        // for late replies, then start measuring afresh.
+        if self.sent == self.answered || now.saturating_sub(self.since) >= Duration::from_secs(4) {
+            self.answered = self.sent;
+            self.since = now;
+        }
         self.sent += 1;
         info_request(self.sent)
     }
@@ -635,7 +653,7 @@ impl Requests {
             return Some(false);
         }
         self.answered = number;
-        Some(number == self.sent)
+        Some(number == self.sent && number > self.retired)
     }
 }
 
@@ -752,22 +770,40 @@ mod tests {
         let mut requests = Requests::default();
         let reply = info(30., 600., 1.);
         // An ordinary status still outstanding and a timed-out probe.
-        requests.next();
-        requests.next();
-        requests.next();
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
         assert_eq!(requests.reply(&reply), Some(false));
         assert_eq!(requests.reply(&reply), Some(false));
         // A further timeout after draining the first two.
-        requests.next();
+        requests.next(Duration::ZERO);
         assert_eq!(requests.reply(&reply), Some(false));
         assert_eq!(requests.reply(&reply), Some(true));
-        requests.next();
-        requests.next();
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
         let mut numbered = reply.clone();
         numbered.insert("messageID".into(), Value::Integer(6.into()));
         assert_eq!(requests.reply(&numbered), Some(true));
         assert_eq!(requests.reply(&numbered), Some(false));
-        requests.next();
+        requests.next(Duration::ZERO);
+        assert_eq!(requests.reply(&reply), Some(true));
+    }
+
+    #[test]
+    fn an_omitted_reply_cannot_permanently_block_the_clock_or_change_the_settled_position() {
+        let mut requests = Requests::default();
+        let reply = info(30., 600., 1.);
+        requests.next(Duration::ZERO);
+        for second in 1..4 {
+            requests.next(Duration::from_secs(second));
+            assert_eq!(requests.reply(&reply), Some(false));
+        }
+        requests.next(Duration::from_secs(4));
+        assert_eq!(requests.reply(&reply), Some(true));
+        requests.next(Duration::from_secs(5));
+        requests.retire();
+        assert_eq!(requests.reply(&reply), Some(false));
+        requests.next(Duration::from_secs(6));
         assert_eq!(requests.reply(&reply), Some(true));
     }
 

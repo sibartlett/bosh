@@ -41,7 +41,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
-import { localSeek, playingHere } from "./player/attachment";
+import { localPause, localSeek, playingHere } from "./player/attachment";
 import type { Receiver } from "./player/synchronized";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { MiniBar } from "./player/MiniBar";
@@ -906,6 +906,7 @@ export function PlayerPage(props: {
     if (cast.play()) return;
     if (nothingPlays) return;
     const { video } = handle;
+    localPause(video, !video.paused);
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -920,7 +921,7 @@ export function PlayerPage(props: {
     const to = Math.max(0, length > 0 ? Math.min(ms, length - 1000) : ms);
     if (receiver) shared({ action: "seek", position_ms: Math.round(to) });
     else {
-      localSeek(decision.session, to);
+      localSeek(decision.session);
       handle.seek(to);
       media.refresh();
     }

@@ -22,18 +22,31 @@ interface Source {
 }
 
 let active: Source | undefined;
-let interrupted: { source: Source; receiver: Receiver; paused: boolean; seek?: number } | undefined;
+let interrupted: { source: Source; receiver: Receiver; paused: boolean; acted?: boolean; sought?: boolean } | undefined;
 
 // Only a seek through the controls or a native seek outside our own
 // positioning can move peers. A local buffer recovery cannot.
-export function localSeek(playback: string, position: number) {
-  if (interrupted?.source.playback === playback) interrupted.seek = Math.round(position);
+export function localSeek(playback: string) {
+  if (interrupted?.source.playback !== playback) return false;
+  interrupted.sought = true;
+  return true;
+}
+
+// The element may already have paused for a hold when the socket
+// dropped. A queued event for that same state is not a viewer action.
+export function localPause(video: HTMLVideoElement, paused: boolean) {
+  if (!interrupted || interrupted.source.handle.video !== video || interrupted.paused === paused) return;
+  interrupted.paused = paused;
+  interrupted.acted = true;
 }
 
 export function playingHere(handle: Handle, playback: string, copy: string, changing = () => false, muted = () => {}) {
   const source: Source = { handle, playback, copy, changing, muted, lifetime: new AbortController(), changed: 0 };
   active = source;
-  const changed = () => source.changed++;
+  const changed = (event: Event) => {
+    source.changed++;
+    if (event.type === "play" || event.type === "pause") localPause(handle.video, handle.video.paused);
+  };
   const events = ["pause", "play", "seeking", "waiting", "ended", "error"];
   for (const event of events) handle.video.addEventListener(event, changed);
   return () => {
@@ -99,8 +112,10 @@ export function attach(receiver: Receiver) {
   }
   if (!followHere(undefined, receiver)) return false;
   const before = returning ? interrupted : undefined;
-  const pause = !!before && !before.paused && source.handle.video.paused && receiver.plan.mode !== "pause";
-  const seek = before?.seek;
+  const pause =
+    !!before && (before.acted || !before.paused) && source.handle.video.paused && receiver.plan.mode !== "pause";
+  // The viewer may have watched several more seconds since seeking.
+  const seek = before?.sought ? Math.round(source.handle.position()) : undefined;
   interrupted = undefined;
   source.sampled = undefined;
   source.declined = undefined;
@@ -155,7 +170,8 @@ export function release(plan: Plan, receiver?: Receiver) {
   if (interrupted?.receiver.plan.ticket === plan.ticket && interrupted) {
     const before = interrupted;
     interrupted = undefined;
-    if (before.source !== source || before.seek !== undefined || before.paused !== source.handle.video.paused) return;
+    if (before.source !== source || before.sought || before.acted || before.paused !== source.handle.video.paused)
+      return;
     receiver = before.receiver;
   } else {
     if (!receiver || receiver.plan.ticket !== plan.ticket || !followHere(receiver, undefined)) return;

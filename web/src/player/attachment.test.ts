@@ -114,7 +114,7 @@ test.each(["pause", "seeking"])("a local %s during a socket interruption wins ov
   expect(interrupt(receiver)).toBe(true);
   expect(reconnect()).toEqual({ type: "reconnect", ticket: "ticket", playback: "media", work: "work" });
   seek.mockClear();
-  if (event === "seeking") localSeek("media", 42000);
+  if (event === "seeking") localSeek("media");
   else video.pause();
   video.dispatchEvent(new Event(event));
   release({ ...plan, revision: 3, position_ms: 43000, release: true });
@@ -170,16 +170,17 @@ test("the attached element reports an autoplay restriction on resume", async () 
 test.each([false, true])("only viewer seeks move peers after reconnect (viewer %s)", async (user) => {
   const { receiver, video } = await following();
   expect(interrupt(receiver)).toBe(true);
-  if (user) localSeek("media", 43500);
+  if (user) localSeek("media");
   video.dispatchEvent(new Event("seeking"));
   video.dispatchEvent(new Event("seeked"));
+  vi.advanceTimersByTime(8000);
   const restored = new Receiver({ ...plan, revision: 2 }, "device", vi.fn(), vi.fn(), (changed) => {
     changed(1000);
     return () => {};
   });
   const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
   expect(attach(restored)).toBe(true);
-  if (user) expect(control).toHaveBeenCalledWith({ action: "seek", position_ms: 43500 });
+  if (user) expect(control).toHaveBeenCalledWith({ action: "seek", position_ms: 98150 });
   else expect(control).not.toHaveBeenCalled();
   restored.close();
 });
@@ -203,5 +204,48 @@ test("the shared paused position wins if both sides paused during a socket loss"
   expect(attach(restored)).toBe(true);
   expect(control).not.toHaveBeenCalled();
   expect(seek).toHaveBeenLastCalledWith(81000);
+  restored.close();
+});
+
+test.each(["release", "reconnect"])("play then pause during an interrupted hold wins on %s", async (end) => {
+  const { receiver, video, play, seek } = await following();
+  receiver.update({ ...plan, mode: "prepare", revision: 2 });
+  expect(interrupt(receiver)).toBe(true);
+  video.dispatchEvent(new Event("pause"));
+  await video.play();
+  video.dispatchEvent(new Event("play"));
+  video.pause();
+  video.dispatchEvent(new Event("pause"));
+  play.mockClear();
+  seek.mockClear();
+  if (end === "release") {
+    release({ ...plan, revision: 3, release: true, position_ms: 43000 });
+  } else {
+    const restored = new Receiver({ ...plan, revision: 3 }, "device", vi.fn(), vi.fn(), (changed) => {
+      changed(1000);
+      return () => {};
+    });
+    const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
+    expect(attach(restored)).toBe(true);
+    expect(control).toHaveBeenCalledWith({ action: "pause" });
+    restored.close();
+  }
+  expect(play).not.toHaveBeenCalled();
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test("reconnecting before the native seek settles keeps the selected position", async () => {
+  const { receiver, video, seek } = await following();
+  expect(interrupt(receiver)).toBe(true);
+  Object.defineProperty(video, "seeking", { value: true });
+  expect(localSeek("media")).toBe(true);
+  const restored = new Receiver({ ...plan, revision: 2, position_ms: 35000 }, "device", vi.fn(), vi.fn(), (changed) => {
+    changed(1000);
+    return () => {};
+  });
+  const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
+  expect(attach(restored)).toBe(true);
+  expect(seek).not.toHaveBeenCalled();
+  expect(control).toHaveBeenCalledWith({ action: "seek", position_ms: 90150 });
   restored.close();
 });

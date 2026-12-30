@@ -230,7 +230,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 let notice = notice.ok_or_else(|| invalid("event connection closed"))?;
                 // A final playbackInfo response can follow the item
                 // being cleared. Only unsolicited notices matter now.
-                if notice.get("kind").and_then(Value::as_string) == Some("response") || notice.contains_key("info") {
+                if self.requests.reply(&notice).is_some() || notice.contains_key("info") {
                     continue;
                 }
                 let told = read_notice(&notice);
@@ -246,7 +246,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             return Ok(Some(self.end_sample(now)));
         }
         let start = self.now();
-        self.session.command(self.requests.next()).await?;
+        self.session.command(self.requests.next(self.session.context.clock().elapsed())).await?;
         // A missing measurement can be abandoned without interrupting
         // a write or leaving an unread command response in the channel.
         let deadline = tokio::time::sleep(Duration::from_secs(1));
@@ -582,7 +582,14 @@ mod tests {
             assert!(tv.poll(&plan).await.unwrap().is_none());
             assert_eq!(tv.last_good, 17000);
             tv.ended = true;
+            let time = Duration::from_secs(17);
+            tv.requests.next(time);
+            let reply = super::super::tests::info(600., 600., 0.);
+            tell.send(Some(reply.clone())).await.unwrap();
             assert_eq!(tv.poll(&plan).await.unwrap().unwrap().state, SyncState::Ended);
+            // A seek back can now measure the same receiver again.
+            tv.requests.next(time);
+            assert_eq!(tv.requests.reply(&reply), Some(true));
             drop(tell);
             assert!(tv.poll(&plan).await.is_err());
         };
