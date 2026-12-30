@@ -1502,17 +1502,19 @@ impl JobManager {
         rendition.touch();
         rendition.last_requested.store(n, Relaxed);
         let pin = Waiting::register(&rendition, n);
-        let path = if rendition.is_ready(n) {
+        // A speculative init can still be discarded with its segments.
+        // Only serve a cache hit directly after the rendition is settled.
+        let path = if rendition.asked.load(Relaxed) && !rendition.ahead.load(Relaxed) && rendition.is_ready(n) {
             rendition.hand_out_to(n, reader)?
         } else {
+            let deadline = Instant::now() + SEGMENT_WAIT;
             let _turn = job.turn().await?;
-            if rendition.is_ready(n) {
-                rendition.hand_out_to(n, reader)?
-            } else {
-                self.stop_ahead(job, k).await;
+            self.stop_ahead(job, k).await;
+            self.settle_ahead(&rendition).await;
+            if !rendition.is_ready(n) {
                 job.activate(k).await?;
-                self.segment_for(&rendition, n, reader).await?
             }
+            self.segment_for(&rendition, n, reader, deadline).await?
         };
         let handle = tokio::fs::File::open(path).await?;
         drop(pin);
@@ -1536,6 +1538,7 @@ impl JobManager {
         if !rendition.fmp4() {
             return Err(ApiError::NotFound("its segments are MPEG-TS: it has no init.mp4".into()));
         }
+        let deadline = Instant::now() + SEGMENT_WAIT;
         let _turn = job.turn().await?;
         self.stop_ahead(job, k).await;
         self.settle_ahead(&rendition).await;
@@ -1550,7 +1553,6 @@ impl JobManager {
         let mut n = job.rendition(before)?.last_requested.load(Relaxed).min(rendition.plan.segment_count() - 1);
         rendition.touch();
         let mut waiting = Waiting::register(&rendition, n);
-        let deadline = Instant::now() + SEGMENT_WAIT;
         let made = loop {
             let notified = rendition.notify.notified();
             tokio::pin!(notified);
@@ -1926,19 +1928,25 @@ impl JobManager {
     /// Path of segment `n`, waiting for or (re)starting ffmpeg as needed.
     #[cfg(test)]
     pub async fn segment(self: &Arc<Self>, job: &Arc<Job>, n: u32) -> ApiResult<PathBuf> {
-        self.segment_for(job, n, 0).await
-    }
-
-    async fn segment_for(self: &Arc<Self>, job: &Arc<Job>, n: u32, reader: u128) -> ApiResult<PathBuf> {
         if n >= job.plan.segment_count() {
             return Err(ApiError::NotFound(format!("segment {n} out of range")));
         }
+        let deadline = Instant::now() + SEGMENT_WAIT;
         job.touch();
         job.last_requested.store(n, Relaxed);
         job.asked.store(true, Relaxed);
         self.settle_ahead(job).await;
         let _waiting = Waiting::register(job, n);
-        let deadline = Instant::now() + SEGMENT_WAIT;
+        self.segment_for(job, n, 0, deadline).await
+    }
+
+    async fn segment_for(
+        self: &Arc<Self>,
+        job: &Arc<Job>,
+        n: u32,
+        reader: u128,
+        deadline: Instant,
+    ) -> ApiResult<PathBuf> {
         loop {
             let notified = job.notify.notified();
             tokio::pin!(notified);
@@ -3176,7 +3184,7 @@ impl Job {
     async fn activate(self: &Arc<Self>, k: usize) -> ApiResult<(Arc<Job>, usize)> {
         let rendition = self.rendition(k)?;
         self.touch();
-        let before = self.active.swap(k as u32, Relaxed) as usize;
+        let before = self.active.load(Relaxed) as usize;
         if before != k {
             tracing::info!(job = %self.id, "the player moved from rendition {before} to {k}");
             for (i, other) in self.renditions().into_iter().enumerate() {
@@ -3187,6 +3195,8 @@ impl Job {
                     p.stop().await;
                 }
             }
+            // A canceled switch must still park the old process on retry.
+            self.active.store(k as u32, Relaxed);
         }
         Ok((rendition, before))
     }
