@@ -3,6 +3,7 @@
 
 use super::*;
 use cast::airplay::player::fake::Receivers;
+use context::{Clock, SystemClock};
 use targets::{Command, Who};
 
 async fn rooms() -> (Server, Receivers, Uuid, Uuid) {
@@ -21,13 +22,34 @@ async fn until(condition: impl Fn() -> bool) {
     .unwrap();
 }
 
+/// Stops Tokio's clock until it's advanced. Left idle, a paused clock skips
+/// ahead by itself, and the database answers on threads Tokio doesn't wait
+/// for: a slow answer would meet the pool's time limit at once. It doesn't
+/// skip while a blocking task runs, so one does until this is dropped.
+#[must_use]
+pub(super) fn pause() -> std::sync::mpsc::Sender<()> {
+    let (held, dropped) = std::sync::mpsc::channel();
+    tokio::task::spawn_blocking(move || dropped.recv());
+    tokio::time::pause();
+    held
+}
+
+/// Moves both clocks on, a tenth of a second a step. They wait for the
+/// database's answers, which take no time by them however slow its threads.
 pub(super) async fn advance(s: &Server, steps: usize) {
+    let watchdog = SystemClock::new();
     for _ in 0..steps * 20 {
         let duration = Duration::from_millis(5);
         s.clock.advance(duration);
         tokio::time::advance(duration).await;
-        for _ in 0..6 {
-            tokio::task::yield_now().await;
+        loop {
+            for _ in 0..6 {
+                tokio::task::yield_now().await;
+            }
+            if !s.db.busy() {
+                break;
+            }
+            assert!(watchdog.elapsed() < Duration::from_secs(60), "the database is still busy");
         }
     }
 }
@@ -45,7 +67,7 @@ async fn two_tvs_share_the_clock_queue_and_control_but_visitors_can_only_stop_th
     assert_eq!(status, 201, "{session}");
     let id = session["id"].as_str().unwrap();
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 55).await;
     let list = sessions(&s, "sam").await;
     assert_eq!(list[0]["members"][0]["status"], "in_sync", "{list} {:?}", screens.screen("tv").rates);
@@ -133,7 +155,7 @@ async fn mixed_selection_rechecks_access_and_a_sleeping_member_catches_up_withou
     web.expect("play").await;
     assert_eq!(web.plan["at_ms"], 10800);
     assert!(!screens.screen("tv").rates.iter().any(|(_, rate)| *rate == 1000));
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 15).await;
     web.read("playing", 11500, 90700).await;
     screens.update("tv", |s| s.sleeping = false);
@@ -184,7 +206,7 @@ async fn a_late_tv_accounts_for_the_time_its_seek_takes_and_stays_on_the_origina
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 120).await;
     let at = sessions(&s, "sam").await[0]["at_ms"].as_i64().unwrap();
     screens.update("tv", |t| t.sleeping = false);
@@ -207,7 +229,7 @@ async fn a_refused_stream_retries_the_basic_profile_under_the_same_ticket() {
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| screens.screen("tv").loads.len() == 2 && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 55).await;
     let list = sessions(&s, "sam").await;
     assert_eq!(list[0]["id"], group["id"]);
@@ -231,7 +253,7 @@ async fn an_unready_tv_reports_a_problem_before_the_silent_member_deadline() {
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 320).await;
     let who = Who { account: SAM.account, profile: SAM.profile };
     assert_eq!(screens.screen("tv").stopped, 1);
@@ -247,7 +269,7 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     screens.update("tv", |t| t.shift = -125);
     advance(&s, 10).await;
@@ -262,13 +284,13 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     assert_eq!(s.api.targets().session_of(&who, tv), Some(group["id"].as_str().unwrap().parse().unwrap()));
     // The browser withholds Ready for the new selection. The TV's
     // previous stream must finish correcting while it still plays.
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 40).await;
     tokio::time::resume();
     assert_eq!(screens.screen("tv").rates.last().unwrap().1, 1000);
     let before = screens.screen("tv").rates.len();
     s.api.targets().send(&who, tv, Command::Pause).await.unwrap();
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 6).await;
     tokio::time::resume();
     assert!(screens.screen("tv").rates[before..].iter().any(|(_, speed)| *speed == 0));
@@ -290,7 +312,7 @@ async fn a_tv_that_ignores_play_does_not_keep_restarting_its_peer() {
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 50).await;
     assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
     assert_eq!(screens.screen("tv").stopped, 0);
@@ -316,7 +338,7 @@ async fn a_paused_tv_join_only_confirms_when_that_session_owns_the_screen() {
     web.load(&s).await;
     web.read("ready", 0, 0).await;
     until(|| !screens.screen("tv").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     assert_eq!(sessions(&s, "sam").await[0]["members"][0]["confirmed"], true);
     tokio::time::resume();
@@ -327,7 +349,7 @@ async fn a_paused_tv_join_only_confirms_when_that_session_owns_the_screen() {
         assert_eq!(control(&s, "alex", &id, json!({"action":"join","target":target})).await, 204);
     }
     until(|| screens.screen("tv").loads.len() == 2 && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     let list = sessions(&s, "alex").await;
     assert_eq!(list[0]["members"][2]["confirmed"], false);
@@ -346,7 +368,7 @@ async fn a_paused_tv_behind_another_cast_cannot_keep_the_original_players_queue(
     let (status, group) = call(&s, "alex", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     assert_eq!(sessions(&s, "alex").await[0]["members"][0]["confirmed"], true);
     tokio::time::resume();
@@ -361,7 +383,7 @@ async fn a_paused_tv_behind_another_cast_cannot_keep_the_original_players_queue(
     assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
     assert_eq!(control(&s, "sam", &id, json!({"action":"join","target":tv})).await, 204);
     until(|| screens.screen("tv").loads.len() == 2).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], false);
     tokio::time::resume();
@@ -382,7 +404,7 @@ async fn stopping_a_pending_cast_leaves_another_profiles_play_on_screen() {
     let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 30).await;
     tokio::time::resume();
     let pending = json!({"members":[tv,web.id],"work":s.films[0],"start_ms":12000});
@@ -406,7 +428,7 @@ async fn a_browser_catching_up_does_not_hold_the_tv_waiting_for_its_replacement(
     assert_eq!(status, 201, "{first}");
     web.load(&s).await;
     until(|| !screens.screen("tv").loads.is_empty()).await;
-    tokio::time::pause();
+    let _clock = pause();
     advance(&s, 120).await;
     tokio::time::resume();
     assert_eq!(screens.screen("tv").rates.last().unwrap().1, 1000);
