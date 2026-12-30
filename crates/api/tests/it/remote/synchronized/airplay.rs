@@ -142,10 +142,17 @@ async fn mixed_selection_rechecks_access_and_a_sleeping_member_catches_up_withou
     let tv_play = screens.screen("tv");
     assert!(tv_play.loads.last().is_some_and(|p| *p > 90000), "{:?}", tv_play.loads);
     assert_eq!(tv_play.rates.last().unwrap().1, 1000);
-    assert_eq!(sessions(&s, "sam").await[0]["at_ms"], 10800);
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["at_ms"], 10800);
+    assert_eq!(list[0]["members"][1]["confirmed"], true);
     tokio::time::resume();
     groups::home(&s.db, false).await;
     assert!(!sessions(&s, "sam").await.to_string().contains(&tv.to_string()));
+    for retained in [tv, den] {
+        let leave = json!({"action":"leave","target":web.id,"if_confirmed":retained});
+        assert_eq!(control(&s, "sam", id, leave).await, 409);
+    }
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["target"], web.id);
     assert_eq!(control(&s, "sam", id, json!({"action":"join","target":den})).await, 422);
     for action in [json!({"action":"pause"}), json!({"action":"leave","target":tv}), json!({"action":"stop"})] {
         assert_eq!(control(&s, "sam", id, action).await, 404);
@@ -293,7 +300,7 @@ async fn a_tv_that_ignores_play_does_not_keep_restarting_its_peer() {
     // three fresh seconds at normal speed before it is in sync.
     advance(&s, 40).await;
     let list = sessions(&s, "sam").await;
-    assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync"}]));
+    assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync","confirmed":true}]));
     let screen = screens.screen("den");
     assert_eq!(screen.rates.iter().filter(|(_, rate)| *rate == 1000).count(), 1);
     assert!(screen.positions.last().unwrap().1 > 104000);

@@ -22381,7 +22381,7 @@
         "tags": [
           "remote"
         ],
-        "summary": "Running sessions the caller can join. No saved group name or profile id.",
+        "summary": "Running sessions the caller can join.",
         "operationId": "list_synchronized_sessions",
         "responses": {
           "200": {
@@ -37003,6 +37003,14 @@
                   "leave"
                 ]
               },
+              "if_confirmed": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Refuse with 409 unless this other member is still visible and confirmed."
+              },
               "target": {
                 "type": "string",
                 "format": "uuid"
@@ -43271,9 +43279,14 @@
         "type": "object",
         "required": [
           "target",
-          "status"
+          "status",
+          "confirmed"
         ],
         "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "description": "This stream has played or joined an idle device to a paused session."
+          },
           "status": {
             "$ref": "#/components/schemas/SyncStatus"
           },
@@ -52103,6 +52116,22 @@
         },
         "additionalProperties": false
       },
+      "SavedGroupSnapshot": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ScanStatus": {
         "type": "object",
         "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
@@ -53174,6 +53203,17 @@
             "format": "int64",
             "description": "Only the first player's profile can read or edit the queue.",
             "minimum": 0
+          },
+          "saved_group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SavedGroupSnapshot",
+                "description": "The saved selection at start, even after a rename or deletion."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "work": {
             "type": "string",

@@ -192,7 +192,7 @@ impl Playback {
 
     /// An idle player that joins a paused group can return to that
     /// group once ready. This neither starts History nor ends a fallback.
-    pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) {
+    pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
         let mut state = self.state();
         if let Some(slot) = state.slots.get_mut(&ticket)
             && slot.idle_join
@@ -200,7 +200,9 @@ impl Playback {
             && slot.session == media
         {
             slot.attempt = false;
+            return true;
         }
+        false
     }
 
     /// Only the device's own first playing sample commits its handoff.
