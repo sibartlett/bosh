@@ -40,13 +40,18 @@ impl Players<Command> for Coordinator {
     fn list(&self, account: Uuid, profile: Uuid) -> BoxFuture<'_, Result<Vec<Player>, Refusal>> {
         Box::pin(async move {
             let state = self.state()?;
-            let saved = groups::list(&state.db, account).await.map_err(|_| {
+            let saved = groups::list(&state.db, account).await.map_err(|err| {
                 // Every open sessions feed can retry once a second. Bound
                 // warnings across all of them, without caching any access.
                 let at = now(&state);
                 let mut after = self.warn_after.lock().unwrap_or_else(PoisonError::into_inner);
                 if at >= *after {
-                    tracing::warn!("saved groups couldn't be read for remote players");
+                    let cause = match err {
+                        groups::Error::Members(_) => "invalid members",
+                        groups::Error::Database(_) => "database error",
+                        _ => "group error",
+                    };
+                    tracing::warn!(cause, "saved groups couldn't be read for remote players");
                     *after = at.saturating_add(60_000);
                 }
                 Refusal::Internal
