@@ -239,13 +239,20 @@ jobs:
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
+      # Crates from outside have no debug info at all, not even line tables:
+      # less to cache. Backtraces still name their functions. Cargo takes a
+      # package's settings from a file, not the environment, and this one
+      # is outside the checkout, so the caches' keys below say it's there.
+      - name: Leave out the dependencies' debug info
+        shell: bash
+        run: printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - *profiles
       # On Windows, restoring dependencies costs less than unpacking a
       # compiler snapshot when changes to shared crates force a rebuild.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.os == 'Windows'
         with:
-          key: ${{ steps.profiles.outputs.hash }}
+          key: ${{ steps.profiles.outputs.hash }}-no-dependency-debug
           workspaces: . -> ../dev-drive/target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - *mbx
@@ -253,6 +260,9 @@ jobs:
         if: runner.os != 'Windows'
         with:
           version: ${{ steps.mbx.outputs.version }}
+          # Moved on when dependencies are compiled differently: the cache
+          # would keep their old builds too, and take longer to restore.
+          cache-generation: v2
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
