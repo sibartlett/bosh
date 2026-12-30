@@ -115,32 +115,48 @@ impl Tab {
 #[tokio::test]
 async fn a_failure_between_scheduling_and_start_cancels_every_room() {
     for failure in ["failed", "disconnect", "buffering"] {
-        let s = server().await;
-        let (token, _, _) = s.sign_in("sam").await;
-        let (mut a, mut b, _, id) = s.save_pair(&token).await;
-        s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
-        let first = a.plan("prepare").await;
-        let second = b.plan("prepare").await;
-        let media_a = a.load(&s, &first).await;
-        let media_b = b.load(&s, &second).await;
-        a.plan("play").await;
-        let mut scheduled = b.plan("play").await;
-        assert!(scheduled["at_ms"].as_i64().unwrap() > second["at_ms"].as_i64().unwrap());
-        if failure == "disconnect" {
-            drop(b);
-        } else {
-            scheduled["at_ms"] = second["at_ms"].clone();
-            b.report(&scheduled, failure, media_b).await;
-            if failure == "buffering" {
-                let again = a.plan("prepare").await;
-                a.report(&again, "ready", media_a).await;
-                a.barrier().await;
-                s.clock.advance(Duration::from_secs(11));
-            }
-        }
-        a.plan("stop").await;
-        assert_eq!(s.web(Method::GET, RUNNING, None).await, json!([]));
+        check_failed_start(failure, false).await;
+        check_failed_start(failure, true).await;
     }
+    check_failed_start("silent", true).await;
+}
+
+async fn check_failed_start(failure: &str, delayed: bool) {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (mut a, mut b, _, id) = s.save_pair(&token).await;
+    s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+    let first = a.plan("prepare").await;
+    let second = b.plan("prepare").await;
+    let media_a = a.load(&s, &first).await;
+    let media_b = b.load(&s, &second).await;
+    let start = a.plan("play").await;
+    let mut scheduled = b.plan("play").await;
+    assert!(scheduled["at_ms"].as_i64().unwrap() > second["at_ms"].as_i64().unwrap());
+    if delayed {
+        // A's confirmation reaches the server before B's earlier
+        // failure. Even a poll in between must not drop B's check.
+        s.clock.advance(Duration::from_millis(600));
+        a.report(&start, "playing", media_a.clone()).await;
+        a.barrier().await;
+        s.group(&token, &id).await;
+    }
+    if failure == "disconnect" {
+        drop(b);
+    } else if failure == "silent" {
+        s.clock.advance(Duration::from_secs(11));
+    } else {
+        scheduled["at_ms"] = second["at_ms"].clone();
+        b.report(&scheduled, failure, media_b).await;
+        if failure == "buffering" {
+            let again = a.plan("prepare").await;
+            a.report(&again, "ready", media_a).await;
+            a.barrier().await;
+            s.clock.advance(Duration::from_secs(11));
+        }
+    }
+    a.plan("stop").await;
+    assert_eq!(s.web(Method::GET, RUNNING, None).await, json!([]));
 }
 
 #[tokio::test]
@@ -192,6 +208,10 @@ async fn queue_edits_can_be_retried_once_the_replacement_takes_over() {
     }
     s.command(&token, &id, &add, 204).await;
     assert_eq!(s.group(&token, &id).await["NowPlayingQueue"][1]["Id"], s.work.simple().to_string());
+    // After both rooms confirm playback, the usual disconnect rules apply.
+    drop(b);
+    until(&mut a.socket, |m| m["type"] == "target_gone").await;
+    assert_eq!(s.group(&token, &id).await["NowPlayingItem"]["Type"], "Episode");
 }
 
 #[tokio::test]

@@ -205,7 +205,7 @@ pub(super) struct Group {
     pub owner: Who,
     pub saved: Option<Uuid>,
     /// Remotes without a confirmation step need the whole selection
-    /// through the first scheduled start.
+    /// until each selected device confirms it started playing.
     pub required: Vec<Uuid>,
     pub work: Uuid,
     pub players: Vec<Player>,
@@ -270,16 +270,7 @@ impl Group {
         }
     }
 
-    // A buffering report can put us back into Prepare before the next
-    // timer tick. Only a start whose deadline passed ends strict startup.
-    fn check_start(&mut self, now: i64) {
-        if self.mode == SyncMode::Play && now >= self.at {
-            self.required.clear();
-        }
-    }
-
     pub fn hold(&mut self, position: i64, paused: bool, now: i64) {
-        self.check_start(now);
         self.epoch += 1;
         self.position = position.min(self.duration.unwrap_or(i64::MAX));
         // A join or seek while paused doesn't restart the idle deadline.
@@ -482,7 +473,6 @@ impl Group {
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
-        self.check_start(now);
         let expired = self.paused() && now - self.at >= PAUSED;
         let gone: Vec<_> = self
             .players
@@ -503,13 +493,21 @@ impl Group {
         let preparing = self.mode == SyncMode::Prepare;
         let waited = preparing && now - self.at >= WAIT;
         let all_ready = preparing && self.players.iter().all(|p| p.ready);
-        // Later joins may catch up. The original selection must all be
-        // ready when scheduled and stay ready until the start.
+        // A loss before the start can arrive after its scheduled time.
+        // Wait for each original player's own confirmation, never a
+        // timer tick or a peer's report. Later joins can catch up.
         let need_ready = waited || self.mode == SyncMode::Play;
         if self.required.iter().any(|id| {
             !self.players.iter().any(|p| p.target == *id && p.replacing.is_none() && (!need_ready || p.ready))
         }) {
             self.abort(playback, now);
+        } else if !self.required.is_empty() && self.mode == SyncMode::Play {
+            let selected = self.players.iter().filter(|p| self.required.contains(&p.target));
+            if playback.players_started(selected.map(|p| p.ticket)) {
+                self.required.clear();
+            } else if now - self.at >= WAIT {
+                self.abort(playback, now);
+            }
         }
         if self.players.is_empty() {
             playback.end_group_queue(self.id);

@@ -190,6 +190,13 @@ impl Playback {
         self.state().slots.values().any(|s| s.group == group && s.who == who)
     }
 
+    /// Each device confirms its own start. A running clock or progress
+    /// from a peer on the same profile doesn't confirm the other players.
+    pub fn players_started(&self, mut tickets: impl Iterator<Item = Uuid>) -> bool {
+        let state = self.state();
+        tickets.all(|ticket| state.slots.get(&ticket).is_some_and(|s| s.started))
+    }
+
     /// An idle player that joins a paused group can return to that
     /// group once ready. This neither starts History nor ends a fallback.
     pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) {

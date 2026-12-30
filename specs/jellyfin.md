@@ -2221,9 +2221,12 @@ SyncPlay support. The players in the group still have to support
   access before sending plans. A remote can't confirm a smaller selection,
   so an unavailable member prevents a start. A 204 means the coordinator
   accepted the request. If a player fails to load, leaves or misses the
-  ten-second wait, the attempt ends for everyone. All selected players
-  must stay ready until the scheduled start time. A player that joined
-  later can catch up. After the start the usual recovery rules apply.
+  ten-second wait for readiness, the attempt ends for everyone. Each
+  selected player must stay ready and confirm playback within ten seconds
+  of the scheduled start. A failure, disconnect or stream replacement
+  that loses readiness before all confirmations cancels the attempt.
+  Buffering puts the group back into preparation. A player that joined
+  later can catch up. After all confirmations the usual recovery rules apply.
 - The group follows the running session started with that saved selection,
   including one started in Bosh. If several are running, the newest
   takes precedence. A one-time choice of the same devices stays separate.
