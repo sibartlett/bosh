@@ -169,6 +169,8 @@ pub(crate) struct State {
     slots: HashMap<Uuid, together::Slot>,
     /// Orders reservations against independent starts, even on one clock tick.
     reservation: u64,
+    /// A whole selection moving together can carry its queue and stream.
+    pub(crate) transfers: HashMap<Uuid, Uuid>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.

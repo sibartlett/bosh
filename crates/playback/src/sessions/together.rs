@@ -20,11 +20,31 @@ pub(super) struct Slot {
     pub who: Who,
     work: Uuid,
     pub session: Option<Uuid>,
+    /// A peer on the same profile can advance progress but can never
+    /// confirm that this device has switched to the new stream.
+    started: bool,
     resume: bool,
     provisional: Option<Uuid>,
     loaded: Option<(i64, Option<i64>, Option<Vec<Uuid>>)>,
     pub position: i64,
     pub state: PlayState,
+}
+
+impl State {
+    pub(crate) fn group_active(&self, group: Uuid) -> bool {
+        self.slots.values().any(|s| s.group == group)
+    }
+
+    /// Every remaining source player must still be moving to this group.
+    /// If someone stayed behind the old stream and queue remain theirs.
+    pub(crate) fn transfer(&self, group: Uuid) -> Option<Uuid> {
+        let source = *self.transfers.get(&group)?;
+        self.slots
+            .values()
+            .filter(|s| s.group == source)
+            .all(|old| self.slots.values().any(|s| s.group == group && s.who == old.who && s.order > old.order))
+            .then_some(source)
+    }
 }
 
 impl Slot {
@@ -35,11 +55,16 @@ impl Slot {
 
 impl Binding {
     pub fn hold(self, state: &mut State, who: Who, work: Uuid, replaces: Option<Uuid>, id: Uuid) -> bool {
+        let Some(order) = state.slots.get(&self.ticket).map(|slot| slot.order) else { return false };
+        if state.slots.values().any(|slot| slot.who == who && slot.order > order) {
+            return false;
+        }
         let Some(slot) = state.slots.get_mut(&self.ticket) else { return false };
         if !slot.matches(who, work, replaces) || slot.group != self.group {
             return false;
         }
         slot.session = Some(id);
+        slot.started = false;
         slot.loaded = None;
         true
     }
@@ -125,6 +150,7 @@ impl Playback {
                 who,
                 work,
                 session: None,
+                started: false,
                 position,
                 resume: false,
                 provisional: None,
@@ -146,6 +172,27 @@ impl Playback {
         self.state().slots.get_mut(&ticket)?.loaded.take()
     }
 
+    /// A transfer is to a membership, which survives a change of title.
+    pub fn has_player(&self, group: Uuid, who: Who) -> bool {
+        self.state().slots.values().any(|s| s.group == group && s.who == who)
+    }
+
+    /// Only the device's own first playing sample commits its handoff.
+    pub fn started_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
+        let mut state = self.state();
+        let Some(slot) = state.slots.get_mut(&ticket) else { return false };
+        let Some(id) = media.filter(|id| Some(*id) == slot.session) else { return false };
+        if std::mem::replace(&mut slot.started, true) {
+            return true;
+        }
+        let ended = super::ending::end_previous(&mut state, id, self.now());
+        for previous in ended {
+            let this = self.clone();
+            tokio::spawn(async move { this.finish(previous).await });
+        }
+        true
+    }
+
     /// None if revoked, Some(None) while loading.
     pub fn reserved_session(&self, ticket: Uuid) -> Option<Option<Uuid>> {
         self.state().slots.get(&ticket).map(|s| s.session)
@@ -158,11 +205,7 @@ impl Playback {
             // The first response may have been lost. A caller with the
             // same device and ticket can replace its own unplayed stream.
             if request.replaces.is_none() {
-                request.replaces = state
-                    .slots
-                    .get(&ticket)
-                    .and_then(|s| s.session)
-                    .filter(|id| state.sessions.get(id).is_some_and(|s| !s.played));
+                request.replaces = state.slots.get(&ticket).filter(|s| !s.started).and_then(|s| s.session);
             }
             let slot = state
                 .slots
@@ -172,7 +215,7 @@ impl Playback {
             request.start_ms = (!slot.resume || request.replaces.is_some()).then_some(slot.position);
             (slot.group, slot.provisional)
         };
-        request.keep_previous = request.replaces.is_none();
+        request.keep_previous = true;
         request.queued = Default::default();
         let played =
             self.play_counted(who, request, false, &LimitsWait::default(), Some(Binding { ticket, group }), 0).await?;
@@ -207,15 +250,46 @@ impl Playback {
         });
     }
 
+    /// Next changes the title, not when the person chose the device.
+    /// Keep the membership order across the atomic change of ticket.
+    pub fn renew_player(&self, ticket: Uuid, work: Uuid, position: i64) -> Option<Uuid> {
+        let mut bytes = [0; 16];
+        self.context().random().fill(&mut bytes);
+        let next = Uuid::from_bytes(bytes);
+        let mut state = self.state();
+        let slot = state.slots.remove(&ticket)?;
+        self.release_media(&mut state, &slot);
+        state.slots.insert(
+            next,
+            Slot {
+                work,
+                position,
+                session: None,
+                started: false,
+                loaded: None,
+                resume: false,
+                provisional: None,
+                state: PlayState::Buffering,
+                ..slot
+            },
+        );
+        Some(next)
+    }
+
     pub fn release_player(&self, ticket: Uuid) {
         let mut state = self.state();
-        let Some(slot) = state.slots.remove(&ticket) else { return };
+        if let Some(slot) = state.slots.remove(&ticket) {
+            self.release_media(&mut state, &slot);
+        }
+    }
+
+    fn release_media(&self, state: &mut State, slot: &Slot) {
         let Some(id) = slot.session else { return };
         if let Some(s) = state.sessions.get_mut(&id).filter(|s| s.played || slot.state == PlayState::Playing) {
             s.position = slot.position.min(s.duration.unwrap_or(i64::MAX));
             s.dirty = true;
         }
-        if let Some(ended) = end(&mut state, id, self.now()) {
+        if let Some(ended) = end(state, id, self.now()) {
             let this = self.clone();
             tokio::spawn(async move { this.finish(ended).await });
         }

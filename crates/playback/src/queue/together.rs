@@ -79,6 +79,18 @@ impl Playback {
         Ok(GroupPlay { takeover, position, duration, resume: start.is_none(), copy: copy.id })
     }
 
+    pub fn prepare_group_queue(&self, play: GroupPlay, source: Option<Uuid>) {
+        if let Some(source) = source {
+            let mut state = self.queues();
+            let mut take = play.takeover;
+            state.transfers.insert(take.session, source);
+            take.from_sessions.push(source);
+            state.queues.take_over_once_it_plays(take, self.now_elapsed());
+        } else {
+            self.start_group_queue(play, None);
+        }
+    }
+
     /// Take the first player's queue, or consume exactly the entry that
     /// was checked. Concurrent skips and edits cannot consume another.
     pub fn start_group_queue(&self, play: GroupPlay, next: Option<(Uuid, u64, bool)>) -> bool {
@@ -114,8 +126,25 @@ impl Playback {
         true
     }
 
-    pub fn group_started(&self, group: Uuid, profiles: Vec<Uuid>) {
+    pub fn group_started(&self, group: Uuid, profiles: Vec<Uuid>, take_previous: bool) {
         let mut state = self.queues();
+        if take_previous && let Some(source) = state.transfer(group) {
+            if state.group_active(source) {
+                return;
+            }
+            // The last departing player has committed its handoff. The
+            // old coordinator may not have observed that departure yet.
+            if let Some(queue) = state.queues.of_mut(source) {
+                queue.shared = false;
+            }
+        }
+        state.transfers.remove(&group);
+        if !take_previous && let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
+            // The owner failed to join. Other devices can continue with
+            // a queue of their own, leaving the live one untouched.
+            take.from_sessions.clear();
+            take.waited_for = None;
+        }
         if state.queues.plays(group, || self.new_id())
             && let Some(queue) = state.queues.of_mut(group)
         {
@@ -129,20 +158,26 @@ impl Playback {
 
     /// The first ready player's actual copy can differ from the provisional
     /// one. Update both the shared file and any pending handoff.
-    pub fn group_copy(&self, group: Uuid, duration: Option<i64>, with: Vec<Uuid>) {
+    pub fn group_copy(&self, group: Uuid, duration: Option<i64>, with: Option<Vec<Uuid>>) {
         let mut state = self.queues();
         if let Some(queue) = state.queues.of_mut(group) {
             if let Some(now) = queue.now.as_mut() {
                 now.duration_ms = duration;
-                if let Some(source) = queue.source.as_mut().filter(|s| s.last.is_some_and(|(id, _)| id == now.work)) {
-                    source.last_with.clone_from(&with);
+                if let Some(with) = &with
+                    && let Some(source) = queue.source.as_mut().filter(|s| s.last.is_some_and(|(id, _)| id == now.work))
+                {
+                    source.last_with.clone_from(with);
                 }
             }
-            queue.passes_over(with);
+            if let Some(with) = with {
+                queue.passes_over(with);
+            }
             queue.changed();
         } else if let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
             take.duration_ms = duration;
-            take.with = with;
+            if let Some(with) = with {
+                take.with = with;
+            }
         }
     }
 
@@ -156,6 +191,7 @@ impl Playback {
             queue.shared = false;
             queue.group.clear();
         }
+        state.transfers.remove(&group);
         state.queues.left(group, self.now_elapsed());
     }
 }

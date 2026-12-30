@@ -155,15 +155,15 @@ impl Playback {
             // holding it: two requests at once may both have passed.
             let limits =
                 streams_limit(&state, who, replaces, request.limits.streams, &other, session.together.map(|b| b.group))
-                    .and_then(|()| match conversions {
-                        Some(conversions) if session.method.is_stream() => {
-                            conversions_limit(&state, who, replaces, session.method, conversions)
+                    .and_then(|release| {
+                        if let Some(conversions) = conversions.filter(|_| session.method.is_stream()) {
+                            conversions_limit(&state, who, replaces, session.method, conversions)?;
                         }
-                        _ => Ok(()),
+                        Ok(release)
                     });
             match limits {
                 Err(err) => Err(err),
-                Ok(()) => {
+                Ok(release) => {
                     if let Some(binding) = session.together {
                         // A seek, leave or skip can race a slow converter. Recheck
                         // the reservation before replacing anything on the device.
@@ -181,6 +181,20 @@ impl Playback {
                             return Err(NotHeld::Refused(PlayError::Gone));
                         }
                         state.slots.retain(|_, slot| slot.who != who || slot.session.is_some());
+                    }
+                    let mut ended = Vec::new();
+                    if let Some(source) = release {
+                        let give_up: Vec<_> = state
+                            .sessions
+                            .values()
+                            .filter(|s| {
+                                s.ended.is_none()
+                                    && s.profile == who.profile
+                                    && s.together.is_some_and(|b| b.group == source)
+                            })
+                            .map(|s| s.id)
+                            .collect();
+                        ended.extend(give_up.into_iter().filter_map(|id| end(&mut state, id, now)));
                     }
                     let named = [replaces, request.queued.queue_from, request.carries];
                     if let Some(viewing) = viewing::gone_on_with(&state, who, &session, named) {
@@ -296,7 +310,12 @@ impl Playback {
                     let keep = request.keep_previous
                         && (session.together.is_none()
                             || super::counts::fits_alongside(&state, session.method, conversions));
-                    let mut ended = Vec::new();
+                    // Reassign a kept predecessor before ending the try
+                    // that holds it, in either map iteration order.
+                    let mut replaced = replaced;
+                    if session.together.is_some() {
+                        replaced.sort_by_key(|id| Some(*id) == replaces);
+                    }
                     for old in replaced {
                         // The one it replaces, on this device, plays on while
                         // this gets ready, as long as it was first kept for;
@@ -304,7 +323,13 @@ impl Playback {
                         match state.sessions.get_mut(&old) {
                             Some(kept)
                                 if keep
-                                    && (Some(old) == replaces || session.together.is_some())
+                                    && (if session.together.is_some() {
+                                        // A retry retires the attempt but keeps
+                                        // the original play and its deadline.
+                                        Some(old) != replaces
+                                    } else {
+                                        Some(old) == replaces
+                                    })
                                     && kept.device == who.device =>
                             {
                                 let until = kept.kept.map_or(now + KEPT_FOR, |(_, until)| until);

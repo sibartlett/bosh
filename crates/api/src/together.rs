@@ -238,23 +238,48 @@ pub(crate) async fn start(
             return Err(conflict());
         }
     }
+    // Discard already committed handoffs before looking for pending
+    // attempts. A new choice must keep the latest successful play.
+    groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
     // A handoff affects only the selected devices, never the other
     // players in a previous session. A different profile must leave first.
     if groups.values().any(|g| {
         g.account == viewer.account
-            && g.players
-                .iter()
-                .any(|p| body.members.contains(&p.target) && (p.who.profile != viewer.profile || p.replacing.is_some()))
+            && g.players.iter().any(|p| body.members.contains(&p.target) && p.who.profile != viewer.profile)
     }) {
         return Err(conflict());
     }
+    // Supersede an unplayed attempt before staging the next one.
+    // Keep the original player until its own replacement succeeds.
+    let retries: Vec<_> = groups
+        .values()
+        .filter(|g| g.account == viewer.account)
+        .flat_map(|g| {
+            g.players.iter().filter(|p| body.members.contains(&p.target)).filter_map(|p| Some((p.replacing?, p.target)))
+        })
+        .collect();
+    for (attempt, target) in retries {
+        if let Some(g) = groups.get_mut(&attempt) {
+            g.remove(playback, target, at, false);
+        }
+        tick(&mut groups, playback, attempt, at);
+    }
+    let source = groups
+        .values()
+        .find(|g| {
+            g.account == viewer.account
+                && g.owner.profile == viewer.profile
+                && g.players.iter().any(|p| p.who == owner)
+                && g.players.iter().all(|p| body.members.contains(&p.target))
+        })
+        .map(|g| g.id);
     let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
     let position = play.position;
     group.reference = Some((play.copy, play.resume));
-    playback.start_group_queue(play, None);
     for (target, link) in selection {
         group.add(playback, viewer.profile, target, link, at);
     }
+    playback.prepare_group_queue(play, source);
     groups.retain(|_, g| {
         if g.account != viewer.account {
             return true;
@@ -413,7 +438,15 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
         }
         epoch
     };
-    if act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await.is_err() {
+    for attempt in 0..3 {
+        match act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await {
+            Ok(()) => return,
+            Err(err) if attempt < 2 && matches!(err.code, ErrorCode::Conflict | ErrorCode::Internal) => {
+                tokio::task::yield_now().await;
+                continue;
+            }
+            Err(_) => {}
+        }
         // A failed lookup, an unreachable next title or a concurrent
         // queue edit mustn't leave the clock playing past the end.
         let mut groups = state.together.lock();
@@ -424,6 +457,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
             }
             tick(&mut groups, playback, id, at);
         }
+        return;
     }
 }
 

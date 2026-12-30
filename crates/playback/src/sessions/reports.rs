@@ -166,6 +166,7 @@ impl Playback {
             // At once at most once a second: more often waits for the tick.
             let write = !session.follower && (changed || seek) && since >= REPORT_EVERY;
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
+            let independent = session.together.is_none();
             let mut ended: Vec<Ended> = Vec::new();
             if touched {
                 state.queues.touched(queue);
@@ -174,14 +175,8 @@ impl Playback {
                 ended.extend(end(&mut state, id, now));
             }
             // It plays: the session it replaced, kept till now, ends.
-            if first_play {
-                let kept: Vec<Uuid> = state
-                    .sessions
-                    .values()
-                    .filter(|s| s.ended.is_none() && s.kept.is_some_and(|(by, _)| by == id))
-                    .map(|s| s.id)
-                    .collect();
-                ended.extend(kept.into_iter().filter_map(|old| end(&mut state, old, now)));
+            if first_play && independent {
+                ended.extend(super::ending::end_previous(&mut state, id, now));
             }
             (write, ended, hold, touch, answer, near_end)
         };

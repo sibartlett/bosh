@@ -176,17 +176,26 @@ pub(super) fn holder(state: &State, old: &Session) -> Option<Uuid> {
         .map(|s| s.id)
 }
 
+/// The device has started its replacement. End what it kept until now.
+pub(super) fn end_previous(state: &mut State, id: Uuid, now: Duration) -> Vec<Ended> {
+    let kept: Vec<_> = state
+        .sessions
+        .values()
+        .filter(|s| s.ended.is_none() && s.kept.is_some_and(|(by, _)| by == id))
+        .map(|s| s.id)
+        .collect();
+    kept.into_iter().filter_map(|old| end(state, old, now)).collect()
+}
+
 /// Ends a live session: its addresses answer `gone` from now on.
 pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
     if let Some(binding) = session.together {
-        if !session.played {
-            // A failed synchronized handoff gives the previous play back
-            // to its device, including its ordinary expiry rules.
-            for previous in state.sessions.values_mut().filter(|s| s.kept.is_some_and(|(by, _)| by == id)) {
-                previous.kept = None;
-            }
+        // A failed try gives back any predecessor it hasn't ended or
+        // transferred. Shared progress says nothing about this device.
+        for previous in state.sessions.values_mut().filter(|s| s.kept.is_some_and(|(by, _)| by == id)) {
+            previous.kept = None;
         }
         binding.ended(state, id);
     }

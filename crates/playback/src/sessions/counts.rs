@@ -94,7 +94,7 @@ impl Playback {
         group: Option<Uuid>,
     ) -> Result<(), PlayError> {
         let other = self.other_streams(who);
-        streams_limit(&self.state(), who, replaces, streams, &other, group)
+        streams_limit(&self.state(), who, replaces, streams, &other, group).map(drop)
     }
 
     /// The server's conversions; none to check without a transcoder, which
@@ -212,13 +212,21 @@ pub(super) fn streams_limit(
     streams: usize,
     other: &[Uuid],
     group: Option<Uuid>,
-) -> Result<(), PlayError> {
+) -> Result<Option<Uuid>, PlayError> {
     let mut own = profile_streams(state, who, replaces, group);
     own.extend(other.iter().copied());
-    if own.len() >= streams {
-        return Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own });
+    if own.len() < streams {
+        return Ok(None);
     }
-    Ok(())
+    // Only a complete transfer can release a stream. Give it up at
+    // registration when the limit has no room to keep both.
+    if own.len() == streams
+        && let Some(source) = group.and_then(|g| state.transfer(g))
+        && own.iter().any(|id| state.sessions.get(id).and_then(|s| s.together).is_some_and(|b| b.group == source))
+    {
+        return Ok(Some(source));
+    }
+    Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own })
 }
 
 /// A new stream replacing a play may keep it only if both fit.

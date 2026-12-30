@@ -35,6 +35,9 @@ pub(super) struct Player {
     aligned: bool,
     direction: i64,
     playing: bool,
+    /// Once the device has taken over, a subsequent pause doesn't
+    /// cancel its claim on the queue while other players transfer.
+    committed: bool,
     last_progress: Option<(i64, PlayState)>,
 }
 
@@ -68,6 +71,7 @@ impl Player {
             aligned: false,
             direction: 0,
             playing: false,
+            committed: false,
             last_progress: None,
         }
     }
@@ -244,8 +248,8 @@ impl Group {
             self.remove(playback, target, now, false);
         }
         for p in &mut self.players {
-            playback.release_player(p.ticket);
-            p.ticket = playback.reserve_player(self.id, p.who, work, start);
+            let Some(ticket) = playback.renew_player(p.ticket, work, start) else { continue };
+            p.ticket = ticket;
             if let Some((copy, resume)) = self.reference {
                 playback.prepare_copy(p.ticket, copy, resume && p.who.profile == self.owner.profile);
             }
@@ -269,7 +273,7 @@ impl Group {
         for next in &incoming.players {
             let Some(old) = self.players.iter_mut().find(|p| p.target == next.target) else { continue };
             if playback.reserved_session(old.ticket).flatten().is_some() {
-                old.replacing = Some(next.ticket);
+                old.replacing = Some(incoming.id);
                 self.epoch += 1;
             } else {
                 self.remove(playback, next.target, now, false);
@@ -301,6 +305,7 @@ impl Group {
             return false;
         };
         let projected = self.position(now + self.players[index].delay);
+        let peers_playing = self.players.iter().enumerate().any(|(i, p)| i != index && p.playing && p.fresh(now));
         let p = &mut self.players[index];
         if !p.current(playback)
             || r.revision != p.plan.revision
@@ -319,6 +324,12 @@ impl Group {
         {
             return false;
         }
+        if r.state == SyncState::Ended && self.duration.is_some_and(|end| expected < end.saturating_sub(1000)) {
+            return false;
+        }
+        if matches!(r.state, SyncState::Playing | SyncState::Ended) && !playback.started_player(p.ticket, r.playback) {
+            return false;
+        }
         if !p.fresh(now) {
             self.aligned = None;
             p.direction = 0;
@@ -327,6 +338,7 @@ impl Group {
         p.heard = now;
         p.aligned = false;
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
+        p.committed |= p.playing;
         match r.state {
             SyncState::Ready => {
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
@@ -342,7 +354,7 @@ impl Group {
             SyncState::Playing => p.correct(r, expected, projected, now),
             SyncState::Buffering => {
                 p.ready = false;
-                if p.plan.mode == SyncMode::Play && p.recovering {
+                if p.plan.mode == SyncMode::Play && p.recovering && peers_playing {
                     // A local catch-up that stalls stays local.
                     p.instruct(SyncMode::Prepare, position, now, now);
                 } else if p.plan.mode == SyncMode::Play {
@@ -353,7 +365,7 @@ impl Group {
                 let target = p.target;
                 self.remove(playback, target, now, false);
             }
-            SyncState::Ended => return self.duration.is_none_or(|end| position >= end.saturating_sub(1000)),
+            SyncState::Ended => return true,
         }
         false
     }
@@ -366,8 +378,8 @@ impl Group {
             .players
             .iter_mut()
             .filter_map(|p| {
-                if let Some(ticket) = p.replacing
-                    && playback.reserved_session(ticket).is_none()
+                if let Some(destination) = p.replacing
+                    && !playback.has_player(destination, p.who)
                 {
                     p.replacing = None;
                 }
@@ -392,7 +404,7 @@ impl Group {
                     self.players.iter().filter(|p| p.ready).find_map(|p| playback.loaded_copy(p.ticket))
             {
                 if with.is_some() || duration != self.duration {
-                    playback.group_copy(self.id, duration, with.unwrap_or_default());
+                    playback.group_copy(self.id, duration, with);
                 }
                 self.duration = duration;
                 let position = if resume { start } else { self.position.min(duration.unwrap_or(i64::MAX)) };
@@ -426,8 +438,11 @@ impl Group {
             .filter(|p| p.playing && p.fresh(now))
             .map(|p| (p.who.profile, self.position(p.last.unwrap_or(now))))
             .collect();
-        if !active.is_empty() && playback.group_queue_version(self.id).is_none() {
-            playback.group_started(self.id, self.players.iter().map(|p| p.who.profile).collect());
+        if playback.group_queue_version(self.id).is_none() {
+            let owner = self.players.iter().find(|p| p.who == self.owner);
+            if owner.is_none_or(|p| p.committed) {
+                playback.group_started(self.id, self.players.iter().map(|p| p.who.profile).collect(), owner.is_some());
+            }
         }
         for p in &mut self.players {
             if !p.fresh(now) {

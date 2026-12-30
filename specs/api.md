@@ -1184,10 +1184,14 @@ for the timing and access rules.
 `GET /api/v1/together/sessions` lists the account's sessions whose
 current work the caller can see. Each gives its `id`, `work`, position,
 mode, anchor time, members and their status. The first player's profile
-gets `queue_version` once the queue is available (after playback
-starts when taking over a live queue) and uses the session id on the usual
+gets `queue_version` once the queue is available and uses the session
+id on the usual
 `/api/v1/playback/{session}/queue` routes. Other profiles receive no
 queue titles. Adding a title checks every participating profile.
+A live queue moves once its device starts. When the whole selection
+moves together, wait for the last handoff. A partial move leaves the
+queue with the players that stayed. If the stream limit allows only
+one group, a complete replacement gives up the old stream at startup.
 The server consumes one entry on Next or on an end report with autoplay.
 It stops at the end if autoplay doesn't apply or the next title can't
 start. An explicit Next with an offline title answers 503.
