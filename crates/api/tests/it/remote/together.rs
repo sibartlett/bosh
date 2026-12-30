@@ -1067,3 +1067,46 @@ async fn a_ready_joiner_can_return_to_a_paused_session() {
     assert_eq!(original["members"].as_array().unwrap().len(), 3);
     assert_eq!(report_status(&s, &play["session"]).await, 200);
 }
+
+#[tokio::test]
+async fn a_different_title_cannot_claim_the_continuing_groups_history() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1000, 90200).await;
+    b.read("playing", 1000, 90200).await;
+    select_pair(&s, &mut a, &mut b, s.films[1]).await;
+    ready(&mut a, &mut b, 1000).await;
+    let mut c = Player::open(&s, "sam", 13).await;
+    let body = json!({"members":[b.id,c.id],"work":s.films[0],"start_ms":90200});
+    let (status, created) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{created}");
+    b.load(&s).await;
+    c.load(&s).await;
+    ready(&mut b, &mut c, 1000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 2000, 200).await;
+    b.read("playing", 2000, 90400).await;
+    c.read("playing", 2000, 90400).await;
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let positions: Vec<i64> = sqlx::query_scalar(
+                "SELECT position FROM history WHERE work_id = ?1 AND ended IS NOT NULL ORDER BY position",
+            )
+            .bind(s.films[0])
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+            if positions.contains(&90400) {
+                assert_eq!(positions, [90400]);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
