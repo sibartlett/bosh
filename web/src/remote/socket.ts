@@ -329,6 +329,7 @@ export function canSynchronize() {
 let link: ReturnType<typeof import("./synchronized").connectPlayer> | undefined;
 let connection = 0;
 let announcedDevice: string | undefined;
+let socketProfile: string | null = null;
 let nextPlan: Extract<ServerMessage, { type: "sync" }> | undefined;
 function disconnectPlayer() {
   connection++;
@@ -347,12 +348,13 @@ function receive(message: ServerMessage) {
         nextPlan = message;
         return;
       }
+      if (socketProfile !== profileNow()) return;
       const at = connection;
       if (link) link.receive(message.plan);
       else
         void import("./synchronized")
           .then(({ connectPlayer }) => {
-            if (at !== connection) return;
+            if (at !== connection || socketProfile !== profileNow()) return;
             link ??= connectPlayer(
               device,
               (reading) => {
@@ -388,6 +390,7 @@ function receive(message: ServerMessage) {
     }
     case "profile": {
       disconnectPlayer();
+      socketProfile = message.profile;
       // The new profile's targets follow. Until it's known whether this
       // page took the switch up already (one made here) or not (another
       // tab's), this player says it's idle, never telling the new
@@ -401,7 +404,7 @@ function receive(message: ServerMessage) {
         // Settled after the page started afresh (tests): nothing of it is left to settle.
         if (of !== generation) return;
         hushes -= 1;
-        if (!hushes && nextPlan && profileNow() === message.profile) {
+        if (!hushes && nextPlan && profileNow() === socketProfile) {
           const plan = nextPlan;
           nextPlan = undefined;
           receive(plan);
@@ -477,6 +480,7 @@ function open() {
     attempts = 0;
     update({ online: true });
     const device = deviceId();
+    socketProfile = profileNow();
     announcedDevice = handlers?.onSynchronized && canSynchronize() ? device : undefined;
     send({ type: "hello", device, tab: tabId(), ...browserCodes(), can: PLAYER_CAN, synchronized: !!announcedDevice });
   };
@@ -555,7 +559,9 @@ function focused() {
  * it checks the sign-in, which this asks it to do now.
  */
 export function profileSwitched() {
-  disconnectPlayer();
+  // A switch we learned through the socket already cleared the old
+  // player. Keep plans sent for its new profile during the /me refresh.
+  if (socketProfile !== profileNow()) disconnectPlayer();
   send({ type: "check" });
 }
 

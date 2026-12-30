@@ -82,11 +82,11 @@ export async function play(work: string, ask: Ask, refused: Refused, receiver?: 
     // Left out, the subtitles chosen before; null, none.
     ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
   };
-  const request = () => askToPlay(api.POST("/api/v1/play", { body }));
+  const request = (replaces = body.replaces) => askToPlay(api.POST("/api/v1/play", { body: { ...body, replaces } }));
   const stream = await request().catch((error: unknown) => {
     // A ticket can recover an unplayed stream whose first answer was lost.
-    if (!receiver?.active || ask.replaces || !noAnswer(error)) throw error;
-    return request();
+    if (!receiver?.active || !noAnswer(error)) throw error;
+    return request(null);
   });
   receiver?.reservedStream(stream.session);
   return stream;

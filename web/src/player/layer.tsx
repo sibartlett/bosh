@@ -114,11 +114,15 @@ export function PlayerRoute({ profile }: { profile: string }) {
   const home = useHomeInstead();
   const playing = usePlaying();
   const opened = location.state as Opened | null;
+  const navigate = useNavigate();
   useEffect(() => {
     if (opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
   }, [playing, location.key]);
   useEffect(() => {
-    if (work && opens() && !opened?.synchronized) openPlayer(work, opened);
+    if (work && opens() && !opened?.synchronized)
+      openPlayer(work, opened, () => {
+        void navigate(location.pathname, { replace: true, state: { synchronized: true } satisfies Opened });
+      });
     // Each time the address is opened, with what opened it.
   }, [work, location.key]);
   return null;
@@ -470,9 +474,20 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
  * open. Left, or small already, it's closed: there's no player to carry on,
  * and playing the title again asks for its code again.
  */
-function NotLoaded({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+function NotLoaded({
+  full,
+  close,
+  failed,
+  children,
+}: {
+  failed?: () => void;
+  full: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
   const { t } = useTranslation("player");
   const wasFull = useRef(false);
+  useEffect(() => failed?.(), []);
   useEffect(() => {
     if (full) wasFull.current = true;
     else {
@@ -485,10 +500,20 @@ function NotLoaded({ full, close, children }: { full: boolean; close: () => void
 }
 
 /** One opening of a player: its code loads as it's drawn. `full`, over the whole window, not small in a corner. */
-function Opening({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+function Opening({
+  full,
+  close,
+  failed,
+  children,
+}: {
+  failed?: () => void;
+  full: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
   const { t } = useTranslation("player");
   const notLoaded = (notice: ReactNode) => (
-    <NotLoaded full={full} close={close}>
+    <NotLoaded full={full} close={close} failed={failed}>
       {notice}
     </NotLoaded>
   );
@@ -526,7 +551,13 @@ function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean
     if (full) back();
   };
   return (
-    <Opening full={full} close={() => closePlayer(playing.key)}>
+    <Opening
+      full={full}
+      failed={() => playing.receiver?.fail()}
+      close={() => {
+        if (!playing.receiver) closePlayer(playing.key);
+      }}
+    >
       <PlayerPage
         work={playing.work}
         opened={playing.opened}

@@ -38,7 +38,9 @@ vi.mock("hls.js", () => ({
     static Events = { ERROR: "hlsError" };
     on() {}
     loadSource() {}
-    attachMedia() {}
+    attachMedia(video: HTMLVideoElement) {
+      video.src = "blob:playlist";
+    }
     destroy() {}
   },
 }));
@@ -1154,4 +1156,151 @@ test("a new socket cannot inherit a plan or its in-flight playback answer", asyn
   next.say({ type: "sync", plan: { ...plan, ticket: "rejoined" } });
   await screen.findByLabelText("Video");
   expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(2);
+});
+
+test.each(["gone", "error"])("a retired stream's %s cannot interrupt the recovered replacement", async (why) => {
+  const sockets = remoteSockets();
+  let n = 0;
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => {
+      if (++n === 2) throw new TypeError();
+      return { status: 200, body: { ...decision, session: n === 1 ? "s1" : "s2" } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 410, body: { code: "gone" } }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  socket.say({ type: "command", id: 1, command: { type: "tracks", audio: 1 } });
+  const next = (await beside()) as HTMLVideoElement;
+  act(() => void first.dispatchEvent(new Event(why === "gone" ? "pause" : "error")));
+  if (why === "gone") await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/s1/report"))).toBe(true));
+  buffered(next);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ playback: "s2", state: "ready" })),
+  );
+  expect(readings(socket)).not.toContainEqual(expect.objectContaining({ state: "failed" }));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body)).toMatchObject([
+    { replaces: null },
+    { replaces: "s1", audio: 1 },
+    { replaces: null, audio: 1, sync_ticket: "private" },
+  ]);
+});
+
+test("a plan following a profile message waits for that profile and survives its React update", async () => {
+  const sockets = remoteSockets();
+  let switched = false;
+  let release!: () => void;
+  const wait = new Promise<void>((r) => (release = r));
+  const sent = signedIn({
+    ...timing,
+    "GET /api/v1/me": async () => {
+      if (switched) await wait;
+      return { status: 200, body: switched ? kid : me };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  switched = true;
+  socket.say({ type: "profile", profile: kid.profile.id });
+  socket.say({ type: "sync", plan });
+  expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+  release();
+  buffered(await streaming());
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ playback: "s1", state: "ready" })),
+  );
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(1);
+});
+
+test("preparing can be paused and repeated forward presses accumulate before the next plan", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+  await userEvent.keyboard("klll");
+  const controls = () => sent.filter((s) => s.route === groupRoute).map((s) => s.body);
+  await vi.waitFor(() => expect(controls().at(-1)).toEqual({ action: "seek", position_ms: 32300 }));
+  expect(controls()[0]).toEqual({ action: "pause" });
+  act(() => at.navigate("/"));
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  act(() => at.navigate("/play/w1", { state: { resume: true } }));
+  await vi.waitFor(() => expect(at.state).toEqual({ synchronized: true }));
+  socket.say({ type: "sync", plan: { ...plan, mode: "stop", revision: 2 } });
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(1);
+});
+
+test("a failed group stop still closes this player", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ...timing,
+    [groupRoute]: () => ({ status: 404, body: { code: "not_found", message: "Gone" } }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  buffered(await streaming());
+  socket.say({ type: "command", id: 1, command: { type: "stop" } });
+  await vi.waitFor(() => expect(document.querySelector("video")).toBeNull());
+  expect(sent.find((s) => s.route === groupRoute)?.body).toEqual({ action: "stop" });
+});
+
+test("the incoming player starts with the current mute and volume when saving them failed", async () => {
+  const sockets = remoteSockets();
+  signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  const save = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === "bosh.player.volume") throw new Error();
+    save.call(this, key, value);
+  });
+  socket.say({ type: "command", id: 1, command: { type: "volume", level: 9, muted: true } });
+  await vi.waitFor(() => expect(first.muted).toBe(true));
+  expect(localStorage.getItem("bosh.player.volume")).toBeNull();
+  socket.say({ type: "sync", plan: { ...plan, session: "new", ticket: "new-private" } });
+  await vi.waitFor(() => {
+    const incoming = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(incoming?.volume).toBe(0.09);
+    expect(incoming?.muted).toBe(true);
+  });
+});
+
+test("a local hls.js gap correction does not seek the group", async () => {
+  const sockets = remoteSockets();
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("");
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, method: "remux", session: "s1", url: "/stream.m3u8" },
+    }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const video = await streaming();
+  buffered(video);
+  act(() => void video.dispatchEvent(new Event("seeked")));
+  socket.say({ type: "sync", plan: { ...plan, mode: "play", revision: 2, at_ms: 0 } });
+  Object.defineProperty(video, "paused", { value: false, configurable: true });
+  act(() => {
+    video.dispatchEvent(new Event("seeked"));
+    video.dispatchEvent(new Event("playing"));
+    video.currentTime += 0.1;
+    video.dispatchEvent(new Event("seeked"));
+  });
+  await vi.waitFor(() => expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "playing" })));
+  expect(sent.some((s) => s.route === groupRoute)).toBe(false);
 });

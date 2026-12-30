@@ -49,6 +49,9 @@ const Downloads = onDemand(pages.downloads, (m) => m.Downloads);
 function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
   const theirs = useTheirs(profile);
+  // A synchronized opening requires a fresh plan, even for a kept title.
+  const { state } = useLocation();
+  if (state?.synchronized) return <Navigate to="/downloads" replace />;
   return theirs && <DownloadedPlayer profile={profile} work={work ?? ""} online={online} />;
 }
 

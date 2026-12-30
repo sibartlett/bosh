@@ -22,7 +22,7 @@
 // video and its reports (Playing.tsx), the codecs refused (refused.ts).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
@@ -82,7 +82,7 @@ import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import { readPressed } from "./queries";
 import type { components } from "./schema";
-import { dialogUnsaved } from "./ui/backOut";
+import { announce, dialogUnsaved } from "./ui/backOut";
 import { keptBy, playEnded } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { comesAfter } from "./downloads/inTurn";
@@ -124,6 +124,9 @@ function coarse(): boolean {
   return matches("(pointer: coarse)");
 }
 
+const idleSubscription = () => () => {};
+const noGroup = () => false;
+
 export function PlayerPage(props: {
   receiver?: Receiver;
   staged?: boolean;
@@ -144,6 +147,7 @@ export function PlayerPage(props: {
 }) {
   const { t } = useTranslation(["common", "player", "queue"]);
   const { work, mini, list, receiver, staged } = props;
+  const groupPaused = useSyncExternalStore(receiver?.subscribe ?? idleSubscription, receiver?.paused ?? noGroup);
   const location = useLocation();
   const navigate = useNavigate();
   // What the page chose counts for the first request only: a reload, or
@@ -222,6 +226,15 @@ export function PlayerPage(props: {
   const holds = useRef<string | null>(null);
   // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
+  // Binding a synchronized replacement retires its predecessor on
+  // the server before the new video can fire canplay.
+  const retired = useRef(false);
+  const superseded = (id: string) => {
+    if (!receiver) return false;
+    if (holds.current !== id || !receiver.active) return true;
+    if (changing.current) retired.current = true;
+    return changing.current;
+  };
   const [busy, setBusyState] = useState(false);
   const setBusy = (on: boolean) => {
     changing.current = on;
@@ -349,7 +362,8 @@ export function PlayerPage(props: {
       (failed: Error) => {
         if (cancelled) return;
         setBusy(false);
-        if (receiver && !ask.beside) {
+        if (receiver && (!ask.beside || retired.current)) {
+          if (receiver.active) announce(failed.message);
           receiver.fail(ask.replaces);
           return;
         }
@@ -419,6 +433,7 @@ export function PlayerPage(props: {
    */
   const change = (to: { quality?: QualityName; subtitles?: number | null; audio?: number }): boolean => {
     if (!decision || changing.current || staged) return false;
+    retired.current = false;
     setBusy(true);
     setNotice(null);
     // The same copy: a quality or tracks change the stream, not what's played.
@@ -581,7 +596,14 @@ export function PlayerPage(props: {
   const shared = (action: Parameters<Receiver["control"]>[0]) => {
     void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
   };
-  const stop = () => (receiver ? shared({ action: "stop" }) : props.onClose());
+  const stop = () => {
+    if (!receiver?.active) return props.onClose();
+    void receiver.control({ action: "stop" }).catch((error: Error) => {
+      if (gone.current) return;
+      announce(error.message);
+      props.onClose();
+    });
+  };
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const markers = useMarkers(decision, length);
   const live = !!decision && !ended && !error;
@@ -839,7 +861,7 @@ export function PlayerPage(props: {
 
   // ---- Doing what's asked ----
   const toggle = () => {
-    if (receiver) return shared({ action: handle?.video.paused ? "resume" : "pause" });
+    if (receiver) return shared({ action: receiver.paused() ? "resume" : "pause" });
     if (cast.play()) return;
     if (nothingPlays) return;
     const { video } = handle;
@@ -862,7 +884,8 @@ export function PlayerPage(props: {
     }
     if (announce) say(clock(to));
   };
-  const seekBy = (ms: number) => handle && seekTo(handle.position() + ms, true);
+  const seekBy = (ms: number) =>
+    handle && seekTo((receiver ? receiver.seekFrom(handle.position()) : handle.position()) + ms, true);
   const changeVolume = (by: number) => {
     const level = Math.max(0, Math.min(100, volume.level + by));
     setVolume({ level, muted: false });
@@ -1070,7 +1093,7 @@ export function PlayerPage(props: {
   const plays = decision && { ...decision, output: outputAt(decision, playsAt) };
   const source = decision && sourceAt(decision, playsAt);
   const playing = [decision, next].filter((d): d is Decision => d !== null);
-  const paused = media.paused;
+  const paused = receiver ? groupPaused : media.paused;
   const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
   const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
   const quiet = volume.muted || volume.level === 0;
@@ -1170,7 +1193,7 @@ export function PlayerPage(props: {
       ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
       : decision
         ? {
-            playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
+            playing: paused ? "paused" : media.paused || media.waiting ? "buffering" : "playing",
             work,
             title: title ?? null,
             position_ms: Math.round(media.time),
@@ -1250,7 +1273,10 @@ export function PlayerPage(props: {
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
                 if (receiver) {
-                  if (active) receiver.fail(d.session);
+                  if (active && !superseded(d.session)) {
+                    announce(stop?.message || t("player:cards.endedOnServer"));
+                    receiver.fail(d.session);
+                  }
                   return;
                 }
                 if (why === "gone" && cast.ended(d.session, at, !!stop)) return;
@@ -1263,7 +1289,13 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => {
+                if (active && superseded(d.session)) return;
+                if (!cast.failing(active, at)) {
+                  if (active) failed(at, d, why);
+                  else notReady();
+                }
+              }}
               onChange={stepped}
               onNext={(said, at) => !receiver && active && (cast.heard(), heardNext(said, at))}
               touched={touched}
@@ -1514,11 +1546,13 @@ export function PlayerPage(props: {
                 >
                   <PIcon name="fwd10" />
                 </button>
-                {coming && (
+                {(coming || (receiver && !session)) && (
                   <button
                     type="button"
                     className="p-button"
-                    aria-label={t("queue:next", { title: entryName(coming.entry, showing) })}
+                    aria-label={
+                      coming ? t("queue:next", { title: entryName(coming.entry, showing) }) : t("player:ui.next")
+                    }
                     title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })}
                     onClick={goNext}
                   >
@@ -1591,7 +1625,7 @@ export function PlayerPage(props: {
                 <BareButton
                   ref={settingsButton}
                   className="p-button"
-                  aria-label={t("player:ui.settingsLabel")}
+                  aria-label={receiver ? t("player:panels.settings") : t("player:ui.settingsLabel")}
                   title={t("player:panels.settings")}
                   aria-expanded={panel?.name === "settings"}
                   aria-controls="p-settings"
@@ -1765,7 +1799,7 @@ export function PlayerPage(props: {
               onProblem={(message) => setNotice(asSaid(message))}
             />
           )}
-          {help && <Help onClose={() => setHelp(false)} />}
+          {help && <Help speed={!receiver} onClose={() => setHelp(false)} />}
           {card}
         </>
       )}

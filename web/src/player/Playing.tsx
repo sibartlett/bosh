@@ -304,7 +304,7 @@ export function Playing(props: {
             on.current.onStopped(response.ok);
           if (response.status === 410 && !gone) {
             gone = true;
-            video.pause();
+            if (!props.receiver) video.pause();
             on.current.onEnded(position(), "gone", stopOf(error));
             return;
           }
@@ -449,7 +449,7 @@ export function Playing(props: {
       const note = (event as CustomEvent<StoppedNote>).detail;
       if (gone || note?.session !== decision.session) return;
       gone = true;
-      video.pause();
+      if (!props.receiver) video.pause();
       on.current.onEnded(position(), "gone", { by: note.by, message: note.message });
     };
     globalThis.addEventListener(STOPPED_EVENT, stopped);
@@ -497,7 +497,9 @@ export function Playing(props: {
     const seeked = () => {
       if (video.seeking) return;
       video.style.opacity = "";
-      if (props.receiver && on.current.active && !placing && started)
+      // Only native controls can seek outside our controls. hls.js
+      // also moves currentTime to recover from gaps in a local buffer.
+      if (props.receiver && native && on.current.active && !placing && started)
         void props.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
       placing = false;
       report(video.paused ? "paused" : "playing");

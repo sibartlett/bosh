@@ -80,6 +80,7 @@ export function useIncoming() {
 export function playTogether(receiver: Receiver): boolean {
   const next = { work: receiver.plan.work, opened: null, receiver, key: ++openings };
   if (playing || watching) {
+    receiver.staged = true;
     incoming = next;
     for (const listener of listeners) listener();
     return true;
@@ -91,6 +92,7 @@ export function playTogether(receiver: Receiver): boolean {
 export function takeOver(receiver: Receiver) {
   if (incoming?.receiver !== receiver) return;
   if (watching) setWatching(null);
+  receiver.staged = false;
   set(incoming);
 }
 
@@ -150,7 +152,7 @@ export function notePlaying(work: string, choice: Choice) {
  * one playing plays it on too, and only what follows it changes: the
  * player puts the rest of the list in its queue.
  */
-export function openPlayer(work: string, opened: Opened | null) {
+export function openPlayer(work: string, opened: Opened | null, keptGroup?: () => void) {
   if (playing?.work === work) {
     // The same opening again (an effect run twice) is the one playing.
     if (opened && (playing.opened === opened || playing.list === opened)) return;
@@ -161,7 +163,10 @@ export function openPlayer(work: string, opened: Opened | null) {
       for (const listener of listeners) listener();
       return;
     }
-    if (!choosesOther(opened, was)) return;
+    if (!choosesOther(opened, was)) {
+      if (playing.receiver) keptGroup?.();
+      return;
+    }
   }
   openings += 1;
   // One thing plays at a time: a channel stops for a film.

@@ -2407,16 +2407,16 @@ the device name and playback protocol.
   Only the tab that receives the plan opens the player. A focused tab
   cannot take over a plan sent to another. The ticket stays in memory.
   Returning to that address after the session ends or reloading it goes
-  Home. Rejoining takes a new selection.
+  Home, or to Downloads if offline. Rejoining takes a new selection.
   - The player measures the server clock with three round trips, using
     the midpoint of the shortest. It repeats the measurement every 30
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
   - A new ticket asks for the work as this profile, with this device's
-    capabilities. A lost first answer gets one retry. A retry after a
-    stream fails, a track choice or an Automatic quality change keeps
-    the ticket and names the stream it replaces. The player never tries
-    an independent play or a download instead.
+    capabilities. A lost answer gets one retry for an unplayed stream.
+    A retry after a stream fails, a track choice or an Automatic quality
+    change keeps the ticket and names the stream it replaces. The
+    player never tries an independent play or a download instead.
   - Prepare and Pause hold the picture at the place in the plan. Play
     starts there at the agreed time, allowing for the measured delay
     and catching up if late. A new revision cancels that start. A speed
@@ -2429,7 +2429,9 @@ the device name and playback protocol.
     beginning. The server advances the queue when playback ends. The
     owner's profile uses the shared session id for the queue. Volume,
     mute and tracks stay local. If the browser refuses sound, the player
-    retries muted and offers its usual sound control.
+    retries muted and offers its usual sound control. If that fails,
+    it waits for a press. A hidden replacement that cannot start muted
+    fails so the previous player can carry on.
   - When changing groups, the previous player stays until the incoming
     one reports playback. A failed attempt can return to the earlier
     plan. Stop and a title the profile can't see close just the named

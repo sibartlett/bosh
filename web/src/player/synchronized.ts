@@ -25,6 +25,29 @@ export class Receiver {
   private last = -1;
   private delay = 0;
   private loading?: number;
+  private measureStart = false;
+  private interrupted = false;
+  private readonly listeners = new Set<() => void>();
+  private seeking?: Promise<void>;
+  private target?: { position: number; until: number };
+  staged = false;
+
+  // The video is paused during preparation even when the next action
+  // should pause the shared timeline.
+  paused = () => this.blocked || this.plan.mode === "pause";
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  private changed() {
+    for (const listener of this.listeners) listener();
+  }
+
+  seekFrom(position: number) {
+    return this.target && performance.now() < this.target.until ? this.target.position : position;
+  }
+
   private retryReport?: ReturnType<typeof setTimeout>;
   private requested: number | null = null;
   private running = false;
@@ -84,8 +107,11 @@ export class Receiver {
     if (this.closed || plan.revision < this.plan.revision) return;
     const changed = plan.revision !== this.plan.revision;
     this.plan = plan;
-    if (changed) this.prepare();
-    else this.rate();
+    if (changed) {
+      if (plan.position_ms === this.target?.position) this.target = undefined;
+      this.prepare();
+      this.changed();
+    } else this.rate();
   }
 
   // Attach only once the stream takes over. A detached element can still
@@ -101,7 +127,7 @@ export class Receiver {
       canplay: () => {
         if (video.seeking) return;
         this.waiting = false;
-        if (this.requested === null && !this.running) this.scheduleStart();
+        this.scheduleStart();
         this.report();
       },
       seeked: () => {
@@ -113,7 +139,9 @@ export class Receiver {
           if (this.requested === null) video.pause();
           return;
         }
-        if (!this.running) this.delay = Math.min(500, Math.round(performance.now() - this.requested));
+        this.loading = 0;
+        if (!this.running && this.measureStart)
+          this.delay = Math.min(500, Math.round(performance.now() - this.requested));
         this.running = true;
         this.waiting = false;
         this.report();
@@ -133,7 +161,7 @@ export class Receiver {
       play: () => {
         if (this.requested !== null || video.paused) return;
         video.pause();
-        if (this.plan.mode === "pause") void this.control({ action: "resume" }).catch(() => {});
+        if (this.paused()) void this.control({ action: "resume" }).catch(() => {});
       },
       ratechange: () => this.rate(),
     };
@@ -164,7 +192,7 @@ export class Receiver {
   private prepare() {
     clearTimeout(this.schedule);
     clearTimeout(this.retryReport);
-    this.running = this.waiting = this.finished = this.blocked = false;
+    this.running = this.waiting = this.finished = this.interrupted = false;
     this.requested = null;
     this.last = -1;
     if (!this.media || !this.active) return;
@@ -208,21 +236,38 @@ export class Receiver {
     if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || video.seeking) return;
     const { revision, position_ms, at_ms } = this.plan;
     const late = this.now() + this.delay - at_ms;
-    if (late > 10) this.place(position_ms + late);
+    this.measureStart = late <= 10;
+    if (!this.measureStart) this.place(position_ms + late);
     this.requested = performance.now();
     const attempt = async () => {
       try {
         await video.play();
       } catch (error) {
         if (video !== this.media?.video || this.plan.revision !== revision || this.requested === null) return;
+        if (error instanceof DOMException && error.name === "AbortError") {
+          this.requested = null;
+          // A media reload interrupts play. Let its own error handler
+          // retry a failed stream, and allow one restart without an event.
+          if (video.error) return;
+          if (this.interrupted && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA)
+            return this.fail();
+          this.interrupted = true;
+          this.schedule = setTimeout(() => this.scheduleStart(), 100);
+          return;
+        }
+        if (video.error) return;
         if (error instanceof DOMException && error.name === "NotAllowedError") {
           if (!video.muted) {
             video.muted = true;
             this.muted?.();
             return void attempt();
           }
+          // The hidden replacement has no button to press.
+          if (this.staged) return this.fail();
           this.blocked = true;
           this.requested = null;
+          this.changed();
+          this.report();
           return;
         }
         this.fail();
@@ -237,8 +282,31 @@ export class Receiver {
     // start a paused group ahead of its next plan.
     if (action.action === "resume" && this.blocked) {
       this.blocked = false;
+      this.changed();
       this.scheduleStart();
-      return Promise.resolve();
+      this.report();
+      if (this.plan.mode !== "pause") return Promise.resolve();
+    }
+    if (action.action === "seek") {
+      // Accumulate repeated key presses while the server is still
+      // processing a previous seek. Only send the latest queued place.
+      const target = { position: action.position_ms, until: Infinity };
+      this.target = target;
+      const send = async () => {
+        if (!this.active || this.target !== target) return;
+        try {
+          await controlSession(this.plan.session, action);
+          target.until = performance.now() + 2000;
+        } catch (error) {
+          if (this.target === target) this.target = undefined;
+          throw error;
+        }
+      };
+      const result = this.seeking ? this.seeking.then(send, send) : send();
+      this.seeking = result;
+      return result.finally(() => {
+        if (this.seeking === result) this.seeking = undefined;
+      });
     }
     return controlSession(this.plan.session, action);
   }
@@ -250,7 +318,8 @@ export class Receiver {
   }
 
   fail(playback = this.playback) {
-    this.playback = playback;
+    if (this.closed) return;
+    this.playback = this.reserved ?? playback;
     this.failed = true;
     this.detach?.();
     this.report();

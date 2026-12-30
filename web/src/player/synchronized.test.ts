@@ -154,3 +154,49 @@ test("a late autoplay refusal cannot mute a newer plan, and a real refusal uses 
   expect(play).toHaveBeenCalledTimes(3);
   receiver.close();
 });
+
+test("a second autoplay refusal waits through new plans for a press, or fails a hidden handoff", async () => {
+  for (const staged of [false, true]) {
+    const { receiver, update, readings, play } = player();
+    receiver.staged = staged;
+    const denied = new DOMException("", "NotAllowedError");
+    play.mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+    update({ mode: "play", revision: 2 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(readings.at(-1)?.state).toBe(staged ? "failed" : "buffering");
+    if (!staged) {
+      update({ mode: "prepare", revision: 3 });
+      expect(readings.at(-1)?.state).toBe("buffering");
+      expect(receiver.paused()).toBe(true);
+      update({ mode: "play", revision: 4 });
+      expect(play).toHaveBeenCalledTimes(2);
+      await receiver.control({ action: "resume" });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(receiver.paused()).toBe(false);
+      expect(readings.at(-1)?.state).toBe("playing");
+    }
+    receiver.close();
+  }
+});
+
+test("an interrupted play can restart without counting a late seek as startup delay", async () => {
+  const { receiver, update, play, readings } = player();
+  play.mockRejectedValueOnce(new DOMException("", "AbortError"));
+  update({ mode: "play", revision: 2 });
+  await vi.advanceTimersByTimeAsync(150);
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(readings.at(-1)?.state).toBe("playing");
+  update({ mode: "pause", revision: 3 });
+  expect(readings.at(-1)?.delay_ms).toBe(0);
+  const start = play.getMockImplementation()!;
+  play.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await start();
+  });
+  update({ mode: "play", revision: 4, at_ms: 1050 });
+  await vi.advanceTimersByTimeAsync(350);
+  expect(readings.at(-1)?.state).toBe("playing");
+  update({ mode: "prepare", revision: 5 });
+  expect(readings.at(-1)?.delay_ms).toBe(0);
+  receiver.close();
+});

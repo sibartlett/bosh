@@ -8,7 +8,7 @@ import { useOpenedOver } from "../ui/modal";
 import { PIcon } from "./icons";
 import { KEYS } from "./keys";
 
-export function Help({ onClose }: { onClose: () => void }) {
+export function Help({ onClose, speed = true }: { onClose: () => void; speed?: boolean }) {
   const { t, i18n } = useTranslation("player");
   const box = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -34,7 +34,7 @@ export function Help({ onClose }: { onClose: () => void }) {
           </button>
         </DialogHead>
         <dl className="p-keys">
-          {KEYS.map(([keys, between, what]) => (
+          {KEYS.filter(([, , what]) => speed || what !== "speed").map(([keys, between, what]) => (
             <div key={what}>
               <dt>
                 {keys.map((key, i) => (
