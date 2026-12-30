@@ -821,6 +821,44 @@ is in
 [playback.md](../specs/playback.md#quality).
 This section is how the transcoder serves them.
 
+### Shared readers
+
+Managed and external transcoders both use protocol version 2 on the
+existing `/v1` routes. The server checks `api_version` and the release
+at connection time. Upgrade the two programs together.
+
+The server sends `X-Bosh-Reader` on HLS file requests, a playback
+session id in 32 hexadecimal digits. It carries no authority. Requests
+still need the transcoder token. A caller omitting the header uses
+the default reader. An invalid reader on a segment request returns 400.
+
+The server owns [matching players](../specs/playback.md#shared-video-conversions).
+The transcoder gives each job one turn at a time to produce missing
+segments or initialization files across its renditions. A ready segment
+can be opened immediately, even during another reader's seek. Switching
+renditions releases the previous process's slot before starting another.
+A process restart can therefore add to `processes_started` without
+adding to `jobs_created`.
+
+The job remembers the last 16 readers across all renditions. Only a reader
+that received a segment near the end can play on through the empty tail.
+A seek there by a different reader still fails. Readers active in the
+last minute also keep their recent window during [housekeeping](#housekeeping).
+The last session to leave releases the job with the usual DELETE.
+
+To measure first-segment delivery on loopback, install FFmpeg and
+FFprobe and run from the repository root:
+
+```sh
+cargo build -p transcoder
+BOSH_TEST_TRANSCODER="$PWD/target/debug/bosh-transcoder" cargo test -p playback --test it synchronized_delivery -- --ignored --nocapture
+```
+
+The test generates a 32-second clip, launches a private managed transcoder
+and prints elapsed milliseconds for three concurrent receivers and changes
+in both counters. It measures complete segment delivery before decoding.
+It cannot measure presentation times, clock error or speaker delay.
+
 ### Segment layout
 
 A job's segment layout is fixed when it is created, so the whole VOD playlist
@@ -1202,7 +1240,9 @@ N of them use the slowest that makes 2 N times real time alone.
 - A process idle for 60 s (a paused player) is stopped. A job idle for 20
   minutes expires.
 - Segments more than 6 minutes behind the playhead are deleted, in small
-  batches. In memory: more than a minute behind or 3 minutes ahead.
+  batches. In memory, more than a minute behind or 3 minutes ahead.
+  Keep the same time behind each [recent reader](#shared-readers) and
+  up to 3 minutes ahead of each. Protect a requested segment until opened.
 - At start, segments left from an earlier run are removed, and in memory
   those of transcoders that are gone (a crash).
 - FFmpeg never outlives the transcoder: on Windows it runs in a kill-on-close

@@ -64,6 +64,11 @@ Open Bosh in each browser on the same account and profile. Leave the
 tabs open. You can play a movie or episode on up to 10 devices together.
 Live channels and offline downloads play separately.
 
+You can choose quality, audio and subtitles on each player. If several
+players need the same video conversion, Bosh converts the video once.
+A different quality, audio track or subtitles drawn into the picture
+can require another conversion.
+
 On servers with synchronized AirPlay playback, compatible Apple TVs
 appear in the same checklist. If a TV needs to pair, cast to it on its
 own first. Use the TV’s controls for its sound.

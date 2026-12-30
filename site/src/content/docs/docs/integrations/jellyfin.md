@@ -382,7 +382,8 @@ accept playback controls but can’t open details from a remote.
 In that case, open the movie’s details on the player itself.
 
 If an app cancels a video conversion during playback, Bosh stops
-that conversion right away. Other players keep going. Canceling alone doesn’t mark
+sending video to that app. If other players in SyncPlay still need
+the conversion, Bosh keeps it running for them. Canceling alone doesn’t mark
 the video watched or change your resume point. The app needs to
 report where you stopped for Bosh to resume there.
 

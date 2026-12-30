@@ -1165,6 +1165,9 @@ not grant access to these web routes.
    the replacement plays. Stop only the stream the plan names. If a
    handoff fails, a previous plan can return with its original ticket.
    A failed play never falls back to a separate play.
+   Compatible players can [share a video conversion](playback.md#shared-video-conversions).
+   Use only the stream key and session id returned for this player.
+   They end independently, even when the server counts one conversion.
 4. For each new `revision`, cancel the previous schedule. On `prepare`
    or `pause`, hold at `position_ms`. On `play`, start there at server
    time `at_ms`, accounting for receiver delay. If late, advance by
