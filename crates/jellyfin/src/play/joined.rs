@@ -105,7 +105,7 @@ pub(super) async fn report(
     let Some(play) = play.filter(|play| play.joined.is_some() && caller.same_device) else { return true };
     let Ok((member, current)) = p.current(j).await else { return true };
     if play.joined != Some(member)
-        || current.media != Some(play.session)
+        || (current.media != Some(play.session) && !(kind == Reported::Stopped && current.media.is_none()))
         || current.plan.work != Some(play.work)
         || (body.str("ItemId").is_some() && work != Some(play.work))
         || body.str("PlaylistItemId").is_some_and(|id| parse(id) != Some(current.entry))
@@ -115,7 +115,7 @@ pub(super) async fn report(
     let at = crate::syncplay::position(body).ok();
     let report = match kind {
         Reported::Started => Feedback::Loaded,
-        Reported::Stopped => Feedback::Stopped(at),
+        Reported::Stopped => Feedback::Stopped { media: play.session, position: at },
         Reported::Progress if p.sent(member, &current) => {
             let Some(position) = at else { return true };
             let paused = body.get("IsPaused").and_then(serde_json::Value::as_bool) != Some(false);

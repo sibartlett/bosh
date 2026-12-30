@@ -80,6 +80,7 @@ pub(super) struct Player {
     outbox: Outbox,
     binding: Mutex<Option<Binding>>,
     gate: tokio::sync::Mutex<()>,
+    retry_pending: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(super) struct Open {
@@ -121,8 +122,15 @@ impl Players {
     pub(super) fn open(&self, j: &Jellyfin, token: &TokenViewer, raw: Weak<str>, outbox: Outbox) -> Option<Open> {
         let joining = self.joining.get()?.clone();
         let (connection, changed) = connection(j, token);
-        let player =
-            Arc::new(Player { connection, joining, raw, outbox, binding: Mutex::default(), gate: Default::default() });
+        let player = Arc::new(Player {
+            connection,
+            joining,
+            raw,
+            outbox,
+            binding: Mutex::default(),
+            gate: Default::default(),
+            retry_pending: Default::default(),
+        });
         let mut sockets = self.sockets();
         let tabs = sockets.entry(token.id).or_default();
         for tab in tabs.iter() {

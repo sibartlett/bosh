@@ -10,6 +10,7 @@ pub(super) struct Timing {
     pub(super) loaded: bool,
     retried_clock: bool,
     pub(super) recover_by: Option<i64>,
+    pub(super) replace_by: Option<i64>,
     ended: bool,
     ping: Option<(i64, i64)>,
     pub(super) progress: Option<i64>,
@@ -19,6 +20,10 @@ pub(super) struct Timing {
 }
 
 impl Timing {
+    pub(super) fn replacement_expired(&self, now: i64) -> bool {
+        !self.ended && self.replace_by.is_some_and(|by| now >= by)
+    }
+
     pub(super) fn revised(&mut self) {
         self.ended = false;
         self.progress = None;
@@ -34,6 +39,7 @@ impl Timing {
     pub(super) fn new_title(&mut self) {
         self.reset();
         self.recover_by = None;
+        self.replace_by = None;
         self.loaded = false;
         self.retried_clock = false;
     }
@@ -143,7 +149,7 @@ impl Group {
         let p = self.players.iter_mut().find(|p| p.member(caller) == Some(member)).ok_or(Error::Changed)?;
         if p.plan.ticket != sent.plan.ticket
             || !p.current(playback, projection, now)
-            || p.media != sent.media
+            || (p.media != sent.media && !(matches!(report, Feedback::Stopped { .. }) && p.media.is_none()))
             || p.plan.revision != sent.plan.revision
             || p.expires(now)
         {
@@ -151,16 +157,19 @@ impl Group {
         }
         let valid = p.sample_time(sample, now);
         let g = p.guest.as_mut().ok_or(Error::Changed)?;
-        if let Feedback::Stopped(end) = report {
-            let duration = playback.player_duration(p.ticket);
+        // The app can queue a final progress report before sending
+        // Stopped. Its arrival must not undo a verified end.
+        if g.sparse.ended && !matches!(report, Feedback::Ping(_) | Feedback::Suspend(_)) {
+            return Err(Error::Changed);
+        }
+        let mut stopping = p.media;
+        if let Feedback::Stopped { media, position: end } = report {
+            let duration = playback.player_duration(p.ticket, media).ok_or(Error::Changed)?;
             if let (Some(end), Some(duration)) = (end, duration)
                 && end >= duration.saturating_sub(100)
                 && duration > 0
             {
                 if !p.confirmed_start || p.plan.mode != SyncMode::Play || end > duration.saturating_add(100) {
-                    return Ok(false);
-                }
-                if position < duration.saturating_sub(1000) {
                     return Ok(false);
                 }
                 p.playing = false;
@@ -171,6 +180,7 @@ impl Group {
                 self.remove(playback, member.id, now, false);
                 return Ok(false);
             }
+            stopping = Some(media);
             report = Feedback::Suspend(true);
         }
         match report {
@@ -184,7 +194,7 @@ impl Group {
                 // Rotate the ticket even on a repeat, so an in-flight
                 // load or report cannot revive the stopped stream.
                 p.ticket =
-                    playback.renew_current_player(p.ticket, self.work, projection, p.media).ok_or(Error::Changed)?;
+                    playback.renew_current_player(p.ticket, self.work, projection, stopping).ok_or(Error::Changed)?;
                 p.plan.ticket = Some(p.ticket);
                 g.sparse.new_title();
                 g.sparse.suspended = suspend;
@@ -246,7 +256,7 @@ impl Group {
                         p.project(target, now);
                     } else {
                         tracing::debug!(gap_ms = measured - position, "releasing after two unsuccessful seeks");
-                        p.instruct(SyncMode::Play, measured, now, now);
+                        p.instruct(SyncMode::Play, measured, self.at.max(now) + lead.max(0), now);
                     }
                 } else if delta.abs() > 100 {
                     if !g.admitted || g.sparse.attempts < 2 {

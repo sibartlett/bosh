@@ -15,6 +15,12 @@ pub(super) struct Binding {
     implicit_retry: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct CanceledEncoding {
+    pub media: Uuid,
+    pub at_ms: i64,
+}
+
 pub(super) struct Slot {
     pub order: u64,
     pub(super) sign_in: Option<Uuid>,
@@ -31,6 +37,8 @@ pub(super) struct Slot {
     pub who: Who,
     pub(super) work: Uuid,
     pub session: Option<Uuid>,
+    // A later Stopped can name this stream until a replacement takes over.
+    canceled: Option<CanceledEncoding>,
     /// A peer on the same profile can advance progress but can never
     /// confirm that this device has switched to the new stream.
     started: bool,
@@ -79,6 +87,7 @@ impl Binding {
             return false;
         }
         slot.session = Some(id);
+        slot.canceled = None;
         slot.started = false;
         slot.loaded = None;
         true
@@ -97,12 +106,13 @@ impl Binding {
             .map(|s| s.id)
     }
 
-    pub fn cancel_encoding(self, state: &mut State, id: Uuid) {
+    pub fn cancel_encoding(self, state: &mut State, id: Uuid, at_ms: i64) {
         if let Some(slot) = state.slots.get_mut(&self.ticket)
             && slot.connection.is_some()
             && slot.session == Some(id)
         {
             slot.session = None;
+            slot.canceled = Some(CanceledEncoding { media: id, at_ms });
             slot.started = false;
             slot.loaded = None;
         }
@@ -182,6 +192,7 @@ impl Playback {
                 who,
                 work,
                 session: None,
+                canceled: None,
                 started: false,
                 position,
                 resume: false,
@@ -202,10 +213,13 @@ impl Playback {
 
     /// Unlike the initial choice of timeline, checking an end report
     /// must not consume the loaded copy or rely on it still being pending.
-    pub fn player_duration(&self, ticket: Uuid) -> Option<i64> {
+    pub fn player_duration(&self, ticket: Uuid, media: Uuid) -> Option<Option<i64>> {
         let state = self.state();
-        let media = state.slots.get(&ticket)?.session?;
-        state.sessions.get(&media)?.duration
+        let slot = state.slots.get(&ticket)?;
+        if slot.session.or(slot.canceled.map(|c| c.media)) != Some(media) {
+            return None;
+        }
+        Some(state.sessions.get(&media)?.duration)
     }
 
     pub fn loaded_copy(&self, ticket: Uuid) -> Option<(i64, Option<i64>, Option<Vec<Uuid>>)> {
@@ -263,7 +277,12 @@ impl Playback {
 
     /// None if revoked, Some(None) while loading.
     pub fn reserved_session(&self, ticket: Uuid) -> Option<Option<Uuid>> {
-        self.state().slots.get(&ticket).map(|s| s.session)
+        self.player_stream(ticket).map(|(active, _)| active)
+    }
+
+    /// Only the active stream can play. The canceled one can report its stop.
+    pub fn player_stream(&self, ticket: Uuid) -> Option<(Option<Uuid>, Option<CanceledEncoding>)> {
+        self.state().slots.get(&ticket).map(|s| (s.session, s.canceled))
     }
 
     pub async fn play_synchronized(
@@ -341,10 +360,11 @@ impl Playback {
     fn renew_slot(&self, ticket: Uuid, work: Uuid, position: i64, expected: Option<Option<Uuid>>) -> Option<Uuid> {
         let next = self.player_id();
         let mut state = self.state();
-        if let Some(media) = expected
-            && state.slots.get(&ticket)?.session != media
-        {
-            return None;
+        if let Some(media) = expected {
+            let slot = state.slots.get(&ticket)?;
+            if slot.session != media && !slot.canceled.is_some_and(|c| Some(c.media) == media) {
+                return None;
+            }
         }
         let slot = state.slots.remove(&ticket)?;
         state.redirect_kept(slot.session.unwrap_or(ticket), Some(next));
@@ -355,6 +375,7 @@ impl Playback {
                 work,
                 position,
                 session: None,
+                canceled: None,
                 started: false,
                 loaded: None,
                 resume: false,

@@ -44,7 +44,7 @@ impl Playback {
             }
             session.dirty = false;
             if encoding && let Some(binding) = session.synchronized {
-                binding.cancel_encoding(&mut state, id);
+                binding.cancel_encoding(&mut state, id, context::ms(now));
             }
             end(&mut state, id, now)
         };

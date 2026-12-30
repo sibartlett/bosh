@@ -42,9 +42,15 @@ impl Player {
             Err(JfError::Conflict | JfError::Internal) => {
                 // A title or queue transfer can briefly have no settled
                 // entry. Retry this wake without keeping the socket alive.
+                use std::sync::atomic::Ordering::Relaxed;
+                let pending = self.retry_pending.clone();
+                if pending.swap(true, Relaxed) {
+                    return None;
+                }
                 let changed = self.connection.changed.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    pending.store(false, Relaxed);
                     let _ = changed.send(());
                 });
                 return None;

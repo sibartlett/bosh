@@ -78,7 +78,7 @@ impl Player {
             return true;
         }
         let Some(g) = &self.guest else { return false };
-        if g.caller.changed.is_closed() {
+        if g.caller.changed.is_closed() || g.sparse.replacement_expired(now) {
             return true;
         }
         if !self.unstarted() || self.suspended() {

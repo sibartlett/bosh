@@ -163,16 +163,19 @@ impl Player {
     /// Readiness and timing samples belong to a particular media stream,
     /// even when a quality change retains the plan ticket.
     fn current(&mut self, playback: &Playback, projection: i64, now: i64) -> bool {
-        let Some(media) = playback.reserved_session(self.ticket) else { return false };
+        let Some((media, canceled)) = playback.player_stream(self.ticket) else { return false };
+        if let Some(g) = &mut self.guest {
+            g.sparse.replace_by = canceled.map(|stream| stream.at_ms + WAIT);
+        }
         if media != self.media {
             if self.original {
                 self.plan.attached = media;
             }
+            self.confirmed_start &= canceled.is_some_and(|stream| Some(stream.media) == self.media);
             self.media = media;
             self.confirmed = false;
             self.membership = Confirmation::Pending;
             self.ready = false;
-            self.confirmed_start = false;
             self.playing = false;
             self.last = None;
             self.last_progress = None;
@@ -180,7 +183,9 @@ impl Player {
             self.direction = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
-            if let Some(g) = &mut self.guest {
+            if let Some(g) = &mut self.guest
+                && canceled.is_none()
+            {
                 g.sparse.revised();
                 if media.is_some() && g.sparse.loaded && self.recovering {
                     self.project(projection, now);
@@ -673,6 +678,7 @@ impl Group {
                 }
                 let current = p.current(playback, projection, now);
                 if self.mode == SyncMode::Play
+                    && p.media.is_some()
                     && p.plan.mode == SyncMode::Prepare
                     && p.guest.as_ref().is_some_and(|g| g.sparse.recover_by.is_some_and(|by| now >= by))
                 {
@@ -701,7 +707,13 @@ impl Group {
         let waited = preparing && now - self.at >= WAIT;
         let all_ready = preparing
             && self.players.iter().any(|p| p.ready)
-            && self.players.iter().all(|p| p.ready || p.unstarted() || p.suspended() || p.away.is_some());
+            && self.players.iter().all(|p| {
+                p.ready
+                    || p.unstarted()
+                    || p.suspended()
+                    || p.away.is_some()
+                    || p.guest.as_ref().is_some_and(|g| g.sparse.replace_by.is_some())
+            });
         // A loss before the start can arrive after its scheduled time.
         // Wait for each original player's own confirmation, never a
         // timer tick or a peer's report. Later joins can catch up.

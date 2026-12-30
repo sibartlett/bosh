@@ -60,7 +60,7 @@ pub enum Feedback {
     Ready { at: Option<i64>, position: i64, playing: bool },
     Buffering { at: i64 },
     Progress { position: i64, paused: bool },
-    Stopped(Option<i64>),
+    Stopped { media: Uuid, position: Option<i64> },
 }
 
 pub trait Joining: Send + Sync {

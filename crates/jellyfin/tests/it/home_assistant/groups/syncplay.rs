@@ -581,8 +581,7 @@ async fn slow_and_missing_corrective_seeks_leave_the_group_running() {
     }
 }
 
-#[tokio::test]
-async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
+async fn encoding() -> (Room, Value, Value, String, crate::transcoder::Fake) {
     let fake = crate::transcoder::Fake::default();
     let address = fake.clone().serve().await;
     let url = url::Url::parse(&format!("http://{address}/")).unwrap();
@@ -599,11 +598,19 @@ async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
     let id = info["PlaySessionId"].as_str().unwrap();
     let device = HOME_ASSISTANT.split("DeviceId=\"").nth(1).unwrap().split('"').next().unwrap();
     let cancel = format!("/Videos/ActiveEncodings?DeviceId={device}&PlaySessionId={id}");
+    (r, queue, info, cancel, fake)
+}
+
+#[tokio::test]
+async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
+    let (mut r, queue, info, cancel, fake) = encoding().await;
+    let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
     assert!(fake.running.lock().unwrap().is_empty());
     assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 404);
     let play = r.load().await;
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    r.report(&info["PlaySessionId"], "/Stopped", 66_000).await;
     assert_eq!(r.stream(play.as_str().unwrap()).await, 200);
     r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
     command(&mut r.socket, "Unpause").await;
@@ -650,11 +657,7 @@ async fn the_last_player_reports_the_end_of_a_shorter_copy_only_once() {
         .unwrap();
     tx.commit().await.unwrap();
     let (queue, play) = r.start().await;
-    let list = r.s.web(Method::GET, RUNNING, None).await;
-    let path = format!("{RUNNING}/{}", list[0]["id"].as_str().unwrap());
-    for target in [&r.a.id, &r.b.id] {
-        r.s.web(Method::POST, &path, Some(json!({"action":"leave","target":target}))).await;
-    }
+    leave_alone(&r).await;
     r.post("Seek", json!({"PositionTicks":59_975_000_000_i64}), 204).await;
     command(&mut r.socket, "Seek").await;
     r.post("Ready", r.sample(&queue, 5_997_500, false), 204).await;
@@ -662,8 +665,95 @@ async fn the_last_player_reports_the_end_of_a_shorter_copy_only_once() {
     r.s.clock.advance(Duration::from_millis(1000));
     r.post("Ready", r.sample(&queue, 5_998_000, true), 204).await;
     r.report(&play, "/Stopped", 5_997_950).await;
+    r.report(&play, "/Progress", 5_997_800).await;
     assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["mode"], "play");
     r.s.clock.advance(Duration::from_secs(2));
+    update(&mut r.socket, "GroupLeft").await;
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await, json!([]));
+}
+
+async fn leave_alone(r: &Room) {
+    let list = r.s.web(Method::GET, RUNNING, None).await;
+    let path = format!("{RUNNING}/{}", list[0]["id"].as_str().unwrap());
+    for target in [&r.a.id, &r.b.id] {
+        r.s.web(Method::POST, &path, Some(json!({"action":"leave","target":target}))).await;
+    }
+}
+
+#[tokio::test]
+async fn a_canceled_stream_can_report_stop_or_expire_even_with_ping() {
+    for solo in [false, true] {
+        for stopped in [false, true] {
+            let (mut r, queue, info, cancel, _) = encoding().await;
+            r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+            command(&mut r.socket, "Unpause").await;
+            r.s.clock.advance(Duration::from_secs(1));
+            r.post("Ready", r.sample(&queue, 66_000, true), 204).await;
+            if solo {
+                leave_alone(&r).await;
+            }
+            assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+            if stopped {
+                r.report(&info["PlaySessionId"], "/Stopped", 66_000).await;
+                if !solo {
+                    let kept = update(&mut r.socket, "PlayQueue").await;
+                    assert_eq!(kept["Reason"], "Queue");
+                    r.post("Pause", json!({}), 409).await;
+                }
+            } else {
+                r.s.clock.advance(Duration::from_secs(9));
+                r.post("Ping", json!({"Ping":2}), 204).await;
+                r.s.clock.advance(Duration::from_secs(1));
+            }
+            let list = r.s.web(Method::GET, RUNNING, None).await;
+            if solo {
+                assert_eq!(list, json!([]));
+            } else {
+                assert_eq!(list[0]["members"].as_array().unwrap().len(), if stopped { 3 } else { 2 });
+                assert_eq!(list[0]["mode"], "play");
+            }
+            if solo || !stopped {
+                update(&mut r.socket, "GroupLeft").await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_keyframe_ahead_of_the_clock_keeps_its_lead_after_both_corrections() {
+    let mut r = Room::new().await;
+    let (queue, _) = r.start().await;
+    r.s.clock.advance(Duration::from_millis(600));
+    r.post("Ready", r.sample(&queue, 67_300, true), 204).await;
+    for landing in [68_100, 68_300] {
+        command(&mut r.socket, "Seek").await;
+        r.s.clock.advance(Duration::from_millis(200));
+        r.post("Ready", r.sample(&queue, landing, false), 204).await;
+    }
+    let release = command(&mut r.socket, "Unpause").await;
+    assert_eq!(release["PositionTicks"], 683_000_000);
+    r.s.clock.advance(Duration::from_secs(1));
+    assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
+}
+
+#[tokio::test]
+async fn a_canceled_conversion_can_still_report_the_end_ahead_of_the_clock() {
+    let (mut r, queue, info, cancel, _) = encoding().await;
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(1));
+    r.post("Ready", r.sample(&queue, 66_000, true), 204).await;
+    leave_alone(&r).await;
+    r.post("Seek", json!({"PositionTicks":59_970_000_000_i64}), 204).await;
+    command(&mut r.socket, "Seek").await;
+    r.post("Ready", r.sample(&queue, 5_997_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_millis(700));
+    r.post("Ready", r.sample(&queue, 5_997_200, true), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    r.report(&info["PlaySessionId"], "/Stopped", 6_000_000).await;
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["mode"], "play");
+    r.s.clock.advance(Duration::from_secs(3));
     update(&mut r.socket, "GroupLeft").await;
     assert_eq!(r.s.web(Method::GET, RUNNING, None).await, json!([]));
 }
