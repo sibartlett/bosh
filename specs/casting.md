@@ -64,7 +64,9 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   of Apple TVs over AirPlay and Bosh web players. Only a home account
   sees the TVs, while casting is on and devices can reach the server.
   Each TV must be paired or open to be added. Saving sends no commands.
-  Playing on the group and checking each TV's timing are planned.
+  [Synchronized sessions](api.md#synchronized-sessions) require explicit
+  timing support. No cast device advertises it yet. The server rejects
+  a selection that includes one without sending a cast command.
 
 ## Finding devices
 

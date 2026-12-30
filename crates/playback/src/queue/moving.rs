@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{ADD_AT_MOST, HeldBy, KEPT_FOR, Queue, QueueError, Queues};
+use super::{ADD_AT_MOST, HeldBy, KEPT_FOR, Queue, QueueError, Queues, Takeover};
 use crate::sessions::Playback;
 
 /// What a queue has after the title playing, for the app that title moves
@@ -55,6 +55,19 @@ impl Queue {
 }
 
 impl Queues {
+    /// Where the queue `takeover` names is: the first of its
+    /// `from_sessions` with one it may take.
+    pub(super) fn named(&self, takeover: &Takeover, now: Duration) -> Option<usize> {
+        takeover
+            .from_sessions
+            .iter()
+            .find_map(|s| self.all.iter().position(|q| q.is_of(*s, now) && takeover.may_take(q)))
+    }
+
+    pub(super) fn device_queue(&self, take: &Takeover, now: Duration) -> Option<usize> {
+        self.left_last(|q| q.device == take.device && q.kept(now) && take.may_take(q))
+    }
+
     /// Where the queue its device left last is, of those `takes` that hold
     /// something.
     pub(super) fn left_last(&self, takes: impl Fn(&Queue) -> bool) -> Option<usize> {

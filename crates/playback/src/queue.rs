@@ -33,11 +33,13 @@ mod found;
 mod moving;
 mod put_back;
 mod source;
+mod together;
 pub use follow::ToFollow;
 pub(crate) use found::Turn;
 pub use moving::Moving;
 pub use put_back::{Place, TakenOut};
 pub(crate) use source::StartedFrom;
+pub use together::GroupPlay;
 
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;
@@ -358,8 +360,9 @@ pub(crate) struct Queue {
     /// The profile's access as its session started: the limits, read
     /// again where they can be.
     access: Access,
-    /// The other profiles of a watching-together group it's the queue of:
-    /// a title is added only if every one of them sees it too.
+    /// Only the synchronized session holding it may take it over.
+    shared: bool,
+    /// Other profiles whose access must allow every addition.
     group: Vec<Uuid>,
     /// Titles autoplayed in a row with nothing touched.
     run: u32,
@@ -563,6 +566,8 @@ pub(crate) struct Takeover {
     pub from_sessions: Vec<Uuid>,
     /// The queue it waited for ([`Queues::take_over_once_it_plays`]).
     pub waited_for: Option<Waited>,
+    /// An idle list belongs to the device until it actually joins.
+    pub pick_up_device: bool,
 }
 
 /// A queue as it was when a session began to wait for it.
@@ -584,7 +589,10 @@ impl Takeover {
     /// Whether it may take `queue`: the profile's, of the kind it plays, and
     /// the server's unless an app plays it.
     fn may_take(&self, queue: &Queue) -> bool {
-        queue.profile == self.profile && queue.kind == self.kind && (queue.held_by == HeldBy::Server || self.app)
+        (!queue.shared || queue.session == Some(self.session))
+            && queue.profile == self.profile
+            && queue.kind == self.kind
+            && (queue.held_by == HeldBy::Server || self.app)
     }
 }
 
@@ -657,6 +665,7 @@ impl Queues {
                     after: None,
                     source: None,
                     access,
+                    shared: false,
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
@@ -758,15 +767,6 @@ impl Queues {
         queue.session
     }
 
-    /// Where the queue `takeover` names is: the first of its
-    /// `from_sessions` with one it may take.
-    fn named(&self, takeover: &Takeover, now: Duration) -> Option<usize> {
-        takeover
-            .from_sessions
-            .iter()
-            .find_map(|s| self.all.iter().position(|q| q.is_of(*s, now) && takeover.may_take(q)))
-    }
-
     /// A new session takes over a queue: the first of `from_sessions` with
     /// one, else the one its device left for the profile within
     /// [`KEPT_FOR`], else a new one. One of the other kind is left (a track
@@ -787,7 +787,10 @@ impl Queues {
             })
         });
         let found = waited_for.or_else(|| self.named(&takeover, now)).map(|at| (at, false)).or_else(|| {
-            self.left_last(|q| q.device == takeover.device && q.kept(now) && usable(q)).map(|at| (at, true))
+            if !takeover.pick_up_device {
+                return None;
+            }
+            self.device_queue(&takeover, now).map(|at| (at, true))
         });
         let (mut queue, picked_up) = match found {
             Some((at, picked_up)) => (self.all.swap_remove(at), picked_up),
@@ -810,6 +813,7 @@ impl Queues {
                     after: None,
                     source: None,
                     access: takeover.access.clone(),
+                    shared: false,
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
@@ -1635,7 +1639,7 @@ impl Playback {
         works: &[Uuid],
         access: Access,
     ) -> Result<(Uuid, QueueUndo), QueueError> {
-        if let Some(session) = self.live_session_of(profile, device) {
+        if let Some(session) = self.independent_session(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_replace_shuffled(session, &changer, works).await;
         }
@@ -1665,7 +1669,7 @@ impl Playback {
         access: Access,
         at: At,
     ) -> Result<QueueUndo, QueueError> {
-        if let Some(session) = self.live_session_of(profile, device) {
+        if let Some(session) = self.independent_session(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_beside(session, &changer, works, at).await;
         }
@@ -1678,18 +1682,6 @@ impl Playback {
         let Some(kind) = added.first().map(Entry::queue_kind) else { return Ok(QueueUndo::default()) };
         let now = self.now_elapsed();
         self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, Some(at))
-    }
-
-    /// Makes `session`'s queue a watching-together group's (phase 1e): the
-    /// group's queue is the one its first player had, and a title is added
-    /// only if every one of `others`, the group's other profiles, sees it.
-    pub fn set_queue_group(&self, session: Uuid, others: Vec<Uuid>) {
-        if let Some(queue) = self.queues().queues.of_mut(session) {
-            let profile = queue.profile;
-            queue.group = others.into_iter().filter(|p| *p != profile).collect();
-            queue.group.sort_unstable();
-            queue.group.dedup();
-        }
     }
 
     /// Someone touched `session` (a key, a tap, a remote's command):
@@ -1748,7 +1740,7 @@ impl Playback {
 
     /// What plays after `session`, for its report's answer near the end:
     /// Up next's first entry the profile sees, else the source's next.
-    pub(crate) async fn whats_next(&self, session: Uuid) -> Option<WhatsNext> {
+    pub async fn whats_next(&self, session: Uuid) -> Option<WhatsNext> {
         let (run, held, after_extra) = {
             let state = self.queues();
             let queue = state.queues.of(session)?;
@@ -1879,7 +1871,7 @@ fn view(session: Uuid, queue: &Queue, autoplay: bool) -> QueueView {
 mod tests {
     use super::*;
 
-    fn takeover(session: u128, device: u128, work: u128) -> Takeover {
+    pub(super) fn takeover(session: u128, device: u128, work: u128) -> Takeover {
         Takeover {
             session: Uuid::from_u128(session),
             profile: Uuid::from_u128(1),
@@ -1900,6 +1892,7 @@ mod tests {
             at_ms: 0,
             anew: false,
             waited_for: None,
+            pick_up_device: true,
         }
     }
 
@@ -2070,11 +2063,11 @@ mod tests {
         let since = |queues: &Queues, session: u128| {
             queues.of(Uuid::from_u128(session)).unwrap().source.as_ref().map(|s| s.last_since)
         };
-        // A track change carries the play on, as a move to a cast does.
+        // Moving the group near the start carries the play on.
         let mut carried = takeover(11, 1, 100);
-        carried.from_sessions = vec![Uuid::from_u128(10)];
-        carried.at_ms = 2000;
-        queues.take_over(carried, now, ids());
+        (carried.at_ms, carried.anew) = (2000, true);
+        queues.prepare_group(carried, Uuid::from_u128(10), now);
+        assert!(queues.plays(Uuid::from_u128(11), ids()));
         assert_eq!(since(&queues, 11), Some(1000));
         // Play again: it began anew.
         let mut again = takeover(12, 1, 100);

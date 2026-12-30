@@ -24,7 +24,7 @@ const PROFILES_AT_MOST: usize = 4096;
 impl Playback {
     /// What a session was started from, with its title as `profile` sees
     /// it; `None` for one it doesn't see, which then starts nothing.
-    async fn source_title(
+    pub(crate) async fn source_title(
         &self,
         profile: Uuid,
         access: &catalog::Access,
@@ -63,7 +63,12 @@ impl Playback {
 
     /// The show of the episode `work`, as [`Playback::source_title`] gives
     /// what a session was started from.
-    async fn own_show(&self, profile: Uuid, access: &catalog::Access, work: Uuid) -> Option<crate::queue::StartedFrom> {
+    pub(crate) async fn own_show(
+        &self,
+        profile: Uuid,
+        access: &catalog::Access,
+        work: Uuid,
+    ) -> Option<crate::queue::StartedFrom> {
         let (_, id) = self.inner.catalog.parents(&[work]).await.ok()?.remove(&work)?;
         let show = crate::queue::SourceRef { kind: crate::queue::SourceKind::Show, id, at: None };
         let from = self.source_title(profile, access, show).await?;
@@ -75,18 +80,21 @@ impl Playback {
     /// its session, ending the device's previous one.
     pub async fn play(&self, who: Who, request: PlayRequest) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
-        self.play_counted(who, request, false, &LimitsWait::default()).await
+        let reserved = self.state().reservation;
+        self.play_counted(who, request, false, &LimitsWait::default(), None, reserved).await
     }
 
     /// [`Playback::play`], counted; `fell_back` when a copy it named was
     /// refused already, and the server chooses. It waits for changes to
     /// limits being made as `waits` lets it.
-    async fn play_counted(
+    pub(super) async fn play_counted(
         &self,
         who: Who,
         mut request: PlayRequest,
         fell_back: bool,
         waits: &LimitsWait,
+        binding: Option<super::together::Binding>,
+        reserved: u64,
     ) -> Result<Played, PlayError> {
         let profile = request.profile.clone().bounded();
         let mut work =
@@ -160,7 +168,7 @@ impl Playback {
             }
             candidates = direct;
         }
-        self.check_streams(who, request.replaces, request.limits.streams)?;
+        self.check_streams(who, request.replaces, request.limits.streams, binding.map(|b| b.group))?;
         if self.begins_in_turn(who, &work, &request).await? {
             request.start_ms = Some(0);
         }
@@ -171,7 +179,7 @@ impl Playback {
         // Nothing named, or nothing it sees: an episode's own show carries
         // on after it (playback.md#the-queue). An app keeps its own queue.
         let from = match from {
-            None if work.kind == "episode" && !request.queued.app => {
+            None if binding.is_none() && work.kind == "episode" && !request.queued.app => {
                 self.own_show(who.profile, &request.limits.access, work.id).await
             }
             from => from,
@@ -203,6 +211,8 @@ impl Playback {
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok((mut started, adaptive, output)) => {
+                    started.together = binding;
+                    started.reserved_before_start = reserved;
                     let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
                     if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
                         reasons.push(Reason::SubtitlesLeftOut);
@@ -227,7 +237,7 @@ impl Playback {
                             if request.copy.is_some() && !request.direct_only {
                                 let mut again = request.clone();
                                 again.copy = None;
-                                return Box::pin(self.play_counted(who, again, true, waits)).await;
+                                return Box::pin(self.play_counted(who, again, true, waits, binding, reserved)).await;
                             }
                             reached = Some(others);
                             continue;

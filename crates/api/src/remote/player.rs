@@ -39,6 +39,7 @@ pub type Waiting = HashMap<u64, Wait>;
 /// Who a socket's player is: its profile changes with its session's.
 pub struct Owned {
     pub owner: Who,
+    pub synchronization: Option<targets::SyncLink>,
     pub description: Description,
 }
 
@@ -65,8 +66,8 @@ pub struct SocketPlayer {
     pub context: context::Context,
     /// How long it has to answer a command ([`ANSWER_WITHIN`]).
     pub answer_within: Duration,
-    /// The server's playback, where it has it: its session's queue.
-    pub playback: Option<playback::Playback>,
+    /// The registry owns its targets. Don't keep it alive through them.
+    pub api: Coordinator,
     /// The browser it's a tab of ([`browser_id`]).
     pub browser: Uuid,
     /// That browser among its account's devices.
@@ -81,6 +82,9 @@ pub struct SocketPlayer {
     /// Its tab, open while it's connected: its browser's record stays.
     pub _open: Option<OpenDevice>,
 }
+
+#[derive(Default)]
+pub struct Coordinator(pub(super) std::sync::Weak<crate::Inner>);
 
 impl SocketPlayer {
     pub fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
@@ -122,18 +126,24 @@ impl SocketPlayer {
 
     /// The player is now `who`'s: commands sent as the profile before
     /// aren't answered, and what it played is no one's until it says.
-    pub fn switch(&self, who: Who) {
-        {
+    pub fn switch(&self, who: Who) -> Option<tokio::sync::watch::Receiver<Option<targets::SyncPlan>>> {
+        let receiver = {
             let mut owned = self.owned();
             owned.owner = who;
             owned.description.profile = Some(who.profile);
-        }
+            owned.synchronization.as_mut().map(|link| {
+                let (plans, receiver) = tokio::sync::watch::channel(None);
+                link.plans = plans;
+                receiver
+            })
+        };
         // Commands waiting are answered: the player is another profile's
         // now. One it was passed may have been carried out all the same.
         for (_, wait) in self.waiting().drain() {
             let _ = wait.answer.send(Err(if wait.passed { TargetError::Switched } else { TargetError::OtherProfile }));
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
+        receiver
     }
 
     /// Its tab was focused or shown now; whether when its browser was
@@ -174,6 +184,11 @@ impl Target for SocketPlayer {
         targets::player_reach(self.owned().owner, who)
     }
 
+    fn synchronization(&self, who: &Who) -> Option<targets::SyncLink> {
+        let owned = self.owned();
+        owned.synchronization.clone().filter(|_| owned.owner == *who)
+    }
+
     fn browser(&self) -> Option<Uuid> {
         Some(self.browser)
     }
@@ -195,7 +210,7 @@ impl Target for SocketPlayer {
             let owned = self.owned();
             (owned.owner.profile, owned.description.device?)
         };
-        self.playback.as_ref()?.live_session(profile, device)
+        self.api.0.upgrade()?.playback.get()?.remote_queue(profile, device)
     }
 
     fn replaced(&self) {
@@ -225,7 +240,14 @@ impl Target for SocketPlayer {
         })
     }
 
-    fn send(&self, command: Command, _from: Who) -> Sent<'_> {
+    fn send(&self, command: Command, from: Who) -> Sent<'_> {
+        // Every remote uses this route, including clients outside the web
+        // socket. Targets has checked reach and the requested capability.
+        if let Some(inner) = self.api.0.upgrade()
+            && let Some(answer) = crate::together::remote(crate::AppState(inner), from, self.browser, &command)
+        {
+            return Box::pin(answer);
+        }
         // The player plays as its own session's profile, which is the
         // sender's (targets::player_reach): its reports keep the progress.
         let id = self.next.fetch_add(1, Ordering::Relaxed);

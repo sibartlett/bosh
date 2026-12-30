@@ -154,6 +154,7 @@ fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<cont
     let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
     let player = SocketPlayer {
         owned: Mutex::new(Owned {
+            synchronization: None,
             owner: who,
             description: Description {
                 name: String::new(),
@@ -178,7 +179,7 @@ fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<cont
         next: AtomicU64::new(1),
         context,
         answer_within: ANSWER_WITHIN,
-        playback: None,
+        api: Default::default(),
         browser: Uuid::from_u128(9),
         device: targets::AccountDevice { account: who.account, id: Uuid::from_u128(9), app: false },
         focused: AtomicU64::new(0),

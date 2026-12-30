@@ -111,53 +111,7 @@ async fn server_reading(limits: Option<Arc<dyn playback::LimitsNow>>) -> Server 
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
-    for name in FILMS {
-        // Each in its own folder: files side by side are one film's copies.
-        std::fs::create_dir(media.path().join(name)).unwrap();
-        let film = media.path().join(name).join(format!("{name}.mp4"));
-        std::fs::write(&film, format!("{name}{}", "-".repeat(1000))).unwrap();
-        let file = std::fs::File::options().write(true).open(&film).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
-    }
-    let library = catalog
-        .add_library(NewLibrary {
-            name: "Movies".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
-        })
-        .await
-        .unwrap();
-    let location = library.locations[0].id;
-    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
-    scanner.scan(location, || false).await.unwrap();
-    let info = MediaInfo {
-        container: Some("mp4".into()),
-        duration_ms: Some(600_000),
-        streams: vec![
-            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
-            MediaStream {
-                index: 1,
-                kind: StreamKind::Audio,
-                codec: "aac".into(),
-                channels: Some(2),
-                ..MediaStream::default()
-            },
-        ],
-        ..MediaInfo::default()
-    };
-    for file in catalog.files_to_probe(location, 10, None, 10).await.unwrap() {
-        let probed =
-            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
-        assert!(catalog.probed(&file, &probed).await.unwrap());
-    }
-    // In the order of their titles, which is FILMS'.
-    let films: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie' ORDER BY title")
-        .fetch_all(db.read())
-        .await
-        .unwrap();
-    assert_eq!(films.len(), FILMS.len());
+    let (films, library) = films(media.path(), &context, &db, &catalog, &connections, connection).await;
     for (account, name) in [(SAM.account, "sam"), (LEE.account, "lee"), (OWNER.account, "owner"), (ADA.account, "ada")]
     {
         run(&db, sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)").bind(account).bind(name))
@@ -215,11 +169,69 @@ async fn server_reading(limits: Option<Arc<dyn playback::LimitsNow>>) -> Server 
         playback,
         clock,
         films,
-        library: library.library.id,
+        library,
     }
 }
 
-fn browser() -> Value {
+pub(super) async fn films(
+    media: &std::path::Path,
+    context: &Context,
+    db: &db::Db,
+    catalog: &catalog::Catalog,
+    connections: &integrations::Connections,
+    connection: Uuid,
+) -> (Vec<Uuid>, Uuid) {
+    for name in FILMS {
+        // Each in its own folder: files side by side are one film's copies.
+        std::fs::create_dir(media.join(name)).unwrap();
+        let film = media.join(name).join(format!("{name}.mp4"));
+        std::fs::write(&film, format!("{name}{}", "-".repeat(1000))).unwrap();
+        let file = std::fs::File::options().write(true).open(&film).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    }
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(location, || false).await.unwrap();
+    let info = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(600_000),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 10, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    // In the order of their titles, which is FILMS'.
+    let films: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie' ORDER BY title")
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+    assert_eq!(films.len(), FILMS.len());
+    (films, library.library.id)
+}
+
+pub(super) fn browser() -> Value {
     json!({
         "containers": ["mp4"],
         "video": [{ "codec": "h264" }],
@@ -281,7 +293,7 @@ impl Server {
 }
 
 /// Runs `query` and commits it.
-async fn run(db: &db::Db, query: sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>) {
+pub(crate) async fn run(db: &db::Db, query: sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>) {
     let mut tx = db.write().await.unwrap();
     query.execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();

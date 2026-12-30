@@ -21,11 +21,21 @@ impl Playback {
                 .filter(|s| {
                     s.ended.is_none()
                         && (now.saturating_sub(s.last_report) >= QUIET_FOR
-                            || s.kept.is_some_and(|(by, until)| now >= until || !is_live(&state, by)))
+                            || s.kept.is_some_and(|(by, until)| {
+                                now >= until || (!is_live(&state, by) && !state.slots.contains_key(&by))
+                            }))
                 })
                 .map(|s| s.id)
                 .collect();
-            let ended: Vec<Ended> = quiet.into_iter().filter_map(|id| end(&mut state, id, now)).collect();
+            let ended: Vec<Ended> = quiet
+                .into_iter()
+                .filter_map(|id| {
+                    if state.sessions.get(&id).is_some_and(|s| s.kept.is_some_and(|(_, until)| now >= until)) {
+                        state.displacing_fallback(id);
+                    }
+                    end(&mut state, id, now)
+                })
+                .collect();
             let forgotten: Vec<(Uuid, String)> = state
                 .sessions
                 .values()
@@ -57,7 +67,9 @@ impl Playback {
             let dirty: Vec<Uuid> = state
                 .sessions
                 .values()
-                .filter(|s| s.dirty || s.record.dirty || (s.ended.is_none() && s.state == PlayState::Playing))
+                .filter(|s| {
+                    !s.follower && (s.dirty || s.record.dirty || (s.ended.is_none() && s.state == PlayState::Playing))
+                })
                 .map(|s| s.id)
                 .collect();
             for id in &dirty {

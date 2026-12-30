@@ -1,0 +1,491 @@
+//! Synchronized playback. Authorize before preparing a title, then check
+//! the group revision again when committing it. No coordinator lock is held
+//! over catalog reads, media startup, socket writes or converter shutdown.
+
+mod clock;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use playback::{Playback, Who};
+use serde::{Deserialize, Serialize};
+use targets::{Command, SyncLink, SyncMode, SyncReading, SyncStatus};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::groups::{failed, viewer};
+use crate::{AppState, Viewer};
+use clock::Group;
+
+#[derive(Default)]
+pub(crate) struct Sessions(Mutex<HashMap<Uuid, Group>>);
+
+impl Sessions {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Group>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ServerTime {
+    /// Monotonic milliseconds, shared by all plans and readings.
+    at_ms: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StartTogether {
+    work: Uuid,
+    start_ms: Option<i64>,
+    from: Option<crate::play::FromBody>,
+    /// Exact confirmed selection, first player's queue first.
+    members: Vec<Uuid>,
+    /// For a saved selection send both group and version. A confirmed
+    /// subset may include just one reachable player.
+    group: Option<Uuid>,
+    version: Option<i64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MemberInfo {
+    target: Uuid,
+    status: SyncStatus,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SessionInfo {
+    id: Uuid,
+    work: Uuid,
+    position_ms: i64,
+    /// When the current plan starts. Position is sampled at response time.
+    at_ms: i64,
+    mode: SyncMode,
+    members: Vec<MemberInfo>,
+    /// Only the first player's profile can read or edit the queue.
+    queue_version: Option<u64>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Control {
+    Pause,
+    Resume,
+    Seek { position_ms: i64 },
+    Join { target: Uuid },
+    Leave { target: Uuid },
+    Next,
+    Stop,
+}
+
+fn now(state: &AppState) -> i64 {
+    context::ms(state.context.clock().elapsed())
+}
+
+fn conflict() -> ApiError {
+    ApiError::new(ErrorCode::Conflict, "groups.sessionChanged")
+}
+fn play_error(error: playback::PlayError) -> ApiError {
+    match error {
+        playback::PlayError::NotFound => ApiError::not_found(),
+        playback::PlayError::Unavailable(reason) => {
+            ApiError::new(ErrorCode::Unavailable, crate::play::can_t_play_now(reason))
+        }
+        other => failed(other),
+    }
+}
+
+fn invalid() -> ApiError {
+    ApiError::invalid("members", "groups.invalidMembers")
+}
+fn malformed(_: impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorCode::BadRequest, "play.notARequest")
+}
+
+fn playback(state: &AppState) -> Result<&Playback, ApiError> {
+    state.playback.get().ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "play.notYet"))
+}
+
+async fn access(state: &AppState, profile: Uuid) -> Result<catalog::Access, ApiError> {
+    Ok(state.seer.effective(profile, false).await.map_err(failed)?.access)
+}
+
+fn link(state: &AppState, viewer: Viewer, target: Uuid) -> Result<SyncLink, ApiError> {
+    let who = targets::Who { account: viewer.account, profile: viewer.profile };
+    state.targets.synchronization(&who, target).ok_or_else(|| {
+        ApiError::new(ErrorCode::NotSupported, "groups.cannotJoin").with_details(serde_json::json!({"target": target}))
+    })
+}
+
+fn selected(state: &AppState, viewer: Viewer, selection: &StartTogether) -> Result<Vec<(Uuid, SyncLink)>, ApiError> {
+    let min = if selection.group.is_some() { 1 } else { 2 };
+    if !(min..=10).contains(&selection.members.len())
+        || selection.members.iter().collect::<HashSet<_>>().len() != selection.members.len()
+    {
+        return Err(invalid());
+    }
+    selection.members.iter().map(|&id| Ok((id, link(state, viewer, id)?))).collect()
+}
+
+fn tick(groups: &mut HashMap<Uuid, Group>, playback: &Playback, id: Uuid, at: i64) -> bool {
+    if groups.get_mut(&id).is_some_and(|g| g.tick(playback, at)) {
+        return true;
+    }
+    groups.remove(&id);
+    false
+}
+
+/// Wake only while this session exists. Elapsed time, including deadlines,
+/// comes from the injected clock. The timer owns neither the API nor a player.
+fn run(state: &AppState, id: Uuid) {
+    let weak = Arc::downgrade(&state.0);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let Some(inner) = weak.upgrade() else { break };
+            let state = AppState(inner);
+            let Some(playback) = state.playback.get() else { break };
+            if !tick(&mut state.together.lock(), playback, id, now(&state)) {
+                break;
+            }
+        }
+    });
+}
+
+#[utoipa::path(get, path = "/time", operation_id = "server_time", tag = "remote",
+    responses((status = 200, body = ServerTime), (status = 401, body = ApiError)),
+    extensions(("x-access" = json!("session"))))]
+pub(crate) async fn time(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<ServerTime>, ApiError> {
+    viewer(&state, &headers).await?;
+    Ok(Json(ServerTime { at_ms: now(&state) }))
+}
+
+/// Running sessions the caller can join. No saved group name or profile id.
+#[utoipa::path(get, path = "/together/sessions", operation_id = "list_together", tag = "remote",
+    responses((status = 200, body = [SessionInfo]), (status = 401, body = ApiError), (status = 503, body = ApiError)),
+    extensions(("x-access" = json!("session"))))]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<SessionInfo>>, ApiError> {
+    let viewer = viewer(&state, &headers).await?;
+    let playback = playback(&state)?;
+    let access = access(&state, viewer.profile).await?;
+    let mut visible: Vec<_> = {
+        let mut groups = state.together.lock();
+        let at = now(&state);
+        groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
+        groups.values().filter(|g| g.account == viewer.account).map(|g| g.info(playback, viewer.profile, at)).collect()
+    };
+    let works: Vec<_> = visible.iter().map(|s| s.work).collect();
+    let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
+    visible.retain(|s| !s.members.is_empty() && seen.contains(&s.work));
+    visible.sort_by_key(|g| g.id);
+    Ok(Json(visible))
+}
+
+/// Confirm the exact selection before contacting any player.
+#[utoipa::path(post, path = "/together/sessions", operation_id = "start_together", tag = "remote",
+    request_body = StartTogether,
+    responses((status = 201, body = SessionInfo), (status = 400, body = ApiError), (status = 401, body = ApiError),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+    extensions(("x-access" = json!("session"))))]
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<StartTogether>, JsonRejection>,
+) -> Result<(StatusCode, Json<SessionInfo>), ApiError> {
+    let viewer = viewer(&state, &headers).await?;
+    let Json(body) = body.map_err(malformed)?;
+    let playback = playback(&state)?;
+    let selection = selected(&state, viewer, &body)?;
+    if selection.iter().map(|(_, link)| link.device).collect::<HashSet<_>>().len() != selection.len() {
+        return Err(invalid());
+    }
+    let first = selection.first().ok_or_else(invalid)?;
+    let owner = Who { profile: viewer.profile, device: first.1.device };
+    let id = state.context.new_id();
+    let play = playback
+        .group_play(
+            id,
+            owner,
+            body.work,
+            access(&state, viewer.profile).await?,
+            body.start_ms,
+            body.from.map(Into::into),
+        )
+        .await
+        .map_err(play_error)?;
+    match (body.group, body.version) {
+        (None, None) => {}
+        (Some(group), Some(version)) => {
+            let mut conn = state.db.read().acquire().await.map_err(failed)?;
+            let saved = playback::groups::existing(&mut conn, viewer.account, group, version)
+                .await
+                .map_err(crate::groups::group_error)?;
+            if !body.members.iter().all(|id| saved.members.iter().any(|m| !m.apple_tv && m.id == *id)) {
+                return Err(invalid());
+            }
+        }
+        _ => return Err(invalid()),
+    }
+    let mut groups = state.together.lock();
+    let at = now(&state);
+    for (target, player) in &selection {
+        if !link(&state, viewer, *target)?.plans.same_channel(&player.plans) {
+            return Err(conflict());
+        }
+    }
+    // Discard already committed handoffs before looking for pending
+    // attempts. A new choice must keep the latest successful play.
+    groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
+    // A handoff affects only the selected devices, never the other
+    // players in a previous session. A different profile must leave first.
+    if groups.values().any(|g| {
+        g.account == viewer.account
+            && g.players
+                .iter()
+                .any(|p| selection.iter().any(|(target, _)| *target == p.target && p.who.profile != viewer.profile))
+    }) {
+        return Err(conflict());
+    }
+    let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    let position = play.position;
+    group.reference = Some((play.copy, play.resume));
+    for (target, link) in selection {
+        group.add(playback, viewer.profile, target, link, at);
+    }
+    playback.prepare_group_queue(play);
+    groups.retain(|_, g| {
+        if g.account != viewer.account {
+            return true;
+        }
+        g.stage(playback, &mut group, at);
+        g.tick(playback, at)
+    });
+    group.hold(position, false, at);
+    group.tick(playback, at);
+    let info = group.info(playback, viewer.profile, at);
+    groups.insert(id, group);
+    run(&state, id);
+    Ok((StatusCode::CREATED, Json(info)))
+}
+
+/// Control a session or change its membership. This never edits a saved group.
+#[utoipa::path(post, path = "/together/sessions/{id}", operation_id = "control_together", tag = "remote",
+    params(("id" = Uuid, Path, description = "Running session")), request_body = Control,
+    responses((status = 204), (status = 400, body = ApiError), (status = 401, body = ApiError),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+    extensions(("x-access" = json!("session"))))]
+pub(crate) async fn control(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<Control>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let viewer = viewer(&state, &headers).await?;
+    let Path(id) = path.map_err(|_| ApiError::not_found())?;
+    act(&state, viewer, id, body.map_err(malformed)?.0, Origin::Control).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+enum Origin {
+    Control,
+    Remote(u64),
+    Ended(u64),
+}
+
+async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
+    let playback = playback(state)?;
+    let (epoch, work, owner, profiles) = {
+        let mut groups = state.together.lock();
+        if !tick(&mut groups, playback, id, now(state)) {
+            return Err(ApiError::not_found());
+        }
+        let g = groups.get(&id).filter(|g| g.account == viewer.account).ok_or_else(ApiError::not_found)?;
+        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>())
+    };
+    let automatic = matches!(origin, Origin::Ended(_));
+    if matches!(origin, Origin::Remote(e) | Origin::Ended(e) if e != epoch) {
+        return Err(conflict());
+    }
+    if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
+        && !state.catalog.sees(&access(state, viewer.profile).await?, work).await.map_err(failed)?
+    {
+        return Err(ApiError::not_found());
+    }
+    let mut unavailable = HashSet::new();
+    let mut next = None;
+    if matches!(action, Control::Next) {
+        let version = playback.group_queue_version(id).ok_or_else(conflict)?;
+        let following = playback.whats_next(id).await;
+        if let Some(n) = following.filter(|n| !automatic || n.autoplay) {
+            let owner_access = access(state, owner.profile).await?;
+            for profile in profiles {
+                let rights =
+                    if profile == owner.profile { owner_access.clone() } else { access(state, profile).await? };
+                if !state.catalog.sees(&rights, n.entry.work).await.map_err(failed)? {
+                    unavailable.insert(profile);
+                }
+            }
+            let play =
+                playback.group_play(id, owner, n.entry.work, owner_access, None, None).await.map_err(play_error)?;
+            next = Some((play, n.entry.work, n.entry.id, version));
+        } else if !automatic {
+            return Err(conflict());
+        }
+    }
+    let mut groups = state.together.lock();
+    let at = now(state);
+    if !tick(&mut groups, playback, id, at) {
+        return Err(ApiError::not_found());
+    }
+    let joining = if let Control::Join { target } = action {
+        let player = link(state, viewer, target)?;
+        if groups.values().any(|g| {
+            g.account == viewer.account
+                && g.players
+                    .iter()
+                    .any(|p| p.target == target || (p.who.profile == viewer.profile && p.who.device == player.device))
+        }) {
+            return Err(conflict());
+        }
+        Some(player)
+    } else {
+        None
+    };
+    let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+    let position = g.position(at);
+    match action {
+        Control::Pause if !g.paused() => g.hold(position, true, at),
+        Control::Resume if g.paused() => g.hold(position, false, at),
+        Control::Pause | Control::Resume => {}
+        Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
+        Control::Join { target } => {
+            if g.players.len() >= 10 {
+                return Err(invalid());
+            }
+            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?, at);
+            g.membership(playback);
+            g.hold(position, g.paused(), at);
+        }
+        Control::Leave { target } => {
+            if let Some(p) = g.players.iter().find(|p| p.target == target) {
+                p.leave(playback);
+            }
+            if !g.remove(playback, target, at, false) {
+                return Err(ApiError::not_found());
+            }
+        }
+        Control::Stop | Control::Next => {
+            if let Some((play, work, entry, version)) = next {
+                let (duration, start, reference) = (play.duration, play.position, (play.copy, play.resume));
+                if !playback.advance_group_queue(play, entry, version, automatic) {
+                    return Err(conflict());
+                }
+                let out: Vec<_> =
+                    g.players.iter().filter(|p| unavailable.contains(&p.who.profile)).map(|p| p.target).collect();
+                for target in out {
+                    g.remove(playback, target, at, true);
+                }
+                g.reference = Some(reference);
+                g.change_title(playback, work, duration, start, at);
+            } else {
+                for p in g.players.drain(..) {
+                    p.leave(playback);
+                    p.stop(playback, at, false);
+                }
+            }
+        }
+    }
+    if !automatic {
+        playback.queue_touched_session(id);
+    }
+    tick(&mut groups, playback, id, at);
+    Ok(())
+}
+
+pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) {
+    let Some(playback) = state.playback.get() else { return };
+    let id = reading.session;
+    let epoch = {
+        let mut groups = state.together.lock();
+        let at = now(state);
+        let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return };
+        // Asymmetric round trips can put the estimated clock slightly
+        // ahead. Never project a reading into the future.
+        if reading.at_ms > at.saturating_add(100) {
+            return;
+        }
+        reading.at_ms = reading.at_ms.min(at);
+        let ended = g.read(playback, link, &reading, at);
+        let epoch = g.epoch;
+        tick(&mut groups, playback, id, at);
+        if !ended {
+            return;
+        }
+        epoch
+    };
+    for attempt in 0..3 {
+        match act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await {
+            Ok(()) => return,
+            Err(err) if attempt < 2 && matches!(err.code, ErrorCode::Conflict | ErrorCode::Internal) => {
+                tokio::task::yield_now().await;
+                continue;
+            }
+            Err(_) => {}
+        }
+        // A failed lookup, an unreachable next title or a concurrent
+        // queue edit mustn't leave the clock playing past the end.
+        let mut groups = state.together.lock();
+        let at = now(state);
+        if let Some(g) = groups.get_mut(&id).filter(|g| g.epoch == epoch) {
+            for p in g.players.drain(..) {
+                p.stop(playback, at, false);
+            }
+            tick(&mut groups, playback, id, at);
+        }
+        return;
+    }
+}
+
+/// Transport commands from an existing remote operate on the whole group.
+/// Volume and tracks remain local. An ordinary Play is a device handoff.
+pub(crate) fn remote(
+    state: AppState,
+    from: targets::Who,
+    target: Uuid,
+    command: &Command,
+) -> Option<impl Future<Output = Result<(), targets::TargetError>> + Send + 'static> {
+    let viewer = Viewer { account: from.account, profile: from.profile, admin: false };
+    let action = match command {
+        Command::Pause => Control::Pause,
+        Command::Resume => Control::Resume,
+        Command::Seek { position_ms } => Control::Seek { position_ms: *position_ms },
+        Command::Next => Control::Next,
+        Command::Previous => Control::Seek { position_ms: 0 },
+        Command::Stop => Control::Stop,
+        _ => return None,
+    };
+    let playback = state.playback.get()?;
+    let (id, epoch) = {
+        let mut groups = state.together.lock();
+        let at = now(&state);
+        let id = groups.values().find(|g| g.account == from.account && g.has(from.profile, target))?.id;
+        tick(&mut groups, playback, id, at);
+        let g = groups.get(&id).filter(|g| g.has(from.profile, target))?;
+        (id, g.epoch)
+    };
+    Some(async move {
+        act(&state, viewer, id, action, Origin::Remote(epoch)).await.map_err(|e| match e.code {
+            ErrorCode::NotFound => targets::TargetError::NotFound,
+            ErrorCode::Conflict => targets::TargetError::Busy,
+            _ => targets::TargetError::Refused,
+        })
+    })
+}

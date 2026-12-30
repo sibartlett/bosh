@@ -60,7 +60,8 @@ at the credits ([Progress and markers](#progress-and-markers)).
 [Downloads](#downloads) include original files through the Jellyfin-compatible API
 and converted copies for offline playback. [Moonfin](jellyfin.md#smaller-copies-in-moonfin)
 receives a copy as it converts. The web client collects verified chunks during conversion or the finished file later.
-The server keeps each account's [saved device groups](#saved-device-groups).
+The server keeps each account's [saved device groups](#saved-device-groups)
+and coordinates [synchronized playback](#synchronized-playback) for players that opt in.
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -76,7 +77,7 @@ players that go black between streams (Automatic takes no steps on them
 yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
 the server (the web client's hls.js keeps it to the player), synchronized
-playback, music, copies on other servers and at
+playback in the clients, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
@@ -1531,8 +1532,11 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 
 ## Synchronized playback
 
-The server saves and lists device groups. The client and synchronized
-sessions are planned.
+The server saves and lists device groups and runs [synchronized
+sessions](api.md#synchronized-sessions) for on-demand video. The browser
+player, TV adapter, controls and Jellyfin support are planned. A remote
+player must opt in to timing support. A saved selection alone never
+starts individual plays.
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
@@ -1647,6 +1651,25 @@ it or **Edit** to rename it, change its devices or delete it.
   (the others still play, pause and seek), and a title is added only if
   every profile in the group can see it: otherwise it's refused
   (`not_found`), named to no one.
+- **Changing the selection** leaves each device on its previous play
+  until it confirms the new one, where the limits allow both. A failed
+  attempt returns to that play. A newer choice cancels an unconfirmed
+  attempt. A disconnected device gives up both plans on that connection.
+  The first device brings its queue when the original players move
+  together. Anyone staying or returning keeps Up next at the source.
+  If the original players split among new groups, the earliest selection
+  still playing with an original player keeps Up next. A later addition
+  can continue the list if all the originals leave. A pending addition
+  cannot claim it or prevent the original players moving together.
+  A player already using a stream keeps its place at the stream
+  limit until it moves or leaves. A new join cannot give up another
+  play to make room for a peer. If several groups combine, each
+  group's remaining players keep their own list.
+  For the same title, each profile's History follows its continuing
+  group as soon as one of its players confirms. An earlier selection
+  playing a different title cannot take that record. A player who
+  splits off and plays separately writes a separate record. Keep that
+  record even if the other play ends later.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
@@ -1665,6 +1688,19 @@ it or **Edit** to rename it, change its devices or delete it.
   from starting, joining and leaving sessions. Only a running session
   appears in SyncPlay. The remote socket carries its commands, timing
   and status ([api.md](api.md#remote-control)).
+
+The server uses the longest reported startup delay plus 100 ms, with
+a lead of 500 ms to 5 seconds. The first ready player in selection
+order sets the duration and file for the group from its actual copy.
+If that changes the resume point, the players prepare again. A late
+player catches up on its own until it reports playback. The server
+accepts position readings up to two seconds old and allows a clock
+estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
+two readings on the same side of the clock, aiming for each device
+within 10 ms. It requires fresh readings at normal speed throughout
+three seconds before reporting the group in sync. A silent player
+leaves after 90 seconds. Closing the socket or switching profiles
+ends that membership. Rejoining requires an explicit choice.
 
 ### Household playback on Apple TVs and browsers
 

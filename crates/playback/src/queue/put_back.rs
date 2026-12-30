@@ -81,6 +81,10 @@ impl Playback {
         let changed = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
+            // Membership may have changed while the catalog was read.
+            if queue.group != group {
+                return Err(QueueError::NotFound);
+            }
             let late = taken.version.is_some_and(|version| version < queue.listed);
             if late && !added.is_empty() && added.iter().all(|e| e.from_list) {
                 None

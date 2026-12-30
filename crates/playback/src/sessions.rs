@@ -80,6 +80,8 @@ mod reports;
 mod starting;
 mod streams;
 mod subtitles_beside;
+mod together;
+mod transfer;
 mod types;
 mod upkeep;
 mod viewing;
@@ -165,6 +167,14 @@ struct Inner {
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
+    slots: HashMap<Uuid, together::Slot>,
+    /// Orders reservations against independent starts, even on one clock tick.
+    reservation: u64,
+    /// A whole selection moving together can carry its queue and stream.
+    pub(crate) transfers: Vec<transfer::Transfer>,
+    /// Overlapping transfers can follow the same History row. Its live
+    /// owner and the position it reached are shared by all of them.
+    transfer_writers: HashMap<Uuid, transfer::Writer>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
@@ -207,6 +217,11 @@ impl Sending {
 }
 
 struct Session {
+    /// A ticket binds one device to one title in a synchronized session.
+    together: Option<together::Binding>,
+    reserved_before_start: u64,
+    /// Only one session per participating profile writes progress and History.
+    follower: bool,
     id: Uuid,
     key: String,
     profile: Uuid,

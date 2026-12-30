@@ -1924,20 +1924,20 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     }
     let playback = &jellyfin.inner.playback;
     let session = jellyfin.targets().session_of(&who, id);
-    // Another profile's queue (a cast device it casts to) isn't this one's
-    // to change; playing now replaces what plays, as it always has, with
-    // a queue of the caller's own.
+    // A cast can be another profile's. Only Play now can replace it.
     let others = session.is_some_and(|s| playback.queue_owner(s).is_some_and(|owner| owner != caller.token.profile));
     if others && command != PlayCommand::Now {
         return Err(JfError::Forbidden);
     }
-    let session = session.filter(|_| !others);
+    // Play now and Shuffle start on this device alone. Stage their
+    // follow-up titles on the device, never in a group's live queue.
+    let replace = matches!(command, PlayCommand::Now | PlayCommand::Shuffle);
+    let session = session.filter(|s| !others && !(replace && playback.group_queue_version(*s).is_some()));
     let device = listed.description.device;
     let changer = playback::Changer::Own { device: device_name(&caller.token) };
     let access = &caller.limits.access;
     let name = device_name(&caller.token);
-    // What the queue was given before Play is sent, taken out again if it
-    // can't be.
+    // Undo the queue change if Play can't be sent.
     let mut undo = Vec::new();
     let (play, rest) = match command {
         PlayCommand::Next | PlayCommand::Last => {

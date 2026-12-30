@@ -35,6 +35,9 @@ pub(crate) const STREAMS: &str = "/api/v1/streams";
 /// A request to play a work on a device.
 #[derive(Deserialize, ToSchema)]
 pub struct PlayBody {
+    /// Private ticket from this player's synchronized plan. On a retry
+    /// or a change of quality, send it again along with replaces.
+    together: Option<Uuid>,
     work: Uuid,
     /// The copy to play; left out, the server chooses.
     copy: Option<Uuid>,
@@ -85,6 +88,12 @@ pub struct PlayBody {
     /// The session whose queue goes with it: what played on another device
     /// moved here (a browser's to a cast device). The profile's own only.
     queue_from: Option<Uuid>,
+}
+
+impl From<FromBody> for playback::SourceRef {
+    fn from(f: FromBody) -> Self {
+        Self { kind: f.kind.kind(), id: f.id, at: f.at.and_then(|at| usize::try_from(at).ok()) }
+    }
 }
 
 /// What a session was started from.
@@ -771,6 +780,7 @@ impl Decision {
         (status = 400, description = "The body isn't a play request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such work, or one the profile doesn't see", body = ApiError),
+        (status = 410, description = "The synchronized reservation ended during startup", body = ApiError),
         (status = 422, description = "`not_playable`: no copy plays on this device; `details.reasons` says why", body = ApiError),
         (status = 429, description = "`limit_reached`: a stream or conversion limit (`no_conversion`: the profile's limits allow none, and no copy plays as it is); `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`", body = ApiError),
         (status = 503, description = "Every copy is offline, or a stream is needed and the transcoder isn't running", body = ApiError),
@@ -830,11 +840,7 @@ pub(crate) async fn play(
         },
         queued: playback::Queued {
             entry: body.entry,
-            from: body.from.map(|f| playback::SourceRef {
-                kind: f.kind.kind(),
-                id: f.id,
-                at: f.at.and_then(|at| usize::try_from(at).ok()),
-            }),
+            from: body.from.map(Into::into),
             autoplayed: body.autoplayed,
             queue_from: body.queue_from,
             ..playback::Queued::default()
@@ -842,7 +848,11 @@ pub(crate) async fn play(
     };
     let who = Who { profile: viewer.profile, device: body.device };
     crate::history::describe_browser(&state, &headers, who, named).await;
-    match playback.play(who, request).await {
+    let played = match body.together {
+        Some(ticket) => playback.play_together(who, request, ticket).await,
+        None => playback.play(who, request).await,
+    };
+    match played {
         Ok(played) => {
             // One thing plays on a device: the channel it watched ends.
             if let Some(tuning) = state.tuning.get() {
@@ -1409,7 +1419,7 @@ fn gone() -> Response {
 }
 
 /// "This can't play now", and why.
-fn can_t_play_now(why: Unplayable) -> Text {
+pub(crate) fn can_t_play_now(why: Unplayable) -> Text {
     Text::new("play.unavailable").with_words("why", Text::new(why.words()))
 }
 

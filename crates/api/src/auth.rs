@@ -332,6 +332,10 @@ pub const UNCHECKED_AT_MOST: Duration = Duration::from_secs(5 * 60);
 pub struct Unchecked(Option<Duration>);
 
 impl Unchecked {
+    pub(crate) fn pending(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// The sign-in was checked: whatever it said, it was told.
     pub fn checked(&mut self) {
         self.0 = None;
