@@ -86,6 +86,10 @@ async fn a_disconnect_on_either_end_of_a_move_releases_both_plans_before_the_que
     for destination_first in [false, true] {
         let s = setup(Some(Fake::new(TOKEN))).await;
         let p = &s.playback;
+        // Keep both players' old and new conversions alive regardless of the runner's CPU count.
+        p.set_settings(playback::Settings { streams: Some(4), video_conversions: Some(4), ..Default::default() })
+            .await
+            .unwrap();
         let request = s.request(browser());
         let a = sam_on(Uuid::from_u128(41));
         let b = sam_on(Uuid::from_u128(42));
@@ -108,6 +112,7 @@ async fn a_disconnect_on_either_end_of_a_move_releases_both_plans_before_the_que
             }
             tickets.push(first);
         }
+        assert!(tickets.iter().all(|&ticket| matches!(p.reserved_session(ticket), Some(Some(_)))));
         p.disconnect_player(tickets[usize::from(destination_first)]);
         p.settle_group_moves();
         p.disconnect_player(tickets[usize::from(!destination_first)]);
