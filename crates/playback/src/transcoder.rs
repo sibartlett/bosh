@@ -287,13 +287,14 @@ impl Transcoder {
     /// A job's file (a playlist, a segment, an fMP4 init), as it comes:
     /// the caller reads its body. `file` is one of the names a job's
     /// playlists give, checked by the caller.
-    pub async fn job_file(&self, id: &str, file: &str) -> Result<reqwest::Response, TranscoderError> {
+    pub async fn job_file(&self, id: &str, file: &str, reader: Uuid) -> Result<reqwest::Response, TranscoderError> {
         let url = self.job_url(id, Some(file))?;
         let response = self
             .client
             .get(url)
             .bearer_auth(&*self.token)
             .headers(carried())
+            .header(transcoder_api::READER_HEADER, reader.simple().to_string())
             .timeout(FILE_TIMEOUT)
             .send()
             .await

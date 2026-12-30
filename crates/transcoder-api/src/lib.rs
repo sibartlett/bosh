@@ -3,14 +3,9 @@
 // commit 3eb451cce; Rockchip from commit f1abe05b7, #361, and commit 20334b9a7, #498; CUDA and Metal from commit
 // 280997b26, #468), Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
 
-//! Wire protocol between the Bosh media server and a Bosh transcoder node.
-//!
-//! The transcoder is a separate program that owns every interaction with
-//! FFmpeg. The server talks to it over plain HTTP + JSON using the types in
-//! this crate. See `docs/TRANSCODER.md` for the endpoint list.
-//!
-//! Conventions: all timestamps are unix **milliseconds** (`*_ms`), durations are
-//! milliseconds, stream indexes are FFmpeg input stream indexes.
+//! The server talks to the transcoder, which runs FFmpeg, over HTTP
+//! and JSON. See `docs/TRANSCODER.md` for endpoints. Timestamps use Unix
+//! milliseconds, durations use milliseconds and stream indexes are FFmpeg's.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -18,7 +13,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
+
+/// Opaque playback session id (32 hex digits). Distinguishes readers
+/// of the same HLS job, never authorizes a request.
+pub const READER_HEADER: &str = "x-bosh-reader";
 
 /// The longest the transcoder waits for a drive that doesn't answer before it
 /// says so to whoever asked for a job, a conversion or a player's subtitles.

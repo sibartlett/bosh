@@ -640,7 +640,11 @@ async fn job_bitrate(
     Ok(Json(BitrateChanged { bitrate_kbps }))
 }
 
-async fn job_file(State(state): Shared, Path((id, file)): Path<(String, String)>) -> ApiResult<Response> {
+async fn job_file(
+    State(state): Shared,
+    Path((id, file)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let job = state.jobs.get(&id).ok_or_else(|| ApiError::JobNotFound(format!("job {id} not found")))?;
     let unknown = || ApiError::NotFound(format!("unknown file {file}"));
     let (k, n) = match JobFile::parse(&file).ok_or_else(unknown)? {
@@ -666,8 +670,16 @@ async fn job_file(State(state): Shared, Path((id, file)): Path<(String, String)>
             return Ok((headers, playlist).into_response());
         }
     };
-    let (rendition, path) = state.jobs.rendition_segment(&job, k, n).await?;
-    let handle = tokio::fs::File::open(&path).await?;
+    let reader = match headers.get(transcoder_api::READER_HEADER) {
+        None => 0,
+        Some(value) => value
+            .to_str()
+            .ok()
+            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u128::from_str_radix(s, 16).ok())
+            .ok_or_else(|| ApiError::BadRequest("invalid HLS reader".into()))?,
+    };
+    let (rendition, handle) = state.jobs.open_segment(&job, k, n, reader).await?;
     let len = handle.metadata().await?.len();
     rendition.record_served(len);
     Metrics::inc(&state.metrics.segments_served);
