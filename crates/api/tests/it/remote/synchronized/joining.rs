@@ -232,7 +232,7 @@ async fn an_ordinary_airplay_item_needs_no_second_load_or_preflight() {
     let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
     let tv = cast::target_id("airplay:tv");
     let (play, offer) = cast_offer(&s, &c, tv).await;
-    let _clock = airplay::pause();
+    tokio::time::pause();
     // The ordinary five-second status request falls inside the sample.
     airplay::advance(&s, 48).await;
     let before = screens.screen("tv").positions.len();
@@ -555,7 +555,7 @@ async fn a_motionless_cast_cannot_be_promoted_and_a_stall_after_adoption_holds_o
     let (c, _rx) = caller(&s, 21, "sam-too", SAM).await;
     let tv = cast::target_id("airplay:tv");
     let (play, offer) = cast_offer(&s, &c, tv).await;
-    let _clock = airplay::pause();
+    tokio::time::pause();
     // A sleeping receiver reports buffering, which hides the offer on
     // the next ordinary status poll. Keep it ready and freeze only motion.
     screens.update("tv", |s| s.frozen = true);
@@ -724,7 +724,7 @@ async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
     let tv = cast::target_id("airplay:tv");
     let (play, offer) = cast_offer(&s, &c, tv).await;
     add_next(&s, play["session"].as_str().unwrap()).await;
-    let _clock = airplay::pause();
+    tokio::time::pause();
     let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
     let group = api.current(&c, m).await.unwrap().plan.session;
     assert_eq!(control(&s, "sam", &group.to_string(), json!({"action":"next"})).await, 204);
@@ -736,7 +736,7 @@ async fn a_tv_returns_to_ordinary_play_on_the_second_queue_entry() {
     })
     .await
     .unwrap();
-    let _clock = airplay::pause();
+    tokio::time::pause();
     airplay::advance(&s, 20).await;
     let stopped = screens.screen("tv").stopped;
     api.leave(&c, m);
@@ -760,7 +760,7 @@ async fn an_ordinary_pause_after_the_sample_wins_the_transfer() {
     let (casting, playback) = s.receiver.as_ref().unwrap();
     let caster = cast::Caster { account: c.who.account, profile: c.who.profile };
     let source = playback.sources(caster.profile).pop().unwrap();
-    let _clock = airplay::pause();
+    tokio::time::pause();
     let sample = sample_cast(&s, &screens, casting.sample_tv(caster, source)).await;
     s.api.targets().send(&c.who, tv, Command::Pause).await.unwrap();
     airplay::advance(&s, 2).await;
@@ -778,7 +778,7 @@ async fn an_adopted_tv_that_refuses_a_rate_keeps_the_same_item_at_normal_speed()
     let tv = cast::target_id("airplay:tv");
     let (_, offer) = cast_offer(&s, &c, tv).await;
     let api = s.api.joining();
-    let _clock = airplay::pause();
+    tokio::time::pause();
     let m = sample_cast(&s, &screens, api.join(&c, offer)).await.unwrap();
     screens.update("tv", |screen| {
         screen.reject_rates = true;

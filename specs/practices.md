@@ -346,9 +346,8 @@ Checked by hand, in two tiers:
   job to the job's limit. The doc tests run after, with `cargo test
   --doc`, when tests failed too (but not when they didn't build), so
   one run lists every failure. CI's test builds keep line tables only of
-  the debug info, and the server tests' none for crates from outside. A panicking test
-  prints its backtrace, with file and line for Bosh's own code; errors
-  capture no backtrace. Windows (`.cargo/config.toml`,
+  the debug info, and a panicking test prints its backtrace with file
+  and line; errors capture no backtrace. Windows (`.cargo/config.toml`,
   for every build there) and Linux link with rust-lld: on Linux, the
   toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
   Nextest runs the binaries listed by the build step without rebuilding
@@ -375,7 +374,6 @@ Checked by hand, in two tiers:
   mbx's cache keeps a dependency's older builds beside its new one, so the server tests and Clippy name theirs
   by a hash of the crates from outside and how they're compiled, and start afresh when it changes.
   The sign-in providers and the package builds have a number to raise by hand (`cache-generation`).
-  A compiler setting kept outside `Cargo.toml` and the environment needs a new `rust-cache` key.
   The [server cache measurements](../bench-results/2026-12-28-server-cache.md)
   show how to time restores, builds, tests and saves from the job logs.
 - The macOS tests take the longest to build, mostly the API crate, which
