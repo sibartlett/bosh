@@ -110,3 +110,19 @@ test.each(["pause", "seeking"])("a local %s during a socket interruption wins ov
   expect(play).not.toHaveBeenCalled();
   expect(seek).not.toHaveBeenCalled();
 });
+
+test("reconnecting in motion sends a new reading without restarting playback", async () => {
+  const { receiver, pause, seek, play } = await following();
+  expect(interrupt(receiver)).toBe(true);
+  const send = vi.fn();
+  const restored = new Receiver({ ...plan, revision: 2 }, "device", send, vi.fn(), (changed) => {
+    changed(1000);
+    return () => {};
+  });
+  expect(attach(restored)).toBe(true);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ state: "playing", revision: 2 }));
+  expect(pause).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalled();
+  expect(seek).not.toHaveBeenCalled();
+  release({ ...plan, revision: 3, release: true }, restored);
+});

@@ -536,13 +536,11 @@ impl Group {
                 }
             } else if playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
-                if r.state == SyncState::Playing {
-                    if p.membership != Confirmation::Played {
-                        p.membership = Confirmation::Played;
-                        if let Some(g) = &mut p.guest {
-                            g.started = true;
-                            p.notify();
-                        }
+                if r.state == SyncState::Playing && p.membership != Confirmation::Played {
+                    p.membership = Confirmation::Played;
+                    if let Some(g) = &mut p.guest {
+                        g.started = true;
+                        p.notify();
                     }
                 }
                 p.confirmed_start = true;

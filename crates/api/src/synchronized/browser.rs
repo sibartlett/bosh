@@ -153,7 +153,7 @@ pub(crate) async fn reconnect(
         && at < *until
         && plan.attached == Some(media)
         && plan.work == Some(work)
-        && playback.live_session(viewer.profile, link.device) == Some(media)
+        && playback.remote_queue(viewer.profile, link.device) == Some(media)
     {
         link.plans.send_replace(Some(plan.clone()));
         return true;

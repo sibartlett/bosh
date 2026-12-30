@@ -280,7 +280,7 @@ impl Group {
         p.away = None;
         p.link = link;
         p.heard = now;
-        p.instruct(self.mode, position, now, now);
+        p.instruct(self.mode, position, self.at.max(now), now);
         p.plan.attached = Some(media);
         p.publish();
         true

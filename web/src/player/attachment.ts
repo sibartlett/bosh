@@ -88,7 +88,11 @@ export function attach(receiver: Receiver) {
   if (!followHere(undefined, receiver)) return false;
   interrupted = undefined;
   source.sampled = undefined;
-  receiver.attach(source.handle, source.playback, () => {}, !returning && receiver.plan.revision === 1);
+  // A returning player already in motion sends a fresh reading first.
+  // The clock can then correct only that player if it fell behind.
+  const keepPlaying =
+    receiver.plan.mode === "play" && (returning ? moving(source.handle) : receiver.plan.revision === 1);
+  receiver.attach(source.handle, source.playback, () => {}, keepPlaying);
   return true;
 }
 
