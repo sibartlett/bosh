@@ -28406,6 +28406,35 @@
         "x-access": "key"
       }
     },
+    "/api/v1/time": {
+      "get": {
+        "tags": [
+          "remote"
+        ],
+        "operationId": "server_time",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerTime"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/together/groups": {
       "get": {
         "tags": [
@@ -28685,6 +28714,220 @@
           },
           "422": {
             "description": "Invalid or taken name, or invalid selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/together/sessions": {
+      "get": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Running sessions the caller can join. No saved group name or profile id.",
+        "operationId": "list_together",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Confirm the exact selection before contacting any player.",
+        "operationId": "start_together",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTogether"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/together/sessions/{id}": {
+      "post": {
+        "tags": [
+          "remote"
+        ],
+        "summary": "Control a session or change its membership. This never edits a saved group.",
+        "operationId": "control_together",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Running session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Control"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -36669,6 +36912,123 @@
           }
         }
       },
+      "Control": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "resume"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "position_ms",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "seek"
+                ]
+              },
+              "position_ms": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "target",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "join"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "target",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "leave"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "next"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "stop"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "CopyInfo": {
         "type": "object",
         "description": "A copy of a work, with what it offers to choose before it plays.",
@@ -39614,6 +39974,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "synchronized": {
+            "type": "boolean",
+            "description": "The chosen tab also accepts synchronized plans."
           }
         }
       },
@@ -42890,6 +43254,22 @@
               "null"
             ],
             "description": "The owner's name (their main profile's), for the words that name\nwho runs the server (\"Ask Sam to add one\"). Left out while it can't\nbe read."
+          }
+        }
+      },
+      "MemberInfo": {
+        "type": "object",
+        "required": [
+          "target",
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/SyncStatus"
+          },
+          "target": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -46319,6 +46699,14 @@
             "format": "int64",
             "description": "The subtitle track, by its stream index, or null for none: kept as\nthe profile's choice for the show or movie. An index is its copy's:\nsend `copy` with it, or it isn't kept. Left out, that choice,\nelse a forced track in the audio's language, or one the file marks\nto show in another language than the audio's."
           },
+          "together": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Private ticket from this player's synchronized plan. On a retry\nor a change of quality, send it again along with replaces."
+          },
           "work": {
             "type": "string",
             "format": "uuid"
@@ -49664,6 +50052,10 @@
                 ],
                 "description": "What it's called, where it was given a name; left out, it's\nworded for each reader from `browser` and `system`."
               },
+              "synchronized": {
+                "type": "boolean",
+                "description": "Accept scheduled plans and report against the server clock."
+              },
               "system": {
                 "oneOf": [
                   {
@@ -49702,6 +50094,24 @@
                 "type": "string",
                 "enum": [
                   "focus"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "reading",
+              "type"
+            ],
+            "properties": {
+              "reading": {
+                "$ref": "#/components/schemas/SyncReading"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sync"
                 ]
               }
             }
@@ -49973,6 +50383,24 @@
                 "type": "string",
                 "enum": [
                   "clock"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "plan",
+              "type"
+            ],
+            "properties": {
+              "plan": {
+                "$ref": "#/components/schemas/SyncPlan"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sync"
                 ]
               }
             }
@@ -52631,6 +53059,19 @@
           }
         }
       },
+      "ServerTime": {
+        "type": "object",
+        "required": [
+          "at_ms"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic milliseconds, shared by all plans and readings."
+          }
+        }
+      },
       "ServiceView": {
         "type": "object",
         "required": [
@@ -52679,6 +53120,54 @@
           },
           "service": {
             "type": "string"
+          }
+        }
+      },
+      "SessionInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "work",
+          "position_ms",
+          "at_ms",
+          "mode",
+          "members"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the current plan starts. Position is sampled at response time."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberInfo"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SyncMode"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "queue_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only the first player's profile can read or edit the queue.",
+            "minimum": 0
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -54136,6 +54625,60 @@
           }
         }
       },
+      "StartTogether": {
+        "type": "object",
+        "required": [
+          "work",
+          "members"
+        ],
+        "properties": {
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FromBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a saved selection send both group and version. A confirmed\nsubset may include just one reachable player."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Exact confirmed selection, first player's queue first."
+          },
+          "start_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "Started": {
         "type": "object",
         "description": "The move started.",
@@ -54553,6 +55096,153 @@
           }
         },
         "additionalProperties": false
+      },
+      "SyncMode": {
+        "type": "string",
+        "enum": [
+          "prepare",
+          "pause",
+          "play",
+          "stop",
+          "unavailable"
+        ]
+      },
+      "SyncPlan": {
+        "type": "object",
+        "description": "A complete instruction. Seek only on a new revision, not on a\nstatus or speed change. All times use the server's monotonic clock.",
+        "required": [
+          "session",
+          "revision",
+          "mode",
+          "position_ms",
+          "at_ms",
+          "rate_per_mille",
+          "status"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SyncMode"
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rate_per_mille": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1000 is normal speed. Apply until the next plan."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SyncStatus"
+          },
+          "ticket": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Private to this player. Pass as together on its play request."
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SyncReading": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "session",
+          "revision",
+          "state",
+          "at_ms",
+          "position_ms"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delay_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "playback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "This player's media session. May be absent on failure to load."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rate_per_mille": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SyncState"
+          },
+          "ticket": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncState": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "playing",
+          "buffering",
+          "failed",
+          "ended"
+        ]
+      },
+      "SyncStatus": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "catching_up",
+          "in_sync"
+        ]
       },
       "System": {
         "type": "string",

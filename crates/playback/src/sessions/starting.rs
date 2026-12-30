@@ -47,7 +47,7 @@ pub(super) enum NotStarted {
 impl Playback {
     /// Where the session starts: where asked, else the resume point in
     /// this copy's edition; never past the end.
-    pub(super) async fn start_at(
+    pub(crate) async fn start_at(
         &self,
         who: Who,
         work: &WorkToPlay,
@@ -361,6 +361,8 @@ impl Playback {
         let first = &parts[0];
         let now = self.now();
         let session = Session {
+            together: None,
+            follower: false,
             id: self.inner.context.new_id(),
             key: self.new_key(),
             profile: who.profile,

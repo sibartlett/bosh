@@ -1170,6 +1170,18 @@ Against the Synology unless the results say otherwise.
   separately from a server response.
   Covers [download progress](jellyfin.md#moonbase-similar-titles-and-download-progress).
 
+**CLI-36 · Synchronized playback in several rooms**
+- Once the players support it, use a test account with two browsers.
+  Repeat with a compatible TV when the TV adapter is available.
+  Start a movie, pause and resume several times, seek both ways,
+  buffer one player for over ten seconds and let it catch up. Remove
+  one device and join again. Check the others keep their sound choices.
+- Record the share of playing time within 20 ms, time to recover after
+  each interruption and audible delay separately. Check a sleeping TV,
+  a profile that can't see the next movie and an older player that
+  cannot join. The older player must never start on its own.
+- Covers [playing devices](playback.md#playing-devices).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**

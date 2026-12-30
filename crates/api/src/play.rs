@@ -35,6 +35,9 @@ pub(crate) const STREAMS: &str = "/api/v1/streams";
 /// A request to play a work on a device.
 #[derive(Deserialize, ToSchema)]
 pub struct PlayBody {
+    /// Private ticket from this player's synchronized plan. On a retry
+    /// or a change of quality, send it again along with replaces.
+    together: Option<Uuid>,
     work: Uuid,
     /// The copy to play; left out, the server chooses.
     copy: Option<Uuid>,
@@ -85,6 +88,12 @@ pub struct PlayBody {
     /// The session whose queue goes with it: what played on another device
     /// moved here (a browser's to a cast device). The profile's own only.
     queue_from: Option<Uuid>,
+}
+
+impl From<FromBody> for playback::SourceRef {
+    fn from(f: FromBody) -> Self {
+        Self { kind: f.kind.kind(), id: f.id, at: f.at.and_then(|at| usize::try_from(at).ok()) }
+    }
 }
 
 /// What a session was started from.
@@ -830,11 +839,7 @@ pub(crate) async fn play(
         },
         queued: playback::Queued {
             entry: body.entry,
-            from: body.from.map(|f| playback::SourceRef {
-                kind: f.kind.kind(),
-                id: f.id,
-                at: f.at.and_then(|at| usize::try_from(at).ok()),
-            }),
+            from: body.from.map(Into::into),
             autoplayed: body.autoplayed,
             queue_from: body.queue_from,
             ..playback::Queued::default()
@@ -842,7 +847,11 @@ pub(crate) async fn play(
     };
     let who = Who { profile: viewer.profile, device: body.device };
     crate::history::describe_browser(&state, &headers, who, named).await;
-    match playback.play(who, request).await {
+    let played = match body.together {
+        Some(ticket) => playback.play_together(who, request, ticket).await,
+        None => playback.play(who, request).await,
+    };
+    match played {
         Ok(played) => {
             // One thing plays on a device: the channel it watched ends.
             if let Some(tuning) = state.tuning.get() {

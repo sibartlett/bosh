@@ -1,0 +1,408 @@
+//! Fake synchronized players against the real socket, catalog, queues,
+//! playback routes and stream keys. Only the server clock moves.
+
+use super::*;
+
+const SESSIONS: &str = "/api/v1/together/sessions";
+
+async fn setup() -> Server {
+    server_made(Duration::from_secs(30), Devices::Synchronized).await
+}
+
+struct Player {
+    socket: Socket,
+    who: &'static str,
+    device: Uuid,
+    id: String,
+    plan: Value,
+    playback: Value,
+}
+
+impl Player {
+    async fn open(s: &Server, who: &'static str, device: u128) -> Self {
+        let device = Uuid::from_u128(device);
+        let mut socket = connect(s, who).await;
+        say(
+            &mut socket,
+            json!({"type":"hello","device":device,"can":["play","pause","seek","stop"],"synchronized":true}),
+        )
+        .await;
+        let id = next_of(&mut socket, "announced").await["id"].as_str().unwrap().to_owned();
+        Self { socket, who, device, id, plan: Value::Null, playback: Value::Null }
+    }
+
+    async fn expect(&mut self, mode: &str) {
+        loop {
+            let msg = next_of(&mut self.socket, "sync").await;
+            assert!(msg.get("closed").is_none(), "{msg}");
+            let plan = &msg["plan"];
+            if plan["mode"] == mode {
+                self.plan = plan.clone();
+                break;
+            }
+        }
+    }
+
+    fn body(&self) -> Value {
+        json!({"work":self.plan["work"], "device":self.device, "profile":crate::queue::browser(), "together":self.plan["ticket"]})
+    }
+
+    async fn load(&mut self, server: &Server) {
+        self.expect("prepare").await;
+        let (status, played) = call(server, self.who, "POST", "/api/v1/play", Some(self.body())).await;
+        assert_eq!(status, 200, "{played}");
+        assert!(played["session"].is_string());
+        self.playback = played["session"].clone();
+    }
+
+    async fn read(&mut self, state: &str, at: i64, position: i64) {
+        say(
+            &mut self.socket,
+            json!({"type":"sync","reading":{
+                "ticket":self.plan["ticket"],"session":self.plan["session"],"revision":self.plan["revision"],"playback":self.playback,
+                "state":state,"at_ms":at,"position_ms":position,"delay_ms":700,"rate_per_mille":1000
+            }}),
+        )
+        .await;
+        // A command on this same socket is a barrier for the reading.
+        say(&mut self.socket, json!({"type":"command","target":Uuid::nil(),"id":73,"command":{"type":"stop"}})).await;
+        loop {
+            let msg = next(&mut self.socket).await;
+            assert!(msg.get("closed").is_none(), "{msg}");
+            if msg["type"] == "sync" {
+                self.plan = msg["plan"].clone();
+            }
+            if msg["type"] == "error" {
+                assert_eq!(msg["id"], 73, "{msg}");
+                break;
+            }
+        }
+    }
+
+    async fn until(&mut self, key: &str, value: Value) {
+        while self.plan[key] != value {
+            let msg = next_of(&mut self.socket, "sync").await;
+            assert!(msg.get("closed").is_none(), "{msg}");
+            self.plan = msg["plan"].clone();
+        }
+    }
+}
+
+async fn sessions(s: &Server, who: &str) -> Value {
+    let (status, list) = call(s, who, "GET", SESSIONS, None).await;
+    assert_eq!(status, 200, "{list}");
+    list
+}
+
+async fn control(s: &Server, who: &str, group: &str, action: Value) -> u16 {
+    call(s, who, "POST", &format!("{SESSIONS}/{group}"), Some(action)).await.0
+}
+
+async fn pair(s: &Server, who: &'static str) -> (Player, Player, String) {
+    let mut a = Player::open(s, who, 11).await;
+    let mut b = Player::open(s, who, 12).await;
+    let body = json!({"members":[a.id,b.id],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(s, who, "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{group}");
+    a.load(s).await;
+    b.load(s).await;
+    assert_ne!(a.plan["ticket"], b.plan["ticket"]);
+    (a, b, group["id"].as_str().unwrap().to_owned())
+}
+
+async fn ready(a: &mut Player, b: &mut Player, at: i64) {
+    a.read("ready", at, 0).await;
+    b.read("ready", at, 0).await;
+    a.until("mode", json!("play")).await;
+    b.until("mode", json!("play")).await;
+    assert_eq!(a.plan["at_ms"], at + 800);
+    assert_eq!(b.plan["at_ms"], at + 800);
+}
+
+#[tokio::test]
+async fn clock_rejects_stale_readings_and_corrects_only_the_outlier() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    assert_eq!(call(&s, "sam", "GET", "/api/v1/time", None).await.1["at_ms"], 0);
+    ready(&mut a, &mut b, 0).await;
+    for second in 1..=4 {
+        s.clock.advance(Duration::from_secs(1));
+        let at = second * 1000;
+        a.read("playing", at, 89200 + at).await;
+        b.read("playing", at, 89208 + at).await;
+    }
+    a.until("status", json!("in_sync")).await;
+    b.until("status", json!("in_sync")).await;
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 5000, 94000).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    b.read("buffering", 4900, 0).await;
+    b.read("buffering", 5200, 0).await;
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 6000, 95200).await;
+    b.until("rate_per_mille", json!(1000)).await;
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 7000, 98200).await;
+    b.until("at_ms", json!(7800)).await;
+    assert_eq!(b.plan["position_ms"], 97000);
+    assert_eq!(a.plan["at_ms"], 800);
+    let group = &sessions(&s, "sam").await[0];
+    assert_eq!(group["members"][0]["status"], "waiting");
+    assert_eq!(control(&s, "sam", &id, json!({"action":"seek","position_ms":6000})).await, 204);
+    b.read("buffering", 7000, 0).await;
+    a.expect("prepare").await;
+    assert_eq!(a.plan["position_ms"], 6000);
+    a.read("ready", 7000, 6000).await;
+    s.clock.advance(Duration::from_secs(10));
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+    a.until("at_ms", json!(17800)).await;
+    b.until("mode", json!("prepare")).await;
+    s.clock.advance(Duration::from_secs(2));
+    b.read("ready", 19000, 6000).await;
+    b.until("at_ms", json!(19800)).await;
+    assert_eq!(b.plan["position_ms"], 8000);
+    a.read("buffering", 19000, 7200).await;
+    a.until("mode", json!("prepare")).await;
+    assert_eq!(a.plan["position_ms"], 7200);
+    b.expect("prepare").await;
+    ready(&mut a, &mut b, 19000).await;
+    say(&mut a.socket, json!({"type":"command","id":4,"target":b.id,"command":{"type":"pause"}})).await;
+    b.expect("pause").await;
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "pause");
+    // Keep the member connected. It's the pause deadline that ends
+    // this session, even with a seek and regular reports.
+    b.read("ready", 19000, 7200).await;
+    for minute in 1..15 {
+        s.clock.advance(Duration::from_secs(60));
+        b.read("ready", 19000 + minute * 60000, 7200).await;
+    }
+    assert_eq!(control(&s, "sam", &id, json!({"action":"seek","position_ms":5000})).await, 204);
+    b.until("position_ms", json!(5000)).await;
+    s.clock.advance(Duration::from_secs(60));
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    b.expect("stop").await;
+}
+
+#[tokio::test]
+async fn saved_selection_is_a_snapshot_and_legacy_or_unreachable_players_never_start() {
+    let s = setup().await;
+    let mut a = Player::open(&s, "sam", 12).await;
+    let mut legacy = connect(&s, "sam").await;
+    let other = tab_hello(&mut legacy, 14, 1).await;
+    let save = json!({"name":"Both","members":[a.id,other]});
+    let path = "/api/v1/together/groups";
+    let (status, group) = call(&s, "sam", "POST", path, Some(save)).await;
+    assert_eq!(status, 201);
+    let mut body = json!({"members":[a.id,other],"group":group["id"],"version":1,"work":s.films[0]});
+    let (status, error) = call(&s, "sam", "POST", SESSIONS, Some(body.clone())).await;
+    assert_eq!(status, 422);
+    assert_eq!(error["details"]["target"], other);
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    body["members"] = json!([a.id]);
+    let (status, g) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{g}");
+    a.load(&s).await;
+    let path = format!("{path}/{}?version=1", group["id"].as_str().unwrap());
+    assert_eq!(call(&s, "sam", "DELETE", &path, None).await.0, 204);
+    let id = g["id"].as_str().unwrap();
+    assert_eq!(sessions(&s, "sam").await[0]["id"], id);
+    assert_eq!(sessions(&s, "alex").await, json!([]));
+    assert_eq!(control(&s, "alex", id, json!({"action":"stop"})).await, 404);
+    let mut wrong = a.body();
+    wrong["device"] = json!(Uuid::nil());
+    assert_eq!(call(&s, "sam", "POST", "/api/v1/play", Some(wrong)).await.0, 404);
+    assert_eq!(control(&s, "sam", id, json!({"action":"leave","target":a.id})).await, 204);
+    assert_eq!(call(&s, "sam", "POST", "/api/v1/play", Some(a.body())).await.0, 404);
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+}
+
+#[tokio::test]
+async fn stream_limit_and_progress_follow_the_profile_through_a_writer_leaving() {
+    let s = setup().await;
+    s.api.seer().limits().set(SAMS_CHILD.profile, limits::Limits { streams: 1, ..Default::default() }).await.unwrap();
+    let (mut a, mut b, id) = pair(&s, "child").await;
+    let other = json!({"device":Uuid::from_u128(44),"work":s.films[1],"profile":crate::queue::browser()});
+    let (status, refused) = call(&s, "child", "POST", "/api/v1/play", Some(other.clone())).await;
+    assert_eq!(status, 429, "{refused}");
+    assert_eq!(refused["details"]["sessions"].as_array().unwrap().len(), 1);
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    a.read("playing", 2000, 91200).await;
+    b.read("playing", 2000, 91400).await;
+    let report = format!("/api/v1/playback/{}/report", b.playback.as_str().unwrap());
+    let forged = json!({"state":"playing","position_ms":590000});
+    assert_eq!(call(&s, "child", "POST", &report, Some(forged)).await.0, 200);
+    assert_eq!(control(&s, "child", &id, json!({"action":"leave","target":a.id})).await, 204);
+    s.clock.advance(Duration::from_secs(2));
+    b.read("playing", 4000, 93200).await;
+    assert_eq!(control(&s, "child", &id, json!({"action":"stop"})).await, 204);
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    assert_eq!(call(&s, "child", "POST", "/api/v1/play", Some(other)).await.0, 200);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let positions: Vec<i64> =
+                sqlx::query_scalar("SELECT position FROM history WHERE work_id = ?1 AND ended IS NOT NULL")
+                    .bind(s.films[0])
+                    .fetch_all(s.db.read())
+                    .await
+                    .unwrap();
+            let resumed: Option<i64> = sqlx::query_scalar("SELECT position FROM resume_places WHERE work_id = ?1")
+                .bind(s.films[0])
+                .fetch_optional(s.db.read())
+                .await
+                .unwrap();
+            if resumed == Some(93200) && !positions.is_empty() {
+                assert_eq!(positions, [93200]);
+                let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM history WHERE work_id = ?1")
+                    .bind(s.films[0])
+                    .fetch_one(s.db.read())
+                    .await
+                    .unwrap();
+                assert_eq!(count, 1);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn only_the_first_profile_edits_and_skip_never_names_a_hidden_title() {
+    let s = setup().await;
+    let (mut a, _b, id) = pair(&s, "sam").await;
+    let next = s.films[1];
+    let queue = format!("/api/v1/playback/{id}/queue");
+    let add = json!({"works":[next],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add.clone())).await.0, 200);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO work_tags (work_id,kind,value) VALUES (?1,'label','older')")
+        .bind(next)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.api
+        .seer()
+        .limits()
+        .set(SAMS_CHILD.profile, limits::Limits { hidden: vec!["older".into()], ..Default::default() })
+        .await
+        .unwrap();
+    let mut c = Player::open(&s, "child", 21).await;
+    let join = json!({"action":"join","target":c.id});
+    assert_eq!(control(&s, "sam", &id, join.clone()).await, 422);
+    assert_eq!(control(&s, "child", &id, join.clone()).await, 204);
+    c.load(&s).await;
+    assert_eq!(call(&s, "child", "GET", &queue, None).await.0, 403);
+    assert_eq!(call(&s, "child", "POST", &queue, Some(add.clone())).await.0, 403);
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 404);
+    assert_eq!(control(&s, "child", &id, json!({"action":"next"})).await, 204);
+    c.expect("unavailable").await;
+    assert!(c.plan["work"].is_null() && c.plan["ticket"].is_null());
+    assert_eq!(sessions(&s, "child").await, json!([]));
+    assert_eq!(control(&s, "child", &id, join).await, 404);
+    assert_eq!(control(&s, "child", &id, json!({"action":"next"})).await, 404);
+    a.until("work", json!(next)).await;
+    let visible = sessions(&s, "sam").await;
+    assert_eq!(visible[0]["members"].as_array().unwrap().len(), 2);
+    let (_, q) = call(&s, "sam", "GET", &queue, None).await;
+    assert_eq!(q["now"]["work"], json!(next));
+    assert_eq!(q["next"], json!([]));
+}
+
+#[tokio::test]
+async fn ordinary_play_and_profile_switch_revoke_membership() {
+    let s = setup().await;
+    let (a, mut b, _) = pair(&s, "sam").await;
+    let other = json!({"work":s.films[1],"device":a.device,"profile":crate::queue::browser()});
+    let (status, played) = call(&s, "sam", "POST", "/api/v1/play", Some(other)).await;
+    assert_eq!(status, 200, "{played}");
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 1);
+    s.auth.sign_in("sam", SAMS_CHILD);
+    say(&mut b.socket, json!({"type":"check"})).await;
+    assert_eq!(next_of(&mut b.socket, "profile").await["profile"], json!(SAMS_CHILD.profile));
+    assert_eq!(sessions(&s, "sam-too").await, json!([]));
+}
+
+#[tokio::test]
+async fn a_paused_seek_and_join_wait_for_resume_and_an_end_advances_once() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"seek","position_ms":599000})).await, 204);
+    let mut c = Player::open(&s, "sam", 13).await;
+    assert_eq!(control(&s, "sam", &id, json!({"action":"join","target":c.id})).await, 204);
+    c.expect("pause").await;
+    assert_eq!(c.plan["position_ms"], 599000);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"leave","target":c.id})).await, 204);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"resume"})).await, 204);
+    a.expect("prepare").await;
+    b.expect("prepare").await;
+    ready(&mut a, &mut b, 2000).await;
+    let queue = format!("/api/v1/playback/{id}/queue");
+    let add = json!({"works":[s.films[1],s.films[2]],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
+    s.clock.advance(Duration::from_secs(2));
+    a.read("ended", 4000, 600000).await;
+    b.read("ended", 4000, 600000).await;
+    let (_, q) = call(&s, "sam", "GET", &queue, None).await;
+    assert_eq!(q["now"]["work"], json!(s.films[1]));
+    assert_eq!(q["next"][0]["work"], json!(s.films[2]));
+    assert_eq!(sessions(&s, "sam").await[0]["work"], json!(s.films[1]));
+}
+
+#[tokio::test]
+async fn silence_expires_without_playing_the_wait_into_history() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    a.read("playing", 2000, 91200).await;
+    b.read("playing", 2000, 91200).await;
+    s.clock.advance(Duration::from_secs(30));
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["status"], "waiting");
+    s.clock.advance(Duration::from_secs(60));
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    a.expect("stop").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let position: Option<i64> =
+                sqlx::query_scalar("SELECT position FROM history WHERE work_id = ?1 AND ended IS NOT NULL")
+                    .bind(s.films[0])
+                    .fetch_optional(s.db.read())
+                    .await
+                    .unwrap();
+            if let Some(position) = position {
+                assert_eq!(position, 91200);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_replacement_keeps_the_ticket_but_invalidates_the_previous_readings() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    let mut retry = a.body();
+    retry["replaces"] = a.playback.clone();
+    let (status, new) = call(&s, "sam", "POST", "/api/v1/play", Some(retry.clone())).await;
+    assert_eq!(status, 200, "{new}");
+    assert_ne!(new["session"], a.playback);
+    assert_eq!(call(&s, "sam", "POST", "/api/v1/play", Some(retry)).await.0, 404);
+    a.read("failed", 0, 0).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
+    a.playback = new["session"].clone();
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("failed", 1000, 0).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 1);
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+}

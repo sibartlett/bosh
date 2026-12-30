@@ -57,7 +57,9 @@ impl Playback {
             let dirty: Vec<Uuid> = state
                 .sessions
                 .values()
-                .filter(|s| s.dirty || s.record.dirty || (s.ended.is_none() && s.state == PlayState::Playing))
+                .filter(|s| {
+                    !s.follower && (s.dirty || s.record.dirty || (s.ended.is_none() && s.state == PlayState::Playing))
+                })
                 .map(|s| s.id)
                 .collect();
             for id in &dirty {

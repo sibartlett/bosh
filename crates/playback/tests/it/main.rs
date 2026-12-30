@@ -8,3 +8,4 @@ mod play;
 mod previews;
 mod probe;
 mod signed_out;
+mod together;

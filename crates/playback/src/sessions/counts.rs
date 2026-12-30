@@ -1,6 +1,7 @@
 //! How much plays at once: a profile's streams, counted with its Live TV
 //! sessions, and the server's conversions (playback.md#sessions).
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use uuid::Uuid;
@@ -82,12 +83,18 @@ impl Playback {
     /// there ends: its streams, as Live TV counts them with its sessions.
     pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         let state = self.state();
-        others(&state, Who { profile, device }, None).filter(|s| s.profile == profile).map(|s| s.id).collect()
+        profile_streams(&state, Who { profile, device }, None, None)
     }
 
-    pub(super) fn check_streams(&self, who: Who, replaces: Option<Uuid>, streams: usize) -> Result<(), PlayError> {
+    pub(super) fn check_streams(
+        &self,
+        who: Who,
+        replaces: Option<Uuid>,
+        streams: usize,
+        group: Option<Uuid>,
+    ) -> Result<(), PlayError> {
         let other = self.other_streams(who);
-        streams_limit(&self.state(), who, replaces, streams, &other)
+        streams_limit(&self.state(), who, replaces, streams, &other, group)
     }
 
     /// The server's conversions; none to check without a transcoder, which
@@ -186,6 +193,16 @@ fn count_conversions<'a>(converting: impl Iterator<Item = &'a Session>) -> (usiz
     converting.fold((0, 0), |(streams, video), s| (streams + 1, video + usize::from(s.method.converts_video())))
 }
 
+// Keep a real session id for the limit answer. A group counts even when
+// the device that first joined it leaves. Conversions still use all sessions.
+fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Option<Uuid>) -> Vec<Uuid> {
+    let mut counted: HashSet<_> = joining.into_iter().collect();
+    others(state, who, replaces)
+        .filter(|s| s.profile == who.profile && s.together.is_none_or(|b| counted.insert(b.group)))
+        .map(|s| s.id)
+        .collect()
+}
+
 /// The profile's streams (playback.md#sessions), its `other` ones (Live TV
 /// sessions) among them: a session a new one ends doesn't count.
 pub(super) fn streams_limit(
@@ -194,8 +211,9 @@ pub(super) fn streams_limit(
     replaces: Option<Uuid>,
     streams: usize,
     other: &[Uuid],
+    group: Option<Uuid>,
 ) -> Result<(), PlayError> {
-    let mut own: Vec<Uuid> = others(state, who, replaces).filter(|s| s.profile == who.profile).map(|s| s.id).collect();
+    let mut own = profile_streams(state, who, replaces, group);
     own.extend(other.iter().copied());
     if own.len() >= streams {
         return Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own });

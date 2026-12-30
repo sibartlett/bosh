@@ -96,7 +96,7 @@ it plays (`/api/v1/playback/settings`), the integrations
 (`PATCH /api/v1/connections/{id}`, which answers why one that doesn't open
 didn't once it's put back, without waiting for it to open again), the
 `library_changed` event, remote control's socket for the server's own
-players (`/api/v1/remote`, [below](#remote-control)), [saved device groups](#saved-device-groups), backups and
+players (`/api/v1/remote`, [below](#remote-control)), [saved device groups](#saved-device-groups), [synchronized sessions](#synchronized-sessions), backups and
 restoring for administrators (`/api/v1/server/backups`: the list, Back up
 now, `/settings`, `/passphrase`, `/{id}/check`, `/uploads` and `/restore`,
 with the `backups_changed` event; and on a new server, with the setup
@@ -954,7 +954,7 @@ uses a WebSocket, `GET /api/v1/remote` (upgraded), with the same sign-in:
   commands (play this, pause, seek, next, previous, tracks, stop,
   volume).
 - Only players of the same account are listed and reachable; another
-  account's never. Planned [group playback](playback.md#synchronized-playback)
+  account's never. [Group playback](playback.md#synchronized-playback)
   keeps this rule. The server checks permission for each AirPlay target
   under [Who may cast](casting.md#who-may-cast), even in a saved group.
 - Jellyfin apps' sessions appear here as players, and the web client
@@ -1001,8 +1001,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   plays to control, `forbidden` for moving what the profile may not see. A
   Jellyfin app joins as a player of its sign-in's profile while its
   `/socket` is open
-  ([jellyfin.md](jellyfin.md#sessions-and-remote-control)). Planned
-  synchronized playback uses this socket too.
+  ([jellyfin.md](jellyfin.md#sessions-and-remote-control)). [Synchronized sessions](#synchronized-sessions) use this socket too.
 - **The socket**: on connecting, a client is sent `targets`, every target
   its profile sees, then `target` and `target_gone` as they change. It may
   send `hello` (its device, its tab, its browser and system as codes, and
@@ -1111,7 +1110,8 @@ by name, whether this profile `can_edit` them and the `devices` it can
 add now. Each group has an `id`, `name`, `version`, visible `members` and
 a count of `hidden` members. Count both toward the limit. Devices and
 visible members give the stable remote target `id`, `name`, `apple_tv`
-and `available`. A browser's tabs have one target id. No playback state
+and `available`. A reachable player that accepts timed plans also gives
+`synchronized: true`. A browser's tabs have one target id. No playback state
 comes with a group.
 
 - `POST /api/v1/together/groups` takes `name` and `members`, an array of
@@ -1128,6 +1128,72 @@ comes with a group.
 
 See [saved device groups](playback.md#saved-device-groups) for names,
 access and availability. None of these requests starts playback.
+
+### Synchronized sessions
+
+A session lasts in memory. All routes here require a web sign-in. The
+[remote socket](#remote-control) carries a separate plan for each
+participating tab. See [playing devices](playback.md#playing-devices)
+for the timing and access rules.
+
+1. Announce `hello` with `play` in `can` and `synchronized: true` only if
+   the player can schedule playback, change rate and seek. Sample
+   `GET /api/v1/time` several times. Map its `at_ms` to the midpoint
+   of the shortest round trip on the player's monotonic clock. Repeat
+   after waking. Socket `clock` messages have a different origin.
+2. `POST /api/v1/together/sessions` with `work`, optional `start_ms` and
+   `from` as for Play, and `members` in order. Give 2 to 10 distinct
+   remote target ids. For a saved selection, include `group` and its
+   `version` and send the exact confirmed members, even a single one.
+   A stale version answers 409. A target that can't join answers 422
+   with `details.target` before anyone starts. A title outside the
+   profile's access answers 404. A 201 means the session was created.
+   Each device still has to load its own stream.
+3. The selected tab gets `{"type":"sync","plan":…}`. Treat each plan as
+   the complete current instruction. A new `ticket` means a new play.
+   Ask `POST /api/v1/play` for its `work` with the announced device,
+   that device's profile and choices, and the ticket as `together`.
+   Keep the ticket private. Use it again with `replaces` for a retry,
+   quality step or track change. The server supplies the start position.
+   Keep media paused while preparing. A failed play never falls back
+   to a separate play.
+4. For each new `revision`, cancel the previous schedule. On `prepare`
+   or `pause`, hold at `position_ms`. On `play`, start there at server
+   time `at_ms`, accounting for receiver delay. If late, advance by
+   the elapsed time. A change to `rate_per_mille` (1000 is normal) or
+   `status` alone keeps the schedule. On `stop`, `unavailable`, profile
+   change or disconnection, stop locally and discard the ticket.
+   `unavailable` gives no details of the next title.
+5. Send `{"type":"sync","reading":…}` on the same socket. Echo `session`,
+   `ticket` and `revision`. Give the media session as `playback`, the
+   measured `position_ms`, the sample time in server milliseconds as
+   `at_ms`, actual `rate_per_mille` and `state`. Report `ready` once
+   buffered, with estimated startup `delay_ms`, then `playing` while
+   playing, `buffering` on a stall, `ended` at the end or `failed` if
+   playback failed (omit `playback` if none started). Keep reporting
+   about once a second, including while paused or waiting. Old plans,
+   duplicate or older timestamps, future readings and samples over
+   two seconds old are ignored. Keep sending ordinary playback reports
+   for Automatic. Only the shared clock supplies progress.
+
+`GET /api/v1/together/sessions` lists the account's sessions whose
+current work the caller can see. Each gives its `id`, `work`, position,
+mode, anchor time, members and their status. The first player's profile
+gets `queue_version` and uses the session id on the usual
+`/api/v1/playback/{session}/queue` routes. Other profiles receive no
+queue titles. Adding a title checks every participating profile.
+The server consumes one entry on Next or on an end report with autoplay.
+It stops at the end if autoplay doesn't apply.
+
+`POST /api/v1/together/sessions/{id}` takes an `action` of `pause`,
+`resume`, `seek` (with `position_ms`), `next`, `join` or `leave`
+(with `target`), or `stop`. Success answers 204. A competing change
+or nothing to skip to answers 409. A player on another profile joins
+from its own profile. Another account's session answers 404. A profile
+that can't see the work can only pause, resume or stop by id.
+Remote pause, resume, seek, next and stop for a participating player
+control the group. Previous returns the group to the start of the
+current title. Volume and track choices stay local.
 
 ## Languages
 
@@ -1427,9 +1493,9 @@ not served yet.
 | People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/rating`, `/works/{id}/my-list`, `/my-list`, `/shows/{id}/watched`; a play's place is reported through `/playback/{id}/report` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…`, `/rules/count` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
-| Playback | `/play`, `/play/ahead`, `/playback/…`, `/devices/…`, `/streams/…`; `/time` *not built* | [playback.md](playback.md) |
+| Playback | `/play`, `/play/ahead`, `/playback/…`, `/devices/…`, `/streams/…`; `/time` | [playback.md](playback.md) |
 | Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them; each download's `fetched_bytes`, from its device's last check-in, and while converting `left_ms`, how long it has left at its rate so far; `GET /conversions/usual`, the subtitles several works' downloads have when none are asked for, for the `device` named; `GET /conversions/sizes`, the sizes a `work`'s download can be made at for a `device`, refused as an ask for it would be; `POST /conversions/{id}/again`, with `from`, asks anew for one of the profile's failed downloads with what it was first asked with, the failed one going as the new one is made: 404 for another profile's, 409 for one that hasn't failed), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; one of the account's devices, `GET /devices/{id}` (any profile; every signed-in browser's record, `keeps_downloads` saying whether it's a target, [playback.md](playback.md#an-accounts-devices)); renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, but any profile renames the browser it's using, 403 `not_manager` for the rest; `GET /devices` lists those that keep downloads and Jellyfin apps', and says `may_manage`, `may_send`, `any_device` (the profile downloads on any device, not only chosen ones), and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile, and, for a manager, `chosen`: the profiles that download only on chosen devices, with those devices, what removing one leaves each with); a check-in is answered only for a device that said it keeps downloads (404 otherwise, for it to say so again: a browser removed that connects again before checking in), and covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`), gives each profile's `offline_days` beside its `play_until`, and, for one of the profile's own to collect, what the device keeps to show it offline (`about`: its show, length and its pictures' addresses), and, for one to collect or kept there, what the profile has seen of it (`viewing`: its resume point, whether it was watched, whether a queue would begin it, and where it counts as watched); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits, which also say whether the profile is the `main` one and `has_pin`, and list the account's `devices` a profile may be allowed (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads`, each with its work's `picture`, and the space in use and the budget, `in_use_bytes` and `budget_bytes` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings`, with what's in use, `conversions_in_use_bytes`, and when a disk is low, `low_disk_gb` and `low_disk_percent` (null sets either back; `low_disk_at_most_gb` and `low_disk_at_most_percent` say how far they go); a device says what it is with `PUT /devices/{id}`: its name, `keeps_downloads`, and `decodes`, the HEVC it plays (`hevc`, `hevc10`; left out, none), which no answer repeats | [playback.md](playback.md#converted-downloads) |
-| Synchronized playback | [Saved device groups](#saved-device-groups) at `/together/groups`. Sessions planned | [playback.md](playback.md#synchronized-playback) |
+| Synchronized playback | [Saved device groups](#saved-device-groups) and [sessions](#synchronized-sessions) under `/together/` | [playback.md](playback.md#synchronized-playback) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` (`you.untrusted` when this request came through a proxy the owner hasn't named, `home_if_removed` on one whose clients would all count as at home off the list, `suggested` for a proxy to review, its `gateway` when it's Docker's gateway, as [Named proxies](remote.md#named-proxies) says); Bosh's address, `/network/address` (`PUT` the owner's alone, 403 `address.ownerOnly`, and 409 `address.setByEnvironment` while the environment sets it, `set_by`), its latest daily DNS result (`daily`), the owner’s one-time prompts (`POST /network/address/offer` with `"phone"`, `"quick"` or `"invite"`), the proxy its checks ask about (`untrusted` and `home_proxy`, as `suggested`), its checks, `/network/address/away-check` (`again`, `told`; `away.outcome` is `untrusted_proxy` or `proxy_silent` for one that neither passed nor failed; `home.outcome` may be `proxy_silent` too) and `/network/address/home-check/…` (409 `address.notAtHome` for a browser away) | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | The phone's check from away | `/away-check/start`, `/away-check/{id}/download`, `/away-check/{id}/report`: no sign-in, the check's id or code its key; `result` is `through_proxy` or `proxy_silent`, with nothing about the proxy, when the server can't tell where the phone is; 404 for one the server doesn't know, 410 once it ran out, 429 past 10 a minute per address | [remote.md](remote.md#from-away) |

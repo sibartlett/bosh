@@ -167,14 +167,22 @@ pub(crate) enum RemoteIn {
         system: Option<String>,
         /// What it can be told to do.
         can: Vec<Capability>,
+        /// Accept scheduled plans and report against the server clock.
+        #[serde(default)]
+        synchronized: bool,
     },
     /// The player's tab was focused or shown, after `hello`: of its
     /// browser's tabs, the one focused last that doesn't play is sent the
     /// browser's commands while none plays.
     Focus,
+    Sync {
+        reading: targets::SyncReading,
+    },
     /// The player's state, after `hello`: whenever it changes, and every
     /// few seconds while it plays.
-    State { state: TargetState },
+    State {
+        state: TargetState,
+    },
     /// Asks the server to check the sign-in now, as it does every 30
     /// seconds: after the client switched profile, so the socket switches
     /// with it (`profile`) at once.
@@ -326,11 +334,17 @@ impl TargetInfo {
 pub enum RemoteOut {
     /// Every target the profile sees, by name: first, and again whenever
     /// the client may have missed a change.
-    Targets { targets: Vec<TargetInfo> },
+    Targets {
+        targets: Vec<TargetInfo>,
+    },
     /// A target that came, or whose state changed.
-    Target { target: Box<TargetInfo> },
+    Target {
+        target: Box<TargetInfo>,
+    },
     /// A target that went.
-    TargetGone { id: Uuid },
+    TargetGone {
+        id: Uuid,
+    },
     /// This client is listed as the player `id`, its browser's (the same
     /// for each of the browser's tabs): its `hello` was taken.
     Announced {
@@ -355,11 +369,18 @@ pub enum RemoteOut {
     },
     /// The socket's clock, sent to a player at each check (every 30
     /// seconds), as for `command`.
-    Clock { at_ms: u64 },
+    Clock {
+        at_ms: u64,
+    },
+    Sync {
+        plan: targets::SyncPlan,
+    },
     /// The socket's session switched profile: this client is now `profile`
     /// (its player too, under the same id), and `targets` follows, as the
     /// new profile sees them.
-    Profile { profile: Uuid },
+    Profile {
+        profile: Uuid,
+    },
     /// The command `id` was carried out.
     Done {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -542,6 +563,8 @@ struct Remote {
     language: Lang,
     /// This client as a player, once it said `hello`.
     player: Option<(Registration, Arc<SocketPlayer>)>,
+    plans: watch::Receiver<Option<targets::SyncPlan>>,
+    ticket: Option<Uuid>,
     /// The targets this client was told of, so it's told when one goes.
     shown: HashSet<Uuid>,
     pace: Pace,
@@ -598,6 +621,8 @@ impl Remote {
             viewer,
             language,
             player: None,
+            plans: watch::channel(None).1,
+            ticket: None,
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
             refused: Refusals::default(),
@@ -699,6 +724,7 @@ impl Remote {
                 } else {
                     return;
                 },
+                Ok(()) = self.plans.changed() => self.plan().await,
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
                     Err(_) => Next::Carry,
@@ -767,6 +793,26 @@ impl Remote {
                 }
             }
         }
+    }
+
+    /// Only the socket selected for the session receives its ticket.
+    /// Verify the sign-in and title again before revealing a new work.
+    async fn plan(&mut self) -> Next {
+        let Some(plan) = self.plans.borrow_and_update().clone() else { return Next::Carry };
+        if let Some(work) = plan.work
+            && plan.ticket != self.ticket
+        {
+            if !matches!(self.state.auth.check(&self.headers, false).await, Ok(Some(v)) if v == self.viewer)
+                || crate::profile_limits::seen(&self.state, &self.viewer, work).await.is_err()
+            {
+                return Next::Close(CLOSE_SIGNED_OUT, "Playback is no longer available.");
+            }
+            if self.plans.has_changed().unwrap_or(true) {
+                return Next::Carry;
+            }
+        }
+        self.ticket = plan.ticket;
+        Next::say(RemoteOut::Sync { plan })
     }
 
     /// What the client sent.
@@ -870,7 +916,12 @@ impl Remote {
     fn switch(&mut self, now: Viewer) {
         self.who = Who { account: now.account, profile: now.profile };
         if let Some((registration, player)) = &self.player {
-            player.switch(self.who);
+            // Drop the old receive end even if the profile switches back
+            // before the next tick. Never transfer a plan across profiles.
+            if let Some(plans) = player.switch(self.who) {
+                self.plans = plans;
+                self.ticket = None;
+            }
             registration.changed();
         }
         self.outbox.push(RemoteOut::Profile { profile: now.profile });
@@ -927,33 +978,43 @@ impl Remote {
             None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
-            RemoteIn::Hello { device, tab, name, browser, system, can } => match self.still_signed_in(true).await {
-                Next::Carry => {
-                    let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
-                    let mut hello = Hello {
-                        device,
-                        tab,
-                        name: targets::cut(name.unwrap_or_default().trim().to_owned()),
-                        browser: code(browser).as_deref().and_then(Browser::of),
-                        system: code(system).as_deref().and_then(System::of),
-                        can,
-                        used: 0,
-                        naming: None,
-                        open: None,
-                    };
-                    if self.player.is_none() {
-                        // Open before it's recorded, so its record stays.
-                        let open = |d: &playback::Downloads| d.device_open(self.who.account, device);
-                        hello.open = self.state.downloads.get().map(open);
-                        let record = self.connected(&hello).await;
-                        let now = self.state.context.now_ms();
-                        hello.used = record.as_ref().map_or(0, |r| r.seen.min(now));
-                        hello.naming = record.map(|r| r.naming);
+            RemoteIn::Hello { device, tab, name, browser, system, can, synchronized } => {
+                match self.still_signed_in(true).await {
+                    Next::Carry => {
+                        let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
+                        let mut hello = Hello {
+                            device,
+                            tab,
+                            name: targets::cut(name.unwrap_or_default().trim().to_owned()),
+                            browser: code(browser).as_deref().and_then(Browser::of),
+                            system: code(system).as_deref().and_then(System::of),
+                            can,
+                            synchronized,
+                            used: 0,
+                            naming: None,
+                            open: None,
+                        };
+                        if self.player.is_none() {
+                            // Open before it's recorded, so its record stays.
+                            let open = |d: &playback::Downloads| d.device_open(self.who.account, device);
+                            hello.open = self.state.downloads.get().map(open);
+                            let record = self.connected(&hello).await;
+                            let now = self.state.context.now_ms();
+                            hello.used = record.as_ref().map_or(0, |r| r.seen.min(now));
+                            hello.naming = record.map(|r| r.naming);
+                        }
+                        self.hello(hello, commands)
                     }
-                    self.hello(hello, commands)
+                    close => close,
                 }
-                close => close,
-            },
+            }
+            RemoteIn::Sync { reading } => {
+                let link = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone());
+                if let Some(link) = link {
+                    crate::together::reading(&self.state, self.viewer, &link, reading).await;
+                }
+                Next::Carry
+            }
             RemoteIn::Focus => {
                 let Some((registration, player)) = &self.player else {
                     return Next::say(RemoteOut::error(
@@ -1015,7 +1076,14 @@ impl Remote {
                 // A player answers, a device may take its time: the socket
                 // carries on meanwhile.
                 let (targets, who, language) = (self.state.targets.clone(), self.who, self.language);
+                let (state, viewer) = (self.state.clone(), self.viewer);
                 answers.spawn(async move {
+                    if let Some(result) = crate::together::remote(&state, viewer, target, &command).await {
+                        return match result {
+                            Ok(()) => RemoteOut::Done { id },
+                            Err(err) => RemoteOut::error(language, id, err.code, err.message),
+                        };
+                    }
                     match targets.send(&who, target, command).await {
                         Ok(()) => RemoteOut::Done { id },
                         Err(err) => RemoteOut::refused(language, id, &err),
@@ -1103,6 +1171,11 @@ impl Remote {
         let player = Arc::new(SocketPlayer {
             owned: Mutex::new(Owned {
                 owner: self.who,
+                synchronization: hello.synchronized.then(|| {
+                    let (plans, receiver) = watch::channel(None);
+                    self.plans = receiver;
+                    targets::SyncLink { device: hello.device, plans }
+                }),
                 description: Description {
                     name,
                     kind: TargetKind::Player,
@@ -1200,6 +1273,7 @@ impl Drop for Remote {
 
 /// What a `hello` says, read.
 struct Hello {
+    synchronized: bool,
     device: Uuid,
     tab: Option<Uuid>,
     name: String,

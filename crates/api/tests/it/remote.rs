@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::Served;
 
 mod groups;
+mod together;
 
 /// Signs in by the `x-test-as` header's name, while the name is signed in;
 /// checks can't tell while `unsure`. Counts the times the sign-in was used
@@ -88,6 +89,7 @@ struct Server {
     clock: Arc<ManualClock>,
     /// For a server that keeps the account's devices.
     downloads: Option<playback::Downloads>,
+    films: Vec<Uuid>,
 }
 
 /// A server whose sockets check their sign-in and ping every second.
@@ -111,6 +113,7 @@ enum Devices {
     None,
     Browsers,
     BrowsersAndTvs,
+    Synchronized,
 }
 
 async fn server_made(every: Duration, devices: Devices) -> Server {
@@ -144,6 +147,14 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
         Arc::new(auth.clone()),
     )
     .with_session_check(every);
+    let films = if matches!(devices, Devices::Synchronized) {
+        let connection = sources_local::this_computer(&connections).await.unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir(&media).unwrap();
+        crate::queue::films(&media, &context, &db, &catalog, &connections, connection).await.0
+    } else {
+        vec![]
+    };
     let mut kept = None;
     if !matches!(devices, Devices::None) {
         for (viewer, name, main) in [(SAM, "Sam", 1), (SAMS_CHILD, "Robin", 0), (ALEX, "Alex", 1)] {
@@ -186,7 +197,7 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, db, api: api.into(), address, auth, clock, downloads: kept }
+    Server { _dir: dir, db, api: api.into(), address, auth, clock, downloads: kept, films }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;

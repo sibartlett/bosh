@@ -152,15 +152,27 @@ impl Playback {
             // Checked again with the session running, in one look with
             // holding it: two requests at once may both have passed.
             let limits =
-                streams_limit(&state, who, replaces, request.limits.streams, &other).and_then(|()| match conversions {
-                    Some(conversions) if session.method.is_stream() => {
-                        conversions_limit(&state, who, replaces, session.method, conversions)
-                    }
-                    _ => Ok(()),
-                });
+                streams_limit(&state, who, replaces, request.limits.streams, &other, session.together.map(|b| b.group))
+                    .and_then(|()| match conversions {
+                        Some(conversions) if session.method.is_stream() => {
+                            conversions_limit(&state, who, replaces, session.method, conversions)
+                        }
+                        _ => Ok(()),
+                    });
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
+                    if let Some(binding) = session.together {
+                        // A seek, leave or skip can race a slow converter. Recheck
+                        // the reservation before replacing anything on the device.
+                        if !binding.hold(&mut state, who, session.work, replaces, id) {
+                            return Err(NotHeld::Refused(PlayError::Gone));
+                        }
+                    } else {
+                        // An independent play also supersedes a preparation
+                        // still waiting for the device's first request.
+                        state.slots.retain(|_, slot| slot.who != who || slot.session.is_some());
+                    }
                     let named = [replaces, request.queued.queue_from, request.carries];
                     if let Some(viewing) = viewing::gone_on_with(&state, who, &session, named) {
                         session.viewing = viewing;
@@ -185,6 +197,9 @@ impl Playback {
                         // make room for it: carried on all the same.
                         .filter(|old| {
                             (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
+                                && session.together.is_none_or(|b| !b.has_peer(&state, who.profile, old.id))
+                                && !old.follower
+                                && old.together.is_none_or(|b| !b.has_peer(&state, old.profile, old.id))
                                 && old.profile == who.profile
                                 && old.work == session.work
                         })
@@ -257,7 +272,9 @@ impl Playback {
                         from_sessions,
                         waited_for: None,
                     };
-                    if request.queued.once_plays {
+                    if session.together.is_some() {
+                        // The synchronized session holds its own queue.
+                    } else if request.queued.once_plays {
                         state.queues.take_over_once_it_plays(takeover, now);
                     } else {
                         played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
@@ -279,6 +296,9 @@ impl Playback {
                             }
                             _ => ended.extend(end(&mut state, old, now)),
                         }
+                    }
+                    if let Some(binding) = session.together {
+                        session.follower = binding.has_writer(&state, who.profile);
                     }
                     state.keys.insert(played.key.clone(), id);
                     state.sessions.insert(id, session);

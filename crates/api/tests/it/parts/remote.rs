@@ -154,6 +154,7 @@ fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<cont
     let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
     let player = SocketPlayer {
         owned: Mutex::new(Owned {
+            synchronization: None,
             owner: who,
             description: Description {
                 name: String::new(),

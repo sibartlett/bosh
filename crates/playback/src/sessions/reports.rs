@@ -35,11 +35,30 @@ impl Playback {
     /// In Automatic, its measurements may step it: the answer names the
     /// quality to play, until the player replaces the session.
     pub async fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<Reported, PlayError> {
+        self.report_at_clock(profile, id, report, false).await
+    }
+
+    pub(super) async fn report_at_clock(
+        &self,
+        profile: Uuid,
+        id: Uuid,
+        mut report: Report,
+        clock: bool,
+    ) -> Result<Reported, PlayError> {
         let now = self.now();
         let (write, mut ended, hold, touch, mut answer, near_end) = 'report: {
             let mut state = self.state();
             // Kept while another, still live, gets ready.
             let handing_over = state.sessions.get(&id).and_then(|s| s.kept).is_some_and(|(by, _)| is_live(&state, by));
+            // A device may still send measurements for Automatic, but it
+            // never decides the shared position, even on its last report.
+            if let Some(binding) = state.sessions.get(&id).filter(|s| s.profile == profile).and_then(|s| s.together) {
+                let slot = state.slots.get(&binding.ticket).ok_or(PlayError::Gone)?;
+                report.position_ms = slot.position;
+                if report.state != PlayState::Stopped || clock {
+                    report.state = slot.state;
+                }
+            }
             let session = state.sessions.get_mut(&id).filter(|s| s.profile == profile).ok_or(PlayError::NotFound)?;
             if session.ended.is_some() {
                 return Err(PlayError::Gone);
@@ -63,7 +82,7 @@ impl Playback {
             let mut remember = None;
             // A session kept while another gets ready measures for none:
             // its Automatic went to that one.
-            if let Some(auto) = session.auto.as_mut().filter(|_| !handing_over) {
+            if let Some(auto) = session.auto.as_mut().filter(|_| !handing_over && !clock) {
                 if let Some(step) = auto.observe(now, observed, &report.measures) {
                     session.change = Some(Change { quality: step.to, reason: step.why });
                 }
@@ -82,7 +101,7 @@ impl Playback {
                 .and_then(|lender| state.sessions.get(&lender))
                 .map(|old| old.record.played_at(old.state, now.saturating_sub(old.last_report)));
             let Some(session) = state.sessions.get_mut(&id) else { return Err(PlayError::Gone) };
-            if since < REPORT_EVERY && report.state == session.state {
+            if since < REPORT_EVERY && report.state == session.state && !clock {
                 // Too soon to keep, but a key pressed is someone there.
                 // What's next is named on reports kept, at most one a
                 // second, as working it out reads the catalog.
@@ -95,7 +114,8 @@ impl Playback {
             // A pause, or a key or a tap, is someone there: autoplay's run
             // starts again.
             let touched = report.touched || (changed && report.state == PlayState::Paused);
-            let near_end = report.state != PlayState::Stopped
+            let near_end = session.together.is_none()
+                && report.state != PlayState::Stopped
                 && next_from(session.duration, session.credits).is_some_and(|from| position >= from);
             session.record.note(session.state, since);
             session.record.dirty |= changed || report.state == PlayState::Playing;
@@ -113,7 +133,8 @@ impl Playback {
             if (changed || seek) && report.state != PlayState::Stopped {
                 let _ = self.inner.changes.send(LiveChange::Changed { session: id, profile });
             }
-            session.dirty |= position != session.position || changed;
+            session.dirty |= (position != session.position || changed)
+                && (session.together.is_none() || session.played || report.state == PlayState::Playing);
             session.position = position;
             session.state = report.state;
             session.last_report = now;
@@ -142,7 +163,7 @@ impl Playback {
                 Stream::Files(_) => None,
             };
             // At once at most once a second: more often waits for the tick.
-            let write = (changed || seek) && since >= REPORT_EVERY;
+            let write = !session.follower && (changed || seek) && since >= REPORT_EVERY;
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
             let mut ended: Vec<Ended> = Vec::new();
             if touched {

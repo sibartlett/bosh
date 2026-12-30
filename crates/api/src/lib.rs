@@ -116,6 +116,7 @@ mod task_runs;
 mod tasks;
 #[cfg(feature = "test-util")]
 pub mod testing;
+mod together;
 mod trusted_proxies;
 mod two_step;
 mod watched;
@@ -267,6 +268,7 @@ pub(crate) struct Inner {
     /// What remotes play on and control: the account's players now, cast
     /// devices later ([`Api::targets`]).
     pub(crate) targets: targets::Targets,
+    together: together::Sessions,
     /// How often a remote socket checks its sign-in: set by
     /// [`Api::with_session_check`].
     session_check: OnceLock<Duration>,
@@ -430,6 +432,7 @@ impl Api {
             db,
             hub,
             targets: targets::Targets::new(),
+            together: Default::default(),
             session_check: OnceLock::new(),
             answer_window: OnceLock::new(),
             auth,
@@ -1099,6 +1102,9 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::ask_again))
         .routes(routes!(groups::list, groups::create))
         .routes(routes!(groups::edit, groups::delete))
+        .routes(routes!(together::time))
+        .routes(routes!(together::list, together::start))
+        .routes(routes!(together::control))
         .routes(routes!(downloads::devices))
         .routes(routes!(downloads::device, downloads::set_device, downloads::change_device, downloads::remove_device))
         .routes(routes!(downloads::check_in))

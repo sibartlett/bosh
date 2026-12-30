@@ -42,6 +42,9 @@ pub(crate) struct GroupDevice {
     id: Uuid,
     name: String,
     apple_tv: bool,
+    /// The chosen tab also accepts synchronized plans.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    synchronized: bool,
     /// Reachable now. A future play must check again.
     available: bool,
 }
@@ -86,7 +89,7 @@ async fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, ApiErro
     state.auth.viewer(headers).await.ok_or_else(ApiError::unauthorized)
 }
 
-fn group_error(err: groups::Error) -> ApiError {
+pub(crate) fn group_error(err: groups::Error) -> ApiError {
     match err {
         groups::Error::NotFound => ApiError::not_found(),
         groups::Error::Changed => ApiError::new(ErrorCode::Conflict, "groups.changed"),
@@ -152,6 +155,8 @@ impl Devices {
                     name: description.worded(language.0),
                     apple_tv: description.kind == TargetKind::Airplay,
                     available,
+                    synchronized: available
+                        && state.targets.synchronization(&Who { account, profile: viewer.profile }, id).is_some(),
                 },
             );
         }
@@ -175,6 +180,7 @@ impl Devices {
             name: member.name.clone(),
             apple_tv: member.apple_tv,
             available: false,
+            synchronized: false,
         }))
     }
 

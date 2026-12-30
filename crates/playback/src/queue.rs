@@ -33,11 +33,13 @@ mod found;
 mod moving;
 mod put_back;
 mod source;
+mod together;
 pub use follow::ToFollow;
 pub(crate) use found::Turn;
 pub use moving::Moving;
 pub use put_back::{Place, TakenOut};
 pub(crate) use source::StartedFrom;
+pub use together::GroupPlay;
 
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;
@@ -360,6 +362,7 @@ pub(crate) struct Queue {
     access: Access,
     /// The other profiles of a watching-together group it's the queue of:
     /// a title is added only if every one of them sees it too.
+    shared: bool,
     group: Vec<Uuid>,
     /// Titles autoplayed in a row with nothing touched.
     run: u32,
@@ -584,7 +587,10 @@ impl Takeover {
     /// Whether it may take `queue`: the profile's, of the kind it plays, and
     /// the server's unless an app plays it.
     fn may_take(&self, queue: &Queue) -> bool {
-        queue.profile == self.profile && queue.kind == self.kind && (queue.held_by == HeldBy::Server || self.app)
+        (!queue.shared || queue.session == Some(self.session))
+            && queue.profile == self.profile
+            && queue.kind == self.kind
+            && (queue.held_by == HeldBy::Server || self.app)
     }
 }
 
@@ -657,6 +663,7 @@ impl Queues {
                     after: None,
                     source: None,
                     access,
+                    shared: false,
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
@@ -810,6 +817,7 @@ impl Queues {
                     after: None,
                     source: None,
                     access: takeover.access.clone(),
+                    shared: false,
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
@@ -1680,18 +1688,6 @@ impl Playback {
         self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, Some(at))
     }
 
-    /// Makes `session`'s queue a watching-together group's (phase 1e): the
-    /// group's queue is the one its first player had, and a title is added
-    /// only if every one of `others`, the group's other profiles, sees it.
-    pub fn set_queue_group(&self, session: Uuid, others: Vec<Uuid>) {
-        if let Some(queue) = self.queues().queues.of_mut(session) {
-            let profile = queue.profile;
-            queue.group = others.into_iter().filter(|p| *p != profile).collect();
-            queue.group.sort_unstable();
-            queue.group.dedup();
-        }
-    }
-
     /// Someone touched `session` (a key, a tap, a remote's command):
     /// autoplay's run starts again.
     pub fn queue_touched_session(&self, session: Uuid) {
@@ -1748,7 +1744,7 @@ impl Playback {
 
     /// What plays after `session`, for its report's answer near the end:
     /// Up next's first entry the profile sees, else the source's next.
-    pub(crate) async fn whats_next(&self, session: Uuid) -> Option<WhatsNext> {
+    pub async fn whats_next(&self, session: Uuid) -> Option<WhatsNext> {
         let (run, held, after_extra) = {
             let state = self.queues();
             let queue = state.queues.of(session)?;

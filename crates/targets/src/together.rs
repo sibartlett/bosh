@@ -1,0 +1,75 @@
+//! The connection that agreed to follow the server clock. Unlike a
+//! normal remote command, a plan stays with the chosen tab even if a
+//! different tab gets focus. A slow reader needs only the latest plan.
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct SyncLink {
+    pub device: Uuid,
+    pub plans: watch::Sender<Option<SyncPlan>>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncMode {
+    Prepare,
+    Pause,
+    Play,
+    Stop,
+    /// The next work isn't available. No work or ticket accompanies this.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncStatus {
+    Waiting,
+    CatchingUp,
+    InSync,
+}
+
+/// A complete instruction. Seek only on a new revision, not on a
+/// status or speed change. All times use the server's monotonic clock.
+#[derive(Debug, Clone, Serialize, ToSchema, PartialEq, Eq)]
+pub struct SyncPlan {
+    pub session: Uuid,
+    pub revision: u64,
+    pub mode: SyncMode,
+    pub work: Option<Uuid>,
+    /// Private to this player. Pass as together on its play request.
+    pub ticket: Option<Uuid>,
+    pub position_ms: i64,
+    pub at_ms: i64,
+    /// 1000 is normal speed. Apply until the next plan.
+    pub rate_per_mille: i32,
+    pub status: SyncStatus,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncState {
+    Ready,
+    Playing,
+    Buffering,
+    Failed,
+    Ended,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SyncReading {
+    pub ticket: Uuid,
+    pub session: Uuid,
+    pub revision: u64,
+    /// This player's media session. May be absent on failure to load.
+    pub playback: Option<Uuid>,
+    pub state: SyncState,
+    pub at_ms: i64,
+    pub position_ms: i64,
+    pub delay_ms: Option<u32>,
+    pub rate_per_mille: Option<i32>,
+}

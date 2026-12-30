@@ -212,6 +212,9 @@ async fn changer(
         let device = crate::history::asking_device_name(state, headers, viewer.account).await;
         return Ok((viewer, Changer::Own { device }));
     }
+    if viewer.admin && state.together.contains(session) {
+        return Err(not_found());
+    }
     if viewer.admin && own {
         return Err(Box::new(queue_error(QueueError::NotAllowed)));
     }

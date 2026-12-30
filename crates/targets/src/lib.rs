@@ -37,6 +37,9 @@
 //! cast is a playback session of the caster's profile), so the place and
 //! watched state are kept by the session's reports, as for anything else.
 
+mod together;
+pub use together::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
+
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
@@ -669,6 +672,11 @@ pub trait Target: Send + Sync + 'static {
     /// by default.
     fn replaced(&self) {}
 
+    /// Only a player that can follow a scheduled start and correct drift.
+    fn synchronization(&self, _who: &Who) -> Option<SyncLink> {
+        None
+    }
+
     /// The playback session the server holds for what it plays now, whose
     /// queue it shows (playback.md#the-queue): a player's or a cast's.
     /// None, by default: a Jellyfin app keeps its own.
@@ -1021,6 +1029,16 @@ impl Targets {
             Resolved::One(target) => Some(target),
             Resolved::Browser(tabs) => Self::chosen_tab(&tabs, who).cloned(),
         }
+    }
+
+    /// Use exactly the tab that would take Play. A listed player on
+    /// another profile can join only from that profile.
+    pub fn synchronization(&self, who: &Who, id: Uuid) -> Option<SyncLink> {
+        let target = self.to(id, who)?;
+        if target.reach(who) != Reach::Yes || !target.can_for(who).contains(&Capability::Play) {
+            return None;
+        }
+        target.synchronization(who)
     }
 
     /// The targets `who` sees, by name.

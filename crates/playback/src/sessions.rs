@@ -80,6 +80,7 @@ mod reports;
 mod starting;
 mod streams;
 mod subtitles_beside;
+mod together;
 mod types;
 mod upkeep;
 mod viewing;
@@ -165,6 +166,7 @@ struct Inner {
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
+    slots: HashMap<Uuid, together::Slot>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
@@ -207,6 +209,10 @@ impl Sending {
 }
 
 struct Session {
+    /// A ticket binds one device to one title in a synchronized session.
+    together: Option<together::Binding>,
+    /// Only one session per participating profile writes progress and History.
+    follower: bool,
     id: Uuid,
     key: String,
     profile: Uuid,

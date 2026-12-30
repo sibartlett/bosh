@@ -177,6 +177,10 @@ pub(super) fn holder(state: &State, old: &Session) -> Option<Uuid> {
 pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
+    if let Some(binding) = session.together {
+        binding.ended(state, id);
+    }
+    let session = state.sessions.get_mut(&id)?;
     session.record.dirty = true;
     let session = &state.sessions[&id];
     let lender = lender(state, session);
