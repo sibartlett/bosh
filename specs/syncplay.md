@@ -133,6 +133,35 @@ need verification.
 
 Later work includes joining already paused playback, other eligible
 profiles of the account, creating sessions with `/SyncPlay/New`,
-starting from Jellyfin and editing the queue through SyncPlay. Automatic
-enrollment of apps in saved groups and invitations across accounts are
-outside this proposal.
+starting from Jellyfin and editing the queue through SyncPlay. Joining
+never saves the app in a device group.
+
+## Watch parties
+
+**Under consideration, after phase 1e.** A Jellyfin app could use
+the same SyncPlay list and Join action for [watch parties](playback.md#watch-parties).
+Use `GroupName` to distinguish the choices in a single list.
+
+| What the caller can join | Example in SyncPlay |
+| --- | --- |
+| Personal playback on one device | Kitchen TV |
+| Personal playback on a saved group | Downstairs |
+| An invitation from Sam | Watch party · Sam |
+| An invitation to a named party | Watch party · Friday movie night |
+
+Use the party name when supplied and the host's display name otherwise.
+Reserve the **Watch party ·** prefix in the list. If a personal name
+starts with it, prepend **Device ·** or **Device group ·** for display
+only. Distinguish duplicate party names with an ordinal.
+
+Give the party its own `GroupId`. Never infer permissions from a name
+or reuse the host's personal id. Show an invitation only to its intended
+profile. Once that profile joins, offer its own playback on additional
+devices without a second invitation entry. List party participants by
+profile, once each, only after joining. Keep personal membership private.
+
+Test with a host watching on a saved group, an invited profile and an
+uninvited account. Verify the guest sees only the party, can leave one
+screen independently and cannot bypass the host's controls through a
+second screen. After revocation, both lookup and Join with the old id
+must return 404, as they do for the uninvited account.

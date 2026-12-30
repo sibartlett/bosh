@@ -158,7 +158,8 @@ keeps its number; one dropped is marked dropped, not reused.
   per profile. Synchronized playback covers the web client, Jellyfin's
   SyncPlay and the native apps. An account can save device groups.
   The planned experiment includes Apple TVs over AirPlay alongside web
-  players. Invitations across accounts are under consideration.
+  players. [Watch parties](playback.md#watch-parties) by invitation
+  across accounts are under consideration.
 - **PLAY-9** Downloads, for apps that keep files offline: a copy's file
   as it is through the Jellyfin-compatible API, and from phase 6 in the
   native apps, as it is or converted smaller; converted ones kept on the

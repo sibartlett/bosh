@@ -1546,9 +1546,11 @@ profiles of a household on their own devices. [Jellyfin
 SyncPlay](jellyfin.md#syncplay) is planned for phase 1e. Jellyfin apps
 will be the first to [join a running play](#joining-a-running-play)
 from their own menu, including playback on a single browser or Apple
-TV. Support in the native apps follows in phase 6. **Watch together** is reserved for
-a separate idea [under consideration](../PLAN.md#under-consideration),
-where friends on other accounts join by invitation.
+TV. Support in the native apps follows in phase 6.
+
+A **device group** is a saved selection of devices. A **playback session**
+keeps the active players in sync. A [**watch party**](#watch-parties)
+would let people on different accounts share a timeline by invitation.
 
 **What can join**: the account's Bosh web players. The [Apple TV
 experiment](#household-playback-on-apple-tvs-and-browsers) adds compatible
@@ -1814,6 +1816,37 @@ release delay for that case when available. With no estimate, observe
 the receiver and correct it against the group clock. Allow brief startup
 buffering before the first advancing frame without repeatedly pausing
 the group. Bound that interval and test a genuine stall.
+
+### Watch parties
+
+**[Under consideration](../PLAN.md#under-consideration), after phase 1e.**
+[Personal playback](#finding-playback) appears automatically for the
+starting profile once it qualifies. To watch with friends, the host
+starts a party from a single device or a group and invites people on
+the same server. Guests can join the party. The host's personal
+playback session stays private.
+
+For example, Sam starts a movie on the Downstairs group and hosts a
+party without restarting the movie. Alex accepts the invitation on a
+tablet and adds a TV. Each sees two participants, Sam and Alex. Neither
+sees the other's device names, saved groups or network addresses.
+
+- **Count each profile once.** Each participant can use one device,
+  a saved group or a one-time selection. Adding a screen never enrolls
+  another profile in the party. Record [progress and stream usage](#playing-devices)
+  once per profile. Each device keeps its own tracks, quality and volume.
+- **Share the timeline.** The host decides who can pause, resume, seek
+  or change the title for everyone. Apply those permissions to commands
+  from every player and remote, including [SyncPlay](syncplay.md#watch-parties).
+  Each person controls their own devices.
+- **Check each invitation and each person's access to the title** before
+  showing the party, on join and when the title changes. An invitation
+  grants no library access. If access expires, stop that participant's
+  streams without revealing a restricted title.
+- **Leave one screen or the party.** Leaving on one screen keeps the
+  others playing. Leaving the party or losing the invitation removes
+  that participant's devices from the party. Only the host can end the
+  party for everyone. Saved groups stay unchanged.
 
 ### Household playback on Apple TVs and browsers
 

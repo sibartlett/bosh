@@ -93,7 +93,7 @@ stays unless there's a reason to remove it.
 | Item | What | Why | Waits for |
 |---|---|---|---|
 | Built-in downloads | Quality profiles and custom formats, indexers, download clients, import and rename, upgrades (AUTO-2 to AUTO-4); debrid services as download clients; moving in from Radarr and Sonarr (AUTO-8's other half) | Automation without other tools | Phase 7 proving the wants flow; the legal care in [Risks](#risks) |
-| Watch together across accounts | Groups with other accounts on the server, by invitation, seeing only what each may see ([playback.md](specs/playback.md#synchronized-playback)) | Movie nights with friends | Phase 1e's groups within an account proving the sync; the privacy rules for who sees what a group plays |
+| [Watch parties across accounts](specs/playback.md#watch-parties) | Invite friends on the same server to watch in sync. Each person chooses their own devices. | Movie nights with friends | Phase 1e's playback sync and the privacy rules for invitations and controls |
 | Extensions | Webhooks and extension tokens (EXT-1), WebAssembly providers and indexer definitions (EXT-2), subtitle providers beyond OpenSubtitles, more notifiers (Telegram, Pushover, Gotify) | Features beyond the core, outside it | The public API settling after version 1 |
 | Podcasts | Subscriptions as wanted works, episodes downloaded, how many to keep | The last kind in the catalog | Built-in downloads, or a simpler fetcher of its own |
 | Away relay | Reaching the server from away with no setup ([considered/away-relay.md](specs/considered/away-relay.md)) | The gap people leaving Plex feel most | Who runs and pays for it; its domain on the Public Suffix List |

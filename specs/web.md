@@ -2424,6 +2424,9 @@ the device name and playback protocol.
     and watch in this tab. Use the [web join API](api.md#joining-from-a-browser).
     Leave stops playback here while the other players continue.
     Keep the current casting destination and saved groups unchanged.
+    If [watch parties](playback.md#watch-parties) are added, separate
+    **Your playback** from **Watch parties** in the picker. Show the
+    latter only when the profile has an invitation it can accept.
   - For a new stream the player uses its ticket to ask for the work as
     this profile, with this device's capabilities. After a lost answer
     it retries for an unplayed stream.

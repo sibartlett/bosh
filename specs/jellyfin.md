@@ -2586,6 +2586,8 @@ the app's SyncPlay menu. The play can be on one browser,
 one Apple TV over AirPlay or a synchronized selection. The starting
 profile chooses Join in the app. The app becomes a player for this
 session only. Idle saved groups stay in the remote menu.
+[Watch parties](syncplay.md#watch-parties) are a later proposal for
+invitation-only entries in that same SyncPlay menu.
 
 See [requests and events](syncplay.md#jellyfin-requests-and-events)
 for the proposed protocol and [implementation and acceptance](syncplay.md#implementation-and-acceptance)
