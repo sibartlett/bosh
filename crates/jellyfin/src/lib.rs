@@ -171,6 +171,7 @@ struct Inner {
     /// What remotes play on and control: the server's own
     /// ([`Jellyfin::with_targets`]), else this API's alone.
     targets: OnceLock<targets::Targets>,
+    groups: OnceLock<Arc<dyn playback::groups::Players>>,
     /// The apps heard from: what each can do, its socket, and its place
     /// among the targets.
     apps: Mutex<sessions::Apps>,
@@ -245,6 +246,7 @@ impl Jellyfin {
                 starting: tokio::sync::Mutex::new(()),
                 server_language,
                 targets: OnceLock::new(),
+                groups: OnceLock::new(),
                 apps: Mutex::default(),
                 capabilities_written: tokio::sync::Mutex::const_new(()),
                 moonbase: moonbase::Moonbase::default(),
@@ -268,6 +270,12 @@ impl Jellyfin {
     /// before the API answers anything.
     pub fn with_targets(self, targets: targets::Targets) -> Self {
         let _ = self.inner.targets.set(targets);
+        self
+    }
+
+    /// Expose saved destinations through Jellyfin sessions only.
+    pub fn with_group_players(self, groups: Arc<dyn playback::groups::Players>) -> Self {
+        let _ = self.inner.groups.set(groups);
         self
     }
 
