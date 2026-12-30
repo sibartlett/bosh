@@ -2417,7 +2417,9 @@ the device name and playback protocol.
     coordinator, only the tab that advertises
     [attachment support](api.md#attaching-to-a-running-browser)
     can take its ordinary play into a session. Keep the same player,
-    source, sound choices and place. Follow the shared queue while
+    source, sound choices and place. The stream is already loaded.
+    Exclude time spent watching from the startup delay reported on
+    the first pause or seek. Follow the shared queue while
     joined. The original tab keeps its ordinary address and reload
     behavior. Reload leaves the session and never reuses its ticket.
     A brief [socket interruption](api.md#attaching-to-a-running-browser)

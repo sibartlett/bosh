@@ -96,6 +96,8 @@ export class Receiver {
     clock = followClock,
   ) {
     this.original = !!plan.attached;
+    // An attached stream already loaded before this receiver began timing it.
+    if (plan.attached) this.loading = 0;
     this.stopClock = clock((offset) => {
       this.offset = offset;
       this.scheduleStart();

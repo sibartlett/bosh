@@ -81,6 +81,14 @@ test("a live element adopts and sheds a clock without a playback command", async
   expect(seek).not.toHaveBeenCalled();
 });
 
+test("the first pause after joining does not count time spent watching as startup delay", async () => {
+  const { receiver, send } = await following();
+  vi.advanceTimersByTime(6000);
+  receiver.update({ ...plan, revision: 2, mode: "pause", position_ms: 96150 });
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ state: "ready", delay_ms: 0 }));
+  receiver.close();
+});
+
 test("a seek invalidates a measurement and a pending attachment", async () => {
   const { video, receiver, pause, seek, report } = running();
   expect(await sample({ ...query, copy: "other" }, clock)).toBeUndefined();
