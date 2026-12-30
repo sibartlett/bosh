@@ -3,6 +3,7 @@
 import { api, call } from "../api";
 import { forNow } from "../askedAs";
 import type { components } from "../schema";
+import type { Volume } from "./prefs";
 import type { Handle } from "./media";
 import { followClock } from "./serverClock";
 
@@ -29,7 +30,9 @@ export class Receiver {
   private interrupted = false;
   private readonly listeners = new Set<() => void>();
   private seeking?: Promise<void>;
-  private target?: { position: number; until: number };
+  private target?: { position: number; until: number; sent: boolean };
+  // Explicit local sound choices survive a ticket renewal without storage.
+  volume?: Volume;
   staged = false;
 
   // The video is paused during preparation even when the next action
@@ -108,7 +111,7 @@ export class Receiver {
     const changed = plan.revision !== this.plan.revision;
     this.plan = plan;
     if (changed) {
-      if (plan.position_ms === this.target?.position) this.target = undefined;
+      if (this.target?.sent && plan.position_ms === this.target.position) this.target = undefined;
       this.prepare();
       this.changed();
     } else this.rate();
@@ -290,10 +293,11 @@ export class Receiver {
     if (action.action === "seek") {
       // Accumulate repeated key presses while the server is still
       // processing a previous seek. Only send the latest queued place.
-      const target = { position: action.position_ms, until: Infinity };
+      const target = { position: action.position_ms, until: Infinity, sent: false };
       this.target = target;
       const send = async () => {
         if (!this.active || this.target !== target) return;
+        target.sent = true;
         try {
           await controlSession(this.plan.session, action);
           target.until = performance.now() + 2000;
@@ -308,6 +312,7 @@ export class Receiver {
         if (this.seeking === result) this.seeking = undefined;
       });
     }
+    if (action.action === "next" || action.action === "stop") this.target = undefined;
     return controlSession(this.plan.session, action);
   }
 

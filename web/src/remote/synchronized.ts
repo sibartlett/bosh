@@ -42,6 +42,7 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         takeOver(receiver);
         show(work);
       });
+      receiver.volume = previous?.volume ?? current?.volume;
       if (playTogether(receiver)) pending = receiver;
       else {
         current = receiver;

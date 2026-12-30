@@ -2413,7 +2413,9 @@ the device name and playback protocol.
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
   - A new ticket asks for the work as this profile, with this device's
-    capabilities. A lost answer gets one retry for an unplayed stream.
+    capabilities. After a lost answer it retries for an unplayed stream.
+    If that finds none during a change, it retries with the original
+    stream id in case the first request never reached the server.
     A retry after a stream fails, a track choice or an Automatic quality
     change keeps the ticket and names the stream it replaces. The
     player never tries an independent play or a download instead.

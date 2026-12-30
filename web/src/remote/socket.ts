@@ -330,12 +330,21 @@ let link: ReturnType<typeof import("./synchronized").connectPlayer> | undefined;
 let connection = 0;
 let announcedDevice: string | undefined;
 let socketProfile: string | null = null;
+let checkingProfile: ReturnType<typeof setTimeout> | undefined;
 let nextPlan: Extract<ServerMessage, { type: "sync" }> | undefined;
 function disconnectPlayer() {
   connection++;
+  clearTimeout(checkingProfile);
   nextPlan = undefined;
   link?.close();
   link = undefined;
+}
+
+function deliverPlan() {
+  if (hushes || !nextPlan || profileNow() !== socketProfile) return;
+  const plan = nextPlan;
+  nextPlan = undefined;
+  receive(plan);
 }
 
 function receive(message: ServerMessage) {
@@ -344,11 +353,10 @@ function receive(message: ServerMessage) {
       const show = handlers?.onSynchronized;
       const device = announcedDevice;
       if (!show || !device) return;
-      if (hushes) {
+      if (hushes || socketProfile !== profileNow()) {
         nextPlan = message;
         return;
       }
-      if (socketProfile !== profileNow()) return;
       const at = connection;
       if (link) link.receive(message.plan);
       else
@@ -404,11 +412,7 @@ function receive(message: ServerMessage) {
         // Settled after the page started afresh (tests): nothing of it is left to settle.
         if (of !== generation) return;
         hushes -= 1;
-        if (!hushes && nextPlan && profileNow() === socketProfile) {
-          const plan = nextPlan;
-          nextPlan = undefined;
-          receive(plan);
-        }
+        deliverPlan();
         if (other) state = { playing: "idle" };
         sentKey = "";
         reportState(state);
@@ -561,8 +565,19 @@ function focused() {
 export function profileSwitched() {
   // A switch we learned through the socket already cleared the old
   // player. Keep plans sent for its new profile during the /me refresh.
-  if (socketProfile !== profileNow()) disconnectPlayer();
-  send({ type: "check" });
+  if (socketProfile === profileNow()) {
+    deliverPlan();
+    return;
+  }
+  disconnectPlayer();
+  if (!send({ type: "check" })) return;
+  // The socket normally confirms the switch in place. A reconnect
+  // ahead of /me may already be on the new profile, in which case
+  // there is no confirmation. Start fresh rather than guessing.
+  const ws = socket;
+  checkingProfile = setTimeout(() => {
+    if (ws === socket && socketProfile !== profileNow()) ws?.close();
+  }, reconnectAfter);
 }
 
 /** How many times this page asked a target to play something. */

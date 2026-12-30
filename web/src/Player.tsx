@@ -498,7 +498,7 @@ export function PlayerPage(props: {
   };
 
   // ---- What the person sets ----
-  const { volume, setVolume, setVolumeNow } = useVolume(staged);
+  const { volume, setVolume, setVolumeNow } = useVolume(staged, receiver);
   const [rate, setRate] = useState(1);
   const [style, setStyleState] = useState<SubtitleStyle>(loadStyle);
   const [offset, setOffset] = useState(0);
@@ -596,12 +596,14 @@ export function PlayerPage(props: {
   const shared = (action: Parameters<Receiver["control"]>[0]) => {
     void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
   };
+  const closeNow = useRef(props.onClose);
+  closeNow.current = props.onClose;
   const stop = () => {
     if (!receiver?.active) return props.onClose();
     void receiver.control({ action: "stop" }).catch((error: Error) => {
       if (gone.current) return;
-      announce(error.message);
-      props.onClose();
+      if (error instanceof Failure && (error.status === 404 || error.status === 410)) closeNow.current();
+      else setNotice(asSaid(error.message));
     });
   };
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
@@ -884,8 +886,11 @@ export function PlayerPage(props: {
     }
     if (announce) say(clock(to));
   };
-  const seekBy = (ms: number) =>
-    handle && seekTo((receiver ? receiver.seekFrom(handle.position()) : handle.position()) + ms, true);
+  const seekFrom = () => {
+    const at = handle?.position() ?? media.time;
+    return receiver ? receiver.seekFrom(at) : at;
+  };
+  const seekBy = (ms: number) => handle && seekTo(seekFrom() + ms, true);
   const changeVolume = (by: number) => {
     const level = Math.max(0, Math.min(100, volume.level + by));
     setVolume({ level, muted: false });
@@ -1511,6 +1516,7 @@ export function PlayerPage(props: {
               markers={markers}
               seekable={!!decision?.seekable && !blocked}
               onSeek={(ms) => seekTo(ms)}
+              seekFrom={receiver ? seekFrom : undefined}
               onDragging={(on) => {
                 dragging.current = on;
                 if (!on) poke();
@@ -1806,7 +1812,7 @@ export function PlayerPage(props: {
       {mini && !staged && (
         <MiniBar
           title={title}
-          line={cast.line}
+          line={receiver ? notice : cast.line}
           paused={paused}
           waits={!cast.card && nothingPlays}
           share={share}

@@ -1,7 +1,7 @@
 // What the player asks the server to play (`POST /play`, specs/api.md): what
 // the page that opened it chose, and each later request (again after a
 // failure, another quality or track, a queue's entry).
-import { api, noAnswer } from "../api";
+import { api, Failure, noAnswer } from "../api";
 import { deviceId, deviceProfile } from "../profile";
 import type { QualityName } from "../quality";
 import type { components } from "../schema";
@@ -83,10 +83,17 @@ export async function play(work: string, ask: Ask, refused: Refused, receiver?: 
     ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
   };
   const request = (replaces = body.replaces) => askToPlay(api.POST("/api/v1/play", { body: { ...body, replaces } }));
-  const stream = await request().catch((error: unknown) => {
+  const stream = await request().catch(async (error: unknown) => {
     // A ticket can recover an unplayed stream whose first answer was lost.
     if (!receiver?.active || !noAnswer(error)) throw error;
-    return request(null);
+    try {
+      return await request(null);
+    } catch (retry) {
+      // If the first request never arrived, the original stream is
+      // still playing. The server requires its id for a replacement.
+      if (!receiver.active || !ask.replaces || !(retry instanceof Failure && retry.status === 404)) throw retry;
+      return request();
+    }
   });
   receiver?.reservedStream(stream.session);
   return stream;

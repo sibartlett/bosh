@@ -76,6 +76,7 @@ export function SeekBar(props: {
   /** The server lets this stream seek. */
   seekable: boolean;
   onSeek: (ms: number) => void;
+  seekFrom?: () => number;
   /** Being dragged: the controls stay while it is. */
   onDragging: (dragging: boolean) => void;
 }) {
@@ -164,7 +165,7 @@ export function SeekBar(props: {
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!props.seekable || length <= 0) return;
     let to: number | null = null;
-    if (event.key in STEPS) to = props.time + STEPS[event.key]!;
+    if (event.key in STEPS) to = (props.seekFrom?.() ?? props.time) + STEPS[event.key]!;
     else if (event.key === "Home") to = 0;
     else if (event.key === "End") to = length - 1000;
     if (to === null) return;

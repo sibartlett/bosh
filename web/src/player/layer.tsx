@@ -106,6 +106,10 @@ function useOpens(profile: string): () => boolean {
   };
 }
 
+// Keep only the load boundary's generic notice for this visit. The
+// server's Stop still discards the failed player and its private ticket.
+const loadFailures = new WeakMap<Opened, ReactNode>();
+
 /** The player's address: opens the work it names, once `profile` is signed in. */
 export function PlayerRoute({ profile }: { profile: string }) {
   const { work } = useParams();
@@ -115,8 +119,15 @@ export function PlayerRoute({ profile }: { profile: string }) {
   const playing = usePlaying();
   const opened = location.state as Opened | null;
   const navigate = useNavigate();
+  const notice = !playing && opened?.synchronized && loadFailures.get(opened);
+  useEffect(
+    () => () => {
+      if (opened?.synchronized) loadFailures.delete(opened);
+    },
+    [opened],
+  );
   useEffect(() => {
-    if (opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
+    if (!notice && opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
   }, [playing, location.key]);
   useEffect(() => {
     if (work && opens() && !opened?.synchronized)
@@ -125,7 +136,7 @@ export function PlayerRoute({ profile }: { profile: string }) {
       });
     // Each time the address is opened, with what opened it.
   }, [work, location.key]);
-  return null;
+  return notice || null;
 }
 
 /**
@@ -480,14 +491,14 @@ function NotLoaded({
   failed,
   children,
 }: {
-  failed?: () => void;
+  failed?: (notice: ReactNode) => void;
   full: boolean;
   close: () => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation("player");
   const wasFull = useRef(false);
-  useEffect(() => failed?.(), []);
+  useEffect(() => failed?.(children), []);
   useEffect(() => {
     if (full) wasFull.current = true;
     else {
@@ -506,7 +517,7 @@ function Opening({
   failed,
   children,
 }: {
-  failed?: () => void;
+  failed?: (notice: ReactNode) => void;
   full: boolean;
   close: () => void;
   children: ReactNode;
@@ -553,7 +564,12 @@ function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean
   return (
     <Opening
       full={full}
-      failed={() => playing.receiver?.fail()}
+      failed={(notice) => {
+        if (!playing.receiver) return;
+        const opened = location.state as Opened | null;
+        if (full && opened?.synchronized) loadFailures.set(opened, notice);
+        playing.receiver.fail();
+      }}
       close={() => {
         if (!playing.receiver) closePlayer(playing.key);
       }}
