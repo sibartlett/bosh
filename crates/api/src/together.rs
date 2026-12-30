@@ -248,14 +248,9 @@ pub(crate) async fn start(
     // players in a previous session. A different profile must leave first.
     if groups.values().any(|g| {
         g.account == viewer.account
-            && g.players.iter().any(|p| {
-                selection.iter().any(|(target, player)| {
-                    (*target == p.target && p.who.profile != viewer.profile)
-                        || (p.who.profile == viewer.profile
-                            && player.device == p.who.device
-                            && !player.plans.same_channel(&p.link.plans))
-                })
-            })
+            && g.players
+                .iter()
+                .any(|p| selection.iter().any(|(target, _)| *target == p.target && p.who.profile != viewer.profile))
     }) {
         return Err(conflict());
     }
@@ -380,6 +375,9 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             g.hold(position, g.paused(), at);
         }
         Control::Leave { target } => {
+            if let Some(p) = g.players.iter().find(|p| p.target == target) {
+                p.leave(playback);
+            }
             if !g.remove(playback, target, at, false) {
                 return Err(ApiError::not_found());
             }
@@ -399,6 +397,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
                 g.change_title(playback, work, duration, start, at);
             } else {
                 for p in g.players.drain(..) {
+                    p.leave(playback);
                     p.stop(playback, at, false);
                 }
             }

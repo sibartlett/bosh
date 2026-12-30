@@ -20,6 +20,10 @@ impl super::Queues {
         self.take_over_once_it_plays(take, now);
     }
 
+    pub(crate) fn waiting_for(&self, group: Uuid, source: Uuid) -> bool {
+        self.waiting.iter().any(|(take, _)| take.session == group && take.from_sessions.contains(&source))
+    }
+
     pub(crate) fn shared_by(&self, group: Uuid, profile: Uuid) -> bool {
         self.of(group).is_some_and(|q| q.shared && q.profile == profile)
     }
@@ -60,7 +64,7 @@ impl crate::sessions::State {
         self.queues.share(group, profiles);
     }
 
-    fn activate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
+    pub(crate) fn activate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
         if self.group_active(group) && self.queues.plays(group, new_id) {
             self.share_queue(group);
         }
@@ -136,6 +140,11 @@ impl Playback {
         let mut state = self.queues();
         if let Some(source) = self.stage_move(&mut state, group, owner, now) {
             state.queues.prepare_group(take, source, now);
+        } else if state.awaiting_transfer(group)
+            || state.queues.left_last(|q| q.device == owner.device && q.kept(now) && take.may_take(q)).is_some()
+        {
+            // A failed selection must leave the device's own list intact.
+            state.queues.take_over_once_it_plays(take, now);
         } else {
             state.queues.take_over(take, now, || self.new_id());
             state.share_queue(group);

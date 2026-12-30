@@ -25,6 +25,7 @@ pub(super) struct Player {
     /// This player's old stream stays available while another group
     /// prepares its replacement. Only the incoming group sends plans.
     pub replacing: Option<Uuid>,
+    another_tab: bool,
     recovering: bool,
     delay: i64,
     /// Earliest acceptable reading for this revision.
@@ -60,6 +61,7 @@ impl Player {
             ready: false,
             media: None,
             replacing: None,
+            another_tab: false,
             recovering: false,
             delay: 500,
             since: now,
@@ -118,6 +120,12 @@ impl Player {
         });
     }
 
+    /// An explicit Leave or Stop also withdraws the device from any
+    /// earlier plan it could return to. A load failure only cancels this try.
+    pub fn leave(&self, playback: &Playback) {
+        playback.disconnect_player(self.ticket);
+    }
+
     pub fn stop(mut self, playback: &Playback, now: i64, unavailable: bool) {
         if self.link.plans.is_closed() {
             playback.disconnect_player(self.ticket);
@@ -128,6 +136,9 @@ impl Player {
         self.plan.ticket = None;
         self.plan.work = None;
         self.plan.status = SyncStatus::Waiting;
+        if self.another_tab {
+            self.replacing = None;
+        }
         self.publish();
     }
 
@@ -273,6 +284,7 @@ impl Group {
         for next in &incoming.players {
             let Some(old) = self.players.iter_mut().find(|p| p.who == next.who) else { continue };
             let target = old.target;
+            old.another_tab = !old.link.plans.same_channel(&next.link.plans);
             if playback.reserved_session(old.ticket).flatten().is_some() {
                 old.replacing = Some(incoming.id);
                 self.epoch += 1;

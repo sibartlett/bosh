@@ -735,3 +735,143 @@ async fn a_returning_player_writes_progress_again_after_a_same_title_split() {
         assert!(rows.iter().all(|r| r.3.is_none()));
     }
 }
+
+#[tokio::test]
+async fn a_peer_waiting_after_its_fallback_expires_cannot_block_up_next() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let request = s.request(plays_it_all());
+    let devices = [sam_on(TV), sam_on(PHONE)];
+    let old = Uuid::from_u128(140);
+    let new = Uuid::from_u128(141);
+    for group in [old, new] {
+        let tickets = select(&s, group, &devices).await;
+        for (i, &who) in devices.iter().enumerate() {
+            let played = p.play_together(who, request.clone(), tickets[i]).await.unwrap();
+            if i == 0 || group == old {
+                assert!(p.started_player(tickets[i], Some(played.session)));
+            }
+        }
+        if group == old {
+            let changer = playback::Changer::Own { device: "Remote".into() };
+            p.queue_add(old, &changer, &[request.work], playback::At::Last).await.unwrap();
+        }
+    }
+    p.settle_group_moves();
+    assert!(p.group_queue_version(new).is_none());
+    s.later(31);
+    p.tick().await;
+    p.settle_group_moves();
+    assert_eq!(p.queue(new).await.unwrap().next.len(), 1);
+}
+
+#[tokio::test]
+async fn an_unplayed_peer_of_an_abandoned_attempt_cannot_return() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let request = s.request(plays_it_all());
+    let devices = [sam_on(TV), sam_on(PHONE)];
+    let previous = s.play(devices[0], plays_it_all()).await.unwrap();
+    let first = select(&s, Uuid::from_u128(142), &devices).await;
+    for (&who, &ticket) in devices.iter().zip(&first) {
+        p.play_together(who, request.clone(), ticket).await.unwrap();
+    }
+    let next = select(&s, Uuid::from_u128(143), &devices).await;
+    for ticket in next {
+        p.release_player(ticket);
+    }
+    p.settle_group_moves();
+    for ticket in first {
+        assert_eq!(p.reserved_session(ticket), None);
+    }
+    assert_eq!(p.streams_of(SAM, Uuid::nil()), [previous.session]);
+}
+
+#[tokio::test]
+async fn a_new_first_player_can_continue_the_stream_and_history_but_has_its_own_queue() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let mut request = s.request(plays_it_all());
+    request.limits.streams = 1;
+    let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+    let old = Uuid::from_u128(144);
+    let new = Uuid::from_u128(145);
+    for (group, devices) in [(old, vec![a, b]), (new, vec![c, a, b])] {
+        for (who, ticket) in devices.iter().copied().zip(select(&s, group, &devices).await) {
+            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            assert!(p.started_player(ticket, Some(played.session)));
+            p.player_position(ticket, Some(90_000), PlayState::Playing);
+            s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
+        }
+        p.settle_group_moves();
+        if group == old {
+            let changer = playback::Changer::Own { device: "Remote".into() };
+            p.queue_add(old, &changer, &[request.work], playback::At::Last).await.unwrap();
+        }
+        s.later(2);
+        p.tick().await;
+        assert_eq!(history_rows(&s).await.len(), 1);
+    }
+    assert!(p.queue(new).await.unwrap().next.is_empty());
+    assert_eq!(p.streams_of(SAM, Uuid::nil()).len(), 1);
+}
+
+#[tokio::test]
+async fn a_group_restarting_a_finished_film_counts_another_viewing() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let request = s.request(plays_it_all());
+    let devices = [sam_on(TV), sam_on(PHONE)];
+    for count in 1..=2 {
+        let group = Uuid::from_u128(150 + count);
+        let play =
+            p.group_play(group, devices[0], request.work, request.limits.access.clone(), Some(0), None).await.unwrap();
+        let tickets = devices.map(|who| p.reserve_player(group, who, request.work, 0));
+        p.prepare_group_queue(play);
+        for (who, ticket) in devices.into_iter().zip(tickets) {
+            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            assert!(p.started_player(ticket, Some(played.session)));
+            p.player_position(ticket, Some(0), PlayState::Playing);
+            s.report(who, &played, 0, PlayState::Playing).await.unwrap();
+        }
+        p.settle_group_moves();
+        s.later(2);
+        for ticket in tickets {
+            p.player_position(ticket, Some(HOUR), PlayState::Paused);
+            let id = p.reserved_session(ticket).unwrap().unwrap();
+            p.report(
+                SAM,
+                id,
+                Report { position_ms: HOUR, state: PlayState::Paused, measures: Default::default(), touched: false },
+            )
+            .await
+            .unwrap();
+        }
+        p.tick().await;
+        assert_eq!(s.times_watched().await, i64::try_from(count).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_failed_partial_move_does_not_consume_a_devices_staged_list() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let request = s.request(plays_it_all());
+    let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+    let first = select(&s, Uuid::from_u128(155), &[a, b]).await;
+    for (who, ticket) in [a, b].into_iter().zip(first) {
+        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        assert!(p.started_player(ticket, Some(played.session)));
+    }
+    let _ = p
+        .queue_for_device(SAM, TV, "Remote", &[request.work], request.limits.access.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    let next = Uuid::from_u128(156);
+    for ticket in select(&s, next, &[a, c]).await {
+        p.release_player(ticket);
+    }
+    p.end_group_queue(next);
+    let one = p.play(a, request).await.unwrap();
+    assert_eq!(p.queue(one.session).await.unwrap().next.len(), 1);
+}

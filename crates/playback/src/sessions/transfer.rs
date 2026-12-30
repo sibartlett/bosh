@@ -30,6 +30,7 @@ pub(crate) struct Transfer {
 struct Writer {
     owner: Uuid,
     work: Uuid,
+    position: i64,
     record: Record,
     viewing: catalog::Viewing,
 }
@@ -52,6 +53,7 @@ impl Writer {
         Self {
             owner: session.queue_id(),
             work: session.work,
+            position: session.position,
             record: session.carried_record(now),
             viewing: session.viewing.clone(),
         }
@@ -59,8 +61,13 @@ impl Writer {
 }
 
 impl Transfer {
-    fn includes(&self, who: Who) -> bool {
-        self.members.iter().any(|m| m.who == who && (m.current.is_some() || m.pending.is_some()))
+    fn redirect(&mut self, group: Uuid, selected: &[Who]) {
+        self.destinations.push(group);
+        for m in &mut self.members {
+            if selected.contains(&m.who) {
+                m.pending = Some(group);
+            }
+        }
     }
 
     fn left(&mut self, group: Uuid, who: Who) {
@@ -84,14 +91,22 @@ impl Transfer {
     }
 
     fn ready(&self) -> bool {
-        self.members.iter().all(|m| m.pending.is_none())
+        // Once the fallback is gone, a waiting device cannot take a
+        // queue back from a peer already playing at its destination.
+        self.members.iter().all(|m| {
+            m.pending.is_none() || (m.current.is_none() && self.members.iter().any(|other| other.current == m.pending))
+        })
     }
 
     pub fn winner(&self, state: &State) -> Option<Uuid> {
         if state.group_active(self.source) || self.members.iter().any(|m| m.current == Some(self.source)) {
             return None;
         }
-        self.destinations.iter().rev().copied().find(|&g| self.members.iter().any(|m| m.current == Some(g)))
+        self.destinations
+            .iter()
+            .rev()
+            .copied()
+            .find(|&g| self.members.iter().any(|m| m.current == Some(g)) && state.queues.waiting_for(g, self.source))
     }
 
     pub fn destinations(&self) -> &[Uuid] {
@@ -240,7 +255,11 @@ impl State {
         next.record.shown = true;
         next.record.played_here = true;
         next.record.waits = false;
-        next.viewing = writer.viewing.clone();
+        // Restarting in the first minute is a new viewing, just as
+        // for a single player changing tracks or starting over.
+        if next.position >= catalog::RESUME_AFTER_MS || next.position >= writer.position {
+            next.viewing = writer.viewing.clone();
+        }
         next.last_report = now;
         writer.owner = group;
     }
@@ -261,39 +280,63 @@ impl State {
         }
     }
 
+    pub(crate) fn awaiting_transfer(&self, group: Uuid) -> bool {
+        self.transfers.iter().any(|t| t.involves(group))
+    }
+
     pub(crate) fn resolved(&mut self) -> Option<Transfer> {
         let index = self.transfers.iter().position(Transfer::ready)?;
         Some(self.transfers.swap_remove(index))
     }
 
+    /// A previous group can already own Up next before its first player
+    /// starts. Prefer the newest such selection over a device's fallback.
+    fn previous_selection(&self, group: Uuid, who: Who) -> Option<Uuid> {
+        self.slots.values().filter(|s| s.group != group && s.who == who).max_by_key(|s| s.order).map(|s| s.group)
+    }
+
     fn begin_move(&mut self, group: Uuid, owner: Who, selected: &[Who], now: Duration) -> Option<Uuid> {
-        // Follow an unfinished selection before looking at media. Its
-        // devices can already be playing in different groups.
-        let existing = self.transfers.iter().position(|t| t.profile == owner.profile && t.includes(owner));
-        let transfer = if let Some(index) = existing {
-            &mut self.transfers[index]
-        } else {
-            let previous = self
-                .slots
-                .values()
-                .filter(|s| s.group != group && s.who == owner && !s.attempt)
-                .max_by_key(|s| s.order);
-            let (source, participants) = if let Some(previous) = previous {
-                let source = previous.group;
-                let participants: Vec<_> = self.members(source).collect();
-                if !participants.iter().all(|who| selected.contains(who))
-                    || !self.queues.shared_by(source, owner.profile)
+        // Look in selection order. A device with no previous play can
+        // lead a whole group to another title without taking its queue.
+        for &who in selected {
+            let previous = self.previous_selection(group, who);
+            if let Some(source) = previous
+                && let Some(index) = self
+                    .transfers
+                    .iter()
+                    .position(|t| t.profile == owner.profile && (t.involves(source) || t.source == source))
+            {
+                // Even an unconfirmed device that stays behind has
+                // the first claim on its group's queue.
+                let t = &self.transfers[index];
+                if self
+                    .slots
+                    .values()
+                    .any(|s| (t.involves(s.group) || s.group == t.source) && !selected.contains(&s.who))
                 {
-                    return None;
+                    continue;
+                }
+                let inherit = who == owner && (source == t.source || self.queues.waiting_for(source, t.source));
+                let t = &mut self.transfers[index];
+                t.redirect(group, selected);
+                return inherit.then_some(t.source);
+            }
+            let (source, participants) = if let Some(source) = previous {
+                let participants: Vec<_> = self.members(source).collect();
+                if !self.queues.shared_by(source, owner.profile) || !participants.iter().all(|p| selected.contains(p)) {
+                    continue;
                 }
                 (source, participants)
             } else {
-                let old = self
+                let Some(old) = self
                     .sessions
                     .values()
-                    .filter(|s| s.ended.is_none() && s.together.is_none() && is_replaced(s, owner, None))
-                    .max_by_key(|s| (s.kept.is_none(), s.id))?;
-                (old.id, vec![owner])
+                    .filter(|s| s.ended.is_none() && s.together.is_none() && is_replaced(s, who, None))
+                    .max_by_key(|s| (s.kept.is_none(), s.id))
+                else {
+                    continue;
+                };
+                (old.id, vec![who])
             };
             let writers = self
                 .sessions
@@ -303,16 +346,12 @@ impl State {
                 .collect();
             let members =
                 participants.into_iter().map(|who| Move { who, current: Some(source), pending: None }).collect();
-            self.transfers.push(Transfer { source, profile: owner.profile, members, writers, destinations: vec![] });
-            self.transfers.last_mut()?
-        };
-        transfer.destinations.push(group);
-        for m in &mut transfer.members {
-            if selected.contains(&m.who) {
-                m.pending = Some(group);
-            }
+            let mut transfer = Transfer { source, profile: owner.profile, members, writers, destinations: vec![] };
+            transfer.redirect(group, selected);
+            self.transfers.push(transfer);
+            return (who == owner).then_some(source);
         }
-        Some(transfer.source)
+        None
     }
 }
 
@@ -320,7 +359,16 @@ impl Playback {
     /// Retire an earlier, unconfirmed replacement, never its fallback.
     /// Redirect the queue first so disposal can't cancel the new claim.
     pub(crate) fn stage_move(&self, state: &mut State, group: Uuid, owner: Who, now: Duration) -> Option<Uuid> {
-        let selected: Vec<_> = state.members(group).collect();
+        let mut ordered: Vec<_> = state.slots.values().filter(|s| s.group == group).map(|s| (s.order, s.who)).collect();
+        ordered.sort_unstable_by_key(|&(order, _)| order);
+        let selected: Vec<_> = ordered.into_iter().map(|(_, who)| who).collect();
+        // A mixed selection is one attempt. A device with no previous
+        // stream must not resurrect its part of a superseded attempt.
+        if state.slots.values().any(|s| s.group == group && s.attempt) {
+            for slot in state.slots.values_mut().filter(|s| s.group == group) {
+                slot.attempt = true;
+            }
+        }
         let source = state.begin_move(group, owner, &selected, now);
         let obsolete: Vec<_> = state
             .slots

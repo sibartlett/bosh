@@ -797,3 +797,82 @@ async fn two_attempts_replace_only_the_independent_play_and_never_restore_the_fi
         assert_eq!(list[0]["id"], id);
     }
 }
+
+#[tokio::test]
+async fn only_a_whole_reselection_can_redirect_up_next_while_another_member_loads() {
+    let s = setup().await;
+    let (mut a, mut b, source) = pair(&s, "sam").await;
+    add_next(&s, &source).await;
+    let expected = up_next(&s, &source).await;
+    let together = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1000, 200).await;
+    let mut c = Player::open(&s, "sam", 13).await;
+    let split = select_pair(&s, &mut a, &mut c, s.films[3]).await;
+    ready(&mut a, &mut c, 1000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 2000, 200).await;
+    c.read("playing", 2000, 200).await;
+    b.read("playing", 2000, 1200).await;
+    assert_eq!(up_next(&s, &together).await, expected);
+    assert_eq!(up_next(&s, &split).await, json!([]));
+}
+
+#[tokio::test]
+async fn a_whole_selection_uses_its_own_queue_even_before_the_first_player_starts() {
+    let s = setup().await;
+    let (mut a, _b, _) = pair(&s, "sam").await;
+    let mut c = Player::open(&s, "sam", 13).await;
+    let first = select_pair(&s, &mut a, &mut c, s.films[1]).await;
+    ready(&mut a, &mut c, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    c.read("playing", 1000, 200).await;
+    add_next(&s, &first).await;
+    let expected = up_next(&s, &first).await;
+    let second = select_pair(&s, &mut a, &mut c, s.films[3]).await;
+    ready(&mut a, &mut c, 1000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 2000, 200).await;
+    c.read("playing", 2000, 200).await;
+    assert_eq!(up_next(&s, &second).await, expected);
+}
+
+#[tokio::test]
+async fn stopping_a_handoff_does_not_restart_the_previous_group() {
+    for leave in [false, true] {
+        let s = setup().await;
+        let (mut a, mut b, _) = pair(&s, "sam").await;
+        let old = b.playback.clone();
+        let id = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+        ready(&mut a, &mut b, 0).await;
+        s.clock.advance(Duration::from_secs(1));
+        a.read("playing", 1000, 200).await;
+        let action = if leave { json!({"action":"leave","target":b.id}) } else { json!({"action":"stop"}) };
+        assert_eq!(control(&s, "sam", &id, action).await, 204);
+        assert_eq!(report_status(&s, &old).await, 410);
+        assert_eq!(sessions(&s, "sam").await.as_array().unwrap().len(), usize::from(leave));
+    }
+}
+
+#[tokio::test]
+async fn a_new_selection_can_move_to_another_tab_of_the_same_browser() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    let mut second = connect(&s, "sam").await;
+    say(
+        &mut second,
+        json!({"type":"hello","device":a.device,"tab":Uuid::from_u128(2),
+        "browser":"safari","system":"mac","can":["play","pause","seek","stop"],"synchronized":true}),
+    )
+    .await;
+    let id = next_of(&mut second, "announced").await["id"].as_str().unwrap().to_owned();
+    let mut tab = Player { socket: second, who: "sam", device: a.device, id, plan: Value::Null, playback: Value::Null };
+    let next = select_pair(&s, &mut tab, &mut b, s.films[1]).await;
+    ready(&mut tab, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    tab.read("playing", 1000, 200).await;
+    b.read("playing", 1000, 200).await;
+    assert_eq!(sessions(&s, "sam").await[0]["id"], next);
+    a.expect("stop").await;
+}

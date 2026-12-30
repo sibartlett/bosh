@@ -184,6 +184,9 @@ impl Playback {
             return true;
         }
         state.moved(group, who, self.now());
+        if !state.awaiting_transfer(group) {
+            state.activate_queue(group, || self.new_id());
+        }
         let ended = super::ending::end_previous(&mut state, id, self.now());
         for previous in ended {
             let this = self.clone();
