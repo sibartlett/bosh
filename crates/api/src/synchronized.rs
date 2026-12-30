@@ -40,7 +40,7 @@ pub(crate) struct ServerTime {
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StartTogether {
+pub(crate) struct StartSynchronizedSession {
     work: Uuid,
     start_ms: Option<i64>,
     from: Option<crate::play::FromBody>,
@@ -122,7 +122,11 @@ fn link(state: &AppState, viewer: Viewer, target: Uuid) -> Result<SyncLink, ApiE
     })
 }
 
-fn selected(state: &AppState, viewer: Viewer, selection: &StartTogether) -> Result<Vec<(Uuid, SyncLink)>, ApiError> {
+fn selected(
+    state: &AppState,
+    viewer: Viewer,
+    selection: &StartSynchronizedSession,
+) -> Result<Vec<(Uuid, SyncLink)>, ApiError> {
     let min = if selection.group.is_some() { 1 } else { 2 };
     if !(min..=10).contains(&selection.members.len())
         || selection.members.iter().collect::<HashSet<_>>().len() != selection.members.len()
@@ -150,7 +154,7 @@ fn run(state: &AppState, id: Uuid) {
             let Some(inner) = weak.upgrade() else { break };
             let state = AppState(inner);
             let Some(playback) = state.playback.get() else { break };
-            if !tick(&mut state.together.lock(), playback, id, now(&state)) {
+            if !tick(&mut state.synchronized.lock(), playback, id, now(&state)) {
                 break;
             }
         }
@@ -166,7 +170,8 @@ pub(crate) async fn time(State(state): State<AppState>, headers: HeaderMap) -> R
 }
 
 /// Running sessions the caller can join. No saved group name or profile id.
-#[utoipa::path(get, path = "/together/sessions", operation_id = "list_together", tag = "remote",
+#[utoipa::path(get, path = "/playback/synchronized-sessions",
+    operation_id = "list_synchronized_sessions", tag = "remote",
     responses((status = 200, body = [SessionInfo]), (status = 401, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn list(
@@ -177,7 +182,7 @@ pub(crate) async fn list(
     let playback = playback(&state)?;
     let access = access(&state, viewer.profile).await?;
     let mut visible: Vec<_> = {
-        let mut groups = state.together.lock();
+        let mut groups = state.synchronized.lock();
         let at = now(&state);
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
         groups.values().filter(|g| g.account == viewer.account).map(|g| g.info(playback, viewer.profile, at)).collect()
@@ -190,15 +195,16 @@ pub(crate) async fn list(
 }
 
 /// Confirm the exact selection before contacting any player.
-#[utoipa::path(post, path = "/together/sessions", operation_id = "start_together", tag = "remote",
-    request_body = StartTogether,
+#[utoipa::path(post, path = "/playback/synchronized-sessions",
+    operation_id = "start_synchronized_session", tag = "remote",
+    request_body = StartSynchronizedSession,
     responses((status = 201, body = SessionInfo), (status = 400, body = ApiError), (status = 401, body = ApiError),
         (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn start(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Result<Json<StartTogether>, JsonRejection>,
+    body: Result<Json<StartSynchronizedSession>, JsonRejection>,
 ) -> Result<(StatusCode, Json<SessionInfo>), ApiError> {
     let viewer = viewer(&state, &headers).await?;
     let Json(body) = body.map_err(malformed)?;
@@ -234,7 +240,7 @@ pub(crate) async fn start(
         }
         _ => return Err(invalid()),
     }
-    let mut groups = state.together.lock();
+    let mut groups = state.synchronized.lock();
     let at = now(&state);
     for (target, player) in &selection {
         if !link(&state, viewer, *target)?.plans.same_channel(&player.plans) {
@@ -277,7 +283,8 @@ pub(crate) async fn start(
 }
 
 /// Control a session or change its membership. This never edits a saved group.
-#[utoipa::path(post, path = "/together/sessions/{id}", operation_id = "control_together", tag = "remote",
+#[utoipa::path(post, path = "/playback/synchronized-sessions/{id}",
+    operation_id = "control_synchronized_session", tag = "remote",
     params(("id" = Uuid, Path, description = "Running session")), request_body = Control,
     responses((status = 204), (status = 400, body = ApiError), (status = 401, body = ApiError),
         (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
@@ -303,7 +310,7 @@ enum Origin {
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
     let (epoch, work, owner, profiles) = {
-        let mut groups = state.together.lock();
+        let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
         }
@@ -340,7 +347,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             return Err(conflict());
         }
     }
-    let mut groups = state.together.lock();
+    let mut groups = state.synchronized.lock();
     let at = now(state);
     if !tick(&mut groups, playback, id, at) {
         return Err(ApiError::not_found());
@@ -414,7 +421,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
     let Some(playback) = state.playback.get() else { return };
     let id = reading.session;
     let epoch = {
-        let mut groups = state.together.lock();
+        let mut groups = state.synchronized.lock();
         let at = now(state);
         let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return };
         // Asymmetric round trips can put the estimated clock slightly
@@ -442,7 +449,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
         }
         // A failed lookup, an unreachable next title or a concurrent
         // queue edit mustn't leave the clock playing past the end.
-        let mut groups = state.together.lock();
+        let mut groups = state.synchronized.lock();
         let at = now(state);
         if let Some(g) = groups.get_mut(&id).filter(|g| g.epoch == epoch) {
             for p in g.players.drain(..) {
@@ -474,7 +481,7 @@ pub(crate) fn remote(
     };
     let playback = state.playback.get()?;
     let (id, epoch) = {
-        let mut groups = state.together.lock();
+        let mut groups = state.synchronized.lock();
         let at = now(&state);
         let id = groups.values().find(|g| g.account == from.account && g.has(from.profile, target))?.id;
         tick(&mut groups, playback, id, at);

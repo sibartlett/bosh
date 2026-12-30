@@ -37,7 +37,7 @@ pub(crate) const STREAMS: &str = "/api/v1/streams";
 pub struct PlayBody {
     /// Private ticket from this player's synchronized plan. On a retry
     /// or a change of quality, send it again along with replaces.
-    together: Option<Uuid>,
+    sync_ticket: Option<Uuid>,
     work: Uuid,
     /// The copy to play; left out, the server chooses.
     copy: Option<Uuid>,
@@ -848,8 +848,8 @@ pub(crate) async fn play(
     };
     let who = Who { profile: viewer.profile, device: body.device };
     crate::history::describe_browser(&state, &headers, who, named).await;
-    let played = match body.together {
-        Some(ticket) => playback.play_together(who, request, ticket).await,
+    let played = match body.sync_ticket {
+        Some(ticket) => playback.play_synchronized(who, request, ticket).await,
         None => playback.play(who, request).await,
     };
     match played {

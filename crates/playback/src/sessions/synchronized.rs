@@ -87,7 +87,7 @@ impl Binding {
                 s.id != except
                     && s.profile == profile
                     && s.ended.is_none()
-                    && s.together.is_some_and(|b| b.group == self.group)
+                    && s.synchronized.is_some_and(|b| b.group == self.group)
             })
             .map(|s| s.id)
     }
@@ -126,13 +126,13 @@ impl Playback {
     /// media ids never hold queues, so stage the list on the device.
     pub(crate) fn independent_session(&self, profile: Uuid, device: Uuid) -> Option<Uuid> {
         let id = self.live_session(profile, device)?;
-        self.state().sessions.get(&id)?.together.is_none().then_some(id)
+        self.state().sessions.get(&id)?.synchronized.is_none().then_some(id)
     }
 
     /// Only the queue owner's remotes may receive the shared queue id.
     pub fn remote_queue(&self, profile: Uuid, device: Uuid) -> Option<Uuid> {
         let id = self.live_session(profile, device)?;
-        let group = self.state().sessions.get(&id)?.together.map(|b| b.group);
+        let group = self.state().sessions.get(&id)?.synchronized.map(|b| b.group);
         match group {
             Some(group) => (self.queue_owner(group) == Some(profile)).then_some(group),
             None => Some(id),
@@ -237,7 +237,12 @@ impl Playback {
         self.state().slots.get(&ticket).map(|s| s.session)
     }
 
-    pub async fn play_together(&self, who: Who, mut request: PlayRequest, ticket: Uuid) -> Result<Played, PlayError> {
+    pub async fn play_synchronized(
+        &self,
+        who: Who,
+        mut request: PlayRequest,
+        ticket: Uuid,
+    ) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
         let implicit = request.replaces.is_none();
         let (group, provisional) = {

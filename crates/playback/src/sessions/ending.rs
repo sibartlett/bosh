@@ -198,7 +198,7 @@ pub(super) fn end_previous(state: &mut State, id: Uuid, now: Duration) -> Vec<En
 pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
-    if let Some(binding) = session.together {
+    if let Some(binding) = session.synchronized {
         // A failed try gives back any predecessor it hasn't ended or
         // transferred. Shared progress says nothing about this device.
         for previous in state.sessions.values_mut().filter(|s| s.kept.is_some_and(|(by, _)| by == id)) {

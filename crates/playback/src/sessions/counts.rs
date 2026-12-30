@@ -207,7 +207,7 @@ fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Opt
             let Some(next) = s.kept.and_then(|(id, _)| state.sessions.get(&id)).filter(|n| n.ended.is_none()) else {
                 return true;
             };
-            next.together.is_some_and(|b| joining == Some(b.group) || b.peer(state, who.profile, next.id).is_some())
+            next.synchronized.is_some_and(|b| joining == Some(b.group) || b.peer(state, who.profile, next.id).is_some())
         })
         .filter(|s| counted.insert(s.queue_id()))
         .map(|s| s.id)

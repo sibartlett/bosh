@@ -130,7 +130,7 @@ impl Playback {
         };
         // Only an independent session takes over a queue. Synchronized
         // players have one already, held by their group.
-        let with = if session.together.is_none() { Some(self.in_file_of(session.copy).await) } else { None };
+        let with = if session.synchronized.is_none() { Some(self.in_file_of(session.copy).await) } else { None };
         let (hold, jobs) = match &session.stream {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
@@ -152,18 +152,24 @@ impl Playback {
             }
             // Checked again with the session running, in one look with
             // holding it: two requests at once may both have passed.
-            let limits =
-                streams_limit(&state, who, replaces, request.limits.streams, &other, session.together.map(|b| b.group))
-                    .and_then(|release| {
-                        if let Some(conversions) = conversions.filter(|_| session.method.is_stream()) {
-                            conversions_limit(&state, who, replaces, session.method, conversions)?;
-                        }
-                        Ok(release)
-                    });
+            let limits = streams_limit(
+                &state,
+                who,
+                replaces,
+                request.limits.streams,
+                &other,
+                session.synchronized.map(|b| b.group),
+            )
+            .and_then(|release| {
+                if let Some(conversions) = conversions.filter(|_| session.method.is_stream()) {
+                    conversions_limit(&state, who, replaces, session.method, conversions)?;
+                }
+                Ok(release)
+            });
             match limits {
                 Err(err) => Err(err),
                 Ok(release) => {
-                    if let Some(binding) = session.together {
+                    if let Some(binding) = session.synchronized {
                         // A seek, leave or skip can race a slow converter. Recheck
                         // the reservation before replacing anything on the device.
                         if !binding.hold(&mut state, who, session.work, replaces, id) {
@@ -213,9 +219,9 @@ impl Playback {
                         .filter(|old| {
                             !state.transfers_history(old, &session)
                                 && (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
-                                && session.together.is_none_or(|b| b.peer(&state, who.profile, old.id).is_none())
+                                && session.synchronized.is_none_or(|b| b.peer(&state, who.profile, old.id).is_none())
                                 && !old.follower
-                                && old.together.is_none_or(|b| b.peer(&state, old.profile, old.id).is_none())
+                                && old.synchronized.is_none_or(|b| b.peer(&state, old.profile, old.id).is_none())
                                 && old.profile == who.profile
                                 && old.work == session.work
                         })
@@ -298,12 +304,12 @@ impl Playback {
                         }
                     }
                     let keep = request.keep_previous
-                        && (session.together.is_none()
+                        && (session.synchronized.is_none()
                             || super::counts::fits_alongside(&state, session.method, conversions));
                     // Reassign a kept predecessor before ending the try
                     // that holds it, in either map iteration order.
                     let mut replaced = replaced;
-                    if session.together.is_some() {
+                    if session.synchronized.is_some() {
                         replaced.sort_by_key(|id| Some(*id) == replaces);
                     }
                     for old in replaced {
@@ -313,7 +319,7 @@ impl Playback {
                         match state.sessions.get_mut(&old) {
                             Some(kept)
                                 if keep
-                                    && (if session.together.is_some() {
+                                    && (if session.synchronized.is_some() {
                                         // A retry retires the attempt but keeps
                                         // the original play and its deadline.
                                         Some(old) != replaces
@@ -329,14 +335,14 @@ impl Playback {
                                 kept.change = None;
                             }
                             _ => {
-                                if session.together.is_some() && !keep && Some(old) != replaces {
+                                if session.synchronized.is_some() && !keep && Some(old) != replaces {
                                     state.displacing_fallback(old);
                                 }
                                 ended.extend(end(&mut state, old, now));
                             }
                         }
                     }
-                    if let Some(binding) = session.together {
+                    if let Some(binding) = session.synchronized {
                         session.follower = binding.peer(&state, who.profile, id).is_some();
                     } else {
                         state.independent_writer(&session, now);

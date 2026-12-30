@@ -212,6 +212,7 @@ Where profiles come from:
   work: Id;                       // or channel: Id (Live TV, live.md)
   copy?: Id;                      // left out: the server chooses (Choosing a copy)
   device: Id;                     // the player's device id
+  sync_ticket?: Id;               // private ticket from this player's synchronized plan
   profile: DeviceProfile;         // optional once a device's profile is stored (planned)
   start_ms?: number;              // left out: the resume point, or an entry's own rule (The queue)
   quality?: "original" | "auto" | QualityId; // left out: the profile's saved choice for this device
@@ -1528,8 +1529,6 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   gone answers the queue as it is, and a move after an entry that's gone
   answers `conflict` with the queue, for the client to show it again.
 
-<a id="watching-together"></a>
-
 ## Synchronized playback
 
 The server saves and lists device groups and runs [synchronized
@@ -1684,10 +1683,12 @@ it or **Edit** to rename it, change its devices or delete it.
   until back within 100 ms. At 2 seconds or more it seeks.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
-- **API**: `/api/v1/together/…` keeps saved groups separate
-  from starting, joining and leaving sessions. Only a running session
-  appears in SyncPlay. The remote socket carries its commands, timing
-  and status ([api.md](api.md#remote-control)).
+- **API**: Manage saved groups under `/api/v1/playback/groups`. Start a
+  session with `POST /api/v1/playback/synchronized-sessions`. To join or
+  leave, send the [action](api.md#synchronized-sessions) to
+  `POST /api/v1/playback/synchronized-sessions/{id}`. Only a running
+  session appears in SyncPlay. The remote socket carries its commands,
+  timing and status ([api.md](api.md#remote-control)).
 
 The server uses the longest reported startup delay plus 100 ms, with
 a lead of 500 ms to 5 seconds. The first ready player in selection
