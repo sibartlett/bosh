@@ -12,6 +12,7 @@
 //! stream, unless the one shown is drawn in; another track is chosen by
 //! asking `PlaybackInfo` again, as apps do for subtitles drawn in.
 
+mod joined;
 pub(crate) mod progressive;
 mod user;
 
@@ -108,6 +109,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 /// A play started through this API: what its `PlaySessionId` names.
 #[derive(Debug, Clone)]
 pub(crate) struct Play {
+    joined: Option<targets::joining::Membership>,
     id: String,
     /// The order it was started in among plays, or last started again
     /// ([`Plays::insert`]): a report naming an older one than the app last
@@ -377,7 +379,7 @@ impl Jellyfin {
     }
 }
 
-/// A new `PlaySessionId`: 128 random bits.
+/// Random input for a new `PlaySessionId` before marking its kind.
 fn new_play_id(jellyfin: &Jellyfin) -> String {
     let mut bytes = [0u8; 16];
     jellyfin.inner.context.random().fill(&mut bytes);
@@ -393,6 +395,7 @@ fn device_of(jellyfin: &Jellyfin, token: &accounts::TokenViewer) -> Uuid {
 /// `effective` limits, and remembers the play: a new
 /// one, or `continues` played on under its id, so the app's reports with
 /// its `PlaySessionId` reach the new session.
+#[allow(clippy::too_many_arguments)]
 async fn start(
     jellyfin: &Jellyfin,
     token: &accounts::TokenViewer,
@@ -400,6 +403,7 @@ async fn start(
     effective: limits::Effective,
     request: PlayRequest,
     continues: Option<&Play>,
+    load: Option<&joined::Load>,
 ) -> Result<(Play, Played), PlayError> {
     let device = device_of(jellyfin, token);
     let work = request.work;
@@ -421,7 +425,11 @@ async fn start(
     if let Err(err) = jellyfin.inner.playback.describe_device(who, &about).await {
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
-    let played = jellyfin.inner.playback.play(who, request).await?;
+    let played = match load {
+        Some(load) => load.play(jellyfin, who, request).await?,
+        None if jellyfin.inner.syncplay.bound(token.id).is_some() => return Err(PlayError::NotFound),
+        None => jellyfin.inner.playback.play(who, request).await?,
+    };
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
     // Played on under its id from part way, it's the same viewing, however
@@ -432,7 +440,8 @@ async fn start(
     }
     let viewing = jellyfin.inner.playback.viewing_of(played.session);
     let play = Play {
-        id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
+        joined: load.map(|l| l.member),
+        id: continues.map_or_else(|| joined::id(new_play_id(jellyfin), load.is_some()), |p| p.id.clone()),
         // Given as it's remembered.
         number: 0,
         token: token.id,
@@ -687,6 +696,24 @@ async fn playback_info(
     drop(bytes);
     let item = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
     let work = item.id;
+    let device_id = crate::Client::of(&headers).device_id;
+    let load = joined::Load::get(
+        &jellyfin,
+        &caller.token,
+        work,
+        device_id.as_deref(),
+        q.get("PlaylistItemId").or_else(|| body.str("PlaylistItemId")),
+    )
+    .await?;
+    if let Some(id) = q.get("PlaySessionId").or_else(|| body.str("PlaySessionId")).filter(|id| joined::special(id)) {
+        let plays = jellyfin.plays();
+        if !load
+            .as_ref()
+            .is_some_and(|load| plays.named(id, caller.token.id, Some(work)).is_some_and(|p| load.matches(p)))
+        {
+            return Err(JfError::NotFound);
+        }
+    }
     // A channel plays as a live stream (jellyfin.md#live-tv).
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
@@ -751,11 +778,11 @@ async fn playback_info(
         client: playback::Client { path_home: caller.path_home, ..Default::default() },
         ..original()
     };
-    let device_id = crate::Client::of(&headers).device_id;
-    let (play, played) = match start(&jellyfin, &caller.token, device_id, caller.limits.clone(), request, None).await {
-        Ok(started) => started,
-        Err(err) => return play_info_error(err),
-    };
+    let (play, played) =
+        match start(&jellyfin, &caller.token, device_id, caller.limits.clone(), request, None, load.as_ref()).await {
+            Ok(started) => started,
+            Err(err) => return play_info_error(err),
+        };
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
@@ -999,12 +1026,43 @@ async fn direct_file(
 ) -> JfResult<Response> {
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), id).await?;
     let named_id = q.get("PlaySessionId");
-    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+    let device = crate::Client::of(headers).device_id;
+    let load = joined::Load::get(
+        jellyfin,
+        &token,
+        work,
+        device.as_deref().or_else(|| q.get("DeviceId")),
+        q.get("PlaylistItemId"),
+    )
+    .await?;
+    if let Some(load) = &load {
+        let play = {
+            let plays = jellyfin.plays();
+            match named_id {
+                Some(id) => Some(plays.named(id, token.id, Some(work)).cloned().ok_or(JfError::NotFound)?),
+                None => plays.latest(token.id, work, copy, true).filter(|p| load.matches(p)),
+            }
+        };
+        if let Some(play) = play {
+            if !load.matches(&play) || !play.direct || copy.is_some_and(|c| c != play.copy) {
+                return Err(JfError::NotFound);
+            }
+            let answer = jellyfin.inner.playback.stream(&play.key, &play.entry).await.map_err(|_| JfError::NotFound)?;
+            return serve(answer, method, headers).await;
+        }
+    } else if named_id.is_some_and(joined::special) {
+        return Err(JfError::NotFound);
+    }
+    if load.is_none()
+        && let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await
+    {
         return answer;
     }
     // One request at a time starts a play; another may have meanwhile.
     let _starting = jellyfin.inner.starting.lock().await;
-    if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
+    if load.is_none()
+        && let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await
+    {
         return answer;
     }
     // None alive: the app plays on after a pause that ended its session
@@ -1016,7 +1074,7 @@ async fn direct_file(
     let start_ms = named.as_ref().map(|play| play.position_ms);
     let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
-    let (play, _) = match start(jellyfin, &token, None, effective, request, named.as_ref()).await {
+    let (play, _) = match start(jellyfin, &token, None, effective, request, named.as_ref(), load.as_ref()).await {
         Ok(started) => started,
         // A copy of several parts plays only as the stream that joins them,
         // from `PlaybackInfo`'s `TranscodingUrl`: there's no one file.
@@ -1065,7 +1123,7 @@ async fn alive_stream(
 ) -> Option<JfResult<Response>> {
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)).cloned());
     let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, None, true));
-    let play = alive.filter(|p| copy.is_none_or(|c| c == p.copy))?;
+    let play = alive.filter(|p| p.joined.is_none() && copy.is_none_or(|c| c == p.copy))?;
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => Some(serve(answer, method, headers).await),
         Err(StreamError::Gone | StreamError::NotFound) => None,
@@ -1109,6 +1167,7 @@ async fn hls(
 ) -> JfResult<Response> {
     let play = jellyfin.plays().by_key(&key).ok_or(JfError::NotFound)?;
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
+    joined::check(&jellyfin, &play).await?;
     if let Some((index, extension)) = named_file(&file).filter(|(i, _)| play.named.iter().any(|(n, _)| n == i)) {
         if extension == "m3u8" {
             let vtt = format!("subtitles-{index}.vtt");
@@ -1315,6 +1374,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         return Ok(StatusCode::NO_CONTENT);
     }
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
+    if joined::report(jellyfin, caller, body, reported, named.as_ref()).await {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
@@ -1327,6 +1389,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         }
         (None, None) => (None, false),
     };
+    if play.as_ref().is_some_and(|p| p.joined.is_some()) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if let (Some(play), Some(item)) = (&play, item) {
         let mut plays = jellyfin.plays();
         let version = plays.version_of(token.id, item, source);
@@ -1485,7 +1550,7 @@ async fn stop_encodings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, 
     let session = jellyfin
         .plays()
         .named(id, caller.token.id, None)
-        .filter(|p| !p.direct && p.profile == caller.token.profile && p.device_id == device)
+        .filter(|p| p.joined.is_none() && !p.direct && p.profile == caller.token.profile && p.device_id == device)
         .map(|p| p.session);
     if let Some(session) = session
         && crate::Client::of(&headers).device_id.is_none_or(|said| said == device)
@@ -1644,6 +1709,7 @@ async fn subtitle_file(
     let index: i64 = asked.index.parse().map_err(|_| JfError::NotFound)?;
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, Some(asked.source), asked.id).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
+    joined::check(jellyfin, &play).await?;
     let writer = cues::Writer::new(format, asked.from / TICKS_PER_MS, asked.keep_times);
     send_subtitles(jellyfin, play.key, index, writer, method).await
 }
@@ -1827,174 +1893,4 @@ async fn bitrate_test(_caller: Caller, q: Q) -> JfResult<Response> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn with_video_conversion_off_an_app_hears_no_copy_plays_not_too_many() {
-        let off = || PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() };
-        let answer = play_info_error(off()).unwrap();
-        let body = axum::body::to_bytes(answer.into_body(), 4096).await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["ErrorCode"], "NoCompatibleStream");
-        let busy = PlayError::LimitReached { limit: Limit::VideoConversions, sessions: Vec::new() };
-        let body = axum::body::to_bytes(play_info_error(busy).unwrap().into_body(), 4096).await.unwrap();
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ErrorCode"], "RateLimitExceeded");
-        let JfError::Unavailable(said) = stream_error(off()) else { panic!("unavailable") };
-        assert!(said.to_string().contains("doesn't convert video"), "{said}");
-    }
-
-    #[test]
-    fn ranges_of_one_part_are_taken() {
-        assert_eq!(range(b"bytes=0-499", 1000), Ranged::Part(0..500));
-        assert_eq!(range(b"bytes=500-", 1000), Ranged::Part(500..1000));
-        assert_eq!(range(b"bytes=-200", 1000), Ranged::Part(800..1000));
-        assert_eq!(range(b"bytes=1000-", 1000), Ranged::Past);
-        assert_eq!(range(b"bytes=0-1,5-9", 1000), Ranged::Whole);
-    }
-
-    fn play(id: &str, token: u128, work: u128, direct: bool) -> Play {
-        Play {
-            id: id.into(),
-            number: 0,
-            token: Uuid::from_u128(token),
-            device_id: "player".into(),
-            profile: Uuid::from_u128(9),
-            work: Uuid::from_u128(work),
-            copy: Uuid::from_u128(7),
-            session: Uuid::from_u128(6),
-            key: format!("key-{id}"),
-            entry: "file.mp4".into(),
-            direct,
-            subtitles: None,
-            shows: Vec::new(),
-            beside: Vec::new(),
-            named: Vec::new(),
-            duration_ms: None,
-            start_ms: 0,
-            position_ms: 0,
-            paused: false,
-            asked: 0,
-            unreported: true,
-            told_version: false,
-            stopped: false,
-            viewing: catalog::Viewing::default(),
-        }
-    }
-
-    /// Two versions of a title, the first asked for at 0 and the second at
-    /// 100 seconds, with their sources' ids `aa…` and `bb…`.
-    fn two_versions() -> (Plays, String, String) {
-        let mut plays = Plays::default();
-        let (a, b) = ("a".repeat(32), "b".repeat(32));
-        for (id, source, copy, asked) in [("a", &a, 7, 0), ("b", &b, 8, 100_000)] {
-            plays.source_given(source, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(copy));
-            plays.insert(Play { copy: Uuid::from_u128(copy), asked, ..play(id, 1, 2, true) });
-        }
-        (plays, a, b)
-    }
-
-    /// The play a report naming `source` is of, `copy` if its item's id is a
-    /// version's, and whether it's late.
-    fn of(plays: &Plays, copy: Option<u128>, source: &str, started: bool, now: i64) -> (String, bool) {
-        let item = Named { id: Uuid::from_u128(2), copy: copy.map(Uuid::from_u128) };
-        let (play, late) = plays.reported_on(Uuid::from_u128(1), item, Some(source), started, now);
-        (play.unwrap().id, late)
-    }
-
-    #[test]
-    fn a_report_is_of_the_version_left_only_as_the_app_moves_on() {
-        let (mut plays, a, _) = two_versions();
-        assert_eq!(of(&plays, None, &a, false, 110_000), ("a".into(), false));
-        assert_eq!(of(&plays, None, &a, true, 110_000), ("b".into(), false), "its start is the latest's");
-        // Its start never came: what's reported for so long is of the latest.
-        assert_eq!(of(&plays, None, &a, false, 100_000 + MOVING_ON_MS), ("b".into(), false));
-        plays.stopped("a");
-        assert_eq!(of(&plays, None, &a, false, 110_000), ("b".into(), false), "stopped already");
-    }
-
-    #[test]
-    fn an_app_that_names_the_latest_rightly_is_taken_at_its_word() {
-        let (mut plays, a, b) = two_versions();
-        plays.reported("b", 0, false);
-        plays.told("b", Some(Uuid::from_u128(7)));
-        assert_eq!(of(&plays, None, &a, false, 110_000), ("b".into(), false), "named by another's");
-        plays.told("b", Some(Uuid::from_u128(8)));
-        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), true));
-        assert_eq!(of(&plays, None, &b, false, 900_000), ("b".into(), false));
-        // Said again once it stopped, too.
-        plays.stopped("a");
-        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), true));
-        assert_eq!(of(&plays, Some(7), &a, false, 900_000), ("a".into(), true), "by the version's id as the item's");
-        plays.stopped("b");
-        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), false), "nothing plays now");
-    }
-
-    #[test]
-    fn a_media_source_says_the_version_over_the_items_id() {
-        let (plays, _, b) = two_versions();
-        assert_eq!(of(&plays, Some(7), &b, false, 110_000), ("b".into(), false));
-    }
-
-    #[test]
-    fn plays_are_numbered_as_given_out() {
-        let mut plays = Plays::default();
-        plays.insert(play("a", 1, 2, true));
-        plays.insert(play("b", 1, 3, true));
-        let number = |plays: &Plays, id: &str| plays.named(id, Uuid::from_u128(1), None).map(|p| p.number);
-        assert!(number(&plays, "a") < number(&plays, "b"));
-        // Played on, as an app going back to it does, it's the latest.
-        plays.insert(play("a", 1, 2, true));
-        assert!(number(&plays, "a") > number(&plays, "b"));
-    }
-
-    #[test]
-    fn plays_are_found_only_by_their_own_token() {
-        let mut plays = Plays::default();
-        plays.insert(play("a", 1, 2, true));
-        plays.insert(play("b", 1, 2, false));
-        assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(2))).is_some());
-        assert!(plays.named("a", Uuid::from_u128(3), None).is_none(), "another sign-in's");
-        assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(4))).is_none(), "another work's");
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, false).unwrap().id, "b");
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, true).unwrap().id, "a");
-        assert_eq!(plays.by_key("KEY-A").map(|p| p.id), Some("a".to_owned()));
-    }
-
-    #[test]
-    fn a_play_played_on_is_the_newest() {
-        let mut plays = Plays::default();
-        plays.insert(play("a", 1, 2, true));
-        plays.insert(play("b", 1, 2, true));
-        plays.insert(play("a", 1, 2, true));
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, true).unwrap().id, "a");
-        assert_eq!(plays.order, ["b", "a"]);
-    }
-
-    #[test]
-    fn plays_and_sources_are_bounded() {
-        let mut plays = Plays::default();
-        for n in 0..PLAYS_AT_MOST + 10 {
-            plays.insert(play(&n.to_string(), 1, 2, true));
-        }
-        assert_eq!(plays.plays.len(), PLAYS_AT_MOST);
-        assert!(plays.named("0", Uuid::from_u128(1), None).is_none(), "the oldest went");
-        for n in 0..SOURCES_AT_MOST + 10 {
-            plays.source_given(&format!("{n:032x}"), Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        }
-        assert_eq!(plays.sources.len(), SOURCES_AT_MOST);
-        // One given again is as new as any, and its times given are bounded.
-        let first = format!("{:032x}", 10);
-        assert!(plays.source(&format!("{:032x}", 9)).is_none() && plays.source(&first).is_some());
-        for _ in 0..3 * SOURCES_AT_MOST {
-            plays.source_given(&first, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        }
-        assert!(plays.sources_order.len() <= 2 * SOURCES_AT_MOST + 1, "{}", plays.sources_order.len());
-        for n in 1..SOURCES_AT_MOST {
-            let id = format!("{:032x}", SOURCES_AT_MOST * 2 + n);
-            plays.source_given(&id, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        }
-        assert_eq!(plays.sources.len(), SOURCES_AT_MOST);
-        assert!(plays.source(&first).is_some());
-    }
-}
+mod tests;

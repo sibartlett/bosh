@@ -1,0 +1,110 @@
+//! Keep a SyncPlay stream out of the app's ordinary play, retry and
+//! sessionless History paths, including after the socket has disappeared.
+
+use super::*;
+use crate::syncplay::Player;
+use targets::joining::{Current, Feedback, Membership};
+
+pub(super) struct Load {
+    player: Arc<Player>,
+    pub(super) member: Membership,
+    plan: Current,
+}
+
+impl Load {
+    pub(super) async fn get(
+        j: &Jellyfin,
+        token: &accounts::TokenViewer,
+        work: Uuid,
+        device: Option<&str>,
+        entry: Option<&str>,
+    ) -> JfResult<Option<Self>> {
+        let Some(player) = j.inner.syncplay.bound(token.id) else { return Ok(None) };
+        let (member, plan) = player.current(j).await?;
+        if plan.suspended
+            || plan.plan.work != Some(work)
+            || device.is_some_and(|id| id != token.device_id)
+            || entry.is_some_and(|id| parse(id) != Some(plan.entry))
+            || !player.published(member, plan.entry)
+        {
+            return Err(JfError::Conflict);
+        }
+        Ok(Some(Self { player, member, plan }))
+    }
+
+    pub(super) async fn play(&self, j: &Jellyfin, who: Who, mut request: PlayRequest) -> Result<Played, PlayError> {
+        let ticket = self.plan.plan.ticket.ok_or(PlayError::NotFound)?;
+        request.replaces = self.plan.media;
+        match j.inner.playback.play_synchronized(who, request, ticket).await {
+            Ok(played) => {
+                self.player.wake();
+                Ok(played)
+            }
+            Err(e) => {
+                if self.plan.media.is_none() && j.inner.playback.reserved_session(ticket) == Some(None) {
+                    self.player.release(j, self.member);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    pub(super) fn matches(&self, play: &Play) -> bool {
+        play.joined == Some(self.member) && self.plan.media == Some(play.session)
+    }
+}
+
+// A late report or range request can outlive the bounded Plays cache.
+// Reserve a prefix so even an evicted id never falls back to another play.
+const PREFIX: &str = "b057";
+pub(super) fn id(mut random: String, joined: bool) -> String {
+    if joined {
+        random.replace_range(..PREFIX.len(), PREFIX);
+    } else if special(&random) {
+        random.replace_range(..1, "0");
+    }
+    random
+}
+pub(super) fn special(id: &str) -> bool {
+    parse(id).is_some_and(|id| id.as_bytes().starts_with(&[0xb0, 0x57]))
+}
+
+pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
+    if let Some(m) = play.joined {
+        let p = j.inner.syncplay.bound(play.token).ok_or(JfError::NotFound)?;
+        let (member, plan) = p.current(j).await?;
+        if m != member || plan.media != Some(play.session) || plan.suspended {
+            return Err(JfError::NotFound);
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn report(j: &Jellyfin, caller: &Caller, body: &Body, kind: Reported, play: Option<&Play>) -> bool {
+    let Some(p) = j.inner.syncplay.bound(caller.token.id) else {
+        return body.str("PlaySessionId").is_some_and(special);
+    };
+    let Some(play) = play.filter(|play| play.joined.is_some() && caller.same_device) else { return true };
+    let Ok((member, current)) = p.current(j).await else { return true };
+    if play.joined != Some(member)
+        || current.media != Some(play.session)
+        || current.plan.work != Some(play.work)
+        || body.str("ItemId").is_some_and(|id| j.item_named(play.token, id).is_none_or(|item| item.id != play.work))
+        || body.str("PlaylistItemId").is_some_and(|id| parse(id) != Some(current.entry))
+    {
+        return true;
+    }
+    let at = body.number("PositionTicks").filter(|t| *t >= 0).map(|t| t / TICKS_PER_MS);
+    let report = match kind {
+        Reported::Started => Feedback::Loaded,
+        Reported::Stopped => Feedback::Stopped(at),
+        Reported::Progress if p.sent(member, &current) => {
+            let Some(position) = at else { return true };
+            let paused = body.get("IsPaused").and_then(serde_json::Value::as_bool) != Some(false);
+            Feedback::Progress { position, paused }
+        }
+        _ => return true,
+    };
+    let _ = p.feedback(member, &current, report).await;
+    true
+}

@@ -109,7 +109,10 @@ async fn socket(
     let Ok(upgrade) = upgrade else { return JfError::BadRequest("jellyfin.notAWebSocket").into_response() };
     let accept_language = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
     let language = jellyfin.language(accept_language).await;
+    let identified = client.device_id.as_ref().is_none_or(|id| *id == token.device_id)
+        && query_value(uri.query(), &["deviceId"]).is_none_or(|id| id == token.device_id);
     let socket = Socket {
+        identified,
         jellyfin,
         raw: raw.into(),
         token,
@@ -141,6 +144,7 @@ pub(crate) struct Connection {
 
 /// One app's socket.
 struct Socket {
+    identified: bool,
     jellyfin: Jellyfin,
     /// Its token, to check again.
     raw: Arc<str>,
@@ -314,6 +318,17 @@ impl Socket {
 
     async fn run(mut self, mut ws: WebSocket) {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
+        let mut sync = self
+            .identified
+            .then(|| {
+                self.jellyfin.inner.syncplay.open(
+                    &self.jellyfin,
+                    &self.token,
+                    Arc::downgrade(&self.raw),
+                    outbox.clone(),
+                )
+            })
+            .flatten();
         let connection = Connection { outbox, raw: Arc::downgrade(&self.raw) };
         let number = self.jellyfin.socket_opened(&self.token, &self.client, connection);
         let device = self.jellyfin.app_device_open(&self.token);
@@ -359,6 +374,30 @@ impl Socket {
                     }
                     None | Some(Err(_)) => return,
                 },
+                () = async {
+                    match sync.as_mut() {
+                        Some(open) => { let _ = open.changed.changed().await; }
+                        None => std::future::pending().await,
+                    }
+                } => match self.checked().await {
+                    Ok(()) => {
+                        if let Some(open) = &sync {
+                            // Deliver a preceding Leave and Stop before
+                            // publishing a new membership on this socket.
+                            if let Ok(message) = inbox.try_recv() {
+                                open.player.wake();
+                                if !say(&mut ws, message).await { return; }
+                            } else if let Some((member, messages)) = open.messages().await {
+                                for message in messages {
+                                    if open.member() != Some(member) { break; }
+                                    if !say(&mut ws, message).await { return; }
+                                }
+                            }
+                        }
+                        Next::Carry
+                    }
+                    Err(next) => next,
+                },
                 Some(message) = inbox.recv() => Next::Say(message),
                 change = people.recv() => match change {
                     Ok(change) if change.profile == self.token.profile => self.data_changed(Some(change)).await,
@@ -383,7 +422,12 @@ impl Socket {
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
                 _ = check.tick() => match self.checked().await {
-                    Ok(()) => self.catch_up_owed(&mut ws).await,
+                    Ok(()) => {
+                        if let Some(open) = &sync && open.member().is_some() {
+                            open.player.wake();
+                        }
+                        self.catch_up_owed(&mut ws).await
+                    },
                     Err(next) => next,
                 },
                 Ok(()) = self.ended.changed() => self.checked().await.err().unwrap_or(Next::Carry),
@@ -414,6 +458,7 @@ impl Socket {
                 }
                 Next::Close(code, reason) => {
                     // Off the targets at once, whatever the app does now.
+                    drop(sync);
                     drop(opened);
                     drop(self);
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
@@ -424,6 +469,7 @@ impl Socket {
                     return;
                 }
                 Next::Closed => {
+                    drop(sync);
                     drop(opened);
                     drop(self);
                     return read_out(&mut ws).await;
@@ -570,6 +616,7 @@ impl Socket {
                     path_home: None,
                     address: None,
                     receiver: false,
+                    same_device: true,
                 });
                 match crate::items::item_user_data(&self.jellyfin, caller, work).await {
                     Ok(data) => list.push(data),

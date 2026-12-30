@@ -262,6 +262,7 @@ async fn server_with(screens: Option<cast::airplay::player::fake::Receivers>) ->
                 api.server_language(),
             )
             .with_targets(api.targets().clone())
+            .with_joining(api.joining())
             .with_group_players(api.group_players());
             (api.with_front(Arc::new(move |router| jellyfin.in_front_of(router))), playback)
         }
