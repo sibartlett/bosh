@@ -1,11 +1,12 @@
 // A saved group, an explicit choice for Play and a running session have
 // separate lifetimes. Never resolve a destination by its display name.
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQuery, type QueryClient, type QueryFunctionContext } from "@tanstack/react-query";
 import { api, BACKGROUND, call } from "../api";
 import { profileNow, takingUp } from "../askedAs";
 import { t } from "../i18n";
 import type { components } from "../schema";
-import { useRemote, type Remote, type Target } from "./socket";
+import { sendCommand, useRemote, type Remote, type Target } from "./socket";
 
 export type Group = components["schemas"]["DeviceGroup"];
 export type Device = components["schemas"]["GroupDevice"];
@@ -21,6 +22,7 @@ export interface Selection {
   session?: string;
 }
 
+export const MAX_DEVICES = 10;
 export const eligible = (device: Device) => device.available && device.synchronized === true;
 export const total = (group: Group) => group.members.length + group.hidden;
 export const complete = (group: Group) => !group.hidden && group.members.length >= 2 && group.members.every(eligible);
@@ -46,6 +48,9 @@ export function sessionName(session: Session, remote: Remote) {
     deviceCount(session.members.length)
   );
 }
+export function sessionWith(sessions: Session[], id: string | null) {
+  return sessions.find((s) => s.members.some((m) => m.target === id));
+}
 export function destinationSession(sessions: Session[], remote: Remote) {
   const choice = remote.group;
   if (choice)
@@ -53,33 +58,29 @@ export function destinationSession(sessions: Session[], remote: Remote) {
       sessions.find((s) => s.id === choice.session) ??
       (!choice.once && choice.saved ? sessions.find((s) => s.saved_group?.id === choice.saved?.id) : undefined)
     );
-  const target = remote.chosen?.id ?? remote.self;
-  return sessions.find((s) => s.members.some((m) => m.target === target));
+  return remote.chosen ? sessionWith(sessions, remote.chosen.id) : undefined;
 }
 
-export async function sessionCommand(client: QueryClient, id: string, action: "pause" | "resume" | "stop") {
+export async function destinationCommand(
+  client: QueryClient,
+  target: Destination,
+  action: "pause" | "resume" | "stop",
+) {
+  if (!target.session) return sendCommand(target.id, { type: action });
   const round = takingUp();
   const { control } = await import("./startGroup");
-  if (round === takingUp()) return control(client, id, { action });
+  if (round === takingUp()) return control(client, target.id, { action });
 }
 
 const background = { headers: { [BACKGROUND]: "1" } };
 export const groupQuery = () => ({
   queryKey: ["playback-groups", profileNow()],
-  queryFn: ({ signal }: { signal: AbortSignal }) => call(api.GET("/api/v1/playback/groups", { ...background, signal })),
+  queryFn: ({ signal }: QueryFunctionContext) => call(api.GET("/api/v1/playback/groups", { ...background, signal })),
   retry: false,
 });
 export const sessionQuery = () => ({
   queryKey: ["synchronized-sessions", profileNow()],
-  queryFn: async ({
-    signal,
-    client,
-    queryKey,
-  }: {
-    signal: AbortSignal;
-    client: QueryClient;
-    queryKey: readonly unknown[];
-  }): Promise<Session[]> => {
+  queryFn: async ({ signal, client, queryKey }: QueryFunctionContext): Promise<Session[]> => {
     const sessions: Session[] = await call(
       api.GET("/api/v1/playback/synchronized-sessions", { ...background, signal }),
     );
@@ -98,26 +99,27 @@ export function useGroups(open: boolean, poll = false) {
   const query = useQuery({
     ...groupQuery(),
     enabled,
-    staleTime: open ? 0 : 10_000,
+    staleTime: poll ? 0 : 10_000,
     refetchInterval: enabled && poll ? 4000 : false,
   });
-  return { refetch: query.refetch, error: query.error, data: remote.self && !query.isError ? query.data : undefined };
+  const data = remote.self && !query.isError ? query.data : undefined;
+  const available = useMemo(() => data?.groups.filter(complete) ?? [], [data?.groups]);
+  return { refetch: query.refetch, error: query.error, data, available };
 }
 const noSessions: Session[] = [];
 // Only Casting keeps polling after the last target clears its state,
 // until the server confirms the session ended. Other readers share it.
-export function useSessions(open?: boolean) {
-  const remote = useRemote();
+export function useSessions(self: string | null, open?: boolean) {
   const query = useQuery({
     ...sessionQuery(),
-    enabled: (q) => !!remote.self && (open === true || (open === false && !!q.state.data?.length)),
+    enabled: (q) => !!self && (open === true || (open === false && !!q.state.data?.length)),
     refetchInterval: 2000,
   });
   return {
     refetch: query.refetch,
     error: query.error,
     isSuccess: query.isSuccess,
-    sessions: remote.self && !query.isError ? (query.data ?? noSessions) : noSessions,
+    sessions: self && !query.isError ? (query.data ?? noSessions) : noSessions,
   };
 }
 

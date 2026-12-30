@@ -2,10 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { takingUp } from "../askedAs";
 import { t } from "../i18n";
-import { controlSession } from "../player/synchronized";
+import { controlSession } from "./controlSession";
 import type { components } from "../schema";
 import { refreshChoice, currentRemote } from "./socket";
-import { deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
+import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
 export async function control(client: QueryClient, id: string, body: components["schemas"]["Control"]) {
@@ -15,6 +15,10 @@ export async function control(client: QueryClient, id: string, body: components[
   } finally {
     void client.invalidateQueries({ queryKey: key });
   }
+}
+
+export function hasJoined(session: Session, target: string) {
+  return session.members.some((m) => m.target === target && (session.mode === "pause" || m.status !== "waiting"));
 }
 
 // Re-read before starting. A saved version covers membership, but not
@@ -32,7 +36,7 @@ export async function startGroup(
   const { members, saved } = choice;
   const groups = groupQuery();
   const sessions = sessionQuery();
-  if (new Set(members).size !== members.length || members.length < (saved ? 1 : 2) || members.length > 10)
+  if (new Set(members).size !== members.length || members.length < (saved ? 1 : 2) || members.length > MAX_DEVICES)
     throw new Error(t("shell:groups.review"));
   const listing = await client.fetchQuery({ ...groups, staleTime: 0 });
   check();
@@ -60,8 +64,6 @@ export async function startGroup(
   }
   const { id } = created;
   const stop = () => control(client, id, { action: "stop" }).catch(() => {});
-  if (round !== takingUp()) return;
-  if (cancelled()) return stop();
   // A 201 is only preparation. In particular a replacing player isn't
   // listed until it has actually handed off.
   const until = Date.now() + 25_000;
@@ -78,7 +80,7 @@ export async function startGroup(
       found = true;
       if ([...seen].some((target) => !live.members.some((m) => m.target === target))) break;
       live.members.forEach((m) => seen.add(m.target));
-      if (!live.saved_group && saved && live.saved_group !== null) {
+      if (saved && live.saved_group === undefined) {
         const snapshot = created.saved_group ?? { id: saved.id, name: saved.name };
         client.setQueryData<Session[]>(
           sessions.queryKey,
@@ -87,12 +89,7 @@ export async function startGroup(
       }
       if ((live.mode === "play" && live.members.some((m) => m.status !== "waiting")) || live.mode === "pause") {
         if (currentRemote().group === choice) refreshChoice({ ...choice, session: id });
-        if (
-          members.every((target) =>
-            live.members.some((m) => m.target === target && (live.mode === "pause" || m.status !== "waiting")),
-          )
-        )
-          return live;
+        if (members.every((target) => hasJoined(live, target))) return live;
       }
     } else if (found) break;
     await new Promise((resolve) => setTimeout(resolve, 500));

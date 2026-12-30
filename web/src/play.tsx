@@ -29,11 +29,10 @@ import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { asSaid, sentence, worded, type Sentence } from "./i18n";
 import { nothingToStop } from "./live/cast";
-import { CastLines, usePlaysThere, type PlaysThere } from "./playsThere";
+import { CastLines, playsThere, type PlaysThere } from "./playsThere";
 import {
-  complete,
   destinationSession,
-  sessionCommand,
+  destinationCommand,
   deviceCount,
   selected,
   selectionName,
@@ -155,11 +154,11 @@ export function usePlayWhere(props: {
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
   const [said, say] = useState<Said>({ to: "", words: null });
-  const to = remote.group ? selectionName(remote.group) : (on?.id ?? missing ?? "");
+  const to = remote.group ? "group-" + remote.groupPick : (on?.id ?? missing ?? "");
   const setSaid = (words: Sentence | null, seen?: Said["seen"]) => say({ to, words, seen });
   // Where it plays now, the device Play goes to among them.
-  const plays = usePlaysThere(props.work);
-  const { sessions } = useSessions();
+  const { sessions } = useSessions(remote.self);
+  const plays = playsThere(props.work, remote, sessions);
   const destination = remote.group || on ? destinationSession(sessions, remote) : undefined;
   const there = plays.find(({ target }) => target.id === (destination?.id ?? on?.id)) ?? null;
   // Once it no longer plays there, that it does isn't said.
@@ -171,9 +170,8 @@ export function usePlayWhere(props: {
   const tell = (target: Destination, type: "pause" | "resume" | "stop", done: Sentence) => {
     setSaid(null);
     const said = () => setSaid(done, "never");
-    (target.session ? sessionCommand(client, target.id, type) : sendCommand(target.id, { type })).then(
-      said,
-      (failed: Error) => (type === "stop" && nothingToStop(failed) ? said() : setSaid(asSaid(failed.message))),
+    destinationCommand(client, target, type).then(said, (failed: Error) =>
+      type === "stop" && nothingToStop(failed) ? said() : setSaid(asSaid(failed.message)),
     );
   };
   /** Pauses it on the device Play goes to, or has it go on there. */
@@ -387,7 +385,7 @@ export function PlayButton(props: {
     lines: true,
     downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
-  const groups = useGroups(props.available, open).data?.groups.filter(complete) ?? [];
+  const { available: groups } = useGroups(props.available, open);
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.
   const plays = props.available || downloaded;
@@ -498,23 +496,24 @@ export function PlayButton(props: {
             </span>
           </button>
         )}
-        {groups.map((group) => (
-          <button
-            type="button"
-            key={group.id}
-            onClick={() => {
-              setOpen(false);
-              more.current?.focus();
-              start(resume ? undefined : 0, false, "stream", props.work, selected(group));
-            }}
-          >
-            <Icon name="screens" />
-            <span className="min-w-0 wrap-anywhere">
-              {t("play.verbOn", { verb, where: group.name })}
-              <small>{deviceCount(group.members.length)}</small>
-            </span>
-          </button>
-        ))}
+        {open &&
+          groups.map((group) => (
+            <button
+              type="button"
+              key={group.id}
+              onClick={() => {
+                setOpen(false);
+                more.current?.focus();
+                start(resume ? undefined : 0, false, "stream", props.work, selected(group));
+              }}
+            >
+              <Icon name="screens" />
+              <span className="min-w-0 wrap-anywhere">
+                {t("play.verbOn", { verb, where: group.name })}
+                <small>{deviceCount(group.members.length)}</small>
+              </span>
+            </button>
+          ))}
         {/* Stream only while Bosh can be reached, and a copy there plays. */}
         {kept && (!downloaded || (reachable && props.available)) && (
           <OtherWay

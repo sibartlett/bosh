@@ -1,6 +1,7 @@
 // One ticket, on the connection that received it. Only the server changes
 // the timeline. Neither a media event nor a clock refresh creates a revision.
-import { api, call, Failure } from "../api";
+import { controlSession } from "../remote/controlSession";
+import { api, Failure } from "../api";
 import { forNow } from "../askedAs";
 import type { components } from "../schema";
 import type { Volume } from "./prefs";
@@ -11,9 +12,6 @@ type Plan = components["schemas"]["SyncPlan"];
 export type Instruction = Plan & { ticket: string; work: string };
 type Reading = components["schemas"]["SyncReading"];
 type Control = components["schemas"]["Control"];
-
-export const controlSession = (id: string, body: Control) =>
-  call(api.POST("/api/v1/playback/synchronized-sessions/{id}", { params: { path: { id } }, body }));
 
 export class Receiver {
   private offset: number | null = null;

@@ -594,7 +594,7 @@ export function PlayerPage(props: {
   };
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
-  const mine = useRemote().mine;
+  const mine = useRemote().own?.queue;
   const session = receiver
     ? !staged && mine?.session === receiver.plan.session
       ? mine.session

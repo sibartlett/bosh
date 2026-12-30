@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { QIcon } from "../queue/icons";
 import { BareButton, Button, Field, useStepBack } from "../ui";
 import {
+  MAX_DEVICES,
   complete,
   deviceCount,
   deviceName,
@@ -22,7 +23,7 @@ import {
   type Group,
 } from "./groups";
 import { refreshChoice, chooseGroup, currentRemote, sendCommand, useRemote } from "./socket";
-import { control } from "./startGroup";
+import { control, hasJoined } from "./startGroup";
 
 export type Panel =
   | { page: "new"; initial?: string[] }
@@ -49,7 +50,8 @@ async function applySession(client: QueryClient, session: Session, ids: string[]
     return live;
   };
   const before = memberIds(session);
-  if (!sameMembers(before, memberIds(await see()))) throw new Error(t("shell:groups.sessionChanged"));
+  const initial = await see();
+  if (!sameMembers(before, memberIds(initial))) throw new Error(t("shell:groups.sessionChanged"));
   const remove = before.filter((id) => !ids.includes(id));
   let size = before.length;
   async function leave(target: string) {
@@ -58,20 +60,20 @@ async function applySession(client: QueryClient, session: Session, ids: string[]
     size--;
   }
   for (const target of ids.filter((id) => !before.includes(id))) {
-    if (size === 10) await leave(remove.shift()!);
+    if (size === MAX_DEVICES) await leave(remove.shift()!);
     check();
     await control(client, session.id, { action: "join", target });
     const until = Date.now() + 20000;
     for (;;) {
       const live = await see();
-      if (live.members.some((m) => m.target === target && (live.mode === "pause" || m.status !== "waiting"))) break;
+      if (hasJoined(live, target)) break;
       if (Date.now() >= until) throw new Error(t("shell:groups.failed"));
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     size++;
   }
   for (const target of remove) await leave(target);
-  const live = await see();
+  const live = sameMembers(before, ids) ? initial : await see();
   if (!sameMembers(ids, memberIds(live))) throw new Error(t("shell:groups.sessionChanged"));
   for (const [id, muted] of sound) {
     if (!ids.includes(id)) continue;
@@ -160,9 +162,8 @@ export function GroupPanel({
   const count = ids.length + (editing ? (group?.hidden ?? 0) : 0);
   const minimum = choosing || session ? 1 : 2;
   const few = count < minimum;
-  const missing = ids.some(
-    (id) => !(editing && current.some((d) => d.id === id)) && !devices.some((d) => d.id === id && eligible(d)),
-  );
+  const selectable = (d: Device) => eligible(d) || (editing && current.includes(d));
+  const missing = ids.some((id) => !devices.some((d) => d.id === id && selectable(d)));
   const unchanged = editing && name.trim() === group?.name && sameMembers(ids, deviceIds(current));
   const duplicate = listing.groups.some(
     (g) => g.id !== group?.id && g.name.toLowerCase() === name.trim().toLowerCase(),
@@ -176,45 +177,40 @@ export function GroupPanel({
         : undefined;
   const disabled = !deleting && (few || missing || unchanged || (naming && (!name.trim() || !!nameError)));
   const label = (d: Device) => deviceName(d, remote.self);
-  const heading = deleting
-    ? t("groups.deleteTitle")
-    : editing
-      ? t("groups.editGroup")
-      : choosing
-        ? group?.name
-        : page === "name"
-          ? t("groups.save")
-          : session
-            ? t("groups.playing")
-            : t("groups.selectDevices");
-  const hint = deleting
-    ? t("groups.deleteHint", { name: group?.name })
-    : editing
-      ? t("groups.editHint")
-      : choosing
-        ? none
-          ? t(listing.can_edit ? "groups.editInstead" : "groups.none")
-          : t("groups.partialHint")
-        : session
-          ? t("groups.sessionHint")
-          : page === "name"
-            ? ids
-                .map((id) => devices.find((d) => d.id === id))
-                .filter((d) => d !== undefined)
-                .map(label)
-                .join(t("common:list.separator"))
-            : t("groups.newHint");
-  const action = deleting
-    ? t("groups.delete")
-    : editing
-      ? t("groups.saveChanges")
-      : session
-        ? t("groups.apply")
-        : page === "name"
-          ? t("groups.save")
-          : ids.length
-            ? t("groups.use", { devices: deviceCount(ids.length) })
-            : t("groups.useNone");
+  const useSelection = ids.length ? t("groups.use", { devices: deviceCount(ids.length) }) : t("groups.useNone");
+  function pageWords() {
+    switch (page) {
+      case "delete":
+        return {
+          heading: t("groups.deleteTitle"),
+          hint: t("groups.deleteHint", { name: group?.name }),
+          action: t("groups.delete"),
+        };
+      case "edit":
+        return { heading: t("groups.editGroup"), hint: t("groups.editHint"), action: t("groups.saveChanges") };
+      case "choose":
+        return {
+          heading: group?.name ?? t("groups.groups"),
+          hint: none ? t(listing.can_edit ? "groups.editInstead" : "groups.none") : t("groups.partialHint"),
+          action: useSelection,
+        };
+      case "session":
+        return { heading: t("groups.playing"), hint: t("groups.sessionHint"), action: t("groups.apply") };
+      case "name":
+        return {
+          heading: t("groups.save"),
+          hint: ids
+            .map((id) => devices.find((d) => d.id === id))
+            .filter((d) => d !== undefined)
+            .map(label)
+            .join(t("common:list.separator")),
+          action: t("groups.save"),
+        };
+      case "new":
+        return { heading: t("groups.selectDevices"), hint: t("groups.newHint"), action: useSelection };
+    }
+  }
+  const { heading, hint, action } = pageWords();
   const save = async () => {
     if (busy || disabled || changed || changedSession) return;
     const round = takingUp();
@@ -365,11 +361,7 @@ export function GroupPanel({
                       <BareButton
                         role="checkbox"
                         aria-checked={checked}
-                        disabled={
-                          busy ||
-                          (!checked && count >= 10) ||
-                          (!checked && !eligible(d) && !(editing && current.some((m) => m.id === d.id)))
-                        }
+                        disabled={busy || (!checked && (count >= MAX_DEVICES || !selectable(d)))}
                         className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-sm px-1 py-2 text-left enabled:not-aria-disabled:hover:bg-well disabled:cursor-default disabled:text-muted"
                         onClick={() => setIds(checked ? ids.filter((id) => id !== d.id) : [...ids, d.id])}
                       >
@@ -437,7 +429,7 @@ export function GroupPanel({
                       remote.group?.saved?.id === group?.id &&
                       (group?.hidden || ids.some((id) => current.some((d) => d.id === id && !eligible(d))))
                     ? t("groups.reselect")
-                    : count >= 10
+                    : count >= MAX_DEVICES
                       ? t("groups.limit")
                       : "")}
           </p>

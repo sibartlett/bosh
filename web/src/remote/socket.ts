@@ -93,13 +93,8 @@ export interface Remote {
   group?: Selection;
   /** Only an explicit choice moves a playing title. Saving an edit never does. */
   groupPick?: number;
+  /** This browser's player, including the queue version other remotes see. */
   own?: Target;
-  /**
-   * This browser's own queue, in short, as the server lists its player
-   * (specs/playback.md#the-queue): its version moves with each change,
-   * from here or from another device.
-   */
-  mine: Target["queue"];
 }
 
 /**
@@ -124,15 +119,16 @@ function loadChosen(): Chosen | null {
   }
 }
 
-let remote: Remote = {
+const disconnected = {
   online: false,
   listed: false,
   self: null,
   targets: [],
   elsewhere: null,
-  chosen: loadChosen(),
-  mine: null,
+  own: undefined,
+  group: undefined,
 };
+let remote: Remote = { ...disconnected, chosen: loadChosen() };
 /** Every target as the server listed it, this browser's own included. */
 let listed: Target[] = [];
 const listeners = new Set<() => void>();
@@ -146,21 +142,15 @@ function byName(a: Target, b: Target): number {
   return a.name.localeCompare(b.name, locale()) || a.id.localeCompare(b.id);
 }
 
-/** This browser as listed, when another of its tabs plays and this one doesn't. */
-function playingElsewhere(): Target | null {
-  const own = listed.find((t) => t.id === remote.self);
-  return own && own.state.playing !== "idle" && state.playing === "idle" ? own : null;
-}
-
 /** Puts the listing in `remote`, without this browser's own player. */
 function relist(next: Target[]) {
   listed = next.map(worded).sort(byName);
+  const own = listed.find((t) => t.id === remote.self);
   update({
     listed: true,
     targets: listed.filter((t) => t.id !== remote.self),
-    elsewhere: playingElsewhere(),
-    own: listed.find((t) => t.id === remote.self),
-    mine: listed.find((t) => t.id === remote.self)?.queue ?? null,
+    elsewhere: own && own.state.playing !== "idle" && state.playing === "idle" ? own : null,
+    own,
   });
 }
 
@@ -404,7 +394,7 @@ function receive(message: ServerMessage) {
       break;
     }
     case "profile": {
-      update({ group: undefined, own: undefined, targets: [], elsewhere: null, mine: null });
+      update({ group: undefined, own: undefined, targets: [], elsewhere: null });
       disconnectPlayer();
       socketProfile = message.profile;
       // The new profile's targets follow. Until it's known whether this
@@ -509,16 +499,7 @@ function open() {
     disconnectPlayer();
     socket = null;
     listed = [];
-    update({
-      online: false,
-      listed: false,
-      self: null,
-      targets: [],
-      elsewhere: null,
-      mine: null,
-      own: undefined,
-      group: undefined,
-    });
+    update(disconnected);
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
@@ -561,16 +542,7 @@ export function startRemote(given: Handlers): () => void {
     ws?.close(1000);
     listed = [];
     dropPending(t("remote:lostConnection"));
-    update({
-      online: false,
-      listed: false,
-      self: null,
-      targets: [],
-      elsewhere: null,
-      mine: null,
-      own: undefined,
-      group: undefined,
-    });
+    update(disconnected);
   };
 }
 
@@ -794,5 +766,5 @@ export function forgetRemote() {
   } catch {
     // Nothing kept.
   }
-  remote = { online: false, listed: false, self: null, targets: [], elsewhere: null, chosen: null, mine: null };
+  remote = { ...disconnected, chosen: null };
 }

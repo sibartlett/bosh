@@ -1845,3 +1845,18 @@ test("losing edit permission while naming a group discards its controls and offe
   expect(screen.queryByRole("button", { name: "Edit Movie night" })).toBeNull();
   expect(sent.some((r) => r.route.startsWith("PATCH " + groupsPath))).toBe(false);
 });
+
+test("an ended session keeps the playing devices heading and can no longer be changed", async () => {
+  let playing = true;
+  const { press, client } = await groupMenu(
+    { can_edit: true, devices: [room, television], groups: [] },
+    { ["GET " + sessionsPath]: () => ({ status: 200, body: playing ? [currentSession] : [] }) },
+  );
+  await press(/2 devices · In sync/);
+  await screen.findByRole("button", { name: "Apply changes" });
+  playing = false;
+  await act(() => client.invalidateQueries({ queryKey: ["synchronized-sessions"] }));
+  await screen.findByText(/The playing devices changed/);
+  expect(screen.getByRole("heading", { name: "Playing devices" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull();
+});

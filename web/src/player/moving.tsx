@@ -8,7 +8,8 @@ import { useTranslation } from "react-i18next";
 import { api, call, type Failure } from "../api";
 import { castsChannels, giveUpCast, nothingToStop, stopOn } from "../live/cast";
 import {
-  complete,
+  MAX_DEVICES,
+  sessionWith,
   eligible,
   selected,
   selectionName,
@@ -124,13 +125,11 @@ export function useMoving(props: {
   const { t } = useTranslation(["player", "remote"]);
   const remote = useRemote();
   const client = useQueryClient();
-  const listing = useGroups(props.shown || props.panel, props.panel).data;
-  const groups = listing?.groups.filter(complete) ?? [];
-  const { sessions } = useSessions(props.panel || undefined);
+  const { data: listing, available: groups } = useGroups(props.shown || props.panel, props.panel);
+  const { sessions } = useSessions(remote.self, props.panel || undefined);
   const canJoin =
-    listing?.devices.some((d) => d.id === remote.self && eligible(d)) &&
-    !sessions.some((s) => s.members.some((m) => m.target === remote.self));
-  const joinable = canJoin ? sessions.filter((s) => s.members.length < 10) : [];
+    listing?.devices.some((d) => d.id === remote.self && eligible(d)) && !sessionWith(sessions, remote.self);
+  const joinable = canJoin ? sessions.filter((s) => s.members.length < MAX_DEVICES) : [];
   const { work } = props;
   const now = useRef(props);
   now.current = props;
@@ -392,11 +391,14 @@ export function useMoving(props: {
   // Otherwise keep the original stream paused until the group takes it.
   const [sending, setSending] = useState<{ choice: Selection; at: number; playing: boolean }>();
   const pending = useRef<typeof sending>(undefined);
+  const hold = (next?: typeof sending) => {
+    pending.current = next;
+    setSending(next);
+  };
   const keepLocal = () => {
     const sent = pending.current;
     if (!sent) return;
-    pending.current = undefined;
-    setSending(undefined);
+    hold();
     if (currentRemote().group === sent.choice) chooseGroup();
     if (sent.playing) resume();
   };
@@ -410,8 +412,7 @@ export function useMoving(props: {
     const here = now.current.what();
     if (!choice || !here) return;
     const sent = { choice, at: here.at, playing: before?.playing ?? now.current.handle?.video.paused === false };
-    pending.current = sent;
-    setSending(sent);
+    hold(sent);
     now.current.onStart();
     now.current.handle?.video.pause();
     const includesHere = !!remote.self && choice.members.includes(remote.self);
@@ -419,8 +420,7 @@ export function useMoving(props: {
     void startGroup(client, choice, { work, start_ms: here.at }, cancelled).then(
       (session) => {
         if (cancelled() || !mounted.current || !session) return;
-        pending.current = undefined;
-        setSending(undefined);
+        hold();
         if (!includesHere)
           now.current.onMoved(
             sentence((t) => t("player:play.playingOn", { title: props.title ?? "", name: selectionName(choice) })),

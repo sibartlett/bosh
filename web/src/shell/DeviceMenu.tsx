@@ -10,7 +10,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  sessionCommand,
+  destinationCommand,
+  sessionWith,
   useGroups,
   useSessions,
   sessionDestination,
@@ -24,7 +25,7 @@ import { api } from "../api";
 import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { once, onDemand } from "../onDemand";
-import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
+import { away, chooseTarget, playsOn, useRemote, type Target } from "../remote/socket";
 import { cx, Icon, LoadBoundary, Menu, namesInTitle, NamesLine } from "../ui";
 import { BAR_BUTTON } from "./barButton";
 import { entryName, entryNames, queueQuery, upcoming } from "../queue/data";
@@ -185,24 +186,21 @@ export function DeviceMenu() {
     error: sessionError,
     isSuccess,
     refetch,
-  } = useSessions(open || !!remote.group || playingRemote || !!remote.own?.state.work);
+  } = useSessions(remote.self, open || !!remote.group || playingRemote || !!remote.own?.state.work);
   useEffect(() => {
     if ((groups.error || !remote.self) && panel) setPanel(undefined);
   }, [groups.error, remote.self, panel]);
   const rows = sessions.map((s) => sessionDestination(s, remote));
-  const inSession = (id: string) => sessions.some((s) => s.members.some((m) => m.target === id));
+  const inSession = (id: string) => sessionWith(sessions, id);
   const goesTo = remote.group ? selectionName(remote.group) : on?.name;
   useEffect(() => {
     if (!remote.group || currentRemote().group !== remote.group) return;
     const { session, once, saved } = remote.group;
-    if (saved && groups.data && !groups.data.groups.some((g) => g.id === saved.id)) {
+    const current = groups.data?.groups.find((g) => g.id === saved?.id);
+    if (saved && groups.data && !current) {
       chooseGroup();
       setNote(sentence((t) => t("shell:groups.deleted")));
-    } else if (
-      saved &&
-      groups.data &&
-      groups.data.groups.some((g) => g.id === saved.id && g.version !== saved.version)
-    ) {
+    } else if (saved && current && current.version !== saved.version) {
       setNote(sentence((t) => t("shell:groups.changed")));
     } else if (session && once && isSuccess && !sessions.some((s) => s.id === session)) chooseGroup();
   }, [remote.group, groups.data, sessions, isSuccess]);
@@ -570,11 +568,9 @@ function PlayControls(props: { target: Destination; name: string; onProblem: (pr
   const paused = target.state.playing === "paused";
   const title = target.state.title ?? t("devices.whatPlays");
   const client = useQueryClient();
-  const send = (command: Extract<Command, { type: "pause" | "resume" | "stop" }>) => {
+  const send = (type: "pause" | "resume" | "stop") => {
     onProblem("");
-    (target.session ? sessionCommand(client, target.id, command.type) : sendCommand(target.id, command)).catch(
-      (failed: Error) => onProblem(failed.message),
-    );
+    destinationCommand(client, target, type).catch((failed: Error) => onProblem(failed.message));
   };
   const round = "tap-room grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
   return (
@@ -584,7 +580,7 @@ function PlayControls(props: { target: Destination; name: string; onProblem: (pr
           type="button"
           aria-label={paused ? t("devices.resumeOn", { title, name }) : t("devices.pauseOn", { title, name })}
           title={paused ? t("devices.resume") : t("devices.pause")}
-          onClick={() => send({ type: paused ? "resume" : "pause" })}
+          onClick={() => send(paused ? "resume" : "pause")}
           className={round}
         >
           <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
@@ -595,7 +591,7 @@ function PlayControls(props: { target: Destination; name: string; onProblem: (pr
           type="button"
           aria-label={t("devices.stopOn", { title, name })}
           title={t("devices.stop")}
-          onClick={() => send({ type: "stop" })}
+          onClick={() => send("stop")}
           className={round}
         >
           <Icon name="stop" className="size-4 stroke-[2.2]" />
@@ -626,7 +622,7 @@ function NowPlaying({
       : null;
   return (
     <div className="mb-2 border-b border-line pb-2">
-      <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.nowPlaying")}</p>
+      <p className={groupLabel}>{t("devices.nowPlaying")}</p>
       <div className="flex items-center gap-1.5 py-1.5 pl-2.5">
         <p className="min-w-0 flex-1">
           <strong className="block text-left font-semibold wrap-anywhere" dir="auto">

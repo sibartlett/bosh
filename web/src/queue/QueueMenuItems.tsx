@@ -36,9 +36,9 @@ export interface QueueTarget {
 export function useQueueTarget(): QueueTarget | null {
   const remote = useRemote();
   const here = usePlayingSession();
-  const { sessions } = useSessions();
+  const { sessions } = useSessions(remote.self);
   const group = destinationSession(sessions, remote);
-  if (remote.group || (remote.chosen && group)) {
+  if (remote.group || group) {
     if (!group || group.queue_version == null) return null;
     return { session: group.id, device: sessionName(group, remote), playing: null, count: 0 };
   }

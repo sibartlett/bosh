@@ -2,8 +2,8 @@
 // under its actions for each device, with Stop, as the cast menu's row has
 // it. Play itself is the pause of the one it goes to (play.tsx).
 import { Trans, useTranslation } from "react-i18next";
-import { sessionDestination, useSessions, type Destination } from "./remote/groups";
-import { useRemote } from "./remote/socket";
+import { sessionDestination, sessionWith, type Session, type Destination } from "./remote/groups";
+import type { Remote } from "./remote/socket";
 import { Icon } from "./ui";
 
 /** A device that plays a title now, or has it paused. */
@@ -13,19 +13,17 @@ export interface PlaysThere {
 }
 
 /** The devices and players that play `work` now. */
-export function usePlaysThere(work: string): PlaysThere[] {
-  const remote = useRemote();
-  const { sessions } = useSessions();
+export function playsThere(work: string, remote: Remote, sessions: Session[]): PlaysThere[] {
   const groups = sessions
     .filter((s) => s.work === work)
     .map((s) => ({ target: sessionDestination(s, remote), paused: s.mode === "pause" }));
   const devices = remote.targets
     .filter(
       ({ id, reachable, state }) =>
-        !sessions.some((s) => s.members.some((m) => m.target === id)) &&
         reachable &&
         state.work === work &&
-        ["playing", "buffering", "paused"].includes(state.playing ?? ""),
+        ["playing", "buffering", "paused"].includes(state.playing ?? "") &&
+        !sessionWith(sessions, id),
     )
     .map((target) => ({ target, paused: target.state.playing === "paused" }));
   return [...groups, ...devices];

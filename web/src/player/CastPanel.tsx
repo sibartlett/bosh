@@ -8,7 +8,7 @@ import { useEffect, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { CastPin } from "../remote/CastPin";
 import { Icon } from "../ui";
-import { sessionDestination, sessionName, deviceCount, type Session, type Group } from "../remote/groups";
+import { sessionDestination, deviceCount, type Session, type Group } from "../remote/groups";
 import { useRemote } from "../remote/socket";
 import type { Target } from "../remote/socket";
 import { iconOf, kindOf, playingLine } from "../shell/DeviceMenu";
@@ -88,15 +88,18 @@ export function CastPanel(props: {
           </span>
           {!on && <PIcon name="check" className="p-castcheck" />}
         </button>
-        {synchronized?.joinable.map((session) => (
-          <button type="button" key={session.id} className="p-row" onClick={() => synchronized.join(session)}>
-            <Icon name="screens" className="p-icon" />
-            <span className="wrap-anywhere">
-              {t("shell:groups.join", { name: sessionName(session, remote) })}
-              <small>{playingLine(sessionDestination(session, remote)) ?? t("shell:groups.joinHint")}</small>
-            </span>
-          </button>
-        ))}
+        {synchronized?.joinable.map((session) => {
+          const destination = sessionDestination(session, remote);
+          return (
+            <button type="button" key={session.id} className="p-row" onClick={() => synchronized.join(session)}>
+              <Icon name="screens" className="p-icon" />
+              <span className="wrap-anywhere">
+                {t("shell:groups.join", { name: destination.name })}
+                <small>{playingLine(destination)}</small>
+              </span>
+            </button>
+          );
+        })}
         {synchronized?.groups.map((group) => (
           <button
             type="button"

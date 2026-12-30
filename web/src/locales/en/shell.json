@@ -167,7 +167,6 @@
     "updating": "Applying changes…",
     "try": "Try again",
     "selected": "Play goes to {{name}}.",
-    "joinHint": "Join a session at its current place.",
     "groupHint": "A group plays in sync. Choose audio and subtitles on each device."
   },
   "devices": {
