@@ -244,7 +244,7 @@ impl Target for SocketPlayer {
         // Every remote uses this route, including clients outside the web
         // socket. Targets has checked reach and the requested capability.
         if let Some(inner) = self.api.0.upgrade()
-            && let Some(answer) = crate::together::remote(crate::AppState(inner), from, self.browser, &command)
+            && let Some(answer) = crate::synchronized::remote(crate::AppState(inner), from, self.browser, &command)
         {
             return Box::pin(answer);
         }

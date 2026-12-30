@@ -508,8 +508,8 @@ async fn a_same_title_move_redirected_after_one_player_starts_keeps_the_original
         let first = p.reserve_player(group, a, request.work, position);
         let second = p.reserve_player(group, b, request.work, position);
         p.prepare_group_queue(play);
-        let one = p.play_together(a, request.clone(), first).await.unwrap();
-        let two = p.play_together(b, request.clone(), second).await.unwrap();
+        let one = p.play_synchronized(a, request.clone(), first).await.unwrap();
+        let two = p.play_synchronized(b, request.clone(), second).await.unwrap();
         s.later(2);
         assert!(p.started_player(first, Some(one.session)));
         if step != 1 {
@@ -552,7 +552,7 @@ async fn a_redirect_releases_the_intermediate_stream_in_either_load_order() {
             let group = Uuid::from_u128(100 + step);
             let tickets = select(&s, group, &devices).await;
             for n in order {
-                let played = p.play_together(devices[n], request.clone(), tickets[n]).await.unwrap();
+                let played = p.play_synchronized(devices[n], request.clone(), tickets[n]).await.unwrap();
                 if step != 1 || n != 2 {
                     assert!(p.started_player(tickets[n], Some(played.session)));
                 }
@@ -582,21 +582,21 @@ async fn an_added_player_can_continue_the_queue_after_the_original_players_leave
         let dest = Uuid::from_u128(122);
         let final_group = Uuid::from_u128(123);
         for (who, ticket) in [a, b].into_iter().zip(select(&s, source, &[a, b]).await) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             assert!(p.started_player(ticket, Some(played.session)));
         }
         let changer = playback::Changer::Own { device: "Remote".into() };
         p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
         let tickets = select(&s, dest, &[a, b, c]).await;
         for (who, &ticket) in [a, b, c].into_iter().zip(&tickets) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             if who != b {
                 assert!(p.started_player(ticket, Some(played.session)));
             }
         }
         if redirect {
             for (who, ticket) in [c, a, b].into_iter().zip(select(&s, final_group, &[c, a, b]).await) {
-                let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+                let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
                 assert!(p.started_player(ticket, Some(played.session)));
             }
         } else {
@@ -621,9 +621,9 @@ async fn a_fallback_and_its_replacement_cannot_split_at_the_stream_limit() {
         p.play(a, request.clone()).await.unwrap();
         let tickets = select(&s, Uuid::from_u128(124), &[a, b]).await;
         if first {
-            p.play_together(a, request.clone(), tickets[0]).await.unwrap();
+            p.play_synchronized(a, request.clone(), tickets[0]).await.unwrap();
         }
-        let two = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+        let two = p.play_synchronized(b, request.clone(), tickets[1]).await.unwrap();
         assert!(p.started_player(tickets[1], Some(two.session)));
         p.release_player(tickets[0]);
         p.settle_group_moves();
@@ -640,14 +640,14 @@ async fn a_redirect_keeps_the_first_deadline_even_before_it_loads() {
         let a = sam_on(TV);
         let old = p.play(a, request.clone()).await.unwrap();
         let first = select(&s, Uuid::from_u128(125), &[a]).await[0];
-        p.play_together(a, request.clone(), first).await.unwrap();
+        p.play_synchronized(a, request.clone(), first).await.unwrap();
         s.later(20);
         let next = select(&s, Uuid::from_u128(126), &[a]).await[0];
         assert_eq!(p.live().iter().map(|s| s.id).collect::<Vec<_>>(), [old.session]);
         p.tick().await;
         s.report(a, &old, 1000, PlayState::Playing).await.unwrap();
         if load {
-            p.play_together(a, request, next).await.unwrap();
+            p.play_synchronized(a, request, next).await.unwrap();
         }
         s.later(11);
         p.tick().await;
@@ -665,7 +665,7 @@ async fn a_paused_source_continues_history_while_another_player_is_still_loading
         let [a, b] = [sam_on(TV), sam_on(PHONE)];
         let old = select(&s, Uuid::from_u128(127), &[a, b]).await;
         for (who, ticket) in [a, b].into_iter().zip(old) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             assert!(p.started_player(ticket, Some(played.session)));
             p.player_position(ticket, Some(90_000), PlayState::Playing);
             s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
@@ -675,7 +675,7 @@ async fn a_paused_source_continues_history_while_another_player_is_still_loading
         p.tick().await;
         let row = history_rows(&s).await[0].0;
         let tickets = select(&s, Uuid::from_u128(128), &[a, b]).await;
-        let one = p.play_together(a, request, tickets[0]).await.unwrap();
+        let one = p.play_synchronized(a, request, tickets[0]).await.unwrap();
         assert!(p.started_player(tickets[0], Some(one.session)));
         for position in [90_000, 100_000] {
             p.player_position(tickets[0], Some(position), PlayState::Playing);
@@ -706,8 +706,8 @@ async fn a_returning_player_writes_progress_again_after_a_same_title_split() {
             (s.play(a, plays_it_all()).await.unwrap(), None)
         } else {
             let tickets = select(&s, source, &[a, b]).await;
-            let one = p.play_together(a, request.clone(), tickets[0]).await.unwrap();
-            let two = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+            let one = p.play_synchronized(a, request.clone(), tickets[0]).await.unwrap();
+            let two = p.play_synchronized(b, request.clone(), tickets[1]).await.unwrap();
             assert!(p.started_player(tickets[0], Some(one.session)));
             assert!(p.started_player(tickets[1], Some(two.session)));
             p.player_position(tickets[0], Some(90_000), PlayState::Playing);
@@ -716,8 +716,8 @@ async fn a_returning_player_writes_progress_again_after_a_same_title_split() {
         s.report(a, &original, 90_000, PlayState::Playing).await.unwrap();
         s.later(2);
         let next = select(&s, Uuid::from_u128(130), &[a, b]).await;
-        p.play_together(a, request.clone(), next[0]).await.unwrap();
-        let moved = p.play_together(b, request, next[1]).await.unwrap();
+        p.play_synchronized(a, request.clone(), next[0]).await.unwrap();
+        let moved = p.play_synchronized(b, request, next[1]).await.unwrap();
         assert!(p.started_player(next[1], Some(moved.session)));
         p.player_position(next[1], Some(92_000), PlayState::Playing);
         s.report(b, &moved, 92_000, PlayState::Playing).await.unwrap();
@@ -749,7 +749,7 @@ async fn a_peer_waiting_after_its_fallback_expires_cannot_block_up_next() {
     for group in [old, new] {
         let tickets = select(&s, group, &devices).await;
         for (i, &who) in devices.iter().enumerate() {
-            let played = p.play_together(who, request.clone(), tickets[i]).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), tickets[i]).await.unwrap();
             if i == 0 || group == old {
                 assert!(p.started_player(tickets[i], Some(played.session)));
             }
@@ -776,7 +776,7 @@ async fn an_unplayed_peer_of_an_abandoned_attempt_cannot_return() {
     let previous = s.play(devices[0], plays_it_all()).await.unwrap();
     let first = select(&s, Uuid::from_u128(142), &devices).await;
     for (&who, &ticket) in devices.iter().zip(&first) {
-        p.play_together(who, request.clone(), ticket).await.unwrap();
+        p.play_synchronized(who, request.clone(), ticket).await.unwrap();
     }
     let next = select(&s, Uuid::from_u128(143), &devices).await;
     for ticket in next {
@@ -800,7 +800,7 @@ async fn a_new_first_player_can_continue_the_stream_and_history_but_has_its_own_
     let new = Uuid::from_u128(145);
     for (group, devices) in [(old, vec![a, b]), (new, vec![c, a, b])] {
         for (who, ticket) in devices.iter().copied().zip(select(&s, group, &devices).await) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             assert!(p.started_player(ticket, Some(played.session)));
             p.player_position(ticket, Some(90_000), PlayState::Playing);
             s.report(who, &played, 90_000, PlayState::Playing).await.unwrap();
@@ -831,7 +831,7 @@ async fn a_group_restarting_a_finished_film_counts_another_viewing() {
         let tickets = devices.map(|who| p.reserve_player(group, who, request.work, 0));
         p.prepare_group_queue(play);
         for (who, ticket) in devices.into_iter().zip(tickets) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             assert!(p.started_player(ticket, Some(played.session)));
             p.player_position(ticket, Some(0), PlayState::Playing);
             s.report(who, &played, 0, PlayState::Playing).await.unwrap();
@@ -862,7 +862,7 @@ async fn a_failed_partial_move_does_not_consume_a_devices_staged_list() {
     let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
     let first = select(&s, Uuid::from_u128(155), &[a, b]).await;
     for (who, ticket) in [a, b].into_iter().zip(first) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
     }
     let _ = p
@@ -888,7 +888,7 @@ async fn a_late_player_inherits_up_next_even_when_every_original_player_leaves_b
         let old = Uuid::from_u128(157);
         let new = Uuid::from_u128(158);
         for (who, ticket) in [a, b].into_iter().zip(select(&s, old, &[a, b]).await) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             assert!(p.started_player(ticket, Some(played.session)));
         }
         let changer = playback::Changer::Own { device: "Remote".into() };
@@ -905,7 +905,7 @@ async fn a_late_player_inherits_up_next_even_when_every_original_player_leaves_b
             p.settle_group_moves();
         }
         p.end_group_queue(old);
-        let one = p.play_together(c, request, tickets[2]).await.unwrap();
+        let one = p.play_synchronized(c, request, tickets[2]).await.unwrap();
         assert!(p.started_player(tickets[2], Some(one.session)));
         p.settle_group_moves();
         assert_eq!(p.queue(new).await.unwrap().next.len(), 1);
@@ -924,7 +924,7 @@ async fn a_peer_with_an_independent_play_closes_its_own_history_row_when_it_move
     p.tick().await;
     assert_eq!(history_rows(&s).await.len(), 2);
     let tickets = select(&s, Uuid::from_u128(159), &[a, b]).await;
-    let moved = p.play_together(b, s.request(plays_it_all()), tickets[1]).await.unwrap();
+    let moved = p.play_synchronized(b, s.request(plays_it_all()), tickets[1]).await.unwrap();
     assert!(p.started_player(tickets[1], Some(moved.session)));
     p.release_player(tickets[0]);
     p.settle_group_moves();
@@ -950,7 +950,7 @@ async fn changing_the_title_of_a_waiting_selection_can_release_its_stream_and_ke
     let next = Uuid::from_u128(161);
     for group in [old, next] {
         for (who, ticket) in devices.into_iter().zip(select(&s, group, &devices).await) {
-            let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+            let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
             if group == next {
                 assert!(p.started_player(ticket, Some(played.session)));
             }
@@ -967,7 +967,7 @@ async fn a_staged_list_stays_with_the_owner_if_only_a_new_player_starts() {
     let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
     let request = s.request(plays_it_all());
     for (who, ticket) in [a, b].into_iter().zip(select(&s, Uuid::from_u128(162), &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
     }
     let _ = p
@@ -979,7 +979,7 @@ async fn a_staged_list_stays_with_the_owner_if_only_a_new_player_starts() {
     p.release_player(tickets[0]);
     p.release_player(tickets[1]);
     p.settle_group_moves();
-    let peer = p.play_together(c, request.clone(), tickets[2]).await.unwrap();
+    let peer = p.play_synchronized(c, request.clone(), tickets[2]).await.unwrap();
     assert!(p.started_player(tickets[2], Some(peer.session)));
     p.settle_group_moves();
     assert!(p.queue(next).await.unwrap().next.is_empty());
@@ -1000,11 +1000,11 @@ async fn a_peer_start_keeps_the_owners_list_pending_until_the_owner_starts_or_le
             .unwrap();
         let next = Uuid::from_u128(171);
         let tickets = select(&s, next, &[a, b]).await;
-        let peer = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+        let peer = p.play_synchronized(b, request.clone(), tickets[1]).await.unwrap();
         assert!(p.started_player(tickets[1], Some(peer.session)));
         p.settle_group_moves();
         if joins {
-            let owner = p.play_together(a, request.clone(), tickets[0]).await.unwrap();
+            let owner = p.play_synchronized(a, request.clone(), tickets[0]).await.unwrap();
             assert!(p.started_player(tickets[0], Some(owner.session)));
         } else {
             p.release_player(tickets[0]);
@@ -1026,7 +1026,7 @@ async fn returning_to_independent_play_saves_progress_while_an_added_player_wait
     let solo = s.play(a, plays_it_all()).await.unwrap();
     s.report(a, &solo, 90_000, PlayState::Playing).await.unwrap();
     let tickets = select(&s, Uuid::from_u128(177), &[a, b, c]).await;
-    let peer = p.play_together(b, s.request(plays_it_all()), tickets[1]).await.unwrap();
+    let peer = p.play_synchronized(b, s.request(plays_it_all()), tickets[1]).await.unwrap();
     assert!(p.started_player(tickets[1], Some(peer.session)));
     p.release_player(tickets[0]);
     p.release_player(tickets[1]);
@@ -1048,7 +1048,7 @@ async fn returned_members_move_again(streams: usize) {
     let first = Uuid::from_u128(173);
     let next = Uuid::from_u128(174);
     for (who, ticket) in [a, b].into_iter().zip(select(&s, source, &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
     }
     let changer = playback::Changer::Own { device: "Remote".into() };
@@ -1059,7 +1059,7 @@ async fn returned_members_move_again(streams: usize) {
         p.settle_group_moves();
     }
     for (who, ticket) in [a, b].into_iter().zip(select(&s, next, &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
         p.settle_group_moves();
     }
@@ -1067,7 +1067,7 @@ async fn returned_members_move_again(streams: usize) {
         assert_eq!(p.queue(next).await.unwrap().next.len(), 1);
         return;
     }
-    let late = p.play_together(c, request, tickets[2]).await.unwrap();
+    let late = p.play_synchronized(c, request, tickets[2]).await.unwrap();
     assert!(p.started_player(tickets[2], Some(late.session)));
     p.settle_group_moves();
     let lengths = (p.queue(next).await.unwrap().next.len(), p.queue(first).await.unwrap().next.len());
@@ -1097,11 +1097,11 @@ async fn decision_an_independent_second_player_can_redirect_its_own_list() {
     }
     let first = select(&s, Uuid::from_u128(175), &[a, b]).await;
     for (who, ticket) in [a, b].into_iter().zip(first) {
-        p.play_together(who, request.clone(), ticket).await.unwrap();
+        p.play_synchronized(who, request.clone(), ticket).await.unwrap();
     }
     let next = Uuid::from_u128(176);
     for (who, ticket) in [b, c].into_iter().zip(select(&s, next, &[b, c]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
         p.settle_group_moves();
     }
@@ -1118,14 +1118,14 @@ async fn decision_correcting_a_whole_selection_before_it_starts_keeps_the_source
     let source = Uuid::from_u128(178);
     let next = Uuid::from_u128(180);
     for (who, ticket) in [a, b].into_iter().zip(select(&s, source, &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
     }
     let changer = playback::Changer::Own { device: "Remote".into() };
     p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
     select(&s, Uuid::from_u128(179), &[c, a, b]).await;
     for (who, ticket) in [a, b].into_iter().zip(select(&s, next, &[a, b]).await) {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
     }
     p.settle_group_moves();
@@ -1141,14 +1141,14 @@ async fn decision_switching_partners_leaves_a_running_peers_history_row_with_tha
     let old = s.play(a, plays_it_all()).await.unwrap();
     s.report(a, &old, 90_000, PlayState::Playing).await.unwrap();
     let first = select(&s, Uuid::from_u128(181), &[a, b]).await;
-    let peer = p.play_together(b, request.clone(), first[1]).await.unwrap();
+    let peer = p.play_synchronized(b, request.clone(), first[1]).await.unwrap();
     assert!(p.started_player(first[1], Some(peer.session)));
     p.player_position(first[1], Some(120_000), PlayState::Playing);
     s.report(b, &peer, 120_000, PlayState::Playing).await.unwrap();
     p.tick().await;
     let row = history_rows(&s).await[0].0;
     let next = select(&s, Uuid::from_u128(182), &[a, c]).await;
-    let one = p.play_together(a, request, next[0]).await.unwrap();
+    let one = p.play_synchronized(a, request, next[0]).await.unwrap();
     assert!(p.started_player(next[0], Some(one.session)));
     p.player_position(next[0], Some(140_000), PlayState::Playing);
     s.report(a, &one, 140_000, PlayState::Playing).await.unwrap();
@@ -1175,7 +1175,7 @@ async fn decision_a_previous_partner_cannot_take_an_independent_list_when_the_ow
     let initial = select(&s, first, &[a, b]).await;
     let next = select(&s, Uuid::from_u128(184), &[c, a]).await;
     for (who, ticket) in [(a, next[1]), (c, next[0]), (b, initial[1])] {
-        let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+        let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
         assert!(p.started_player(ticket, Some(played.session)));
         p.settle_group_moves();
     }
@@ -1183,7 +1183,7 @@ async fn decision_a_previous_partner_cannot_take_an_independent_list_when_the_ow
 }
 
 async fn start_player(p: &Playback, who: Who, request: &PlayRequest, ticket: Uuid) -> Played {
-    let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+    let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
     assert!(p.started_player(ticket, Some(played.session)));
     played
 }
@@ -1249,7 +1249,7 @@ async fn split_selections_keep_the_first_continuing_original_unless_a_player_ret
                 let row = history_rows(&s).await[0].0;
                 let tickets = select(&s, one, &[a, b]).await;
                 let late = p.reserve_player(one, c, request.work, 90_000);
-                let stale = p.play_together(b, request.clone(), tickets[1]).await.unwrap();
+                let stale = p.play_synchronized(b, request.clone(), tickets[1]).await.unwrap();
                 let next = select(&s, two, &[b]).await[0];
                 assert!(!p.started_player(tickets[1], Some(stale.session)));
                 let mut order = [(a, tickets[0], first), (b, next, second), (c, late, Start)];
@@ -1257,9 +1257,9 @@ async fn split_selections_keep_the_first_continuing_original_unless_a_player_ret
                     order.reverse();
                 }
                 for (who, ticket, outcome) in order {
-                    let mut played = p.play_together(who, request.clone(), ticket).await.unwrap();
+                    let mut played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
                     if who == b {
-                        let retry = p.play_together(who, request.clone(), ticket).await.unwrap();
+                        let retry = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
                         assert!(!p.started_player(ticket, Some(played.session)));
                         played = retry;
                     }
@@ -1312,12 +1312,12 @@ async fn complete_redirects_follow_confirmed_players_across_two_changes_of_mind(
                 let entry = queued_pair(&s, &request, source).await;
                 let tickets = select(&s, one, &[a, b, c]).await;
                 if load {
-                    let played = p.play_together(a, request.clone(), tickets[0]).await.unwrap();
+                    let played = p.play_synchronized(a, request.clone(), tickets[0]).await.unwrap();
                     assert!(p.started_player(tickets[0], Some(played.session)));
                     p.settle_group_moves();
                 }
                 let attempt = select(&s, two, &[b, a]).await;
-                let stale = p.play_together(b, request.clone(), attempt[0]).await.unwrap();
+                let stale = p.play_synchronized(b, request.clone(), attempt[0]).await.unwrap();
                 let mut order = [a, b];
                 if reverse {
                     order.reverse();
@@ -1325,13 +1325,13 @@ async fn complete_redirects_follow_confirmed_players_across_two_changes_of_mind(
                 let final_tickets = select(&s, three, &order).await;
                 assert!(!p.started_player(attempt[0], Some(stale.session)));
                 for (who, ticket) in order.into_iter().zip(final_tickets) {
-                    let played = p.play_together(who, request.clone(), ticket).await.unwrap();
+                    let played = p.play_synchronized(who, request.clone(), ticket).await.unwrap();
                     assert!(p.started_player(ticket, Some(played.session)));
                     p.settle_group_moves();
                     assert!(p.streams_of(SAM, Uuid::nil()).len() <= streams);
                 }
                 assert_only_owner(p, &groups, entry, three).await;
-                let late = p.play_together(c, request.clone(), tickets[2]).await;
+                let late = p.play_synchronized(c, request.clone(), tickets[2]).await;
                 if streams == 1 {
                     assert!(matches!(late, Err(PlayError::LimitReached { .. })));
                     p.release_player(tickets[2]);
@@ -1358,12 +1358,12 @@ async fn only_a_confirmed_joiner_can_keep_the_source_queue() {
             let entry = queued_pair(&s, &request, source).await;
             let join = p.reserve_player(source, c, request.work, 90_000);
             if joins {
-                let peer = p.play_together(c, request.clone(), join).await.unwrap();
+                let peer = p.play_synchronized(c, request.clone(), join).await.unwrap();
                 assert!(p.started_player(join, Some(peer.session)));
             }
             let next = select(&s, destination, &[a, b]).await;
             for (who, ticket) in [a, b].into_iter().zip(next) {
-                let play = p.play_together(who, request.clone(), ticket).await;
+                let play = p.play_synchronized(who, request.clone(), ticket).await;
                 if streams == 1 && joins {
                     assert!(matches!(play, Err(PlayError::LimitReached { .. })));
                     p.release_player(ticket);
@@ -1374,7 +1374,7 @@ async fn only_a_confirmed_joiner_can_keep_the_source_queue() {
                 assert!(p.streams_of(SAM, Uuid::nil()).len() <= streams);
             }
             if !joins {
-                let late = p.play_together(c, request, join).await;
+                let late = p.play_synchronized(c, request, join).await;
                 if streams == 1 {
                     assert!(matches!(late, Err(PlayError::LimitReached { .. })));
                     p.release_player(join);
@@ -1432,7 +1432,7 @@ async fn a_late_join_cannot_release_an_independent_stream_for_a_peer() {
     let group = Uuid::from_u128(240);
     let first = select(&s, group, &[a, b]).await[0];
     let join = p.reserve_player(group, c, request.work, 90_000);
-    assert!(matches!(p.play_together(a, request, first).await, Err(PlayError::LimitReached { .. })));
+    assert!(matches!(p.play_synchronized(a, request, first).await, Err(PlayError::LimitReached { .. })));
     p.release_player(join);
     assert_eq!(p.streams_of(SAM, Uuid::nil()), [old.session]);
 }
@@ -1621,7 +1621,7 @@ async fn an_addition_cannot_decide_between_two_originals_when_their_fallback_end
         let [source, one, two] = groups;
         let entry = queued_pair(&s, &request, source).await;
         let first = select(&s, one, &[a, b, c]).await;
-        let waiting = p.play_together(a, request.clone(), first[0]).await.unwrap();
+        let waiting = p.play_synchronized(a, request.clone(), first[0]).await.unwrap();
         let second = select(&s, two, &[b]).await;
         start_player(p, b, &request, second[0]).await;
         s.later(31);
@@ -1651,9 +1651,9 @@ async fn a_loaded_joiner_keeps_its_stream_until_it_withdraws() {
     let [source, one] = groups;
     let entry = queued_pair(&s, &request, source).await;
     let join = p.reserve_player(source, c, request.work, 90_000);
-    let joining = p.play_together(c, request.clone(), join).await.unwrap();
+    let joining = p.play_synchronized(c, request.clone(), join).await.unwrap();
     let tickets = select(&s, one, &[a, b]).await;
-    assert!(matches!(p.play_together(a, request.clone(), tickets[0]).await, Err(PlayError::LimitReached { .. })));
+    assert!(matches!(p.play_synchronized(a, request.clone(), tickets[0]).await, Err(PlayError::LimitReached { .. })));
     assert_eq!(p.reserved_session(join), Some(Some(joining.session)));
     p.release_player(join);
     for (who, ticket) in [a, b].into_iter().zip(tickets) {
@@ -1674,7 +1674,7 @@ async fn a_complete_retry_can_still_name_the_original_queue_after_a_failed_load_
     let [source, one, two] = groups;
     let entry = queued_pair(&s, &request, source).await;
     let first = select(&s, one, &[a, b]).await;
-    p.play_together(b, request.clone(), first[1]).await.unwrap();
+    p.play_synchronized(b, request.clone(), first[1]).await.unwrap();
     p.release_player(first[0]);
     p.settle_group_moves();
     for (who, ticket) in [a, b].into_iter().zip(select(&s, two, &[a, b]).await) {
@@ -1782,7 +1782,7 @@ async fn a_departed_additions_writer_can_return_or_follow_a_complete_correction(
         let d = sam_on(Uuid::from_u128(13));
         let idle = p.reserve_player(one, d, request.work, 90_000);
         if loaded {
-            p.play_together(d, request.clone(), idle).await.unwrap();
+            p.play_synchronized(d, request.clone(), idle).await.unwrap();
         }
         p.disconnect_player(first[2]);
         p.settle_group_moves();
@@ -1843,7 +1843,7 @@ async fn an_earlier_addition_cannot_win_a_contest_against_the_last_original() {
     let entry = queued_pair(&s, &request, source).await;
     let first = select(&s, one, &[a, b, c]).await;
     let second = select(&s, two, &[b, d]).await;
-    let waiting = p.play_together(b, request.clone(), second[0]).await.unwrap();
+    let waiting = p.play_synchronized(b, request.clone(), second[0]).await.unwrap();
     confirm_at(&s, c, &request, first[2], 100_000).await;
     confirm_at(&s, d, &request, second[1], 110_000).await;
     p.disconnect_player(first[0]);
@@ -1865,7 +1865,7 @@ async fn another_profiles_loaded_join_does_not_spend_the_originals_stream_limit(
     let [source, one] = [282, 283].map(Uuid::from_u128);
     queued_pair(&s, &request, source).await;
     let join = p.reserve_player(source, c, request.work, 90_000);
-    let joining = p.play_together(c, request.clone(), join).await.unwrap();
+    let joining = p.play_synchronized(c, request.clone(), join).await.unwrap();
     let next = select(&s, one, &[a, b]).await;
     start_player(p, a, &request, next[0]).await;
     assert_eq!(p.reserved_session(join), Some(Some(joining.session)));
@@ -1940,7 +1940,7 @@ async fn a_loaded_join_is_not_a_return_after_every_original_disconnects() {
     queued_pair(&s, &request, source).await;
     let row = history_rows(&s).await[0].0;
     let join = p.reserve_player(source, d, request.work, 90_000);
-    p.play_together(d, request.clone(), join).await.unwrap();
+    p.play_synchronized(d, request.clone(), join).await.unwrap();
     let first = select(&s, one, &[a, b, c]).await;
     confirm_at(&s, c, &request, first[2], 100_000).await;
     for ticket in first.into_iter().rev() {
@@ -2051,7 +2051,7 @@ async fn a_complete_retry_retains_a_list_after_forced_release_or_timeout() {
         let [source, one, two] = groups;
         let (entry, previous) = queued_players(&s, &request, source).await;
         let first = select(&s, one, &[a, b]).await;
-        p.play_together(a, request.clone(), first[0]).await.unwrap();
+        p.play_synchronized(a, request.clone(), first[0]).await.unwrap();
         if !convert {
             s.later(31);
             p.tick().await;
@@ -2080,7 +2080,7 @@ async fn an_inherited_owner_can_retry_after_a_second_release_at_capacity() {
     confirm_at(&s, c, &request, first[2], 100_000).await;
     assert_only_owner(p, &groups, entry, one).await;
     let second = select(&s, two, &[a, b, c]).await;
-    p.play_together(b, request.clone(), second[1]).await.unwrap();
+    p.play_synchronized(b, request.clone(), second[1]).await.unwrap();
     p.release_player(second[0]);
     p.settle_group_moves();
     for (who, ticket) in [a, b, c].into_iter().zip(select(&s, three, &[a, b, c]).await) {
@@ -2099,7 +2099,7 @@ async fn a_displaced_device_that_plays_independently_gives_up_its_retry() {
     let [source, one, two] = [304, 305, 306].map(Uuid::from_u128);
     let entry = queued_pair(&s, &request, source).await;
     let first = select(&s, one, &[a, b]).await;
-    p.play_together(b, request.clone(), first[1]).await.unwrap();
+    p.play_synchronized(b, request.clone(), first[1]).await.unwrap();
     p.release_player(first[0]);
     p.settle_group_moves();
     request.limits.streams = 3;

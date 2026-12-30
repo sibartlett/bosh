@@ -93,7 +93,7 @@ impl Playback {
         mut request: PlayRequest,
         fell_back: bool,
         waits: &LimitsWait,
-        binding: Option<super::together::Binding>,
+        binding: Option<super::synchronized::Binding>,
         reserved: u64,
     ) -> Result<Played, PlayError> {
         let profile = request.profile.clone().bounded();
@@ -211,7 +211,7 @@ impl Playback {
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok((mut started, adaptive, output)) => {
-                    started.together = binding;
+                    started.synchronized = binding;
                     started.reserved_before_start = reserved;
                     let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
                     if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {

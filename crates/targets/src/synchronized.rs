@@ -40,7 +40,7 @@ pub struct SyncPlan {
     pub revision: u64,
     pub mode: SyncMode,
     pub work: Option<Uuid>,
-    /// Private to this player. Pass as together on its play request.
+    /// Private to this player. Send it as `sync_ticket` on its play request.
     pub ticket: Option<Uuid>,
     pub position_ms: i64,
     pub at_ms: i64,

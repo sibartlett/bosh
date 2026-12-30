@@ -52,7 +52,8 @@ impl Playback {
             let handing_over = state.sessions.get(&id).and_then(|s| s.kept).is_some_and(|(by, _)| is_live(&state, by));
             // A device may still send measurements for Automatic, but it
             // never decides the shared position, even on its last report.
-            if let Some(binding) = state.sessions.get(&id).filter(|s| s.profile == profile).and_then(|s| s.together) {
+            if let Some(binding) = state.sessions.get(&id).filter(|s| s.profile == profile).and_then(|s| s.synchronized)
+            {
                 let slot = state.slots.get(&binding.ticket).ok_or(PlayError::Gone)?;
                 report.position_ms = slot.position;
                 if report.state != PlayState::Stopped || clock {
@@ -60,7 +61,10 @@ impl Playback {
                 }
             }
             if report.state == PlayState::Playing
-                && state.sessions.get(&id).is_some_and(|s| s.profile == profile && s.together.is_none() && s.follower)
+                && state
+                    .sessions
+                    .get(&id)
+                    .is_some_and(|s| s.profile == profile && s.synchronized.is_none() && s.follower)
             {
                 state.resume_writer(id, self);
             }
@@ -120,7 +124,7 @@ impl Playback {
             // A pause, or a key or a tap, is someone there: autoplay's run
             // starts again.
             let touched = report.touched || (changed && report.state == PlayState::Paused);
-            let near_end = session.together.is_none()
+            let near_end = session.synchronized.is_none()
                 && report.state != PlayState::Stopped
                 && next_from(session.duration, session.credits).is_some_and(|from| position >= from);
             session.record.note(session.state, since);
@@ -140,7 +144,7 @@ impl Playback {
                 let _ = self.inner.changes.send(LiveChange::Changed { session: id, profile });
             }
             session.dirty |= (position != session.position || changed)
-                && (session.together.is_none() || session.played || report.state == PlayState::Playing);
+                && (session.synchronized.is_none() || session.played || report.state == PlayState::Playing);
             session.position = position;
             session.state = report.state;
             session.last_report = now;
@@ -171,7 +175,7 @@ impl Playback {
             // At once at most once a second: more often waits for the tick.
             let write = !session.follower && (changed || seek) && since >= REPORT_EVERY;
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
-            let independent = session.together.is_none();
+            let independent = session.synchronized.is_none();
             let mut ended: Vec<Ended> = Vec::new();
             if touched {
                 state.queues.touched(queue);

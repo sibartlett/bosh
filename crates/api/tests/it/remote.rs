@@ -26,7 +26,9 @@ use uuid::Uuid;
 use crate::Served;
 
 mod groups;
-mod together;
+mod synchronized;
+
+const GROUPS: &str = "/api/v1/playback/groups";
 
 /// Signs in by the `x-test-as` header's name, while the name is signed in;
 /// checks can't tell while `unsure`. Counts the times the sign-in was used

@@ -236,7 +236,7 @@ impl Devices {
 /// Lists saved groups and available devices, including TVs still in
 /// the cast menu while a cast starts or plays. Contacts no device.
 #[utoipa::path(
-    get, path = "/together/groups", operation_id = "list_device_groups", tag = "remote",
+    get, path = "/playback/groups", operation_id = "list_device_groups", tag = "remote",
     responses(
         (status = 200, description = "The account's groups and choices", body = DeviceGroups),
         (status = 401, description = "Not signed in", body = ApiError),
@@ -261,7 +261,7 @@ pub(crate) async fn list(
 
 /// Saves a selection for the account without starting playback.
 #[utoipa::path(
-    post, path = "/together/groups", operation_id = "create_device_group", tag = "remote",
+    post, path = "/playback/groups", operation_id = "create_device_group", tag = "remote",
     request_body = NewDeviceGroup,
     responses(
         (status = 201, description = "The saved group", body = DeviceGroup),
@@ -286,7 +286,7 @@ pub(crate) async fn create(
 
 /// Renames a group or changes its selection. Omitted members stay.
 #[utoipa::path(
-    patch, path = "/together/groups/{id}", operation_id = "edit_device_group", tag = "remote",
+    patch, path = "/playback/groups/{id}", operation_id = "edit_device_group", tag = "remote",
     params(("id" = Uuid, Path, description = "The saved group")),
     request_body = EditDeviceGroup,
     responses(
@@ -341,7 +341,7 @@ async fn save(
 
 /// Deletes the saved selection only.
 #[utoipa::path(
-    delete, path = "/together/groups/{id}", operation_id = "delete_device_group", tag = "remote",
+    delete, path = "/playback/groups/{id}", operation_id = "delete_device_group", tag = "remote",
     params(("id" = Uuid, Path, description = "The saved group"), DeleteDeviceGroup),
     responses(
         (status = 204, description = "Deleted"),

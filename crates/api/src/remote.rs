@@ -33,8 +33,9 @@
 //! worded by the server in each reader's language, as are the reasons a
 //! player gives for refusing a command.
 //!
-//! Watching together's messages join here (playback.md#watching-together),
-//! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
+//! This socket carries synchronized playback plans and readings
+//! ([playback.md](../../../specs/playback.md#synchronized-playback)).
+//! Jellyfin apps join as targets of their own (the `jellyfin` crate's),
 //! listed and controlled here like any other.
 
 pub(crate) mod pace;
@@ -1022,7 +1023,7 @@ impl Remote {
             RemoteIn::Sync { reading } => {
                 let link = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone());
                 if let Some(link) = link {
-                    crate::together::reading(&self.state, self.viewer, &link, reading).await;
+                    crate::synchronized::reading(&self.state, self.viewer, &link, reading).await;
                 }
                 Next::Carry
             }

@@ -33,13 +33,13 @@ mod found;
 mod moving;
 mod put_back;
 mod source;
-mod together;
+mod synchronized;
 pub use follow::ToFollow;
 pub(crate) use found::Turn;
 pub use moving::Moving;
 pub use put_back::{Place, TakenOut};
 pub(crate) use source::StartedFrom;
-pub use together::GroupPlay;
+pub use synchronized::GroupPlay;
 
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;

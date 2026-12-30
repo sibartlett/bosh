@@ -80,7 +80,7 @@ mod reports;
 mod starting;
 mod streams;
 mod subtitles_beside;
-mod together;
+mod synchronized;
 mod transfer;
 mod types;
 mod upkeep;
@@ -167,7 +167,7 @@ struct Inner {
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
-    slots: HashMap<Uuid, together::Slot>,
+    slots: HashMap<Uuid, synchronized::Slot>,
     /// Orders reservations against independent starts, even on one clock tick.
     reservation: u64,
     /// A whole selection moving together can carry its queue and stream.
@@ -218,7 +218,7 @@ impl Sending {
 
 struct Session {
     /// A ticket binds one device to one title in a synchronized session.
-    together: Option<together::Binding>,
+    synchronized: Option<synchronized::Binding>,
     reserved_before_start: u64,
     /// Only one session per participating profile writes progress and History.
     follower: bool,

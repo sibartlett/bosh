@@ -56,7 +56,7 @@ pub(super) struct Writer {
 
 impl Session {
     pub(super) fn queue_id(&self) -> Uuid {
-        self.together.map_or(self.id, |b| b.group)
+        self.synchronized.map_or(self.id, |b| b.group)
     }
 
     pub(super) fn carried_record(&self, now: Duration) -> Record {
@@ -71,7 +71,7 @@ impl Writer {
     fn stays(
         &self,
         profile: Uuid,
-        slots: &HashMap<Uuid, super::together::Slot>,
+        slots: &HashMap<Uuid, super::synchronized::Slot>,
         sessions: &HashMap<Uuid, Session>,
         moving: &[Uuid],
     ) -> bool {
@@ -134,7 +134,7 @@ impl Transfer {
     }
 
     fn owns_history(&self, state: &State, s: &Session) -> bool {
-        s.together.is_some_and(|b| self.involves(b.group))
+        s.synchronized.is_some_and(|b| self.involves(b.group))
             && self.rows.get(&s.profile).and_then(|id| state.transfer_writers.get(id)).is_some_and(|w| w.work == s.work)
     }
 
@@ -206,7 +206,7 @@ impl Transfer {
 impl State {
     pub(super) fn group_writer(&self, group: Uuid, profile: Uuid) -> Option<&Session> {
         self.sessions.values().find(|s| {
-            s.profile == profile && !s.follower && s.ended.is_none() && s.together.is_some_and(|b| b.group == group)
+            s.profile == profile && !s.follower && s.ended.is_none() && s.synchronized.is_some_and(|b| b.group == group)
         })
     }
 
@@ -233,7 +233,7 @@ impl State {
             .or_else(|| {
                 self.sessions
                     .values()
-                    .filter(|s| s.ended.is_none() && s.together.is_none() && is_replaced(s, who, None))
+                    .filter(|s| s.ended.is_none() && s.synchronized.is_none() && is_replaced(s, who, None))
                     .max_by_key(|s| (s.kept.is_none(), s.id))
                     .map(|s| s.id)
             })
@@ -304,7 +304,7 @@ impl State {
 
     /// A move carries History on confirmation, not when media loads.
     pub(super) fn transfers_history(&self, previous: &Session, next: &Session) -> bool {
-        let Some(binding) = next.together else { return false };
+        let Some(binding) = next.synchronized else { return false };
         // Don't borrow an unrelated play on another selected device.
         // It must still close its own row when the device switches.
         previous.queue_id() != binding.group && self.transfers.iter().any(|t| t.owns_history(self, next))
@@ -331,7 +331,7 @@ impl State {
         }
     }
 
-    pub(super) fn remove_player(&mut self, ticket: Uuid) -> Option<super::together::Slot> {
+    pub(super) fn remove_player(&mut self, ticket: Uuid) -> Option<super::synchronized::Slot> {
         let slot = self.slots.remove(&ticket)?;
         if slot.session.is_none() {
             self.redirect_kept(ticket, None);
@@ -346,7 +346,7 @@ impl State {
     /// writer can already be keeping History for the other play.
     pub(super) fn resume_writer(&mut self, id: Uuid, playback: &Playback) {
         let Some(s) = self.sessions.get(&id).filter(|s| s.follower && s.ended.is_none()) else { return };
-        if let Some(binding) = s.together {
+        if let Some(binding) = s.synchronized {
             if self.group_writer(binding.group, s.profile).is_some() {
                 return;
             }

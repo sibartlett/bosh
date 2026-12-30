@@ -37,8 +37,8 @@
 //! cast is a playback session of the caster's profile), so the place and
 //! watched state are kept by the session's reports, as for anything else.
 
-mod together;
-pub use together::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
+mod synchronized;
+pub use synchronized::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

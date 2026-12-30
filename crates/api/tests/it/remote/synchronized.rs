@@ -3,7 +3,7 @@
 
 use super::*;
 
-const SESSIONS: &str = "/api/v1/together/sessions";
+const SESSIONS: &str = "/api/v1/playback/synchronized-sessions";
 
 async fn setup() -> Server {
     server_made(Duration::from_secs(30), Devices::Synchronized).await
@@ -44,7 +44,10 @@ impl Player {
     }
 
     fn body(&self) -> Value {
-        json!({"work":self.plan["work"], "device":self.device, "profile":crate::queue::browser(), "together":self.plan["ticket"]})
+        json!({
+            "work": self.plan["work"], "device": self.device,
+            "profile": crate::queue::browser(), "sync_ticket": self.plan["ticket"]
+        })
     }
 
     async fn load(&mut self, server: &Server) {
@@ -191,8 +194,7 @@ async fn saved_selection_is_a_snapshot_and_legacy_or_unreachable_players_never_s
     let mut legacy = connect(&s, "sam").await;
     let other = tab_hello(&mut legacy, 14, 1).await;
     let save = json!({"name":"Both","members":[a.id,other]});
-    let path = "/api/v1/together/groups";
-    let (status, group) = call(&s, "sam", "POST", path, Some(save)).await;
+    let (status, group) = call(&s, "sam", "POST", GROUPS, Some(save)).await;
     assert_eq!(status, 201);
     let mut body = json!({"members":[a.id,other],"group":group["id"],"version":1,"work":s.films[0]});
     let (status, error) = call(&s, "sam", "POST", SESSIONS, Some(body.clone())).await;
@@ -203,7 +205,7 @@ async fn saved_selection_is_a_snapshot_and_legacy_or_unreachable_players_never_s
     let (status, g) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
     assert_eq!(status, 201, "{g}");
     a.load(&s).await;
-    let path = format!("{path}/{}?version=1", group["id"].as_str().unwrap());
+    let path = format!("{GROUPS}/{}?version=1", group["id"].as_str().unwrap());
     assert_eq!(call(&s, "sam", "DELETE", &path, None).await.0, 204);
     let id = g["id"].as_str().unwrap();
     assert_eq!(sessions(&s, "sam").await[0]["id"], id);
@@ -804,7 +806,7 @@ async fn only_a_whole_reselection_can_redirect_up_next_while_another_member_load
     let (mut a, mut b, source) = pair(&s, "sam").await;
     add_next(&s, &source).await;
     let expected = up_next(&s, &source).await;
-    let together = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+    let whole = select_pair(&s, &mut a, &mut b, s.films[1]).await;
     ready(&mut a, &mut b, 0).await;
     s.clock.advance(Duration::from_secs(1));
     a.read("playing", 1000, 200).await;
@@ -815,7 +817,7 @@ async fn only_a_whole_reselection_can_redirect_up_next_while_another_member_load
     a.read("playing", 2000, 200).await;
     c.read("playing", 2000, 200).await;
     b.read("playing", 2000, 1200).await;
-    assert_eq!(up_next(&s, &together).await, expected);
+    assert_eq!(up_next(&s, &whole).await, expected);
     assert_eq!(up_next(&s, &split).await, json!([]));
 }
 

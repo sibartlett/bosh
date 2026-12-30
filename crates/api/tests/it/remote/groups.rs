@@ -2,8 +2,6 @@
 
 use super::*;
 
-const GROUPS: &str = "/api/v1/together/groups";
-
 async fn list(server: &Server, who: &str) -> Value {
     let (status, body) = call(server, who, "GET", GROUPS, None).await;
     assert_eq!(status, 200, "{body}");
