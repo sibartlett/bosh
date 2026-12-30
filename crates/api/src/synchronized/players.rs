@@ -109,7 +109,7 @@ async fn players(state: &AppState, viewer: Viewer, saved: Vec<groups::Group>) ->
         let at = now(state);
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
         for g in groups.values().filter(|g| g.account == viewer.account) {
-            let Some(id) = g.saved else { continue };
+            let Some(id) = g.saved.as_ref().map(|saved| saved.id) else { continue };
             if g.players.iter().all(|p| p.replacing.is_some()) {
                 continue;
             }

@@ -122,3 +122,33 @@ async fn a_disconnect_on_either_end_of_a_move_releases_both_plans_before_the_que
         assert_eq!(p.queue(destination).await.unwrap().next.len(), 1);
     }
 }
+
+#[tokio::test]
+async fn a_guarded_disconnect_rechecks_the_retained_stream_under_the_playback_lock() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let p = &s.playback;
+    let group = Uuid::from_u128(81);
+    let a = sam_on(Uuid::from_u128(51));
+    let b = sam_on(Uuid::from_u128(52));
+    let mut request = s.request(browser());
+    let departing = p.reserve_player(group, a, request.work, 0);
+    let retained = p.reserve_player(group, b, request.work, 0);
+    let stream = p.play_synchronized(b, request.clone(), retained).await.unwrap().session;
+    assert!(p.started_player(retained, Some(stream)));
+    // The coordinator last saw this stream, but a retry wins the lock.
+    assert_eq!(p.reserved_session(retained), Some(Some(stream)));
+    request.replaces = Some(stream);
+    let replacement = p.play_synchronized(b, request.clone(), retained).await.unwrap().session;
+    assert!(!p.disconnect_if_current(departing, retained, stream));
+    assert_eq!(p.reserved_session(departing), Some(None));
+    let unrelated = p.reserve_player(Uuid::from_u128(82), a, request.work, 0);
+    assert!(!p.disconnect_if_current(unrelated, retained, replacement));
+    assert_eq!(p.reserved_session(unrelated), Some(None));
+    let same_device = p.reserve_player(group, b, request.work, 0);
+    assert!(!p.disconnect_if_current(same_device, retained, replacement));
+    assert_eq!(p.reserved_session(same_device), Some(None));
+    assert_eq!(p.reserved_session(retained), Some(Some(replacement)));
+    p.release_player(retained);
+    assert!(!p.disconnect_if_current(departing, retained, replacement));
+    assert_eq!(p.reserved_session(departing), Some(None));
+}

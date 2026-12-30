@@ -192,7 +192,7 @@ impl Playback {
 
     /// An idle player that joins a paused group can return to that
     /// group once ready. This neither starts History nor ends a fallback.
-    pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) {
+    pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
         let mut state = self.state();
         if let Some(slot) = state.slots.get_mut(&ticket)
             && slot.idle_join
@@ -200,7 +200,9 @@ impl Playback {
             && slot.session == media
         {
             slot.attempt = false;
+            return true;
         }
+        false
     }
 
     /// Only the device's own first playing sample commits its handoff.
@@ -325,7 +327,25 @@ impl Playback {
     /// A closed socket cannot resume the old plan. Remove both ends
     /// before deciding whether its queue has a player to return to.
     pub fn disconnect_player(&self, ticket: Uuid) {
+        self.disconnect(&mut self.state(), ticket);
+    }
+
+    /// A stop report or a stream replacement can race the coordinator.
+    /// Keep the retained stream check and the disconnect under one lock.
+    pub fn disconnect_if_current(&self, ticket: Uuid, retained: Uuid, media: Uuid) -> bool {
         let mut state = self.state();
+        let (Some(departing), Some(staying)) = (state.slots.get(&ticket), state.slots.get(&retained)) else {
+            return false;
+        };
+        // A disconnect also withdraws earlier reservations on that device.
+        if departing.group != staying.group || departing.who == staying.who || staying.session != Some(media) {
+            return false;
+        }
+        self.disconnect(&mut state, ticket);
+        true
+    }
+
+    fn disconnect(&self, state: &mut State, ticket: Uuid) {
         let Some(slot) = state.slots.get(&ticket) else { return };
         let tickets: Vec<_> = state
             .slots
@@ -336,7 +356,7 @@ impl Playback {
         let who = slot.who;
         state.cancel_retry(who);
         for ticket in tickets {
-            self.release_slot(&mut state, ticket);
+            self.release_slot(state, ticket);
         }
     }
 

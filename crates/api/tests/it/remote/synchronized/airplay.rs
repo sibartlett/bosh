@@ -142,10 +142,17 @@ async fn mixed_selection_rechecks_access_and_a_sleeping_member_catches_up_withou
     let tv_play = screens.screen("tv");
     assert!(tv_play.loads.last().is_some_and(|p| *p > 90000), "{:?}", tv_play.loads);
     assert_eq!(tv_play.rates.last().unwrap().1, 1000);
-    assert_eq!(sessions(&s, "sam").await[0]["at_ms"], 10800);
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["at_ms"], 10800);
+    assert_eq!(list[0]["members"][1]["confirmed"], true);
     tokio::time::resume();
     groups::home(&s.db, false).await;
     assert!(!sessions(&s, "sam").await.to_string().contains(&tv.to_string()));
+    for retained in [tv, den] {
+        let leave = json!({"action":"leave","target":web.id,"if_confirmed":retained});
+        assert_eq!(control(&s, "sam", id, leave).await, 409);
+    }
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["target"], web.id);
     assert_eq!(control(&s, "sam", id, json!({"action":"join","target":den})).await, 422);
     for action in [json!({"action":"pause"}), json!({"action":"leave","target":tv}), json!({"action":"stop"})] {
         assert_eq!(control(&s, "sam", id, action).await, 404);
@@ -293,10 +300,78 @@ async fn a_tv_that_ignores_play_does_not_keep_restarting_its_peer() {
     // three fresh seconds at normal speed before it is in sync.
     advance(&s, 40).await;
     let list = sessions(&s, "sam").await;
-    assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync"}]));
+    assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync","confirmed":true}]));
     let screen = screens.screen("den");
     assert_eq!(screen.rates.iter().filter(|(_, rate)| *rate == 1000).count(), 1);
     assert!(screen.positions.last().unwrap().1 > 104000);
+}
+
+#[tokio::test]
+async fn a_paused_tv_join_only_confirms_when_that_session_owns_the_screen() {
+    let (s, screens, tv, den) = rooms().await;
+    let mut web = Player::open(&s, "sam", 71).await;
+    let start = json!({"members":[tv,web.id],"work":s.films[0]});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    web.load(&s).await;
+    web.read("ready", 0, 0).await;
+    until(|| !screens.screen("tv").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["confirmed"], true);
+    tokio::time::resume();
+
+    let (a, _b, id) = pair(&s, "alex").await;
+    assert_eq!(control(&s, "alex", &id, json!({"action":"pause"})).await, 204);
+    for target in [tv, den] {
+        assert_eq!(control(&s, "alex", &id, json!({"action":"join","target":target})).await, 204);
+    }
+    until(|| screens.screen("tv").loads.len() == 2 && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    let list = sessions(&s, "alex").await;
+    assert_eq!(list[0]["members"][2]["confirmed"], false);
+    assert_eq!(list[0]["members"][3]["confirmed"], true);
+    let leave = |target| json!({"action":"leave","target":a.id,"if_confirmed":target});
+    assert_eq!(control(&s, "alex", &id, leave(tv)).await, 409);
+    assert_eq!(sessions(&s, "alex").await, list);
+    assert_eq!(control(&s, "alex", &id, leave(den)).await, 204);
+    assert_eq!(sessions(&s, "sam").await[0]["members"][0]["confirmed"], true);
+}
+
+#[tokio::test]
+async fn a_paused_tv_behind_another_cast_cannot_keep_the_original_players_queue() {
+    let (s, screens, tv, den) = rooms().await;
+    let start = json!({"members":[tv,den],"work":s.films[0]});
+    let (status, group) = call(&s, "alex", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    assert_eq!(sessions(&s, "alex").await[0]["members"][0]["confirmed"], true);
+    tokio::time::resume();
+
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 3000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 4000, 90200).await;
+    b.read("playing", 4000, 90200).await;
+    add_next(&s, &id).await;
+    let expected = up_next(&s, &id).await;
+    assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"join","target":tv})).await, 204);
+    until(|| screens.screen("tv").loads.len() == 2).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], false);
+    tokio::time::resume();
+
+    let next = select_pair(&s, &mut a, &mut b, s.films[1]).await;
+    ready(&mut a, &mut b, 7000).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 8000, 200).await;
+    b.read("playing", 8000, 200).await;
+    assert_eq!(up_next(&s, &next).await, expected);
 }
 
 #[tokio::test]
