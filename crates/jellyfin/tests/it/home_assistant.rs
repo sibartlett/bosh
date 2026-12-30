@@ -9,6 +9,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod groups;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -51,6 +53,10 @@ struct Server {
     _media: tempfile::TempDir,
     _shows: tempfile::TempDir,
     router: Router,
+    api: Api,
+    serving: tokio::task::JoinHandle<std::io::Result<()>>,
+    rebuild: Box<dyn Fn() -> Api + Send + Sync>,
+    clock: Arc<ManualClock>,
     address: SocketAddr,
     /// Sam's session cookie, in the web client.
     sam: String,
@@ -61,7 +67,6 @@ struct Server {
     show: Uuid,
     backdrop: Vec<u8>,
     library: Uuid,
-    poster: Vec<u8>,
     db: db::Db,
     /// Profiles' limits, as the server's API sets them.
     limits: limits::ProfileLimits,
@@ -79,10 +84,14 @@ fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
 /// A server with two accounts, one movie, matched with a poster and a
 /// backdrop, and one episode, serving on a port of its own.
 async fn server() -> Server {
+    server_with(None).await
+}
+
+async fn server_with(screens: Option<cast::airplay::player::fake::Receivers>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let context = Context::new(clock, Arc::new(SeededRandom::new(3)));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -158,7 +167,9 @@ async fn server() -> Server {
     };
     catalog.write_match(&unmatched[0], "tmdb", &found).await.unwrap();
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
-    let poster = png(780, 1170, 1);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(640, 960).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let poster = bytes.into_inner();
     for picture in catalog.artwork_to_fetch(&[], 10).await.unwrap() {
         let bytes = if picture.kind == "poster" { poster.clone() } else { png(1280, 720, 2) };
         let hash = blobs.put(bytes).await.unwrap();
@@ -215,48 +226,59 @@ async fn server() -> Server {
         tx.commit().await.unwrap();
     }
 
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
-    let playback = playback::Playback::new(
-        context.clone(),
-        db.clone(),
-        catalog.clone(),
-        connections.clone(),
-        playback::Transcoders::new(),
-    );
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
-    let api = Api::new(
-        context.clone(),
-        db.clone(),
-        accounts.clone(),
-        catalog.clone(),
-        connections,
-        jobs,
-        Arc::new(SessionAuth::new(accounts.clone())),
-    )
-    .with_playback(playback.clone());
-    let jellyfin = jellyfin::Jellyfin::new(
-        context,
-        accounts.clone(),
-        catalog,
-        playback,
-        Some(blobs),
-        limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
-        &[5; 32],
-        api.server_language(),
-    )
-    .with_targets(api.targets().clone());
-    let api = api.with_front(Arc::new({
-        let jellyfin = jellyfin.clone();
-        move |router| jellyfin.in_front_of(router)
-    }));
+    let rebuild = {
+        let db = db.clone();
+        let context = context.clone();
+        let catalog = catalog.clone();
+        let profile_limits = profile_limits.clone();
+        move || {
+            let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+            let playback = playback::Playback::new(
+                context.clone(),
+                db.clone(),
+                catalog.clone(),
+                connections.clone(),
+                playback::Transcoders::new(),
+            );
+            let api = Api::new(
+                context.clone(),
+                db.clone(),
+                accounts.clone(),
+                catalog.clone(),
+                connections.clone(),
+                jobs,
+                Arc::new(SessionAuth::new(accounts.clone())),
+            )
+            .with_playback(playback.clone());
+            let jellyfin = jellyfin::Jellyfin::new(
+                context.clone(),
+                accounts.clone(),
+                catalog.clone(),
+                playback.clone(),
+                Some(blobs.clone()),
+                limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
+                &[5; 32],
+                api.server_language(),
+            )
+            .with_targets(api.targets().clone())
+            .with_group_players(api.group_players());
+            (api.with_front(Arc::new(move |router| jellyfin.in_front_of(router))), playback)
+        }
+    };
+    let (api, playback) = rebuild();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(api.serve(listener));
+    let serving = tokio::spawn(api.serve(listener));
     let server = Server {
         _dir: dir,
         _media: media,
         _shows: shows,
         router: api.router(),
+        api,
+        serving,
+        rebuild: Box::new(move || rebuild().0),
+        clock,
         address,
         sam,
         work,
@@ -264,11 +286,13 @@ async fn server() -> Server {
         show,
         backdrop,
         library: library.library.id,
-        poster,
         db,
         limits: profile_limits,
     };
     server.join("alex").await;
+    if let Some(screens) = screens {
+        groups::airplay::attach(&server, context, catalog, playback, screens).await;
+    }
     server
 }
 
@@ -510,8 +534,9 @@ async fn home_assistant_signs_in_follows_and_controls_a_session_and_browses() {
     assert_eq!(image, format!("/Items/{}/Images/Primary?MaxWidth=500&format=jpg&ApiKey={token}", s.work.simple()));
     let picture = s.send(Method::GET, &image, None, &[]).await;
     assert_eq!(picture.status(), StatusCode::OK);
-    assert_eq!(picture.headers()[header::CONTENT_TYPE], "image/png");
-    assert_eq!(picture.into_body().collect().await.unwrap().to_bytes().to_vec(), s.poster);
+    assert_eq!(picture.headers()[header::CONTENT_TYPE], "image/jpeg");
+    let resized = image::load_from_memory(&picture.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!((resized.width(), resized.height()), (500, 750));
 
     // Its commands, as the client sends them.
     let id = s.work.simple().to_string();
@@ -669,18 +694,22 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
     assert_eq!(paused.status(), StatusCode::NOT_FOUND);
 }
 
+async fn restrict(s: &Server, user: &str) {
+    let profile = Uuid::parse_str(user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_title_its_profile_doesnt_see_is_listed_playing_no_item() {
     let s = server().await;
     let (token, user, _) = s.sign_in("sam").await;
     // Sam's a member here, under an age limit of 12: the movie, unrated,
     // is hidden, though Sam's own player plays it.
-    let profile = Uuid::parse_str(&user).unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
-    s.limits.set(profile, kids).await.unwrap();
+    restrict(&s, &user).await;
 
     let (_player, web) = playing(&s).await;
     let sessions = sessions_playing(&s, &token, &web).await;

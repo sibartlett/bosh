@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tarfile
 import traceback
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import asynccontextmanager, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -387,9 +387,9 @@ async def exercise(page, origin, owner, other, hass):
     report("Moonfin signed out, session gone")
 
 
-async def clients(root, origin, owner, other):
+@asynccontextmanager
+async def home_assistant(root):
     from homeassistant import bootstrap, core, loader
-    from playwright.async_api import async_playwright
 
     hass = core.HomeAssistant(str(root))
     loader.async_setup(hass)
@@ -409,6 +409,15 @@ async def clients(root, origin, owner, other):
     try:
         check(await bootstrap.async_from_config_dict(config, hass), "Home Assistant boot")
         await hass.async_start()
+        yield hass
+    finally:
+        await hass.async_stop(force=True)
+
+
+async def clients(root, origin, owner, other):
+    from playwright.async_api import async_playwright
+
+    async with home_assistant(root) as hass:
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(
                 channel="chrome",
@@ -434,8 +443,6 @@ async def clients(root, origin, owner, other):
             if owner.bosh:
                 await disabled(await fresh_page(), origin, owner)
             await exercise(await fresh_page(), origin, owner, other, hass)
-    finally:
-        await hass.async_stop(force=True)
 
 
 def main(args):

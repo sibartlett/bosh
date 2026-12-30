@@ -49,6 +49,11 @@ impl Keys {
         self.id(&[b"jellyfin app", account.as_bytes(), token.as_bytes()])
     }
 
+    /// Independent of a group's name, members and current playback.
+    pub(crate) fn group_player(&self, account: Uuid, group: Uuid) -> Uuid {
+        self.id(&[b"saved group", account.as_bytes(), group.as_bytes()])
+    }
+
     /// The id of `channel` as a media source given to the token `token`.
     pub(crate) fn live_source(&self, token: Uuid, channel: Uuid) -> String {
         hex(self.id(&[b"live source", token.as_bytes(), channel.as_bytes()]))

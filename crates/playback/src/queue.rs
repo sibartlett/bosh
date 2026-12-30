@@ -1132,13 +1132,11 @@ impl Playback {
         self.live_session_of(profile, device)
     }
 
-    /// `session`'s queue as a Jellyfin session lists it (`NowPlayingQueue`):
-    /// the entry playing, then Up next and the source's next one, each as
-    /// its entry's id and its work; titles the profile no longer sees left
-    /// out.
-    pub fn queue_items(&self, session: Uuid) -> (Option<Uuid>, Vec<(Uuid, Uuid)>) {
+    /// Jellyfin's `NowPlayingQueue`, only for the owning profile. Each
+    /// visible entry has its own id and work, starting with what plays.
+    pub fn queue_items(&self, session: Uuid, profile: Uuid) -> (Option<Uuid>, Vec<(Uuid, Uuid)>) {
         let state = self.queues();
-        let Some(queue) = state.queues.of(session) else { return (None, Vec::new()) };
+        let Some(queue) = state.queues.of(session).filter(|q| q.profile == profile) else { return (None, Vec::new()) };
         let source = queue.source.iter().flat_map(|s| queue.visible(&s.shown)).take(1);
         let items = queue.now.iter().chain(queue.visible(&queue.next)).chain(source).map(|e| (e.id, e.work)).collect();
         (queue.now.as_ref().map(|e| e.id), items)

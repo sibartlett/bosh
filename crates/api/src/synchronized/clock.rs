@@ -22,6 +22,9 @@ pub(super) struct Player {
     ticket: Uuid,
     plan: SyncPlan,
     ready: bool,
+    /// Confirmation belongs to the shared start, even if the same
+    /// media stream survives a pause or a second preparation.
+    confirmed_start: bool,
     media: Option<Uuid>,
     confirmed: bool,
     /// This player's old stream stays available while another group
@@ -72,6 +75,7 @@ impl Player {
             ticket,
             plan,
             ready: false,
+            confirmed_start: false,
             media: None,
             confirmed: false,
             replacing: None,
@@ -112,6 +116,7 @@ impl Player {
             self.media = media;
             self.confirmed = false;
             self.ready = false;
+            self.confirmed_start = false;
             self.playing = false;
             self.last = None;
             self.last_progress = None;
@@ -125,7 +130,7 @@ impl Player {
 
     // A TV keeps following the play on screen until its replacement
     // starts. A browser may be using the same link for both plans.
-    fn follows_plan(&self) -> bool {
+    pub(super) fn follows_plan(&self) -> bool {
         self.replacing.is_none() || (self.tv.is_some() && self.another_tab)
     }
 
@@ -203,6 +208,10 @@ pub(super) struct Group {
     pub id: Uuid,
     pub account: Uuid,
     pub owner: Who,
+    pub saved: Option<Uuid>,
+    /// Remotes without a confirmation step need the whole selection
+    /// until each selected device confirms it started playing.
+    pub required: Vec<Uuid>,
     pub work: Uuid,
     pub players: Vec<Player>,
     pub duration: Option<i64>,
@@ -228,6 +237,8 @@ impl Group {
             id,
             account,
             owner,
+            saved: None,
+            required: vec![],
             work,
             players: vec![],
             duration,
@@ -274,6 +285,7 @@ impl Group {
         self.mode = if paused { SyncMode::Pause } else { SyncMode::Prepare };
         self.aligned = None;
         for p in &mut self.players {
+            p.confirmed_start = false;
             p.instruct(self.mode, self.position, now, now);
         }
     }
@@ -420,6 +432,7 @@ impl Group {
                 }
             } else if playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
+                p.confirmed_start = true;
             } else {
                 return false;
             }
@@ -442,8 +455,10 @@ impl Group {
             SyncState::Playing => p.correct(r, expected, projected, now),
             SyncState::Buffering => {
                 p.ready = false;
-                if p.plan.mode == SyncMode::Play && p.recovering && peers_playing {
-                    // A local catch-up that stalls stays local.
+                if p.plan.mode == SyncMode::Play && p.recovering && peers_playing && !self.required.contains(&p.target)
+                {
+                    // Only a required room still starting holds its
+                    // peers during a local correction.
                     p.instruct(SyncMode::Prepare, position, now, now);
                 } else if p.plan.mode == SyncMode::Play {
                     self.hold(position, false, now);
@@ -456,6 +471,12 @@ impl Group {
             SyncState::Ended => return true,
         }
         false
+    }
+
+    pub fn abort(&mut self, playback: &Playback, now: i64) {
+        for p in self.players.drain(..) {
+            p.stop(playback, now, false);
+        }
     }
 
     /// Called both on input and by the timer, so a slow member cannot
@@ -478,13 +499,29 @@ impl Group {
         for target in gone {
             self.remove(playback, target, now, false);
         }
+        let preparing = self.mode == SyncMode::Prepare;
+        let waited = preparing && now - self.at >= WAIT;
+        let all_ready = preparing && self.players.iter().all(|p| p.ready);
+        // A loss before the start can arrive after its scheduled time.
+        // Wait for each original player's own confirmation, never a
+        // timer tick or a peer's report. Later joins can catch up.
+        let need_ready = waited || self.mode == SyncMode::Play;
+        if self.required.iter().any(|id| {
+            !self.players.iter().any(|p| p.target == *id && p.replacing.is_none() && (!need_ready || p.ready))
+        }) {
+            self.abort(playback, now);
+        } else if !self.required.is_empty() && self.mode == SyncMode::Play {
+            if self.players.iter().all(|p| p.confirmed_start || !self.required.contains(&p.target)) {
+                self.required.clear();
+            } else if now - self.at >= WAIT {
+                self.abort(playback, now);
+            }
+        }
         if self.players.is_empty() {
             playback.end_group_queue(self.id);
             return false;
         }
-        if self.mode == SyncMode::Prepare
-            && (self.players.iter().all(|p| p.ready) || (now - self.at >= WAIT && self.players.iter().any(|p| p.ready)))
-        {
+        if all_ready || (waited && self.players.iter().any(|p| p.ready)) {
             // The first ready player sets the timeline once. Its actual
             // selected edition wins over the catalog's provisional copy.
             if let Some((_, resume)) = self.reference.take()

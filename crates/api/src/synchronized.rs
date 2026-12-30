@@ -3,6 +3,7 @@
 //! over catalog reads, media startup, socket writes or converter shutdown.
 
 mod clock;
+mod players;
 mod receivers;
 
 use std::collections::{HashMap, HashSet};
@@ -207,6 +208,15 @@ pub(crate) async fn start(
 ) -> Result<(StatusCode, Json<SessionInfo>), ApiError> {
     let viewer = viewer(&state, &headers).await?;
     let Json(body) = body.map_err(malformed)?;
+    Ok((StatusCode::CREATED, Json(begin(state, viewer, body, false).await?)))
+}
+
+async fn begin(
+    state: AppState,
+    viewer: Viewer,
+    body: StartSynchronizedSession,
+    require_all: bool,
+) -> Result<SessionInfo, ApiError> {
     let playback = playback(&state)?;
     let selection = selected(&state, viewer, &body).await?;
     if selection.iter().map(|(_, player)| player.link.device).collect::<HashSet<_>>().len() != selection.len() {
@@ -233,6 +243,9 @@ pub(crate) async fn start(
             let saved = playback::groups::existing(&mut conn, viewer.account, group, version)
                 .await
                 .map_err(crate::groups::group_error)?;
+            if require_all && body.members.len() != saved.members.len() {
+                return Err(invalid());
+            }
             if !selection.iter().all(|(id, p)| saved.members.iter().any(|m| m.apple_tv == p.tv && m.id == *id)) {
                 return Err(invalid());
             }
@@ -258,6 +271,10 @@ pub(crate) async fn start(
         return Err(conflict());
     }
     let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    group.saved = body.group;
+    if require_all {
+        group.required = body.members;
+    }
     let position = play.position;
     group.reference = Some((play.copy, play.resume));
     for (target, link) in selection {
@@ -276,7 +293,7 @@ pub(crate) async fn start(
     let info = group.info(playback, viewer.profile, at, true);
     groups.insert(id, group);
     run(&state, id);
-    Ok((StatusCode::CREATED, Json(info)))
+    Ok(info)
 }
 
 /// Control a session or change its membership. This never edits a saved group.
@@ -457,9 +474,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
         let mut groups = state.synchronized.lock();
         let at = now(state);
         if let Some(g) = groups.get_mut(&id).filter(|g| g.epoch == epoch) {
-            for p in g.players.drain(..) {
-                p.stop(playback, at, false);
-            }
+            g.abort(playback, at);
             tick(&mut groups, playback, id, at);
         }
         return;

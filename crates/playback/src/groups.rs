@@ -130,3 +130,51 @@ pub async fn delete(conn: &mut SqliteConnection, account: Uuid, id: Uuid) -> Res
         .await?;
     Ok(())
 }
+
+/// A saved destination as seen by a remote. The running session is
+/// separate from the saved selection and may outlive it.
+pub struct Player {
+    pub group: Group,
+    pub can_play: bool,
+    pub current: Option<Current>,
+}
+
+pub struct Current {
+    pub session: Uuid,
+    pub epoch: u64,
+    pub work: Uuid,
+    pub title: String,
+    pub position_ms: i64,
+    pub duration_ms: Option<i64>,
+    pub paused: bool,
+}
+
+pub enum Refusal {
+    NotFound,
+    Forbidden,
+    Unavailable,
+    Internal,
+}
+
+/// The server's coordinator, shared by protocols without giving either
+/// access to the other's authentication or HTTP routes.
+pub trait Players<Command>: Send + Sync {
+    fn list(&self, account: Uuid, profile: Uuid) -> futures_util::future::BoxFuture<'_, Result<Vec<Player>, Refusal>>;
+
+    fn play(
+        &self,
+        account: Uuid,
+        profile: Uuid,
+        group: Group,
+        work: Uuid,
+        start_ms: Option<i64>,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), Refusal>>;
+
+    fn control(
+        &self,
+        account: Uuid,
+        profile: Uuid,
+        current: Current,
+        command: Command,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), Refusal>>;
+}

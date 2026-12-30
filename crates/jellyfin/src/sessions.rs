@@ -45,9 +45,12 @@ use crate::items::{TICKS_PER_MS, tag};
 use crate::socket::Connection;
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
 
+mod groups;
 mod moving;
+mod transport;
 mod viewing;
 use moving::following;
+use transport::playstate;
 
 /// Apps whose capabilities are kept at most; past that, those of apps
 /// without a socket open longest unseen are forgotten.
@@ -1261,10 +1264,14 @@ async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabil
     StatusCode::NO_CONTENT
 }
 
-fn check_control(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<()> {
+/// General commands, messages and remote browsing are device-local.
+async fn check_control(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<TargetState> {
     let who = Who { account: caller.token.account, profile: caller.token.profile };
-    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
-    listed.reachable.then_some(()).ok_or(JfError::Forbidden)
+    let Some(listed) = jellyfin.targets().find(&who, id) else {
+        groups::resolve(jellyfin, caller, id).await?;
+        return Err(JfError::BadRequest("jellyfin.notSupported"));
+    };
+    listed.reachable.then_some(listed.state).ok_or(JfError::Forbidden)
 }
 
 async fn not_supported(_caller: Caller) -> JfError {
@@ -1628,8 +1635,7 @@ pub(crate) async fn session_list(
         let queue = jellyfin
             .targets()
             .session_of(&who, listed.id)
-            .filter(|session| playback.queue_owner(*session) == Some(who.profile))
-            .map(|session| playback.queue_items(session))
+            .map(|session| playback.queue_items(session, who.profile))
             .unwrap_or_default();
         let seen = Seen { device_id: session_device, user, user_name, language, now: &now, queue };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
@@ -1664,6 +1670,7 @@ pub(crate) async fn session_list(
         let seen = Seen { device_id, user, user_name, language, now: &now, queue: Default::default() };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
+    groups::append(jellyfin, who, listing, language, &now, &mut names, &mut sessions).await?;
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
     let shown = shown_of(jellyfin, access, playing).await;
     let queued: Vec<Uuid> = sessions.iter().flat_map(|s| s.now_playing_queue.iter().map(|q| q.work)).collect();
@@ -1914,7 +1921,9 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     let mut works: Vec<Uuid> =
         std::iter::once(first).chain(ids.iter().skip(start + 1).filter_map(|i| parse(i))).take(most).collect();
     let who = Who { account: caller.token.account, profile: caller.token.profile };
-    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
+    let Some(listed) = jellyfin.targets().find(&who, id) else {
+        return groups::play(&jellyfin, &caller, id, command, &works, &q).await;
+    };
     if !listed.reachable {
         return Err(JfError::Forbidden);
     }
@@ -2135,62 +2144,6 @@ fn queue_refused(err: playback::QueueError) -> JfError {
     }
 }
 
-/// `POST /Sessions/{id}/Playing/{command}`, a `PlaystateCommand`:
-/// `Pause`, `Unpause`, `PlayPause`, `Stop`, `Seek` (with
-/// `SeekPositionTicks`), `NextTrack`, `PreviousTrack`, `Rewind` and
-/// `FastForward`.
-async fn playstate(
-    State(jellyfin): State<Jellyfin>,
-    caller: Caller,
-    Path((id, command)): Path<(String, String)>,
-    q: Q,
-) -> JfResult<StatusCode> {
-    let id = session_id(&id)?;
-    let command = playstate_command(&jellyfin, &caller, id, &command, q.number("SeekPositionTicks"))?;
-    send(&jellyfin, &caller, id, command).await
-}
-
-/// How far `Rewind` and `FastForward` move.
-const SKIP_MS: i64 = 10_000;
-
-/// A `PlaystateCommand` as a target's command; those that move from where
-/// it is now (`PlayPause`, `Rewind`, `FastForward`) as it says it is.
-fn playstate_command(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    id: Uuid,
-    command: &str,
-    seek_ticks: Option<i64>,
-) -> JfResult<Command> {
-    let state = || {
-        let who = Who { account: caller.token.account, profile: caller.token.profile };
-        jellyfin.targets().find(&who, id).map(|l| l.state).unwrap_or_default()
-    };
-    Ok(match command {
-        "pause" => Command::Pause,
-        "unpause" => Command::Resume,
-        "playpause" => {
-            if state().playing == Playing::Paused {
-                Command::Resume
-            } else {
-                Command::Pause
-            }
-        }
-        "stop" => Command::Stop,
-        "seek" => {
-            Command::Seek { position_ms: seek_ticks.ok_or(JfError::BadRequest("jellyfin.noPosition"))? / TICKS_PER_MS }
-        }
-        "nexttrack" => Command::Next,
-        "previoustrack" => Command::Previous,
-        "rewind" | "fastforward" => {
-            let at = state().position_ms.ok_or(JfError::BadRequest("jellyfin.noPosition"))?;
-            let by = if command == "rewind" { -SKIP_MS } else { SKIP_MS };
-            Command::Seek { position_ms: at.saturating_add(by).max(0) }
-        }
-        _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
-    })
-}
-
 /// `POST /Sessions/{id}/Command`, with a `GeneralCommand` (`Name`,
 /// `Arguments`).
 async fn general_command_route(
@@ -2230,24 +2183,21 @@ async fn run_general(
     name: &str,
     arguments: &Value,
 ) -> JfResult<StatusCode> {
-    let volume = || {
-        let who = Who { account: caller.token.account, profile: caller.token.profile };
-        jellyfin.targets().find(&who, id).and_then(|l| l.state.volume)
-    };
+    let volume = check_control(jellyfin, caller, id).await?.volume;
     let command = match name {
         "setvolume" => {
             let level = argument(arguments, "Volume").ok_or(JfError::BadRequest("jellyfin.noVolume"))?;
             Command::Volume { level: Some(u8::try_from(level.clamp(0, 100)).unwrap_or(100)), muted: None }
         }
         "volumeup" | "volumedown" => {
-            let at = volume().map_or(50, |v| v.level);
+            let at = volume.map_or(50, |v| v.level);
             let level =
                 if name == "volumeup" { at.saturating_add(VOLUME_STEP) } else { at.saturating_sub(VOLUME_STEP) };
             Command::Volume { level: Some(level.min(100)), muted: None }
         }
         "mute" => Command::Volume { level: None, muted: Some(true) },
         "unmute" => Command::Volume { level: None, muted: Some(false) },
-        "togglemute" => Command::Volume { level: None, muted: Some(!volume().is_some_and(|v| v.muted)) },
+        "togglemute" => Command::Volume { level: None, muted: Some(!volume.is_some_and(|v| v.muted)) },
         "setaudiostreamindex" => Command::Tracks {
             audio: Some(argument(arguments, "Index").ok_or(JfError::BadRequest("jellyfin.noIndex"))?),
             subtitles: None,
@@ -2258,7 +2208,7 @@ async fn run_general(
         }
         "displaymessage" => {
             let text = |name: &str| field(arguments, name).and_then(Value::as_str).unwrap_or_default().to_owned();
-            return show(jellyfin, caller, id, &text("Header"), &text("Text"), argument(arguments, "TimeoutMs"));
+            return show(jellyfin, id, &text("Header"), &text("Text"), argument(arguments, "TimeoutMs"));
         }
         _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
     };
@@ -2277,20 +2227,13 @@ async fn message(
     let id = session_id(&id)?;
     let header = body.str("Header").unwrap_or_default().to_owned();
     let text = body.str("Text").unwrap_or_default().to_owned();
-    show(&jellyfin, &caller, id, &header, &text, body.number("TimeoutMs"))
+    check_control(&jellyfin, &caller, id).await?;
+    show(&jellyfin, id, &header, &text, body.number("TimeoutMs"))
 }
 
 /// Shows a message on the session `id`, by the targets' rules for who
 /// reaches it.
-fn show(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    id: Uuid,
-    header: &str,
-    text: &str,
-    timeout_ms: Option<i64>,
-) -> JfResult<StatusCode> {
-    check_control(jellyfin, caller, id)?;
+fn show(jellyfin: &Jellyfin, id: Uuid, header: &str, text: &str, timeout_ms: Option<i64>) -> JfResult<StatusCode> {
     let target = jellyfin.apps().by_target(id).filter(|t| t.takes("DisplayMessage"));
     let target = target.ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
     let clean = |text: &str, most: usize| -> String {

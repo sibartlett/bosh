@@ -12,8 +12,8 @@
 //! answer), says `ForceKeepAlive` again to a socket silent for 45 seconds,
 //! and closes one silent for 60.
 //!
-//! The sign-in is checked every [`SESSION_CHECKED_EVERY`], and at once
-//! when the accounts say a Jellyfin token was deleted: the socket closes
+//! The sign-in is checked every [`SESSION_CHECKED_EVERY`], before each
+//! sessions update and when a token may have been deleted. The socket closes
 //! with [`CLOSE_SIGNED_OUT`] when it ended, and the app is no target from
 //! then; when the app signed in again, its sign-in going on by a new token,
 //! whose socket keeps it one; or when it couldn't be checked for [`UNCHECKED_AT_MOST`], as the
@@ -462,6 +462,11 @@ impl Socket {
     /// The sessions, for the feed, when they changed since it was last
     /// sent them.
     async fn sessions(&mut self) -> Next {
+        // A queued title can become hidden between periodic checks
+        // even while the current movie stays visible.
+        if let Err(next) = self.checked().await {
+            return next;
+        }
         let list =
             match session_list(&self.jellyfin, &self.token, &self.limits.access, self.language, Listing::default())
                 .await
@@ -791,13 +796,15 @@ impl Socket {
                 Err(Next::Close(CLOSE_SIGNED_OUT, "Signed out."))
             }
             Err(err) => {
-                let since = *self.unchecked.get_or_insert(now);
+                let since = *self.unchecked.get_or_insert_with(|| {
+                    tracing::warn!("a Jellyfin app's sign-in can't be checked now: {err}");
+                    now
+                });
                 if now.saturating_sub(since) >= UNCHECKED_AT_MOST {
                     // Only this socket: another of the app's may yet be
                     // checked.
                     return Err(Next::Close(CLOSE_SIGNED_OUT, "The sign-in can't be checked."));
                 }
-                tracing::warn!("a Jellyfin app's sign-in can't be checked now, so it's taken as holding: {err}");
                 Err(Next::Carry)
             }
         }
