@@ -106,11 +106,14 @@ impl Receivers {
                         _ => {}
                     }
                 }
-                if device.reply(status, &[], &[]).await.is_err() {
-                    break;
-                }
+                // A canceled poll can leave an unread reply. The sender
+                // may close before we answer, but the TV received Stop.
                 if request.first.starts_with("TEARDOWN") {
                     screens.update(&id, |s| s.stopped += 1);
+                    let _ = device.reply(status, &[], &[]).await;
+                    break;
+                }
+                if device.reply(status, &[], &[]).await.is_err() {
                     break;
                 }
                 if response.is_some() && tell.send(response).await.is_err() {
@@ -134,4 +137,27 @@ impl crate::Casting {
     pub fn simulate_receivers(&self, screens: Receivers) {
         let _ = self.inner.fake_receiver.set(screens);
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn teardown_counts_even_if_the_sender_still_had_a_reply_to_read() {
+    let screens = Receivers::default();
+    let tv = crate::Found {
+        id: "tv".into(),
+        name: "Screen".into(),
+        protocol: crate::Protocol::AirPlay,
+        model: None,
+        address: SocketAddr::from(([127, 0, 0, 1], 7000)),
+        video: true,
+    };
+    let mut session = screens.open(Context::system(), &tv, false);
+    // A stop cancels the poll after its request was written. The poll's
+    // unread reply lets the sender finish teardown before the TV replies.
+    assert!(futures_util::poll!(std::pin::pin!(session.command(info_request(1)))).is_pending());
+    assert!(session.notices.recv().await.is_some());
+    session.end().await;
+    drop(session.control);
+    assert!(session.notices.recv().await.is_none());
+    assert_eq!(screens.screen("tv").stopped, 1);
 }
