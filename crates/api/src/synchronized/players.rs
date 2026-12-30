@@ -9,18 +9,21 @@ use playback::groups::{self, Current, Player, Players, Refusal};
 use super::*;
 use crate::groups::Devices;
 
-struct Coordinator(Weak<crate::Inner>);
+struct Coordinator {
+    api: Weak<crate::Inner>,
+    warn_after: Mutex<i64>,
+}
 
 impl crate::Api {
     pub fn group_players(&self) -> Arc<dyn Players<Command>> {
         // The API also holds the compatibility router.
-        Arc::new(Coordinator(Arc::downgrade(&self.state.0)))
+        Arc::new(Coordinator { api: Arc::downgrade(&self.state.0), warn_after: Mutex::new(0) })
     }
 }
 
 impl Coordinator {
     fn state(&self) -> Result<AppState, Refusal> {
-        self.0.upgrade().map(AppState).ok_or(Refusal::Unavailable)
+        self.api.upgrade().map(AppState).ok_or(Refusal::Unavailable)
     }
 }
 
@@ -37,7 +40,18 @@ impl Players<Command> for Coordinator {
     fn list(&self, account: Uuid, profile: Uuid) -> BoxFuture<'_, Result<Vec<Player>, Refusal>> {
         Box::pin(async move {
             let state = self.state()?;
-            players(&state, Viewer { account, profile, admin: false }).await.map_err(refused)
+            let saved = groups::list(&state.db, account).await.map_err(|_| {
+                // Every open sessions feed can retry once a second. Bound
+                // warnings across all of them, without caching any access.
+                let at = now(&state);
+                let mut after = self.warn_after.lock().unwrap_or_else(PoisonError::into_inner);
+                if at >= *after {
+                    tracing::warn!("saved groups couldn't be read for remote players");
+                    *after = at.saturating_add(60_000);
+                }
+                Refusal::Internal
+            })?;
+            players(&state, Viewer { account, profile, admin: false }, saved).await.map_err(refused)
         })
     }
 
@@ -78,8 +92,7 @@ impl Players<Command> for Coordinator {
     }
 }
 
-async fn players(state: &AppState, viewer: Viewer) -> Result<Vec<Player>, ApiError> {
-    let saved = groups::list(&state.db, viewer.account).await.map_err(failed)?;
+async fn players(state: &AppState, viewer: Viewer, saved: Vec<groups::Group>) -> Result<Vec<Player>, ApiError> {
     if saved.is_empty() {
         return Ok(vec![]);
     }

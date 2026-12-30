@@ -2041,7 +2041,8 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   opens, answers every `KeepAlive` (Swiftfin drops a socket whose
   keep-alives go unanswered), says `ForceKeepAlive` again to a socket
   silent for 45 seconds and closes one silent for 60 (4408). It checks the
-  token every 30 seconds, and at once when sign-ins may have ended (an
+  token every 30 seconds, before each sessions update and at once
+  when sign-ins may have ended (an
   app ended in Apps and devices, signed out everywhere, an account
   disabled or deleted, a password changed or set), without counting as
   using it, and closes (4401) when the sign-in ended, or when it couldn't
@@ -2210,8 +2211,8 @@ SyncPlay support. The players in the group still have to support
   and server restarts. Deleting the group removes that address, even when
   a session continues. No member names, addresses or tickets appear on
   the group. Another account sees no group, even in the same home.
-  If saved groups can't be read, individual sessions stay listed. The
-  socket rechecks sign-in and profile limits before each sessions update.
+  If saved groups can't be read, individual sessions stay listed. Both
+  lists omit groups until their visibility can be checked again.
 - The group offers video playback only while every saved member is
   reachable for synchronized playback. Casting permissions and pairing
   apply as in Bosh. An idle group that can't start stays listed without

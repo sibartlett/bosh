@@ -241,13 +241,28 @@ async fn an_unreadable_saved_selection_leaves_ordinary_players_listed() {
     let s = server().await;
     let (token, _, _) = s.sign_in("sam").await;
     let (a, _b, _, id) = s.save_pair(&token).await;
+    let mut socket =
+        tokio_tungstenite::connect_async(format!("ws://{}/socket?ApiKey={token}", s.address)).await.unwrap().0;
+    say(&mut socket, json!({"MessageType":"SessionsStart","Data":"0,1000"})).await;
+    let first = until(&mut socket, |m| m["MessageType"] == "Sessions").await;
+    assert!(first["Data"].as_array().unwrap().iter().any(|p| p["Id"] == id));
+    let members: String =
+        sqlx::query_scalar("SELECT members FROM playback_device_groups").fetch_one(s.db.read()).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE playback_device_groups SET members = '[{},{}]'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    let sessions = s.get(&token, "/Sessions").await;
-    let sessions = sessions.as_array().unwrap();
-    assert!(sessions.iter().any(|p| p["Id"] == a.id.as_str().unwrap().replace('-', "")));
-    assert!(sessions.iter().all(|p| p["Id"] != id));
+    let response = s.get(&token, "/Sessions").await;
+    let feed = until(&mut socket, |m| m["MessageType"] == "Sessions").await;
+    for list in [&response, &feed["Data"]] {
+        let sessions = list.as_array().unwrap();
+        assert!(sessions.iter().any(|p| p["Id"] == a.id.as_str().unwrap().replace('-', "")));
+        assert!(sessions.iter().all(|p| p["Id"] != id));
+    }
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE playback_device_groups SET members = ?1").bind(members).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let recovered = until(&mut socket, |m| m["MessageType"] == "Sessions").await;
+    assert!(recovered["Data"].as_array().unwrap().iter().any(|p| p["Id"] == id));
 }
 
 #[tokio::test]

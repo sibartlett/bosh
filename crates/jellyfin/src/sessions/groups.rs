@@ -35,10 +35,9 @@ pub(super) async fn append(
     sessions: &mut Vec<SessionInfo>,
 ) -> JfResult<()> {
     let Some(players) = jellyfin.inner.groups.get() else { return Ok(()) };
-    let Ok(groups) = players.list(who.account, who.profile).await else {
-        tracing::warn!("saved groups couldn't be read, so only individual sessions are listed");
-        return Ok(());
-    };
+    // Keep ordinary sessions available, but never reuse group state
+    // whose visibility we couldn't check on this poll.
+    let Ok(groups) = players.list(who.account, who.profile).await else { return Ok(()) };
     for player in groups {
         let id = jellyfin.inner.keys.group_player(who.account, player.group.id);
         let device_id = hex(id);
