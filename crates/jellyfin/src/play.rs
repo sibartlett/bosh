@@ -651,10 +651,10 @@ pub(crate) async fn copy_named(
         return Ok(Some(given.copy));
     }
     if joined::special(id) {
-        let play = jellyfin.plays().named(id, token.id, Some(work)).cloned();
-        if let Some(play) = play {
-            joined::check(jellyfin, &play).await?;
-            return Ok(Some(play.copy));
+        let stream = jellyfin.plays().named(id, token.id, Some(work)).map(|p| (p.joined, p.session, p.copy));
+        if let Some((member, session, copy)) = stream {
+            joined::check(jellyfin, token.id, member, session).await?;
+            return Ok(Some(copy));
         }
     }
     let access = jellyfin.limits_of(token).await?.access;
@@ -713,12 +713,11 @@ async fn playback_info(
     let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
     let session = joined::play_id(&jellyfin, q.get("PlaySessionId").or_else(|| body.str("PlaySessionId")), source)?;
     let joined_copy = if let Some(id) = session.filter(|id| joined::special(id)) {
+        let load = load.as_ref().ok_or(JfError::NotFound)?;
         let plays = jellyfin.plays();
-        let play = plays
-            .named(id, caller.token.id, Some(work))
-            .filter(|play| load.as_ref().is_some_and(|load| load.matches(play)))
-            .ok_or(JfError::NotFound)?;
-        source.filter(|s| *s == id).map(|_| play.copy)
+        let play =
+            plays.named(id, caller.token.id, Some(work)).filter(|play| load.matches(play)).ok_or(JfError::NotFound)?;
+        (source == Some(id)).then_some(play.copy)
     } else {
         None
     };
@@ -1198,7 +1197,7 @@ async fn hls(
 ) -> JfResult<Response> {
     let play = jellyfin.plays().by_key(&key).ok_or(JfError::NotFound)?;
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
-    joined::check(&jellyfin, &play).await?;
+    joined::check(&jellyfin, play.token, play.joined, play.session).await?;
     if let Some((index, extension)) = named_file(&file).filter(|(i, _)| play.named.iter().any(|(n, _)| n == i)) {
         if extension == "m3u8" {
             let vtt = format!("subtitles-{index}.vtt");
@@ -1743,7 +1742,7 @@ async fn subtitle_file(
     let index: i64 = asked.index.parse().map_err(|_| JfError::NotFound)?;
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, Some(asked.source), asked.id).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
-    joined::check(jellyfin, &play).await?;
+    joined::check(jellyfin, play.token, play.joined, play.session).await?;
     let writer = cues::Writer::new(format, asked.from / TICKS_PER_MS, asked.keep_times);
     send_subtitles(jellyfin, play.key, index, writer, method).await
 }

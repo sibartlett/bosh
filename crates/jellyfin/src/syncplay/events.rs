@@ -2,7 +2,7 @@
 //! containing a work id or a ticket waits in the remote's outbox.
 
 use super::*;
-use crate::sessions::socket_message;
+use crate::sessions::{lock, socket_message};
 
 fn state(mode: SyncMode) -> &'static str {
     match mode {
@@ -24,7 +24,7 @@ fn update(j: &Jellyfin, id: Uuid, kind: &str, data: Value) -> String {
 impl Player {
     // Web compares queue updates even across a Leave and immediate rejoin.
     fn queue_time(&self, now: i64) -> String {
-        let mut last = self.last_update.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut last = lock(&self.last_update);
         *last = now.max(last.saturating_add(1));
         iso(*last)
     }

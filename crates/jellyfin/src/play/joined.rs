@@ -94,11 +94,11 @@ pub(super) fn play_id<'a>(j: &Jellyfin, play: Option<&'a str>, source: Option<&'
     Ok(Some(source))
 }
 
-pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
-    if let Some(m) = play.joined {
-        let p = j.inner.syncplay.bound(play.token).ok_or(JfError::NotFound)?;
+pub(super) async fn check(j: &Jellyfin, token: Uuid, joined: Option<Membership>, session: Uuid) -> JfResult<()> {
+    if let Some(m) = joined {
+        let p = j.inner.syncplay.bound(token).ok_or(JfError::NotFound)?;
         let (member, plan) = p.current(j).await?;
-        if m != member || plan.media != Some(play.session) || plan.suspended {
+        if m != member || plan.media != Some(session) || plan.suspended {
             return Err(JfError::NotFound);
         }
     }

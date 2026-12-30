@@ -243,9 +243,8 @@ The desktop app, paired TV and speaker checks remain open.
    Next, so advance from Bosh. An empty list with `JoinGroups` can
    show a message about lacking permission to create a group.
 
-Jellyfin Web 12.4 showed “No groups available” for an empty list
-and hid Next for the one-item playlist. The native server checks
-used silent video. The earlier prototype used a protocol adapter,
+See [Apps tested](jellyfin.md#apps-tested) for the menu behavior.
+The native server checks used silent video. The earlier prototype used a protocol adapter,
 so its Apple TV run does not verify the native server.
 
 Later work includes joining already paused playback, other eligible

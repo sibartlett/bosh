@@ -526,11 +526,12 @@ async fn web_reports_the_joined_source_without_a_play_session_id() {
             "PlaylistItemId":queue["Playlist"][0]["PlaylistItemId"], "PositionTicks":670_000_000,"IsPaused":false});
         r.s.call(Some(&r.token), Method::POST, "/Sessions/Playing/Progress", Some(data))
     };
-    for (id, play) in [(&old, json!("")), (source, old.clone()), (&old, info["PlaySessionId"].clone())] {
-        assert_eq!(report(id, &play).await.status(), 204);
+    let empty = json!("");
+    for (id, play) in [(&old, &empty), (source, &old), (&old, source)] {
+        assert_eq!(report(id, play).await.status(), 204);
         r.post("Pause", json!({}), 409).await;
     }
-    assert_eq!(report(source, &json!("")).await.status(), 204);
+    assert_eq!(report(source, &empty).await.status(), 204);
     r.post("Pause", json!({}), 204).await;
     assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(&old), None).await.status(), 404);
     r.post("Leave", json!({}), 204).await;
