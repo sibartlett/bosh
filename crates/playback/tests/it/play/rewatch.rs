@@ -986,3 +986,23 @@ async fn a_staged_list_stays_with_the_owner_if_only_a_new_player_starts() {
     let own = p.play(a, request).await.unwrap();
     assert_eq!(p.queue(own.session).await.unwrap().next.len(), 1);
 }
+
+#[tokio::test]
+async fn returning_to_independent_play_saves_progress_while_an_added_player_waits() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+    let solo = s.play(a, plays_it_all()).await.unwrap();
+    s.report(a, &solo, 90_000, PlayState::Playing).await.unwrap();
+    let tickets = select(&s, Uuid::from_u128(177), &[a, b, c]).await;
+    let peer = p.play_together(b, s.request(plays_it_all()), tickets[1]).await.unwrap();
+    assert!(p.started_player(tickets[1], Some(peer.session)));
+    p.release_player(tickets[0]);
+    p.release_player(tickets[1]);
+    p.settle_group_moves();
+    p.tick().await;
+    s.later(2);
+    s.report(a, &solo, 130_000, PlayState::Playing).await.unwrap();
+    p.tick().await;
+    assert_eq!(s.resume_point(SAM).await, Some(130_000));
+}

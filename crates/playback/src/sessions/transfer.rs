@@ -205,7 +205,11 @@ impl State {
             if self.group_writer(binding.group, s.profile).is_some() {
                 return;
             }
-        } else if self.transfers.iter().any(|t| t.source == id && !t.ready()) {
+        } else if self
+            .transfers
+            .iter()
+            .any(|t| t.source == id && t.members.iter().any(|m| m.current == Some(id) && m.pending.is_some()))
+        {
             return;
         }
         if let Some(s) = self.sessions.get_mut(&id) {
