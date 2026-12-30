@@ -20,7 +20,6 @@ export function applySession(client: QueryClient, session: Session, ids: string[
   const changed = () => new Error(t("shell:groups.sessionChanged"));
   const check = () => {
     if (round !== takingUp()) {
-      if (remaining) noteIfMovedOn(profile);
       throw changed();
     }
   };
@@ -34,7 +33,7 @@ export function applySession(client: QueryClient, session: Session, ids: string[
     const sessions = await readPressed(client, sessionQuery());
     check();
     const live = sessions.find((s) => s.id === session.id);
-    if (!live || live.work !== session.work || candidates.some((id) => sessionWith(sessions, id))) throw changed();
+    if (!live || candidates.some((id) => sessionWith(sessions, id))) throw changed();
     return live;
   }
 
@@ -44,7 +43,9 @@ export function applySession(client: QueryClient, session: Session, ids: string[
     const live = await see(candidates);
     if (!sameMembers([...expected], memberIds(live))) throw changed();
     const retained = live.members.filter((m) => m.target !== target);
-    const ready = retained.filter((m) => hasJoined(live, m.target));
+    const ready = retained.filter(
+      (m) => hasJoined(live, m.target) || (!add.length && m.confirmed === undefined && live.played?.includes(m.target)),
+    );
     const guard = ready.find((m) => ids.includes(m.target)) ?? ready[0];
     if (!guard) throw new Error(t(live.mode === "pause" ? "shell:groups.pausedSwap" : "shell:groups.failed"));
     check();
@@ -59,8 +60,13 @@ export function applySession(client: QueryClient, session: Session, ids: string[
 
   async function run() {
     const initial = await see(add);
-    if (!sameMembers(before, memberIds(initial))) throw changed();
-    if (initial.mode === "pause" && remove.length && initial.members.every((m) => m.confirmed === undefined))
+    if (initial.work !== session.work || !sameMembers(before, memberIds(initial))) throw changed();
+    if (
+      initial.mode === "pause" &&
+      remove.length &&
+      add.length &&
+      initial.members.every((m) => m.confirmed === undefined)
+    )
       throw new Error(t("shell:groups.pausedSwap"));
     for (const [i, target] of add.entries()) {
       if (expected.size === MAX_DEVICES) await leave(remove.shift()!, add.slice(i));
@@ -89,6 +95,7 @@ export function applySession(client: QueryClient, session: Session, ids: string[
       check();
       const target = memberTarget(currentRemote(), id);
       if (
+        live.work !== session.work ||
         !target?.reachable ||
         target.kind === "airplay" ||
         !target.can.includes("volume") ||
@@ -99,5 +106,8 @@ export function applySession(client: QueryClient, session: Session, ids: string[
       await sendCommand(id, { type: "volume", muted });
     }
   }
-  return savedBeforeSwitching(run(), () => remaining > 0, profile);
+  const request = run().finally(() => {
+    if (remaining) noteIfMovedOn(profile);
+  });
+  return savedBeforeSwitching(request, () => remaining > 0, profile);
 }

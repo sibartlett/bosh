@@ -226,9 +226,13 @@ export function useMoving(props: {
 
   // Closed, or another title played instead: it isn't wanted there any more.
   const mounted = useRef(true);
+  const handedOff = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = true;
     return () => {
+      // Remember who took over at unmount. Losing that receiver later
+      // must not turn a successful handoff into a Stop for every room.
+      handedOff.current = receivingSession();
       mounted.current = false;
       const given = move.current;
       move.current = null;
@@ -364,13 +368,16 @@ export function useMoving(props: {
   };
 
   const moveTo = (to: Target) => {
+    const group = pending.current;
     const before = move.current;
     if (before?.to.id === to.id) return;
     const here = before?.what ?? now.current.what();
-    if (!here) return;
-    const what = { ...here, at: lostAt.current ?? here.at };
+    if (!here) return keepLocal();
+    if (group) hold();
+    const what = { ...here, at: group?.at ?? lostAt.current ?? here.at };
     // Another device chosen while it starts on one, or while it's asked for here again.
-    const played = before?.played ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
+    const played =
+      before?.played ?? group?.playing ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
     if (before) stopThere(before);
     if (what.session !== asked.current?.session) gone.current = false;
     asked.current = what;
@@ -415,7 +422,6 @@ export function useMoving(props: {
     const choice = remote.group;
     if (!choice) {
       if (before && !remote.chosen) keepLocal();
-      else if (before) hold();
       return;
     }
     const single = move.current;
@@ -435,18 +441,18 @@ export function useMoving(props: {
     now.current.handle?.video.pause();
     const includesHere = !!remote.self && choice.members.includes(remote.self);
     const cancelled = (id?: string) =>
-      pending.current !== sent || (!mounted.current && (!id || receivingSession() !== id));
+      pending.current !== sent || (!mounted.current && (!id || handedOff.current !== id));
     const beforeSend = async () => {
       if (!includesHere && !gone.current && !cancelled()) await endHere({ ...here, at: sent.at });
     };
     const launch = async () => {
       if (open.current.size) await letGo();
       if (cancelled()) return;
-      return startGroup(client, choice, { work, start_ms: sent.at }, { cancelled, beforeSend });
+      const request = startGroup(client, choice, { work, start_ms: sent.at }, { cancelled, beforeSend });
+      waitFor(request);
+      return request;
     };
-    const answer = launch();
-    waitFor(answer);
-    void answer.then(
+    void launch().then(
       (session) => {
         if (cancelled() || !mounted.current || !session) return;
         hold();
@@ -477,9 +483,9 @@ export function useMoving(props: {
     if (chosen === was) return;
     if (!chosen) return void keepHere();
     // A channel moved there, from its remote over this.
-    if (remote.chosen?.channel) return;
-    const target = playsOn(remote);
+    const target = !remote.chosen?.channel && playsOn(remote);
     if (target && takesTitles(target)) moveTo(target);
+    else if (pending.current) keepLocal();
   }, [chosen]);
 
   let card = null;
@@ -567,6 +573,11 @@ export function useMoving(props: {
     ended: (session: string, at: number, stopped: boolean) => {
       const given = move.current;
       if (stopped) {
+        const group = pending.current;
+        if (group) {
+          hold();
+          if (currentRemote().groupPick === group.pick && currentRemote().group) chooseGroup();
+        }
         asked.current = null;
         gone.current = false;
         lostAt.current = null;

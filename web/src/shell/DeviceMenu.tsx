@@ -184,7 +184,6 @@ export function DeviceMenu() {
   const {
     sessions,
     error: sessionError,
-    isSuccess,
     refetch,
   } = useSessions(remote.self, open || !!remote.group || playingRemote || !!remote.own?.state.work);
   useEffect(() => {
@@ -195,24 +194,15 @@ export function DeviceMenu() {
   const goesTo = remote.group ? selectionName(remote.group) : on?.name;
   useEffect(() => {
     if (!remote.group || currentRemote().group !== remote.group) return;
-    const { session, once, saved } = remote.group;
+    const { saved } = remote.group;
     const current = groups.data?.groups.find((g) => g.id === saved?.id);
-    if (
-      session &&
-      once &&
-      !remote.group.starting &&
-      isSuccess &&
-      remote.self &&
-      !sessions.some((s) => s.id === session)
-    ) {
-      chooseGroup();
-    } else if (saved && groups.data && !current) {
+    if (saved && groups.data && !current) {
       chooseGroup();
       setNote(sentence((t) => t("shell:groups.deleted")));
     } else if (saved && current && current.version !== saved.version) {
       setNote(sentence((t) => t("shell:groups.changed")));
     }
-  }, [remote.group, remote.self, groups.data, sessions, isSuccess]);
+  }, [remote.group, groups.data]);
   // This browser's other tab playing counts, though it isn't listed.
   const playing = [...remote.targets, ...(remote.elsewhere ? [remote.elsewhere] : [])].filter(
     (t) => t.reachable && playingLine(t),

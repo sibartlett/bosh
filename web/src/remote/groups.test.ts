@@ -262,3 +262,79 @@ test("a profile switch while a join settles prevents a subsequent removal", asyn
   await expect(applySession(new QueryClient(), paused, ["browser"], new Map())).rejects.toThrow();
   expect(sent.filter((r) => r.route === control).map((r) => r.body)).toEqual([{ action: "join", target: "browser" }]);
 });
+
+test("a temporary status failure followed by an older paused session keeps the queue and the choice", async () => {
+  const client = new QueryClient();
+  const choice = { members: ["tv", "browser"], once: true };
+  chooseGroup(choice);
+  let reads = 0;
+  const sent = serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["POST " + sessions]: () => ({ status: 201, body: playing }),
+    ["GET " + sessions]: () => {
+      reads++;
+      if (reads === 1) return { status: 503, body: { code: "busy", message: "Busy" } };
+      return {
+        status: 200,
+        body:
+          reads === 2
+            ? [{ ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) }]
+            : [],
+      };
+    },
+    "POST /api/v1/playback/session/queue": () => ({ status: 200, body: {} }),
+  });
+  const live = await startGroup(client, choice, first, { follow: ["other"] });
+  expect(live?.mode).toBe("pause");
+  expect(currentRemote().group?.session).toBe(playing.id);
+  expect(sent.filter((r) => r.route.endsWith("/queue"))).toHaveLength(1);
+  await client.fetchQuery(sessionQuery());
+  expect(currentRemote().group).toBeUndefined();
+});
+
+test("a poll begun before a new choice cannot expire that choice", async () => {
+  const client = new QueryClient();
+  const choice = { members: ["tv", "browser"], once: true, session: playing.id };
+  serve({
+    ["GET " + sessions]: () => {
+      chooseGroup(choice);
+      return { status: 200, body: [] };
+    },
+  });
+  await client.fetchQuery(sessionQuery());
+  expect(currentRemote().group).toBe(choice);
+});
+
+test("a normal paused removal keeps another player previously seen playing on an older server", async () => {
+  const client = new QueryClient();
+  let live = playing;
+  const sent = serve({
+    ["GET " + sessions]: () => ({ status: 200, body: [live] }),
+    [control]: () => {
+      live = { ...live, members: live.members.slice(1) };
+      return { status: 204 };
+    },
+  });
+  await client.fetchQuery(sessionQuery());
+  live = { ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) };
+  await applySession(client, live, ["browser"], new Map());
+  expect(sent.filter((r) => r.route === control).map((r) => r.body)).toEqual([{ action: "leave", target: "tv" }]);
+});
+
+test("a title change within the same session still completes the requested membership swap", async () => {
+  let live: Session = { ...playing, members: [playing.members[0]!] };
+  serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["GET " + sessions]: () => ({ status: 200, body: [live] }),
+    [control]: (body) => {
+      live =
+        (body as { action: string }).action === "join"
+          ? { ...playing, work: "next" }
+          : { ...live, members: live.members.slice(1) };
+      return { status: 204 };
+    },
+  });
+  await applySession(new QueryClient(), live, ["browser"], new Map());
+  expect(live.work).toBe("next");
+  expect(live.members.map((m) => m.target)).toEqual(["browser"]);
+});

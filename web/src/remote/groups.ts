@@ -6,7 +6,7 @@ import { api, BACKGROUND, call, Failure } from "../api";
 import { profileNow, takingUp } from "../askedAs";
 import { t } from "../i18n";
 import type { components } from "../schema";
-import { sendCommand, useRemote, type Remote, type Target } from "./socket";
+import { chooseGroup, currentRemote, sendCommand, useRemote, type Remote, type Target } from "./socket";
 
 export type Group = components["schemas"]["DeviceGroup"];
 export type Device = components["schemas"]["GroupDevice"];
@@ -15,6 +15,9 @@ export type Listing = components["schemas"]["DeviceGroups"];
 export type Session = Omit<components["schemas"]["SessionInfo"], "members"> & {
   members: (components["schemas"]["MemberInfo"] & { confirmed?: boolean })[];
   saved_group?: Pick<Group, "id" | "name"> | null;
+  /** Older servers report waiting for every paused device. Remember
+   * which players were actually playing while continuously listed. */
+  played?: string[];
 };
 export interface Selection {
   members: string[];
@@ -96,13 +99,33 @@ export function sessionQuery() {
   return {
     queryKey,
     queryFn: async ({ signal, client }: Read): Promise<Session[]> => {
+      const choice = currentRemote().group;
       const sessions: Session[] = await call(api.GET("/api/v1/playback/synchronized-sessions", background(signal)));
+      // A cached empty list (or a poll begun before the POST) says
+      // nothing about a newly launched session. Only a fresh absence ends it.
+      if (
+        choice?.once &&
+        choice.session &&
+        !choice.starting &&
+        choice === currentRemote().group &&
+        queryKey[1] === profileNow() &&
+        !signal?.aborted &&
+        !sessions.some((s) => s.id === choice.session)
+      )
+        chooseGroup();
       const known = client.getQueryData<Session[]>(queryKey);
-      return sessions.map((s) =>
-        s.saved_group === undefined && known
-          ? { ...s, saved_group: known.find((old) => old.id === s.id)?.saved_group }
-          : s,
-      );
+      return sessions.map((s) => {
+        const previous = known?.find((old) => old.id === s.id);
+        const played = s.members
+          .filter(
+            (m) =>
+              m.confirmed === undefined &&
+              ((s.mode === "play" && m.status !== "waiting") ||
+                (previous?.work === s.work && previous.played?.includes(m.target))),
+          )
+          .map((m) => m.target);
+        return { ...s, played, saved_group: s.saved_group === undefined ? previous?.saved_group : s.saved_group };
+      });
     },
     retry: false,
     staleTime: 0,
@@ -135,7 +158,6 @@ export function useSessions(self: string | null, open?: boolean) {
   return {
     refetch: query.refetch,
     error: query.error,
-    isSuccess: query.isSuccess,
     sessions: temporary(query.error) ? (query.data ?? noSessions) : noSessions,
   };
 }

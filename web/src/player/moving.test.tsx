@@ -853,7 +853,7 @@ test("a group move frees the local stream before starting, and a lost status rep
     },
     ["GET " + sessions]: () =>
       started
-        ? { status: 503, body: { code: "busy", message: "Could not check the players." } }
+        ? { status: 403, body: { code: "forbidden", message: "Could not check the players." } }
         : { status: 200, body: [] },
   });
   act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
@@ -885,4 +885,59 @@ test("Keep watching here cancels the prepared session and clears its bound desti
   await userEvent.click(screen.getByRole("button", { name: "Keep watching here" }));
   await vi.waitFor(() => expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "stop" }));
   expect(currentRemote().group).toBeUndefined();
+});
+
+test("an administrator stop cancels an accepted group start that has not handed off", async () => {
+  const answer = held();
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: answer.route,
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(
+    () =>
+      void globalThis.dispatchEvent(
+        new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Alex", message: null } }),
+      ),
+  );
+  await screen.findByRole("heading", { name: "Alex stopped this" });
+  await answer.answer({ status: 201, body: groupSession });
+  await vi.waitFor(() => expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "stop" }));
+  expect(currentRemote().group).toBeUndefined();
+});
+
+test("a refused individual move after a group request resumes the originally playing film", async () => {
+  const answer = held();
+  const { cast } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: answer.route,
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+    [CAST]: () => ({ status: 503, body: { message: "Unavailable", code: "cast_failed" } }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(() => chooseTarget(kitchen as unknown as Target));
+  await answer.answer({ status: 201, body: groupSession });
+  await vi.waitFor(() => expect(cast()).toHaveLength(1));
+  await vi.waitFor(() => expect(paused).toBe(false));
+});
+
+test("replacing a pending group drains only earlier requests and starts without a timeout", async () => {
+  const answer = held();
+  let starts = 0;
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: async (body, url) =>
+      ++starts === 1 ? answer.route(body, url) : { status: 201, body: groupSession },
+    ["POST " + sessions + "/first"]: () => ({ status: 204 }),
+    ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await answer.answer({ status: 201, body: { ...groupSession, id: "first" } });
+  await vi.waitFor(() => expect(starts).toBe(2));
+  expect(sent.find((r) => r.route.endsWith("/first"))?.body).toEqual({ action: "stop" });
 });

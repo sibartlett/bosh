@@ -30,6 +30,8 @@ import {
 import { Icon } from "../ui";
 import {
   browserCodes,
+  chooseGroup,
+  currentRemote,
   chooseTarget,
   wordedName,
   type Target,
@@ -1928,4 +1930,54 @@ test("the checklist returns keyboard focus to Select multiple after Back", async
   await vi.waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Select multiple devices" })),
   );
+});
+
+test("losing a receiver after handoff never stops the other members still starting", async () => {
+  const sockets = remoteSockets();
+  let release!: () => void;
+  const loaded = new Promise<void>((done) => (release = done));
+  let started = false;
+  const session = {
+    ...currentSession,
+    id: plan.session,
+    members: [...currentSession.members, { target: hereDevice.id, status: "in_sync" }],
+  };
+  const sent = signedIn({
+    ...timing,
+    ["GET " + groupsPath]: () => ({
+      status: 200,
+      body: { can_edit: true, groups: [], devices: [hereDevice, room, television] },
+    }),
+    ["POST " + sessionsPath]: () => {
+      started = true;
+      return { status: 201, body: session };
+    },
+    ["GET " + sessionsPath]: async () => {
+      if (!started) return { status: 200, body: [] };
+      await loaded;
+      return { status: 200, body: [session] };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  const first = await streaming();
+  act(() => chooseGroup({ once: true, members: [hereDevice.id, room.id, television.id] }));
+  await vi.waitFor(() => expect(currentRemote().group?.session).toBe(plan.session));
+  socket.say({ type: "sync", plan });
+  const incoming = await vi.waitFor(() => {
+    const element = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(element?.src).toBeTruthy();
+    return element!;
+  });
+  buffered(incoming);
+  await vi.waitFor(() => expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "ready" })));
+  socket.say({ type: "sync", plan: { ...plan, mode: "play", revision: 2, at_ms: 0 } });
+  Object.defineProperty(incoming, "paused", { value: false, configurable: true });
+  act(() => void incoming.dispatchEvent(new Event("playing")));
+  await vi.waitFor(() => expect(first.isConnected).toBe(false));
+  socket.drop();
+  release();
+  await vi.waitFor(() => expect(currentRemote().group?.starting).toBeUndefined());
+  expect(sent.filter((r) => r.route === groupRoute)).toEqual([]);
 });

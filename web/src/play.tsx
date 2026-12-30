@@ -70,7 +70,7 @@ interface Said {
   words: Sentence | null;
   /** Read out, and not seen: ever, or while the line under Play (playsThere.tsx) says it. */
   seen?: "never" | "elsewhere";
-  session?: string;
+  session?: { id: string; work: string };
 }
 
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
@@ -163,7 +163,9 @@ export function usePlayWhere(props: {
   const destination = remote.group || on ? destinationSession(sessions, remote) : undefined;
   const there = plays.find(({ target }) => target.id === (destination?.id ?? on?.id)) ?? null;
   // Once it no longer plays there, that it does isn't said.
-  const isThere = said.session ? plays.some((p) => p.target.id === said.session) : !!there;
+  const isThere = said.session
+    ? sessions.some((s) => s.id === said.session?.id && s.work === said.session.work)
+    : !!there;
   useEffect(() => {
     if (isThere) return () => say((was) => (was.seen === "elsewhere" ? { to: "", words: null } : was));
   }, [isThere]);
@@ -252,9 +254,11 @@ export function usePlayWhere(props: {
             round === takingUp() &&
             say({
               to,
-              words: sentence((t) => t("player:play.playingOn", { title, name })),
+              words: sentence((t) =>
+                t(live.mode === "pause" ? "player:play.pausedOn" : "player:play.playingOn", { title, name }),
+              ),
               seen: "elsewhere",
-              session: live.id,
+              session: { id: live.id, work },
             }),
           (failed: Error) => round === takingUp() && setSaid(asSaid(failed.message)),
         );

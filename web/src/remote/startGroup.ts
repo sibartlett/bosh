@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { api, answerLost, call, Failure } from "../api";
-import { takingUp } from "../askedAs";
+import { noteIfMovedOn, profileNow, savedBeforeSwitching, takingUp } from "../askedAs";
 import { t } from "../i18n";
 import { readPressed } from "../queries";
 import type { components } from "../schema";
@@ -36,11 +36,25 @@ interface Options {
   follow?: string[];
 }
 
-export async function startGroup(
+type Play = Pick<Start, "work" | "start_ms" | "from">;
+export function startGroup(client: QueryClient, choice: Selection, play: Play, options: Options = {}) {
+  if (!options.follow?.length) return launch(client, choice, play, options);
+  const profile = profileNow();
+  let pending = true;
+  const request = launch(client, choice, play, options, () => {
+    pending = false;
+  }).finally(() => {
+    if (pending) noteIfMovedOn(profile);
+  });
+  return savedBeforeSwitching(request, () => pending, profile);
+}
+
+async function launch(
   client: QueryClient,
   choice: Selection,
-  play: Pick<Start, "work" | "start_ms" | "from">,
-  { cancelled = () => false, beforeSend, follow }: Options = {},
+  play: Play,
+  { cancelled = () => false, beforeSend, follow }: Options,
+  sendingQueue?: () => void,
 ) {
   const round = takingUp();
   const { members, saved } = choice;
@@ -51,6 +65,7 @@ export async function startGroup(
   // A replacement can temporarily hide the previous session. Keep its
   // one-time selection until this request settles, including across polls.
   const token = Symbol();
+  const pick = currentRemote().groupPick;
   const bound = currentRemote().group === choice;
   if (bound) refreshChoice({ ...choice, starting: token });
   const owns = () => bound && currentRemote().group?.starting === token;
@@ -101,7 +116,14 @@ export async function startGroup(
     while (Date.now() < until) {
       if (round !== takingUp()) return;
       if (cancelled(id)) return stop();
-      const list = await readPressed(client, sessions);
+      let list: Session[];
+      try {
+        list = await readPressed(client, sessions);
+      } catch (error) {
+        if (!(error instanceof Failure) || (error.status && error.status < 500)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        continue;
+      }
       if (round !== takingUp()) return;
       if (cancelled(id)) return stop();
       const live = list.find((s) => s.id === id);
@@ -115,19 +137,33 @@ export async function startGroup(
             current?.map((s) => (s.id === id && s.saved_group === undefined ? { ...s, saved_group: snapshot } : s)),
           );
         }
-        if (!queued && follow && live.queue_version != null && live.members.some((m) => hasJoined(live, m.target))) {
+        // Older servers never distinguish an idle paused reservation
+        // from a loaded player. A queue is usable independently of that.
+        const paused =
+          live.mode === "pause" &&
+          members.every((target) => live.members.some((m) => m.target === target && m.confirmed === undefined));
+        if (
+          !queued &&
+          follow &&
+          live.queue_version != null &&
+          (paused || live.members.some((m) => hasJoined(live, m.target)))
+        ) {
           const { change } = await import("../queue/data");
           if (round !== takingUp()) return;
+          sendingQueue?.();
           await change.follow(id, follow);
           queued = true;
         }
         if (queued && lost) break;
-        if (queued && members.every((target) => hasJoined(live, target))) return live;
+        if (queued && (paused || members.every((target) => hasJoined(live, target)))) return live;
       } else if (found) break;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
+    if (round !== takingUp()) return;
+    if (cancelled(id)) return stop();
     throw new UncertainStart(t(queued ? "shell:groups.failed" : "shell:groups.queueFailed"));
   } catch (error) {
+    if (!created && bound && !owns() && currentRemote().groupPick === pick && currentRemote().group?.starting) return;
     if (created && !(error instanceof UncertainStart)) {
       if (round === takingUp() && cancelled(created.id))
         return control(client, created.id, { action: "stop" }).catch(() => {});
